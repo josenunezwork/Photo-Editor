@@ -68,12 +68,19 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 installProjectDetailHarness();
 
 describe('photo manager grid', () => {
-  it('is a list whose tiles say their place, under headings for the sections below it', () => {
+  it('is a grid whose rows own its cells, under headings for the sections below it', () => {
     const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2', title: 'Second photo' }]);
     useLibraryStore.setState({ projects: [shown] });
     renderDetail(shown);
-    const tiles = within(document.querySelector<HTMLElement>('[data-project-doc-grid][role="list"]')!).getAllByRole('listitem');
-    expect(tiles.map(tile => [tile.getAttribute('aria-posinset'), tile.getAttribute('aria-setsize')])).toEqual([['1', '2'], ['2', '2']]);
+    const photos = screen.getByRole('grid');
+    const cells = within(photos).getAllByRole('gridcell');
+    const rows = within(photos).getAllByRole('row');
+    const columns = Number(photos.getAttribute('aria-colcount'));
+    expect(photos.getAttribute('aria-rowcount')).toBe(String(Math.ceil(2 / columns)));
+    expect(rows.map(row => row.getAttribute('aria-rowindex'))).toEqual(rows.map((_, index) => String(index + 1)));
+    expect(rows.flatMap(row => row.getAttribute('aria-owns')!.split(' '))).toEqual(cells.map(cell => cell.id));
+    expect(new Set(cells.map(cell => cell.id)).size).toBe(2);
+    expect(within(cells[1]!).getByRole('button', { name: 'Second photo' }).getAttribute('data-project-photo-target')).toBe('ref-2');
     for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
       expect(document.querySelector(`[${toggle}]`)!.closest('h2')).not.toBeNull();
     }
@@ -179,8 +186,7 @@ describe('photo manager grid', () => {
     const renameBatch = async (user: ReturnType<typeof userEvent.setup>) => {
       const selection = PROJECT_DOCUMENT_SELECTION_COPY;
       await user.click(screen.getByRole('button', { name: selection.selectPhotos }));
-      await user.click(screen.getByRole('button', { name: selection.moreLabel }));
-      await user.click(await screen.findByRole('menuitem', { name: selection.selectShown }));
+      await user.click(screen.getByRole('button', { name: selection.selectAll }));
       await user.click(screen.getByRole('button', { name: selection.moreLabel }));
       await user.click(await screen.findByRole('menuitem', { name: PROJECT_GRID_COPY.renameMenu }));
       const input = screen.getByRole('textbox', { name: PROJECT_GRID_COPY.pattern });
@@ -191,50 +197,56 @@ describe('photo manager grid', () => {
     beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
     afterEach(() => vi.unstubAllGlobals());
 
-    it('reopens with Undo for the same project and restores the whole batch in one keyboard action', async () => {
+    it('restores the whole batch in one keyboard action and keeps a rating saved meanwhile', async () => {
       const user = userEvent.setup();
-      const shown = makeProject('rename-return');
-      const other = makeProject('rename-other');
-      await openProject(shown, other);
+      const shown = makeProject('rename-undo');
+      await openProject(shown);
       await renameBatch(user);
       expect(await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeTruthy();
       expect(await titles(shown.id)).toEqual(renamedTitles);
-
-      await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail-back]')!);
-      expect(document.querySelector('[data-project-detail]')).toBeNull();
       const rated = await mutateProject(shown.id, current => ({
         ...current, documents: current.documents.map(ref => ref.id === 'ref-1' ? { ...ref, rating: 5 } : ref),
       }));
       expect(rated.status).toBe('changed');
-      visit(other.id);
-      expect(undoButton()).toBeNull();
-      expect(await titles(other.id)).toEqual(firstTitles);
-      visit(null);
-      visit(shown.id);
-      expect(undoButton()).toBeTruthy();
       const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
       await user.click(tile);
       await user.keyboard('{Meta>}z{/Meta}');
       await waitFor(() => expect(undoButton()).toBeNull());
       expect(await titles(shown.id)).toEqual(firstTitles);
       expect((await loadProjectStrict(shown.id))?.documents[0]?.rating).toBe(5);
+    });
+
+    it('ends Undo when the person leaves the project, and keeps the new names saved', async () => {
+      const user = userEvent.setup();
+      const shown = makeProject('rename-return');
+      const other = makeProject('rename-other');
+      await openProject(shown, other);
+      await renameBatch(user);
+      expect(await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeTruthy();
+
+      await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail-back]')!);
+      expect(document.querySelector('[data-project-detail]')).toBeNull();
+      visit(other.id);
+      expect(undoButton()).toBeNull();
       visit(null);
       visit(shown.id);
       expect(undoButton()).toBeNull();
+      await user.click(document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!);
+      await user.keyboard('{Meta>}z{/Meta}');
+      expect(await titles(shown.id)).toEqual(renamedTitles);
+      expect(await titles(other.id)).toEqual(firstTitles);
     });
 
-    it('restores the other names when a photo title changed while the project was closed', async () => {
+    it('restores the other names when a photo title changed since the rename', async () => {
       const user = userEvent.setup();
       const shown = makeProject('rename-conflict');
       await openProject(shown);
       await renameBatch(user);
       expect(await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeTruthy();
-      visit(null);
       const updated = await mutateProject(shown.id, current => ({
         ...current, documents: current.documents.map(ref => ref.id === 'ref-2' ? { ...ref, title: 'Another name' } : ref),
       }));
       expect(updated.status).toBe('changed');
-      visit(shown.id);
       await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
       expect(await screen.findByText('Earlier names restored. Skipped 1 photo changed again since.')).toBeTruthy();
       expect(await titles(shown.id)).toEqual([firstTitles[0], 'Another name', firstTitles[2]]);
@@ -298,6 +310,13 @@ describe('photo manager grid', () => {
     expect(screen.getByRole('button', { name: PROJECT_GRID_COPY.quickLookClose })).toBe(document.activeElement);
     await userEvent.keyboard('[Space]');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens Photo Info from a photo’s details', async () => {
+    renderDetail(project());
+    await userEvent.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Photo Info' }));
+    expect(await screen.findByRole('dialog', { name: 'Photo Info' })).toBeTruthy();
   });
 
   it('keeps filters, sort and selection across an editor visit and remount', async () => {
@@ -542,7 +561,7 @@ describe('photo manager grid', () => {
     const rangeBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     const grid = document.querySelector('[data-project-doc-grid]')!;
     expect(grid.compareDocumentPosition(rangeBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Select Shown, Reveal Hidden and Make These Consistent live in the bar's More menu.
+    // Reveal Hidden and Make These Consistent live in the bar's More menu.
     const user = userEvent.setup();
     const more = within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel });
     await user.click(more);
@@ -556,9 +575,12 @@ describe('photo manager grid', () => {
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
 
-    const selectShown = screen.getByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown });
-    expect(selectShown.getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(selectShown);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    const selectAll = within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectAll });
+    expect(selectAll.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(selectAll);
+    expect(selectAll.getAttribute('title')).toBe(PROJECT_DOCUMENT_SELECTION_COPY.allShownSelected);
     expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
     await user.click(more);
     expect((await screen.findByRole('menuitem', { name: PROJECT_METHODS_LAUNCH })).getAttribute('aria-disabled')).toBeNull();
@@ -568,9 +590,11 @@ describe('photo manager grid', () => {
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'No matching photo' } });
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
+    const refused = within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown });
+    expect(refused.getAttribute('aria-disabled')).toBe('true');
+    expect(refused.getAttribute('title')).toBe(PROJECT_DOCUMENT_SELECTION_COPY.noneShown);
     await user.click(more);
-    expect((await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown })).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
@@ -632,7 +656,7 @@ describe('photo manager grid', () => {
 
     // Filter to "Smaller than 1000 px": large variants disappear, Door Engraving shrinks from 3 to 2 (so Make These Consistent hides),
     // and the 1 remaining locker photo moves to Not grouped instead of staying a 1-photo family.
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.under1000 }));
+    fireEvent.click(screen.getByRole('button', { name: `${PROJECT_PHOTO_QUERY_COPY.under1000} 3` }));
 
     await waitFor(() => {
       expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(1, 2, 1))).toBeTruthy();
@@ -657,8 +681,7 @@ describe('photo manager grid', () => {
 
     // Select mode + Select Shown + selection Flag action operate only on what is visible, in grouped order.
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }));
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
@@ -768,7 +791,7 @@ it('opens the requested photo versions after a project Ask navigation, including
   expect(document.querySelector('[data-doc-versions-popover="ref-1"]')).not.toBeNull();
 });
 
-it('suppresses the duplicate Added toast when the import banner accepts the result', async () => {
+it('says an import once: a result with skipped files by its summary on the page, a clean one by toast', async () => {
   const shown = project('project-1', []);
   useLibraryStore.setState({ projects: [shown] });
   const showToast = vi.fn();
@@ -781,8 +804,8 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
     route: 'detail-drop' as const,
     consumed: false,
   }));
-  ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
-  getHandle.mockResolvedValueOnce(null);
+  ingest.mockResolvedValueOnce({ added: 1, skipped: [{ name: 'b.png', reason: 'bad' }], total: 2, stopped: false });
+  getHandle.mockResolvedValue(null);
   render(
     <CanvasActionsProvider>
       <InstallActions actions={{ showToast } as unknown as CanvasActions} />
@@ -802,6 +825,13 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
   dropOnDetail('project-1');
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   expect(showToast).not.toHaveBeenCalled();
+
+  // A clean receipt waits inside the band's closed Details, so without the toast nothing on the page would say it.
+  ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+  await waitFor(() => expect(document.querySelector('[data-ingest-stop]')).toBeNull());
+  dropOnDetail('project-1');
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(showToast).toHaveBeenCalledTimes(1);
 });
 
 it('shows per-photo look state pills, compact dimensions, full filename text, auto-square, and the direct By Product toggle', async () => {
@@ -923,7 +953,7 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   expect(shownButton.className).toContain('min-h-7');
   expect(shownButton.className).not.toContain('min-h-8');
   await user.click(shownButton);
-  const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
+  const shownDialog = await screen.findByRole('dialog', { name: 'Export Photos' });
   expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
 });
 
@@ -939,7 +969,7 @@ it('defaults the header export to the visible picks', async () => {
   renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
 
   await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters }));
-  await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.picks }));
+  await user.click(screen.getByRole('button', { name: `${PROJECT_PHOTO_QUERY_COPY.picks} 1` }));
   await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
   const dialog = within(await screen.findByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.projectTitle }));
   const scope = dialog.getByRole('combobox', { name: BATCH_EXPORT_REVIEW_COPY.scopeLabel });

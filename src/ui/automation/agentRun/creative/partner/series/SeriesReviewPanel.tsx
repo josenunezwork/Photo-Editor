@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import type { SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { SeriesContactSheet } from './SeriesContactSheet';
 import { SeriesGroupReview, type SeriesGroupReviewProps } from './SeriesGroupReview';
 import { SeriesKeepReview, type SeriesKeepReviewProps } from './SeriesKeepReview';
@@ -57,7 +58,7 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
     <div className="flex flex-wrap gap-2">
       <button type="button" className={CONTROL} disabled={!props.canPrepare || busy || !props.state.scope.targetRefIds.length} onClick={props.onPrepare}>{COPY.prepare}</button>
       <button type="button" className={CONTROL} disabled={!props.canStop || stopping} onClick={props.onStop}>
-        {stopping ? COPY.stopping : props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing}</button>
+        <SteadyLabel busy={stopping} rest={props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing} working={COPY.stopping} /></button>
     </div>
     {busy ? <p className="text-[12px] text-secondary">{COPY.stopConsequence}</p> : null}
     <SeriesContactSheet targets={targets} filter={props.filter} targetControlsDisabled={props.targetControlsDisabled ?? false} onFilter={props.onFilter} onSelect={props.onSelect} onInspect={props.onInspect} />

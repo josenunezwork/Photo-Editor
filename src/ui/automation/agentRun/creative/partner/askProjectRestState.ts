@@ -80,8 +80,6 @@ export interface AskProjectRestState {
   readonly bandStage: CatalogueStage;
   readonly group: AskProjectRestStageGroup;
   readonly scope: AskProjectRestScope;
-  /** True only when a selection narrows the scope; whole-project rest omits the thumbnail strip. */
-  readonly showThumbnailStrip: boolean;
   /** One status sentence for where the project (or selection) stands. */
   readonly sentence: string;
   /** At most three next steps, in priority order. */
@@ -166,14 +164,14 @@ function stageGroup(bandStage: CatalogueStage, band: CatalogueStageInputs): AskP
 /**
  * Derives project Ask's rest state directly from `catalogueStage(band)` so Ask and the page band always report the
  * same stage and counts. When a photo selection narrows the scope, whole-project steps (such as Keep N or Export N)
- * are withheld and the thumbnail strip is shown for the selection instead.
+ * are withheld.
  */
 export function askProjectRestState(input: AskProjectRestStateInput): AskProjectRestState {
   const { band, runCounts, lookOnPage = null, selectedCount = 0, heldGroup = null } = input;
   const bandStage = catalogueStage(band);
   const group = stageGroup(bandStage, band);
 
-  // A selection narrows Ask's scope to those photos: show the selection strip and never offer whole-project band steps.
+  // A selection narrows Ask's scope to those photos: never offer whole-project band steps.
   if (selectedCount > 0) {
     const reason = heldGroup?.reasonLabel.trim() ?? '';
     const label = selectedCount === 1 && heldGroup && Number.isInteger(heldGroup.count) && heldGroup.count > 1 && reason.length > 0
@@ -183,7 +181,6 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
       bandStage,
       group,
       scope: { kind: 'selection', count: selectedCount, label },
-      showThumbnailStrip: true,
       sentence: label,
       steps: [],
       lookRow: null,
@@ -201,7 +198,6 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     bandStage,
     group,
     scope,
-    showThumbnailStrip: false,
     sentence,
     steps: steps.slice(0, MAX_STEPS),
     lookRow,

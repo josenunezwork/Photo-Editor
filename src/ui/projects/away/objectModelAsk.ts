@@ -11,10 +11,14 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import {
   currentObjectModelDownloadSettlement, subscribeObjectModelDownloadSettlement, type ObjectModelDownload,
 } from '@/lib/segmentation/objectModelDownload';
+import {
+  OBJECT_MODEL_ALLOWED_KEY as ALLOWED_KEY, objectModelAllowed, objectModelChoiceChanged, setObjectModelYesThisVisit,
+  storedObjectModelYes, subscribeObjectModelChoice,
+} from '@/lib/segmentation/objectModelChoice';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 
-const ALLOWED_KEY = 'gimpshop.objectModelAllowed.v1';
+export { objectModelAllowed };
 
 /**
  * A download the person started that has posted no progress by then is checked once more and, if the model is still not
@@ -43,13 +47,29 @@ export async function objectModelOnDevice(): Promise<boolean> {
   }
 }
 
-/** Whether the person said yes to the download on this device. Storage that cannot be read counts as no. */
-export function objectModelAllowed(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(ALLOWED_KEY) === '1';
-  } catch {
-    return false;
-  }
+/** Stops the download the person's click started; null once it has ended, or when nobody here clicked. */
+let stopPersonDownload = null as (() => void) | null;
+/** A download the person pressed is running, also before its first byte. */
+export const objectModelDownloadPressed = (): boolean => stopPersonDownload !== null;
+/**
+ * After a Cancel, until the download settles: `stopping` while the worker lets it go, then `goes-on` when it has not,
+ * because a request of its own (a run's, on the yes just taken back) had started it.
+ */
+let cancelled: 'no' | 'stopping' | 'goes-on' = 'no';
+let endCancelWatch = null as (() => void) | null;
+/** Long enough for the worker to report a stopped download, so the line does not claim other work for a moment. */
+export const OBJECT_MODEL_CANCEL_SETTLE_MS = 1_000;
+
+function watchCancelled(): void {
+  cancelled = 'stopping';
+  const timer = setTimeout(() => { cancelled = 'goes-on'; objectModelChoiceChanged(); }, OBJECT_MODEL_CANCEL_SETTLE_MS);
+  const unsubscribe = subscribeObjectModelDownloadSettlement(() => { endCancelWatch?.(); objectModelChoiceChanged(); });
+  endCancelWatch = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    cancelled = 'no';
+    endCancelWatch = null;
+  };
 }
 
 /** What a path the person started asks before it may load the model: on this device already, or the yes is on record. */
@@ -76,24 +96,59 @@ function rememberYes(): void {
   } catch {
     // Unwritable storage only means the question is asked again on the next visit; this download still starts.
   }
+  setObjectModelYesThisVisit(!storedObjectModelYes());
+}
+
+/**
+ * The person's Cancel or Not Now: takes the yes back, so nothing downloads the model until they are asked and click
+ * again, and stops the download their click started, also when a try or a run is waiting for it: those go on without the
+ * model, and a photo that needed it says so. A download that a request itself had started goes on, and `goesOn` says so.
+ */
+export function withdrawObjectModelDownload(): void {
+  setObjectModelYesThisVisit(false);
+  try {
+    globalThis.localStorage?.removeItem(ALLOWED_KEY);
+  } catch {
+    // Storage that cannot be written held no yes to take back.
+  }
+  const stop = stopPersonDownload;
+  stopPersonDownload = null;
+  // The worker hears the no before the stop: a request waiting on the stopped download must not start another.
+  objectModelChoiceChanged();
+  if (stop) {
+    stop();
+    endCancelWatch?.();
+    watchCancelled();
+    objectModelChoiceChanged();
+  }
 }
 
 /**
  * Call only from the person's click on Download (or Try Again). Records the yes, then starts the model's download in the
  * page's object-segmentation worker: the same load a first request would run, with the same checks, cache and progress
- * line. Returns a stop that cancels the download only while nothing else has joined it.
+ * line. Returns a stop that cancels the download unless a request waits for it and the yes still stands.
  */
 export function allowObjectModelDownload(): () => void {
   rememberYes();
+  endCancelWatch?.();
   let stopped = false;
   let stop = null as (() => void) | null;
   void import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')
     .then(client => { if (!stopped) stop = client.fetchPageObjectModelEarly(); })
     .catch(() => undefined);
-  return () => {
+  const stopThis = () => {
     stopped = true;
     stop?.();
   };
+  stopPersonDownload = stopThis;
+  const unsubscribe = subscribeObjectModelDownloadSettlement(() => {
+    unsubscribe();
+    if (stopPersonDownload !== stopThis) return;
+    stopPersonDownload = null;
+    objectModelChoiceChanged();
+  });
+  objectModelChoiceChanged();
+  return stopThis;
 }
 
 /**
@@ -118,8 +173,14 @@ export interface ObjectModelAsk {
    * those tries failed with the download, and a later one that works must not leave their results on show.
    */
   readonly failures: number;
+  /** The running download came from the person's click and can still be cancelled. */
+  readonly cancellable: boolean;
+  /** The person cancelled, but other work had joined the download, so it is still running. */
+  readonly goesOn: boolean;
   /** Wire only to the person's click. */
   download(): void;
+  /** The person's Cancel or Not Now: see `withdrawObjectModelDownload`. */
+  withdraw(): void;
 }
 
 const browserOffline = () => (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false;
@@ -129,7 +190,10 @@ export function useObjectModelAsk(): ObjectModelAsk {
   const progress = useObjectModelDownload();
   const settlement = useSyncExternalStore(subscribeObjectModelDownloadSettlement, currentObjectModelDownloadSettlement, () => null);
   const [onDevice, setOnDevice] = useState(null as boolean | null);
-  const [allowed, setAllowed] = useState(objectModelAllowed);
+  // Shared by every line on the page, so a Cancel in a dialog is a no for the page behind it too.
+  const allowed = useSyncExternalStore(subscribeObjectModelChoice, objectModelAllowed, () => false);
+  const stoppable = useSyncExternalStore(subscribeObjectModelChoice, () => stopPersonDownload !== null, () => false);
+  const afterCancel = useSyncExternalStore(subscribeObjectModelChoice, () => cancelled, () => 'no' as const);
   const [attempt, setAttempt] = useState<'idle' | 'started' | 'failed'>('idle');
   const [offline, setOffline] = useState(false);
   const [failures, setFailures] = useState(0);
@@ -151,9 +215,11 @@ export function useObjectModelAsk(): ObjectModelAsk {
     const ended = reported.current;
     const settledForAttempt = attempt === 'started' && settlement !== null && settlement.seq > attemptAfterSeq.current;
     const settledExternal = attempt !== 'started' && settlement !== null && settlement.seq > handledExternalSeq.current;
-    if (attempt !== 'started' && !ended && !settledExternal) return;
+    // The person took the yes back: nothing of theirs is running and nothing failed.
+    const withdrawn = attempt !== 'idle' && !allowed;
+    if (attempt !== 'started' && !ended && !settledExternal && !withdrawn) return;
     let live = true;
-    const immediate = ended || settledForAttempt || settledExternal || browserOffline();
+    const immediate = ended || settledForAttempt || settledExternal || withdrawn || browserOffline();
     const timer = setTimeout(() => {
       void objectModelOnDevice().then(here => {
         if (!live) return;
@@ -163,8 +229,8 @@ export function useObjectModelAsk(): ObjectModelAsk {
         const outcome = settledForAttempt || settledExternal ? settlement?.outcome : undefined;
         // `ready` without a cached copy is a browser with no room (or no cache): the model is loaded for this visit, so
         // asking for the download again would never end.
-        const next = here || outcome === 'ready' ? 'idle'
-          : attempt === 'started' || (allowed && outcome === 'failed') ? 'failed' : attempt;
+        const next = here || outcome === 'ready' || !allowed ? 'idle'
+          : attempt === 'started' || outcome === 'failed' ? 'failed' : attempt;
         setAttempt(next);
         if (next === 'failed' && (attempt !== 'failed' || ended)) setFailures(count => count + 1);
         setOffline(!here && browserOffline());
@@ -174,8 +240,8 @@ export function useObjectModelAsk(): ObjectModelAsk {
   }, [progress, attempt, settlement, allowed]);
 
   const state: ObjectModelAskState = progress ? 'downloading'
-    : attempt === 'failed' ? 'failed'
-      : attempt === 'started' ? 'downloading'
+    : attempt === 'failed' && allowed ? 'failed'
+      : attempt === 'started' && allowed ? 'downloading'
         : onDevice === null ? 'unknown'
           : onDevice ? 'on-device'
             : allowed ? 'allowed' : 'ask';
@@ -185,14 +251,17 @@ export function useObjectModelAsk(): ObjectModelAsk {
     megabytes: objectModelMegabytes(),
     progress,
     failures,
-    ready: state === 'on-device' || state === 'downloading' || state === 'allowed',
+    // A cancelled download lets nothing new start on it by itself, or that work would keep it alive.
+    ready: state === 'on-device' || (state === 'downloading' && afterCancel === 'no') || state === 'allowed',
+    cancellable: state === 'downloading' && stoppable,
+    goesOn: state === 'downloading' && afterCancel === 'goes-on',
     download() {
       reported.current = false;
       attemptAfterSeq.current = currentObjectModelDownloadSettlement()?.seq ?? 0;
       allowObjectModelDownload();
-      setAllowed(true);
       setOffline(false);
       setAttempt('started');
     },
+    withdraw: withdrawObjectModelDownload,
   };
 }

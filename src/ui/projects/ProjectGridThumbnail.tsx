@@ -1,3 +1,4 @@
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useRef, useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -174,8 +175,9 @@ export function ProjectGridThumbnail({
           ref={image}
           src={source}
         />
-      ) : waitingForDurable ? null : (
-        // Not while a stored thumbnail is still being read: the picture mark would blink across each row scrolled in.
+      ) : waitingForDurable ? (
+        <div className="wait-quiet h-full w-full"><WaitBlock className="h-full" /></div>
+      ) : (
         <div className="grid h-full w-full place-items-center text-muted">
           <ImageIcon aria-hidden="true" className="h-7 w-7" />
         </div>

@@ -63,7 +63,27 @@ describe('scenario schema', () => {
     expect(() => check([{ step: 'pause' }])).toThrow(/required/);
     expect(() => check([{ step: 'goto', screen: 'projects', openPhoto: true }])).toThrow(/editor screen only/);
     expect(() => check([{ step: 'seed', seed: 'sampleProject', name: 'x' }])).toThrow(/does not apply/);
-    expect(() => check([{ step: 'clearToasts' }], { allowNetwork: 'all' })).toThrow(/only be "models"/);
+  });
+
+  it('takes exact allowed hosts and no wildcard', () => {
+    expect(check([{ step: 'clearToasts' }], { allowHosts: ['models.example'] }).allowHosts).toEqual(['models.example']);
+    for (const host of ['*', '*.example', 'https://models.example/', 'models.example:443', '', 'Models.example']) {
+      expect(() => check([{ step: 'clearToasts' }], { allowHosts: [host] }), host).toThrow(/allowHosts\[0\]/);
+    }
+    expect(() => check([{ step: 'clearToasts' }], { allowHosts: '*' })).toThrow(/needs a list/);
+    expect(() => check([{ step: 'clearToasts' }], { allowNetwork: 'models' })).toThrow(/replaced by "allowHosts"/);
+  });
+
+  it('ships no scenario that may reach a host outside this machine', () => {
+    for (const file of readdirSync(SCENARIO_DIR).filter((name) => name.endsWith('.json'))) {
+      expect(parseScenario(readFileSync(join(SCENARIO_DIR, file), 'utf8'), file).allowHosts, file).toBeUndefined();
+    }
+  });
+
+  it('stops project-review-held at the look model question, which it never answers', () => {
+    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-review-held.json'), 'utf8'), 'project-review-held.json');
+    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', timeoutMs: 60000 });
+    expect(steps.filter((step) => step.step === 'click' || step.step === 'key')).toEqual([]);
   });
 
   it('pairs recordings', () => {

@@ -122,7 +122,7 @@ export class WandSelectWorkerHost {
     // not kill the current job, and superseding bumps the generation, so the
     // newer request is re-stamped with the generation it now owns.
     if (input.identity.generation !== this.#generation || signal?.aborted) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The selection was cancelled.' });
+      return Promise.resolve({ kind: 'cancelled', reason: 'The selection was canceled.' });
     }
     if (this.#pending) {
       this.cancel('Superseded by a newer selection request.');
@@ -151,7 +151,7 @@ export class WandSelectWorkerHost {
     return new Promise<WandSelectWorkerOutcome>((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending('Could not compute the selection.'); };
-      const onAbort = (): void => { this.cancel('The selection was cancelled.'); };
+      const onAbort = (): void => { this.cancel('The selection was canceled.'); };
 
       const pending: PendingWandJob = {
         identity,
@@ -217,7 +217,7 @@ export class WandSelectWorkerHost {
     this.#terminate();
     this.#takePending()?.settle({
       kind: 'cancelled',
-      reason: 'The selection was cancelled because the editor view closed.',
+      reason: 'The selection was canceled because the editor view closed.',
     });
   }
 

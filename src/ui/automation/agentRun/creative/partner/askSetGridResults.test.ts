@@ -118,7 +118,7 @@ describe('the bar\'s Keep button', () => {
     expect(askSetGridKeep(none)).toEqual({ label: 'Keep All', meaning: 'Keeps all 6 drafts, with one Undo each.', count: 6,
       tickFirst: ['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6'] });
     const two = askSetGridResults(six().map(item => ({ ...item, checked: item.ordinal <= 2 })));
-    expect(askSetGridKeep(two)).toEqual({ label: 'Keep 2 Ticked', meaning: 'Keeps the 2 ticked photos, with one Undo each.', count: 2, tickFirst: [] });
+    expect(askSetGridKeep(two)).toEqual({ label: 'Keep 2 Selected', meaning: 'Keeps the 2 selected photos, with one Undo each.', count: 2, tickFirst: [] });
   });
 
   it('never ticks a draft a batch Keep cannot take, and refuses only when there is none', () => {
@@ -137,6 +137,7 @@ describe('the bar\'s Keep button', () => {
 describe('the panel line', () => {
   it('says what was made in one line and points at the grid', () => {
     expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'warmer')).toBe('Made all 6 warmer. Check them on the grid.');
+    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'warmer')).toBe('Made it warmer. Check it on the grid.');
     expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'warmer')).toBe('Made 5 of 6 warmer. Check them on the grid.');
     // A request is never quoted back: only a comparative finishes the sentence.
     expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'White background')).toBe('Made 6 drafts on the grid.');

@@ -6,6 +6,7 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIA
   dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { GroupingPhase } from '@/ui/panels/useLayerGroupingWorkflow';
 import { LAYER_GROUPING_REVIEW_COPY as COPY } from './layerGroupingReviewCopy';
 import type { GroupingReview } from './layerGroupingReviewModel';
@@ -24,8 +25,6 @@ export interface LayerGroupingDialogProps {
   readonly onRefresh: () => void;
   readonly onClose: () => void;
 }
-
-const FIELD = 'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11';
 
 function Chip({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
   return <span className="inline-flex items-center gap-1 rounded-full bg-control-fill px-2 py-0.5 text-[11px] text-secondary">
@@ -96,7 +95,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
         </div> : <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
           <div className="space-y-1.5">
             <label className={DIALOG_SECTION_LABEL_CLASS + ' block'} htmlFor={fieldId}>{COPY.name}</label>
-            <input aria-describedby={fieldId + '-hint'} className={FIELD}
+            <input aria-describedby={fieldId + '-hint'} className={TEXT_FIELD_CLASS.dialog}
               disabled={!enabled} form="" id={fieldId} onChange={(event) => setDraft({ token: reviewToken, name: event.currentTarget.value })}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229

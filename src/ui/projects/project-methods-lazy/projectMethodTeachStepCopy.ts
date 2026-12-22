@@ -208,5 +208,5 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   fixesReadyGroupTitle: 'Ready photos you set aside',
   fixesEditedNotUsed: (count: number) => `${countNoun(count, 'photo')} fixed by hand or with Ask ${count === 1 ? 'is' : 'are'} not used: Teach a Step would read your edited version, not the photo the look saw.`,
   fixesStepSentence: (title: string) => `Hold photos like the ones you set aside from “${title}” for manual review before applying the look.`,
-  fixesStartedNotice: (count: number) => `Started from ${countNoun(count, 'photo')} you set aside in Review, labelled Hold. Check every label before you send.`,
+  fixesStartedNotice: (count: number) => `Started from ${countNoun(count, 'photo')} you set aside in Review, labeled Hold. Check every label before you send.`,
 });

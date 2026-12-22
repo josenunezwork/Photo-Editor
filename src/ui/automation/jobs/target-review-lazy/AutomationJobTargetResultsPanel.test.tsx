@@ -9,6 +9,7 @@ import * as projectDocuments from '@/lib/library/projectDocuments';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
+import { TargetResultsTable } from './TargetResultsTable';
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -130,7 +131,8 @@ it('renders a before/after results grid, flags failures visually, and opens a la
   expect(document.querySelector('[data-batch-target-attention-banner]')).not.toBeNull();
   const failedCard = document.querySelector('[data-batch-target-card="1"]');
   expect(failedCard?.getAttribute('data-batch-target-flagged')).toBe('true');
-  expect(screen.getByText('Read permission denied during batch step.')).toBeTruthy();
+  // No row names this text: the card says so neutrally, and the comparison it opens keeps it under Details.
+  expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
 
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.compareCardAction('shoe-front') }));
@@ -284,6 +286,19 @@ it('inspects recipe target results at 100% with synchronized pan and native snap
   expect(afterLayer.style.width).toBe(beforeLayer.style.width);
 });
 
+it('gives a skipped photo its reason in plain words, and an unnamed one a Details fold', () => {
+  render(<TargetResultsTable rows={[
+    { ordinal: 0, name: 'A', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Project source was unavailable.' },
+    { ordinal: 1, name: 'B', evidence: 'matched', status: 'uncertain', downloadRequestCount: 0, reason: 'EPIPE 32' },
+    { ordinal: 2, name: 'C', evidence: 'matched', status: 'uncertain', downloadRequestCount: 1, reason: 'Canvas actions are not ready.' },
+  ]} />);
+  expect(screen.getByText('This photo could not be opened. This photo was not changed. Open the project to check.')).toBeTruthy();
+  expect(screen.getByText('The editor was not ready. This photo may or may not be finished. Open the project to check.')).toBeTruthy();
+  expect(screen.queryByText('Project source was unavailable.')).toBeNull();
+  expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
+  expect(screen.getByText('EPIPE 32').closest('details')?.open).toBe(false);
+});
+
 it('opens skipped photos immediately and retains the selected filter when investigation expands', async () => {
   render(<AutomationJobTargetResults
     review={{ jobId: 'partial', attentionOnly: true, loading: false, error: null,
@@ -396,10 +411,10 @@ it('scrolls a long table under a fixed heading row, in the basic view and in Fin
       expect(box.className).toContain('has-[table]:min-h-0');
     }
   };
-  await user.click(screen.getByRole('button', { name: COPY.tableView }));
+  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
   expectFixedHeadings();
   await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
   await screen.findByRole('group', { name: COPY.findAndFilter });
-  await user.click(screen.getByRole('button', { name: COPY.tableView }));
+  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
   expectFixedHeadings();
 });

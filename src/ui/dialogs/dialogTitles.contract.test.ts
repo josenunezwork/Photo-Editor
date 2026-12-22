@@ -80,9 +80,12 @@ function collectDialogTitles(): DialogTitle[] {
   const found: DialogTitle[] = [];
 
   for (const file of tsxFiles(SRC_ROOT)) {
+    const text = readFileSync(file, 'utf8');
+    // Parsing every file is the whole cost of this test, and a file without either opening tag has no title to read.
+    if (!/<\s*(?:Confirm)?Dialog\b/u.test(text)) continue;
     const source = ts.createSourceFile(
       file,
-      readFileSync(file, 'utf8'),
+      text,
       ts.ScriptTarget.Latest,
       true,
       ts.ScriptKind.TSX,

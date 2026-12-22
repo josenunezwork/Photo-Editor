@@ -177,9 +177,10 @@ describe('retained Jobs control presentation', () => {
     });
     render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
     const entry = within(row());
-    expect(entry.getByRole('button', { name: 'Pin' }).closest('details')?.open).toBe(false);
+    expect(entry.getByRole('button', { name: ACTIVITY_COPY.moreActions }).closest('details')?.open).toBe(false);
     fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
-    fireEvent.click(entry.getByRole('button', { name: 'Pin' }));
+    fireEvent.keyDown(entry.getByRole('button', { name: ACTIVITY_COPY.moreActions }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin' }));
     await waitFor(() => { expect(latest().textContent).toContain(AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed); });
     expect(automationJobsDatabase.load).not.toHaveBeenCalled();
     fireEvent.click(within(latest()).getByRole('button', { name: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check }));
@@ -261,9 +262,12 @@ it('shows a running look’s progress, Review Results and Pause, then More holdi
   const actions = entry.getByRole('group', { name: 'Activity actions' });
   const more = row().querySelector<HTMLElement>('[data-automation-job-more]')!;
   expect(actions.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const firstInMore = more.querySelector('summary ~ *');
-  expect(firstInMore?.tagName).toBe('BUTTON');
-  expect(firstInMore?.textContent).toBe('Stop');
+  // Stop ends More, pushed apart from the plain actions, and is the only button there that ends a run.
+  const inMore = [...more.querySelectorAll<HTMLElement>('[data-automation-job-more-actions] button')];
+  expect(inMore.map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+    ACTIVITY_COPY.openProject, ACTIVITY_COPY.moreActions, 'Stop',
+  ]);
+  expect(inMore[2]?.className).toContain('ml-auto');
   expect(screen.queryByRole('region', { name: 'Activity summary' })).toBeNull();
   const privacy = screen.getByRole('region', { name: 'Local automation privacy' });
   expect(within(privacy).getByText(ACTIVITY_COPY.savedOnDevice)).toBeTruthy();
@@ -385,7 +389,7 @@ it('renders finished Look runs as compact rows with non-zero counts, one quiet R
   fireEvent.click(within(mainRow).getByText(ACTIVITY_COPY.more));
   expect(details.open).toBe(true);
   expect(within(details).getByRole('button', { name: ACTIVITY_COPY.openProject })).toBeTruthy();
-  expect(within(details).getByRole('button', { name: 'Pin' })).toBeTruthy();
+  expect(within(details).getByRole('button', { name: ACTIVITY_COPY.moreActions })).toBeTruthy();
 });
 
 it('keeps a thin progress bar and bare counts on a running Look row', async () => {
@@ -415,18 +419,24 @@ it('keeps a thin progress bar and bare counts on a running Look row', async () =
 });
 
 describe('Activity row action grouping', () => {
-  it('keeps Acknowledge visible with its help line and folds the other buttons under More actions', async () => {
+  it('fills one action, leaves the rest plain, and folds record keeping into the More actions menu', async () => {
     useAutomationJobsStore.setState({ jobs: [await attentionJob('control-row', 'failed')] });
     render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
     const entry = within(row());
     fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
     const acknowledge = entry.getByRole('button', { name: 'Acknowledge Alert' });
     const review = entry.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review });
-    expect(acknowledge.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
-    expect(review.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
+    const trigger = entry.getByRole('button', { name: ACTIVITY_COPY.moreActions });
+    const inMore = [...acknowledge.parentElement!.querySelectorAll('button')];
+    expect(inMore[0]).toBe(review);
+    expect(inMore.at(-1)).toBe(trigger);
+    expect(inMore.filter(button => button.classList.contains('btn-quiet'))).toEqual([review]);
+    expect(inMore.slice(1).every(button => button.classList.contains('btn-ghost'))).toBe(true);
     expect(acknowledge.parentElement?.textContent).toContain('Pin this run to keep it in Activity.');
-    for (const name of ['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]) {
-      expect(entry.getByRole('button', { name }).closest('details')?.querySelector('summary')?.textContent?.trim()).toBe('More actions');
-    }
+    for (const name of ['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]) expect(entry.queryByRole('button', { name })).toBeNull();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const items = within(await screen.findByRole('menu', { name: ACTIVITY_COPY.moreActions })).getAllByRole('menuitem').map(item => item.textContent);
+    expect(items.slice(-2)).toEqual(['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]);
+    expect(items).toContain(AUTOMATION_JOB_TARGET_RESULTS_COPY.download);
   });
 });

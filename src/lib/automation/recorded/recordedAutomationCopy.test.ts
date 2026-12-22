@@ -44,7 +44,7 @@ describe('recorded automation copy', () => {
       'On every photo: every bottle',
       'Same spot on every photo',
       'Same spot on the product',
-      'Kept at the bottom centre of the product',
+      'Kept at the bottom center of the product',
       'Same spot every time: bottom right of the photo',
       'The same size frame around the product',
       'Exactly as recorded',
@@ -56,7 +56,7 @@ describe('recorded automation copy', () => {
     expect(chips).toContain('Skip photos with a person → held for review');
     expect(chips).toContain('Never make photos bigger, Keep small photos at their size');
     expect(chips).toContain('Not understood — this part is ignored');
-    expect(chips).toContain('Always: Kept at the bottom centre of the product');
+    expect(chips).toContain('Always: Kept at the bottom center of the product');
     expect(chips.every((chip) => chip.length > 0)).toBe(true);
   });
 
