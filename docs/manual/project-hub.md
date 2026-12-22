@@ -273,8 +273,8 @@ If completion is unconfirmed, review the projects before duplicating again: a co
 exist. A missing source is reported explicitly. An unavailable copied project keeps its historical
 result visible without opening another project with a similar name.
 
-**Creating a project.** **New Project…** (on the toolbar, in the empty
-state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
+**Creating a project.** **New Project…** (on the toolbar, in the File menu, and in the empty
+state when the browser has no folder picker) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
 project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
 creation is pending and prevents repeat submission or dismissal. When creation finishes during the
 same Hub visit, the exact returned project opens. Leaving that visit permanently retires its
@@ -288,8 +288,8 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — Drop a folder or several photos here, or use Import Folder."*
-with its buttons. The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
+With nothing at all: *"No projects yet — A project is a set of product photos you edit together. Drop a folder here to start one."*
+with two buttons: a solid **Import Folder…** and a quiet **Try a Sample Project** (without a folder picker, **New Project…** takes the solid place). The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable
