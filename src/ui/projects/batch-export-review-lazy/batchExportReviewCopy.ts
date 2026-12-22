@@ -143,7 +143,6 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   },
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
-  losslessNote: 'PNG keeps every pixel exactly.',
   fileSize: {
     label: 'Keep each file under (KB)',
     placeholder: 'No limit',

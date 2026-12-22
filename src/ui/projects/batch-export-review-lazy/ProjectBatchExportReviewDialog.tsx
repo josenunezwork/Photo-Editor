@@ -1357,34 +1357,22 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-          <div className="grid gap-1">
-            {supportsQuality ? (
-              losslessWebp ? <span className="numeric text-right text-[12px] font-medium tabular-nums text-primary">{qualityValue}</span> : null
-            ) : (
-              <span className={FIELD_LABEL_CLASS}>
-                {COPY.qualityLabel}
-              </span>
-            )}
-            {supportsQuality ? (
-              <FillBar
-                createGesture={localValueGesture(
-                  () => draft.quality,
-                  (next) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) })),
-                )}
-                defaultValue={DEFAULT_BATCH_EXPORT_SETTINGS.quality}
-                label={COPY.qualityLabel}
-                max={MAX_BATCH_EXPORT_QUALITY}
-                min={MIN_BATCH_EXPORT_QUALITY}
-                step={1}
-                suffix="%"
-                value={draft.quality}
-              />
-            ) : (
-              <p className={`rounded-floating bg-control-fill px-3 py-2 ${META_CLASS}`}>
-                {COPY.losslessNote}
-              </p>
-            )}
-          </div>
+          {supportsQuality ? <div className="grid gap-1">
+            {losslessWebp ? <span className="numeric text-right text-[12px] font-medium tabular-nums text-primary">{qualityValue}</span> : null}
+            <FillBar
+              createGesture={localValueGesture(
+                () => draft.quality,
+                (next) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) })),
+              )}
+              defaultValue={DEFAULT_BATCH_EXPORT_SETTINGS.quality}
+              label={COPY.qualityLabel}
+              max={MAX_BATCH_EXPORT_QUALITY}
+              min={MIN_BATCH_EXPORT_QUALITY}
+              step={1}
+              suffix="%"
+              value={draft.quality}
+            />
+          </div> : null}
           <div className="grid gap-1">
             <span className={FIELD_LABEL_CLASS}>{COPY.backgroundLabel}</span>
             <Select
