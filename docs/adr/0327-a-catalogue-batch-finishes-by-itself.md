@@ -1,4 +1,4 @@
-# ADR draft: a catalogue batch finishes by itself
+# ADR 0327 — a catalogue batch finishes by itself
 
 - Status: accepted (decided by the lane under the owner's standing delegation, 2026-12-22)
 - Scope: `catalogue:prepare` (listings and `--program`), and the shared `PersistentPhotoWorker`
