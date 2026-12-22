@@ -124,7 +124,7 @@ Tool options:
 
 - **Edge** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
   path more strongly.
-- **Merged / Layer** — whether edges are found in the visible merged composite (default) or in the
+- **All layers / This layer** — whether edges are found in the visible merged composite (default) or in the
   active layer alone.
 
 The dotted live segment is a preview only: nothing enters the selection or History until the
@@ -145,7 +145,7 @@ Tool options:
 | **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
 | **Contig / All** | — | Contig | Limit to pixels connected to the click point, or match everywhere in the sampled source |
 | **4-way / 8-way** | — | 4-way | Connectivity, shown only in **Contig** mode; 8-way also treats diagonal neighbours as connected |
-| **Merged / Layer** | — | Layer | Compare against the visible merged composite, or against the active layer only |
+| **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
 | **Preview** (pressed or not) | — | Pressed | Show a provisional outline under the pointer |

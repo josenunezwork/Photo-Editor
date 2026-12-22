@@ -334,13 +334,13 @@ export function pickerSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample merged composite color',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Sample the visible merged composite at the pointer',
       value: 'merged',
     },
     {
       ariaLabel: 'Sample active layer color',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Sample only the active raster layer at the pointer',
       value: 'layer',
     },
@@ -507,13 +507,13 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Compare against the visible merged composite when finding matching pixels',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Compare against pixels from the active layer only',
       value: 'off',
     },
@@ -524,13 +524,13 @@ export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Find edges in the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Find edges in the visible merged composite',
       value: 'on',
     },
     {
       ariaLabel: 'Find edges in the active layer only',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Find edges in the active layer only, ignoring layers above and below',
       value: 'off',
     },
@@ -583,13 +583,13 @@ export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample the merged visible image for fill',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Compare against the visible merged composite when finding pixels to fill',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer for fill',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Compare against pixels from the active layer only when filling',
       value: 'off',
     },
@@ -668,20 +668,20 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** Merged/Layer sample source (Merged first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
+/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
 export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   const verb = tool === 'heal' ? 'Heal' : 'Clone';
   const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
       ariaLabel: verb + ' from the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: sample + ' from the visible merged composite',
       value: 'merged',
     },
     {
       ariaLabel: verb + ' from the active layer',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: sample + ' from the active raster layer only',
       value: 'layer',
     },
@@ -897,12 +897,12 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   // reads before it looks for a bounded source.
   if (activeTool === 'heal') {
     parts.splice(3, 2);
-    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 
   if (activeTool === 'clone') {
     parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
-    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 
   return parts.join(' · ');
@@ -1032,7 +1032,7 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
     options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
-    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
+    options.cloneSampleMerged ? 'Samples all layers' : 'Samples this layer',
     'Blends texture',
   ].join(' · ');
 }
@@ -1040,7 +1040,7 @@ export function healToolGuideText(options: PaintToolOptions): string {
 export function pickerToolGuideText(options: PickerToolOptions): string {
   const primaryTarget = pickerTargetGuideLabel(options.pickerTarget);
   const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
-  const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
+  const source = options.pickerSampleMerged ? 'All layers' : 'This layer';
 
   return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }

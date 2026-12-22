@@ -81,7 +81,7 @@ export const toolOptionsBarCopy = {
     'wand-contiguous': 'Contiguous',
     'wand-criterion': 'Select by',
     'selection-feather': 'Feather',
-    'magnetic-edge-source': 'Edge source',
+    'magnetic-edge-source': 'Sample',
     'marquee-size': 'Size',
     'bucket-guide': 'Summary',
     'bucket-edge': 'Edge',

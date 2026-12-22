@@ -374,7 +374,7 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
   every matching pixel in the sampled source, even if separated*.
 - **4-way / 8-way** (shown only when Contig is on) — *Fill only pixels connected horizontally or
   vertically*, or *Also fill diagonally touching matching pixels*.
-- **Merged / Layer** — *Compare against the visible merged composite when finding pixels to fill*, or
+- **All layers / This layer** — *Compare against the visible merged composite when finding pixels to fill*, or
   *Compare against pixels from the active layer only when filling*.
 - **Smooth edge** — a pressed button: *Antialias the fill edge for smoother boundaries*; release it to keep
   the fill edge hard. Antialiasing produces partial coverage in a narrow band immediately
@@ -473,7 +473,7 @@ inside its buffer, a second blue ring is drawn at the sample point, joined to yo
 leader line. This is where the next dab will read from.
 
 The guide pill reads, for example:
-`Alt-click or Set source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% ·
+`Alt-click or Set source · Fixed source · Samples this layer · 48 px · Hard 80% · Opac 100% · Flow 35% ·
 Spc 10%`.
 
 A stroke commits as **Clone stamp**.
@@ -490,8 +490,8 @@ The source follows the stroke at the offset you chose and stays available for th
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
 sizes up to 96 px. Choose **Healing Brush** for an explicit source; Alt-click or Set source switches
 to this mode. Larger brushes require an explicit source. Every source footprint and its
-Poisson boundary must be opaque. The sample-source control chooses **Layer** or **Merged**;
-Merged still reads the active layer for the destination tone.
+Poisson boundary must be opaque. The sample-source control chooses **This layer** or **All layers**;
+All layers still reads the active layer for the destination tone.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
 its **tone** into the surrounding destination pixels through a harmonic correction membrane.
@@ -737,7 +737,7 @@ when you select a different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or
-switch the sample source between **Layer** and **Merged**.
+switch the sample source between **This layer** and **All layers**.
 
 **"Brush tip library is full. Delete a custom tip before importing another."** You are at the 24-tip
 limit.

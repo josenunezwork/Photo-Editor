@@ -241,13 +241,13 @@ describe('picker toggle metadata', () => {
     expect(pickerSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample merged composite color',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Sample the visible merged composite at the pointer',
         value: 'merged',
       },
       {
         ariaLabel: 'Sample active layer color',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Sample only the active raster layer at the pointer',
         value: 'layer',
       },
@@ -406,13 +406,13 @@ describe('wand toggle metadata', () => {
     expect(wandSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample the merged visible image',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Compare against the visible merged composite when finding matching pixels',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Compare against pixels from the active layer only',
         value: 'off',
       },
@@ -470,13 +470,13 @@ describe('bucket toggle metadata', () => {
     expect(bucketSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample the merged visible image for fill',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Compare against the visible merged composite when finding pixels to fill',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer for fill',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Compare against pixels from the active layer only when filling',
         value: 'off',
       },
@@ -566,13 +566,13 @@ describe('clone toggle metadata', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Clone from the merged visible image',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Sample clone pixels from the visible merged composite',
         value: 'merged',
       },
       {
         ariaLabel: 'Clone from the active layer',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Sample clone pixels from the active raster layer only',
         value: 'layer',
       },
@@ -651,7 +651,7 @@ describe('paintToolStatusText', () => {
 
   it('includes clone alignment and source mode', () => {
     expect(paintToolStatusText('clone', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · All layers',
     );
   });
 
@@ -660,10 +660,10 @@ describe('paintToolStatusText', () => {
   // (never rendered there, never read by the bounded-spot path).
   it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · All layers',
     );
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Layer',
+      'Size 48 px · Hardness 80% · Opacity 100% · This layer',
     );
     expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
   });
@@ -786,10 +786,10 @@ describe('healToolGuideText', () => {
   it('derives its threshold and its diameter from heal’s own limits', () => {
     expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
     expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
-      'Finds its own source · Layer sample · Blends texture',
+      'Finds its own source · Samples this layer · Blends texture',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      altKey + '-click or Set source · Merged sample · Blends texture',
+      altKey + '-click or Set source · Samples all layers · Blends texture',
     );
   });
 });
@@ -800,7 +800,7 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: true,
       pickerSampleSize: 1,
       pickerTarget: 'foreground',
-    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · Merged composite · Point sample');
+    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · All layers · Point sample');
   });
 
   it('flips the Alt target when background is the primary picker target', () => {
@@ -808,7 +808,7 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: false,
       pickerSampleSize: 5,
       pickerTarget: 'background',
-    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · Active layer · 5×5 average');
+    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · This layer · 5×5 average');
   });
 });
 

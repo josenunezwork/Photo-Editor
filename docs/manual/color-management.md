@@ -150,7 +150,7 @@ pick before you have made one — labelled `Pick:`, for example `FG · Merged ·
 3×3` — and after a pick switches to `Last pick:` with the sampled value, target,
 source, sample size, and coordinates.
 
-**Layer sampling warnings.** With **Layer** selected, if there is no active
+**Layer sampling warnings.** With **This layer** selected, if there is no active
 raster layer the options bar shows **Layer sample unavailable** ("Select an
 active raster layer, or switch the Color Picker source back to Merged."). If the
 active raster layer is locked it shows **Layer sample locked** ("Unlock the
