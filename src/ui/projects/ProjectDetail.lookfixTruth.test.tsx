@@ -293,7 +293,7 @@ describe('the band and Ask name one Export count', () => {
     useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
     const record = await import('@/lib/automation/project/record/index');
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
-    const { recordFix } = await import('./projectMethodFixes');
+    const { recordFix } = await import('./projectMethodFixRecords');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     const fixed = project.documents.find(ref => ref.id === 'a0')!;
     expect(recordFix(project, { jobId: 'job-1', ordinal: 5, kind: 'by-hand',
@@ -387,7 +387,7 @@ describe('the band claims nothing changed only while nothing was kept', () => {
       updatedAt: 20,
       documents: [...readyIds.map(photo), ...heldIds.map(photo), ...fixedIds.map(fixedDoc)],
     };
-    const { recordFix } = await import('./projectMethodFixes');
+    const { recordFix } = await import('./projectMethodFixRecords');
     for (let i = 0; i < fixedIds.length; i += 1) {
       const id = fixedIds[i]!;
       const doc = project.documents.find(ref => ref.id === id)!;
@@ -432,7 +432,7 @@ describe('the band claims nothing changed only while nothing was kept', () => {
       updatedAt: 20,
       documents: [...keptIds.map(photo), ...fixedIds.map(fixedDoc), ...origIds.map(photo)],
     };
-    const { recordFix } = await import('./projectMethodFixes');
+    const { recordFix } = await import('./projectMethodFixRecords');
     for (let i = 0; i < fixedIds.length; i += 1) {
       const id = fixedIds[i]!;
       const doc = project.documents.find(ref => ref.id === id)!;

@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
-import { answerReshot, pendingReshots, replacePort, reshotKey, reshotPort, resetReshotsForTests, type ReshotLibrary } from './reshot';
+import { answerReshot, pendingReshots, reshotKey, resetReshotsForTests, type ReshotLibrary } from './reshot';
+import { reshotPort, replacePort } from './reshotPorts';
 import { RESHOT_COPY as COPY } from './reshotCopy';
 import { ReshotQuestion } from './ReshotQuestion';
 

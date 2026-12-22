@@ -1,5 +1,5 @@
 import type { HotFolderPauseReason, HotFolderStatus } from '@/lib/automation/project/hotFolder/hotFolder';
-import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFolderLedgerFile';
 
 // Words for the project page's watched-folder panel (desktop app only).
 export const HOT_FOLDER_COPY = {

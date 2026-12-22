@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  createHotFolder,
   runningHotFolder,
-  switchOffHotFolder,
-  switchOnHotFolder,
   type HotFolderConfig,
   type HotFolderDeps,
 } from '@/lib/automation/project/hotFolder/hotFolder';
+import { createHotFolder, switchOffHotFolder, switchOnHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { DesktopEventTable } from './host/desktopBridgeContract';
 import { type PlatformFoldersSection } from './host/platformHost';
 

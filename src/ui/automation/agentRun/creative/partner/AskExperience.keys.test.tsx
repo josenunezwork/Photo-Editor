@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { ASK_ENTER_KEEP_GUARD_MS, ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
+import { ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
+import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askShortcutHints';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { detectShortcutContext } from '@/lib/shell/shortcutContexts';
 import { createBlankDocument } from '@/model/Document';

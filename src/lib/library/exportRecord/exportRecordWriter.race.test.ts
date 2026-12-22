@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { EXPORT_EVENT_RULES } from '@/lib/automation/project/record/exportEvents';
 import type { SettledExportResult } from './exportAccount';
 import { lastExportOf, lastWrittenNamesOf, sameContentIds } from './exportChanged';
-import { writeExportRecord, writeMultiPresetExportRecord, type ExportRecordPort } from './exportRecordWriter';
+import { writeExportRecord, type ExportRecordPort } from './exportRecordWriter';
+import { writeMultiPresetExportRecord } from './multiPresetExportRecord';
 import type { ExportTee, TeeFile } from './exportTee';
 
 const H = (c: string) => c.repeat(64);

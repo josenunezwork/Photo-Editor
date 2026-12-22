@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 
-import { CompareDividerArt, ComparePills } from '@/ui/primitives/compareSplit';
+import { CompareDividerArt, ComparePills } from '@/ui/primitives/compareSplitControls';
 import { localValueGesture } from '@/ui/primitives/energyEdge';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 

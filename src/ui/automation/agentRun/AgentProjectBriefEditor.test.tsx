@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
-import { discardProjectBriefDraft, readProjectBriefDraftStatus, retainProjectDecisionNote } from '@/ui/projects/projectBriefDrafts';
+import { readProjectBriefDraftStatus } from '@/ui/projects/projectBriefDrafts';
+import { discardProjectBriefDraft, retainProjectDecisionNote } from '@/ui/projects/projectBriefDraftWrites';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

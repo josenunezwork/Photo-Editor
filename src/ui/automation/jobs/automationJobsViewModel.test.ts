@@ -7,38 +7,40 @@ import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMis
 import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectTargetCriteria';
 import type { LibraryProject } from '@/lib/library/types';
 
-import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsCopy';
+import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsDialogCopy';
 
 import {
   AUTOMATION_JOB_LATE_CANCEL_COPY,
-  automationJobInterruptedMessage,
   automationJobLateCancelNotice,
-  automationJobLiveStatus,
   automationJobBatchProgress,
-  automationJobActiveElapsedMs,
-  automationJobModelActivity,
-  automationJobModelActivityHandoffText,
-  automationJobMissionScopePresentation,
-  automationJobRequiresReview,
-  automationJobResumeMessage,
   automationJobSections,
-  automationJobThroughput,
-  automationJobUncertaintyMessage,
-  automationJobExportSource,
   automationJobDisplayName,
-  automationJobProjectIdentity,
+  automationJobSelectedTargetCount,
+} from './automationJobsViewModel';
+import {
+  interactiveAgentRunJobPresentation,
+  automationJobInterruptedMessage,
+  automationJobMissionScopePresentation,
+  automationJobUncertaintyMessage,
   automationJobProgress,
-  automationJobOutcomeSummary,
-  automationJobPlanFingerprint,
   automationJobTechnicalCorrelation,
+  automationJobStatusLabel,
+  automationJobActiveElapsedMs,
+  automationJobThroughput,
+  automationJobPlanFingerprint,
   automationJobPlannerLine,
   automationJobReportSummary,
   automationJobPlannerTechnicalDetails,
-  automationJobSelectedTargetCount,
-  automationJobStatusLabel,
+  automationJobLiveStatus,
+  automationJobModelActivity,
+  automationJobModelActivityHandoffText,
+  automationJobRequiresReview,
+  automationJobResumeMessage,
+  automationJobExportSource,
+  automationJobProjectIdentity,
+  automationJobOutcomeSummary,
   canResumeAutomationJob,
-  interactiveAgentRunJobPresentation,
-} from './automationJobsViewModel';
+} from './automationJobsDialogModel';
 
 function job(
   status: AutomationJobRecord['status'],

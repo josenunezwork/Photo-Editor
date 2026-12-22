@@ -87,7 +87,8 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectCon
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { hubAskEnginePhotoUnchosen } from '@/lib/shell/askEntryRouting';
+import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEngineEntry';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';

@@ -14,7 +14,8 @@ import {
   prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
-import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { expandLightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';

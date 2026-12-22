@@ -1,4 +1,4 @@
-import { SHORTCUTS } from './shortcutLabels';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 
 /**
  * Pure keyboard mapper for the IMP9 Lightroom-style cull overlay (see
@@ -144,35 +144,6 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
 export function cullActionAdvances(action: CullAction, comparing = false): boolean {
   return !comparing && (action.type === 'rate' || action.type === 'flag');
 }
-
-/**
- * Human-readable legend for the cull key model above, the single source of truth
- * for the keyboard-shortcuts cheat-sheet's "Cull" section (see
- * `KEYBOARD_SHORTCUT_SECTIONS` in `shortcutHelp.ts`) and the wave-2 in-overlay legend.
- * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
- * the overlay actually honors can never drift.
- */
-export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
-  { action: 'Previous or next photo', shortcut: '← →' },
-  { action: 'Next photo', shortcut: 'Space' },
-  { action: 'First or last photo', shortcut: 'Home / End' },
-  { action: 'Next unflagged photo', shortcut: 'Shift+→' },
-  { action: 'Rate, then next photo', shortcut: '1–5' },
-  { action: 'Clear rating', shortcut: '0' },
-  { action: 'Pick, then next photo', shortcut: 'P' },
-  { action: 'Reject, then next photo', shortcut: 'X' },
-  { action: 'Clear flag', shortcut: 'U' },
-  { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
-  { action: 'Zoom to 100%', shortcut: 'Z' },
-  { action: 'Keep 100% between photos', shortcut: 'L' },
-  { action: 'Compare two photos', shortcut: 'C' },
-  { action: 'Choose the other photo in Compare', shortcut: '↑ / ↓' },
-  { action: 'Swap the two photos in Compare', shortcut: 'S' },
-  { action: 'Choose which photos to go through', shortcut: 'F' },
-  { action: 'Photo Info', shortcut: 'I' },
-  { action: 'Show these keys', shortcut: '?' },
-  { action: 'Close Cull', shortcut: 'Esc' },
-];
 
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
   '← →': 'Change the photo on the right',

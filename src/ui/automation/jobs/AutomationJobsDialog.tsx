@@ -64,6 +64,10 @@ import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
+  ACTIVITY_COPY,
+  activityLookRunSummary,
+} from './automationJobsCopy';
+import {
   AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
@@ -71,12 +75,9 @@ import {
   AUTOMATION_JOBS_LOADING_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
-  AUTOMATION_JOBS_RESUME_SAVED_COPY,
-  ACTIVITY_COPY,
-  activityLookRunSummary,
-  automationJobsEmptyPresentation,
-  automationJobsArtifactPageSummary,
-} from './automationJobsCopy';
+  AUTOMATION_JOBS_RESUME_SAVED_COPY, automationJobsEmptyPresentation,
+  automationJobsArtifactPageSummary
+} from './automationJobsDialogCopy';
 import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
@@ -98,38 +99,40 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
-  automationJobInterruptedMessage,
   automationJobLateCancelNotice,
-  automationJobLiveStatus,
-  automationJobUncertaintyMessage,
-  automationJobActiveElapsedMs,
   automationJobBatchProgress,
-  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobEndedAt,
-  automationJobExportSource,
-  automationJobModelActivity,
-  automationJobModelActivityHandoffText,
-  automationJobMissionScopePresentation,
-  automationJobOutcomeSummary,
-  automationJobTechnicalCorrelation,
-  automationJobPlannerLine,
-  automationJobReportSummary,
-  automationJobPlannerTechnicalDetails,
-  automationJobProjectIdentity,
-  automationJobProgress,
-  automationJobRequiresReview,
-  automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
   automationJobStatCounts,
-  automationJobThroughput,
-  canResumeAutomationJob,
-  formatAutomationJobDuration,
-  formatAutomationJobRate,
-  interactiveAgentRunJobPresentation,
   type AutomationJobStatCounts,
 } from './automationJobsViewModel';
+import {
+  interactiveAgentRunJobPresentation,
+  automationJobInterruptedMessage,
+  automationJobUncertaintyMessage,
+  automationJobMissionScopePresentation,
+  automationJobTechnicalCorrelation,
+  automationJobProgress,
+  automationJobActiveElapsedMs,
+  automationJobBatchProgressLabel,
+  automationJobThroughput,
+  formatAutomationJobDuration,
+  formatAutomationJobRate,
+  automationJobPlannerLine,
+  automationJobReportSummary,
+  automationJobPlannerTechnicalDetails,
+  automationJobLiveStatus,
+  automationJobExportSource,
+  automationJobModelActivity,
+  automationJobModelActivityHandoffText,
+  automationJobOutcomeSummary,
+  automationJobProjectIdentity,
+  automationJobRequiresReview,
+  automationJobResumeMessage,
+  canResumeAutomationJob,
+} from './automationJobsDialogModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
@@ -146,10 +149,12 @@ import { useAutomationJobStartReview } from './useAutomationJobStartReview';
 import { JOB_START_REVIEW_COPY } from './jobStartReviewCopy';
 import {
   automationJobsHealth,
-  automationJobsHealthBody,
-  automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
+import {
+  automationJobsHealthBody,
+  automationJobsRunnerUnavailableBody
+} from './automationJobsHealthCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -470,7 +475,7 @@ function openEnclosingDisclosures(element: HTMLElement): void {
   }
 }
 
-export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
+export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsDialogCopy';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
 export function automationJobsDialogHealthPresentation(

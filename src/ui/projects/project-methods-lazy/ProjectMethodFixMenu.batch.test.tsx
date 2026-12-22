@@ -2,7 +2,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
-import { loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { resetPendingProjectMethodFixes, useProjectMethodFixes } from './ProjectMethodFixMenu';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 

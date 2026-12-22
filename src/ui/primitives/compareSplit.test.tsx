@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity } from './compareSplit';
+import { comparePillOpacity, CompareGrip, ComparePills, CompareSplitSlider } from './compareSplitControls';
 import { localValueGesture } from './energyEdge';
 
 afterEach(cleanup);

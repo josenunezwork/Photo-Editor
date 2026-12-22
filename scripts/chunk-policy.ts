@@ -198,7 +198,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',
   'src/engine/ops/shadowsHighlights.ts',
-  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/platform/perfStats.ts',
@@ -226,8 +225,8 @@ export const FORM_CONTROLS_SOURCE_PATHS = Object.freeze([
  */
 export const SHORTCUT_SHEET_SOURCE_PATHS = Object.freeze([
   'src/lib/command/commandPaletteCopy.ts',
-  'src/lib/shell/askKeys.ts',
-  'src/lib/shell/cullKeys.ts',
+  'src/lib/shell/askShortcutHints.ts',
+  'src/lib/shell/cullShortcutHints.ts',
   'src/lib/shell/shortcutContexts.ts',
   'src/lib/shell/shortcutHelp.ts',
 ] as const);

@@ -1,7 +1,7 @@
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
-import { ASK_SHORTCUT_HINTS } from './askKeys';
-import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { ASK_SHORTCUT_HINTS } from './askShortcutHints';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
   CHECK_STRIP_SHORTCUT_HINTS,

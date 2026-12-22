@@ -4,12 +4,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  createHotFolder,
-  HOT_FOLDER_DEFAULT_OUTPUT,
   type HotFolderConfig,
   type HotFolderDeps,
 } from '@/lib/automation/project/hotFolder/hotFolder';
-import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { HOT_FOLDER_DEFAULT_OUTPUT, createHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
+import { parseHotFolderLedger } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFolderLedgerFile';
 import type { DesktopErrorCode, DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
 import { photo } from '../../laneCheck/photos.mjs';
 

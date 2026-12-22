@@ -449,6 +449,40 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // The parts of installed modules that only these first-use chunks call. Each was cut from a file whose other half runs
+  // offline; without a pin Rollup gives it an `assets/` chunk of its own, which every install then stores for nothing.
+  // First, because folder prefixes below would claim some of them.
+  ...([
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogModel.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
+    ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationRunReports.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationPanelReports.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationBridgeHealth.ts'],
+    ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderRun.ts'],
+    ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/unattendedRun.ts'],
+    ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
+    ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
+    ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
+    ['agent-run', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
+    ['agent-run', 'src/lib/shell/askKeys.ts'],
+    ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
+    ['agent-run', 'src/ui/projects/projectMethodFixRecords.ts'],
+    ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
+    ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],
+    ['library-version-review', 'src/ui/primitives/compareSplitControls.tsx'],
+    ['cull-mode', 'src/lib/shell/cullKeys.ts'],
+    ['batch-export-review', 'src/lib/library/exportRecord/multiPresetExportRecord.ts'],
+    ['batch-export-review', 'src/ui/projects/projectBatchExportRecords.ts'],
+    ['channel-mixer-review', 'src/ui/panels/properties/channelMixerEditorCopy.ts'],
+    ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskStore.ts'],
+    ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskReferences.ts'],
+  ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
   // Ahead of every `agent-run` pin: the first match wins, and the folder prefixes below would take these back.
   ...AGENT_LEAF_SOURCE_PATHS.map((path) => ({ chunk: 'agent-leaf' as const, match: 'exact' as const, path })),
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
@@ -511,8 +545,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskReferences.ts' },
-  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskStore.ts' },
+  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
@@ -543,6 +576,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
+  // The Method engine cuts smooth backdrops out with it. On the marketplace/ prefix it put the batch dialog, and through
+  // it all of Ask, in the static closure of Make These Consistent.
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneSampling.ts' },
@@ -1347,8 +1383,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
   // Precache orphans: installed for everyone, while only first-use chunks import them. The live region and the review
   // viewport share no first-use chunk, so each is a leaf of its own; the rest join a chunk all their importers already
-  // load. `automationJobControlOutcomeCopy` stays out: its own leaf split `timeFormat` out of `layerCopyList`, an extra
-  // import in about 45 precached chunks.
+  // load.
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
   { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },

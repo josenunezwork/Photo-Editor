@@ -21,7 +21,7 @@ import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPi
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
+import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplitControls';
 import {
   generalImageAreaClipPath,
   generalImageAreaCropFrame,

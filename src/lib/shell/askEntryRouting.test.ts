@@ -4,7 +4,8 @@ import { createBlankDocument } from '@/model/Document';
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
-import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, hubAskEnginePhotoUnchosen, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from './askEngineEntry';
 import { ASK_ENTRY_COPY } from './askEntryCopy';
 import { useAskWorkspaceDraftStore } from './askWorkspaceDraft';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';

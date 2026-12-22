@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { ASK_AREA_TOOL_CHORDS, ASK_ENTER_KEEP_GUARD_MS, ASK_HOVER_OUTLINES_ACTION, ASK_SHORTCUT_HINTS, askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askHoverOutlinesChord, askKeyAction, askKeyEndsBefore, type AskComposerEnterState, type AskKeyEvent } from './askKeys';
+import { ASK_ENTER_KEEP_GUARD_MS, ASK_HOVER_OUTLINES_ACTION, askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askHoverOutlinesChord, askKeyAction, askKeyEndsBefore, type AskComposerEnterState, type AskKeyEvent } from './askKeys';
+import { ASK_AREA_TOOL_CHORDS, ASK_SHORTCUT_HINTS } from './askShortcutHints';
 import { SHORTCUTS } from './shortcutLabels';
 import { KEYBOARD_SHORTCUT_SECTIONS } from './shortcutHelp';
 

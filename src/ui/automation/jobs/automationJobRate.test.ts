@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatAutomationJobRate } from './automationJobsViewModel';
+import { formatAutomationJobRate } from './automationJobsDialogModel';
 
 describe('formatAutomationJobRate', () => {
   it('says how long one photo takes when the rate is well below one per minute', () => {

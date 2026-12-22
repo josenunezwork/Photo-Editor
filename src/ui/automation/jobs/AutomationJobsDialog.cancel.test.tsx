@@ -22,7 +22,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
-import { automationJobsArtifactPageSummary } from './automationJobsCopy';
+import { automationJobsArtifactPageSummary } from './automationJobsDialogCopy';
 import { STORED_TEXT_WITHHELD } from './storedRunReason';
 import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
 

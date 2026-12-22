@@ -9,9 +9,9 @@ import {
 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { automationReportDetail } from '@/lib/automation/recipe/reports';
 import {
-  automationRunReportMarkdown,
   type AutomationRunResult,
 } from '@/lib/automation/recipe/runtime';
+import { automationRunReportMarkdown } from '@/lib/automation/recipe/automationRunReports';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import {
   createProjectSyncApi,

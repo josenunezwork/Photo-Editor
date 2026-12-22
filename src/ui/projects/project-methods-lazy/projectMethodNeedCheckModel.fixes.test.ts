@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
-import { clearFix, loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { captureGroupDecision, createProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { captureReviewedDelivery } from './projectMethodNeedCheckModel';

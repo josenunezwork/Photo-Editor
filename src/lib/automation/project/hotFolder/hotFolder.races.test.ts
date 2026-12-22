@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  createHotFolder,
-  hotFolderOutputName,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderRunResult,
 } from './hotFolder';
-import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from './hotFolderLedger';
+import { hotFolderOutputName, createHotFolder } from './hotFolderRun';
+import { parseHotFolderLedger } from './hotFolderLedger';
+import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 const SUB = 'GIMPshop output';
