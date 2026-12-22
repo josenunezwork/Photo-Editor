@@ -307,7 +307,7 @@ Each build card is scoped to a single coherent `< 90`-minute lane with explicit 
   - `scripts/engine-eval/imggenCoreFlowPilot.ts` (remove legacy `buildPilotPrompt` and `geminiPilotEditInstruction` double-wrap; always pass `carrierWidth, carrierHeight` — never `source.width, source.height` — into `paidPatchPrompt`)
   - `src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts` (pass explicit `patchKind: 'composite-relight'` at line 614)
   - `scripts/generalImageWorker/composePaidCarrierResult.ts` (map `'paste-harmonize'` to `relight` / `contour-colour` seam path)
-  - Tests: paidPatchPrompt.test.ts (since removed), `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, imggenCoreFlowPilot.test.ts (since removed), plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
+  - Tests: paidPatchPrompt.test.ts (since removed), `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, `scripts/engine-eval/imggenCoreFlowPilot.test.ts`, plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
 - **Done-criteria (`$0`):** All §7.1 static matrix assertions pass (`0` double-wraps, `0` mid-word truncations, `0` contradictory dims, `0` kebab slugs, `0` placeholder subjects), `npm run typecheck` green, and full paid-path policy folders green with reported totals.
 
 ### Build Card 2 — Regional Token Headroom & Task-Aware `thinking_level` (`cx/prompt-thinking`)
