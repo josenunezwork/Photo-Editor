@@ -20,6 +20,7 @@ import { projectExportReceiptStatus, readProjectExportActivity } from '@/lib/lib
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import * as exportRecords from '@/ui/projects/projectBatchExportRecords';
 import * as workflow from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { runConfiguredBatchExport } from './batchExportDelivery';
@@ -211,7 +212,7 @@ describe('a several-preset ZIP export records only what the saved archive holds'
 
 describe('multi-preset folder and ZIP aggregate settlement, progress, and Show Files', () => {
   it('a stopped two-preset folder export holds per-preset writes, emits one stopped receipt, and marks no photo delivered', async () => {
-    const hold = vi.spyOn(workflow, 'createProjectExportRecordHold');
+    const hold = vi.spyOn(exportRecords, 'createProjectExportRecordHold');
     const folder = memoryDirectory();
     await exportWith({ kind: 'folder', directory: folder.handle }, stopAtSecondPreset(), runs);
     expect(recorded().heads).toEqual([]);
@@ -222,7 +223,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
   });
 
   it('only multi-preset exports use the hold: once per multi-preset run, never for one preset', async () => {
-    const hold = vi.spyOn(workflow, 'createProjectExportRecordHold');
+    const hold = vi.spyOn(exportRecords, 'createProjectExportRecordHold');
     mockConversion();
     await exportWith({ kind: 'zip' }, { current: () => true });
     expect(hold).toHaveBeenCalledTimes(0);

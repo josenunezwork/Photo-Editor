@@ -7,15 +7,8 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
-  DialogPreviewStrip,
-  type DialogFact,
-  type DialogPreviewImage,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip, type DialogPreviewImage } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_SUBSET_COPY as COPY } from '@/ui/projects/projectSubsetCopy';

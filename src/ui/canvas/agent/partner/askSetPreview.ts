@@ -1,6 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
-import { analysePhotoStatistics, analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { askSetOperations, askSetStyling, compileAskSetDocument, type AskSetReferenceStatistics, type AskSetMode, type AskSetPreview, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { ASK_SET_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { encodeAskStarterThumbnailUrl } from './askStarterThumbnails';

@@ -1,4 +1,4 @@
-import { PROJECT_MANAGEMENT_SCHEMAS, isProjectManagementCommand } from './projectManagement';
+import { isProjectManagementCommand } from './projectManagement';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '@/lib/automation/project/aiTreatmentPlan';
@@ -11,6 +11,7 @@ import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationCanonicalToolName } from './llmToolManifest';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from './recipeTypes';
 import { validateAutomationCommandText, type AutomationValidationReport } from './validation';
+import { AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES } from '@/lib/automation/recipe/toolCallNames';
 
 export interface AutomationToolCall {
   arguments: Record<string, unknown>;
@@ -31,34 +32,6 @@ export interface AutomationToolCallAdapterResult {
   toolCall: AutomationToolCall;
   validation: AutomationValidationReport;
 }
-
-/**
- * The complete set of canonical manifest tools the adapter can turn into a
- * visible Agent Command. Keeping this explicit makes manifest additions fail
- * contract validation until they gain a browser transport.
- */
-export const AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES = [
-  ...Object.keys(PROJECT_MANAGEMENT_SCHEMAS).map(command => 'gimpshop.' + command.replaceAll('-', '_')),
-  'gimpshop.get_status',
-  'gimpshop.list_editor_commands',
-  'gimpshop.preview_editor_command',
-  'gimpshop.run_editor_command',
-  'gimpshop.get_creative_brief_example',
-  'gimpshop.plan_creative_brief',
-  'gimpshop.list_task_packs',
-  'gimpshop.get_task_pack_command',
-  'gimpshop.run_task_pack',
-  'gimpshop.create_blank_document',
-  'gimpshop.create_and_apply_recipe',
-  'gimpshop.create_and_apply_recipe_variant_queue',
-  'gimpshop.validate_recipe',
-  'gimpshop.import_recipe',
-  'gimpshop.apply_recipe',
-  'gimpshop.apply_photo_action',
-  'gimpshop.apply_recipe_with_variables',
-  'gimpshop.apply_recipe_variant_queue',
-  'gimpshop.run_project_batch',
-] as const;
 
 function isContinuationRouterName(name: string): boolean {
   return name === AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME

@@ -10,7 +10,8 @@ vi.mock('@/model/Selection', async (importOriginal) => {
 
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { edgeRefinementGrid, edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, refinementMask, screenRefinementSource } from './refinementMask';
+import { refinementMask } from './refinementMask';
+import { edgeRefinementGrid, edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, screenRefinementSource } from './edgeRefinementMask';
 
 it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
   const source = createSelectionFromMask(12, 10, new Float32Array(120).fill(0.13));

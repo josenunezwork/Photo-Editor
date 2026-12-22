@@ -1,8 +1,8 @@
 /** Immutable edition metadata shares Library quota and deletion fences; reads restore no authority. */
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { isRecord } from '@/lib/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionSourceKey, collectionForgetKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionUsage,
   isOpaqueImageCollectionHandle, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';

@@ -41,7 +41,8 @@ describe('recovery mask hydration boundary', () => {
     const restore = source.slice(start, end);
 
     expect(restore).toContain('Math.min(getRecoveryResourcePoolSize(), layers.length)');
-    expect(restore).toMatch(/compositor\.uploadPixelsToLayer\(layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*source\);\s*source = null;/u);
+    // Either upload, 16-bit or 8-bit, is followed by the release.
+    expect(restore).toMatch(/uploadDeepPixelsToLayer\(layer\.id, deep\);\s*else \{\s*compositor\.uploadPixelsToLayer\(layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*source\);[^}]*\}\s*source = null;/u);
     expect(restore).toMatch(/compositor\.resources\.uploadMaskDataTopDown\(\s*layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*mask,\s*\);\s*mask = null;/u);
     expect(restore).toContain('if (firstError !== null) {');
     expect(restore).toContain('throw firstError;');

@@ -111,7 +111,13 @@ async function reloadFile(
     const { document } = await decodeToDocument(saved.file, compositor.resources, (layerId, bitmap) => {
       onCreated(layerId);
       compositor.uploadImageToLayer(layerId, bitmap);
-    }, { maxTextureSize, allowTextureLimitResize: saved.allowTextureLimitResize, preserveExistingResources: true });
+    }, {
+      maxTextureSize, allowTextureLimitResize: saved.allowTextureLimitResize, preserveExistingResources: true,
+      uploadDeepToLayer: compositor.caps.colorBufferFloat ? (layerId, pixels) => {
+        onCreated(layerId);
+        compositor.uploadDeepPixelsToLayer(layerId, pixels);
+      } : undefined,
+    });
     admit(document);
     return { document, savedSelections: [] };
   }

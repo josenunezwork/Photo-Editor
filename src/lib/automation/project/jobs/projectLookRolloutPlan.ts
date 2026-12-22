@@ -36,10 +36,10 @@ import {
   type ProjectLookVersionPreparationV1,
 } from '@/lib/automation/recipe/libraryVersionOutput';
 import {
-  runProjectLookExecutableRecipeV1,
   type AutomationRunGuard,
   type LibraryVersionOutputCapabilityV1,
 } from '@/lib/automation/recipe/runtime';
+import { runProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/projectLookRuntime';
 import type { ProjectBatchExecutorDeps } from './projectBatchExecutor';
 
 import {

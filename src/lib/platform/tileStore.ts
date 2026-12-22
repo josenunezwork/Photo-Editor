@@ -112,6 +112,8 @@ export interface RecoveryResourceReadSpec {
   readonly format: RecoveryPixelResourceFormat;
   readonly width: number;
   readonly height: number;
+  /** Stored beside the resources the record lists, and left out of those lists, so a reader that does not know it still admits the record. */
+  readonly supplement?: boolean;
 }
 
 export interface RecoveryResourceDocumentSnapshot {
@@ -624,8 +626,9 @@ function collectReferencedResourceHashes(
       if (Array.isArray(candidate.layerResources)) {
         for (const entry of candidate.layerResources) {
           if (!entry || typeof entry !== 'object') continue;
-          const refs = entry as { source?: unknown; mask?: unknown };
+          const refs = entry as { source?: unknown; deepSource?: unknown; mask?: unknown };
           collectReferenceHashes(refs.source, referenced);
+          collectReferenceHashes(refs.deepSource, referenced);
           collectReferenceHashes(refs.mask, referenced);
         }
       }
@@ -1557,10 +1560,12 @@ export class IndexedDbTileStore {
    * Commits a checkpoint metadata record only after verifying inside the same
    * transaction that every referenced content-addressed pixel resource exists.
    * Aborting when any resource is missing leaves the prior checkpoint intact.
+   * `supplementHashes` must exist too, but the record does not list them.
    */
   async commitResourceDocument<Payload>(
     record: TileDocumentRecord<Payload>,
     requiredHashes: readonly string[],
+    supplementHashes: readonly string[] = [],
   ): Promise<void> {
     if (record.documentId.length === 0) {
       throw new Error('A recovery checkpoint document requires a non-empty documentId.');
@@ -1569,7 +1574,8 @@ export class IndexedDbTileStore {
       throw new Error('A recovery checkpoint document cannot contain duplicate resource ids.');
     }
     const uniqueHashes = [...new Set(requiredHashes)];
-    if (uniqueHashes.some((hash) => typeof hash !== 'string' || hash.length === 0)) {
+    const checkedHashes = [...new Set([...uniqueHashes, ...supplementHashes])];
+    if (checkedHashes.some((hash) => typeof hash !== 'string' || hash.length === 0)) {
       throw new Error('Every recovery pixel resource reference requires a content hash.');
     }
 
@@ -1584,7 +1590,7 @@ export class IndexedDbTileStore {
       const resources = transaction.objectStore(RESOURCE_STORE);
       let admissionError: unknown;
 
-      const expectedReads = 2 + uniqueHashes.length;
+      const expectedReads = 2 + checkedHashes.length;
       let completedReads = 0;
       const missingHashes: string[] = [];
       const legacyManifestKeys = manifests.getAllKeys();
@@ -1617,7 +1623,7 @@ export class IndexedDbTileStore {
 
       legacyManifestKeys.onsuccess = finishRead;
       legacyTileKeys.onsuccess = finishRead;
-      for (const hash of uniqueHashes) {
+      for (const hash of checkedHashes) {
         const check = resources.getKey(hash);
         check.onsuccess = () => {
           if (check.result === undefined) {
@@ -1718,16 +1724,17 @@ export class IndexedDbTileStore {
           if (!record) return;
           const specs = admit(record);
           if (!specs) return;
+          const listed = specs.filter((spec) => !spec.supplement);
           if (
             record.documentId !== documentId
             || !Array.isArray(record.resourceIds)
             || record.resourceIds.some((id) => typeof id !== 'string' || id.length === 0)
             || new Set(record.resourceIds).size !== record.resourceIds.length
             || new Set(specs.map((spec) => spec.resourceId)).size !== specs.length
-            || record.resourceIds.length !== specs.length
+            || record.resourceIds.length !== listed.length
+            || listed.some((spec) => !record.resourceIds.includes(spec.resourceId))
             || specs.some((spec) => (
-              !record.resourceIds.includes(spec.resourceId)
-              || !isRecoveryPixelResourceFormat(spec.format)
+              !isRecoveryPixelResourceFormat(spec.format)
               || !validRecoveryResourceDimensions(spec.width, spec.height)
             ))
           ) {
@@ -1780,10 +1787,11 @@ export class IndexedDbTileStore {
           }
 
           if (record.resourceHashes !== undefined) {
+            const listedHashes = new Set(listed.flatMap((spec) => spec.tiles?.map((tile) => tile.contentHash) ?? [spec.contentHash!]));
             if (
               !Array.isArray(record.resourceHashes)
-              || new Set(record.resourceHashes).size !== uniqueSpecsByHash.size
-              || [...uniqueSpecsByHash.keys()].some((hash) => !record.resourceHashes!.includes(hash))
+              || new Set(record.resourceHashes).size !== listedHashes.size
+              || [...listedHashes].some((hash) => !record.resourceHashes!.includes(hash))
             ) {
               refuse();
               return;
