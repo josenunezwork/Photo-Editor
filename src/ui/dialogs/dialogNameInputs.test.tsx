@@ -404,7 +404,9 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
     renderDialog(
       <RecentFilesDialog
         {...recentProps}
-        entries={[{ id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 }]}
+        entries={Array.from({ length: 5 }, (_, index) => ({
+          id: `recent-${index.toString()}`, kind: 'image' as const, name: `Beach-${index.toString()}.jpg`, timestamp: 1_600_000_000_000,
+        }))}
       />,
     );
 
@@ -412,6 +414,18 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
       screen.getByRole('searchbox', { name: 'Search recent files' }),
       'Open Recent',
     );
+  });
+
+  it('opens a short Open Recent on its newest file, with no search field in the way', async () => {
+    renderDialog(
+      <RecentFilesDialog
+        {...recentProps}
+        entries={['Beach.jpg', 'Harbor.png'].map((name) => ({ id: name, kind: 'image' as const, name, timestamp: 1_600_000_000_000 }))}
+      />,
+    );
+
+    await expectInitialFocus(screen.getByRole('button', { name: 'Choose “Beach.jpg” again' }), 'Open Recent');
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('opens an empty Open Recent on the one action it offers, offered once', async () => {

@@ -20,6 +20,9 @@ describe('Open Recent "Clear Search" keeps focus in the search field', () => {
           entries={[
             { id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 },
             { id: 'recent-2', kind: 'image', name: 'Harbor.png', timestamp: 1_600_000_100_000 },
+            ...Array.from({ length: 4 }, (_, index) => ({
+              id: `more-${index.toString()}`, kind: 'image' as const, name: `Forest-${index.toString()}.jpg`, timestamp: 1_600_000_000_000,
+            })),
           ]}
           onClear={vi.fn()}
           onOpenChange={vi.fn()}

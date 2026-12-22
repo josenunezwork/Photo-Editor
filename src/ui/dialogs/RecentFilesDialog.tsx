@@ -39,6 +39,9 @@ import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
 
+/** Below this the whole list is in view at once, and a search field only stands between the person and the newest file. */
+const SEARCHABLE_ENTRY_COUNT = 5;
+
 export function RecentFilesDialog({
   entries,
   onClear,
@@ -59,14 +62,18 @@ export function RecentFilesDialog({
   onRemoveEntry?: (entry: RecentFileEntry) => void;
   open: boolean;
 }) {
-  const [recentSearch, setRecentSearch] = useState('');
+  const [searchText, setRecentSearch] = useState('');
+  const searchable = entries.length >= SEARCHABLE_ENTRY_COUNT;
+  // A list that shrinks below the limit loses its field, so the words in it stop filtering too.
+  const recentSearch = searchable ? searchText : '';
   const reopenWorkflow = useRecentFileReopenWorkflow({ open, onOpenChange, onOpenFile, onPickFile });
   const { attempt, busy } = reopenWorkflow;
-  // Whichever the dialog is actually offering: with recents it is the search
-  // field, and with none it is the footer's Open…, the one action left. Radix
+  // Whichever the dialog is actually offering: the search field of a long list,
+  // the newest file of a short one, and with none the footer's Open…. Radix
   // otherwise autofocuses the header's close button — the one control that
   // throws away the reason the dialog was opened.
   const searchRef = useRef<HTMLInputElement>(null);
+  const newestRowRef = useRef<HTMLButtonElement>(null);
   const openActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const projects = useLibraryStore((state) => state.projects);
@@ -159,7 +166,7 @@ export function RecentFilesDialog({
     <Dialog
       footer={footer}
       icon={Clock}
-      initialFocusRef={entries.length > 0 ? searchRef : openActionRef}
+      initialFocusRef={searchable ? searchRef : entries.length > 0 ? newestRowRef : openActionRef}
       onOpenChange={reopenWorkflow.changeOpen}
       open={open}
       subtitle={subtitle}
@@ -176,7 +183,7 @@ export function RecentFilesDialog({
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
             field that fills the frame, the named clear button and the
             coarse-pointer floor, so no height is passed through `className`. */}
-        {entries.length > 0 || attempt ? (
+        {searchable ? (
           <div className={`${fsAccess ? '-mt-4 ' : ''}sticky -top-4 z-10 -mx-4 bg-elevated px-4 pb-3 pt-4`}>
             <SearchInput
               clearLabel="Clear recent search"
@@ -211,7 +218,7 @@ export function RecentFilesDialog({
             className="divide-y divide-hairline rounded-floating bg-control-fill"
             data-recent-files-list="true"
           >
-            {reviewEntries.map((entry) => {
+            {reviewEntries.map((entry, index) => {
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
               const photo = asset?.handle ? undefined : recentLibraryPhoto(entry, projects);
@@ -254,6 +261,7 @@ export function RecentFilesDialog({
                     className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                     data-recent-action={canReopen ? 'reopen' : 'pick'}
                     onClick={activateRow}
+                    ref={index === 0 ? newestRowRef : undefined}
                     type="button"
                   >
                     <span
