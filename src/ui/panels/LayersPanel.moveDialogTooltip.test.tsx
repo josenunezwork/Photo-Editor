@@ -11,7 +11,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { LAYER_MOVE_COPY } from './layerMoveCopy';
 import { LayersPanel } from './LayersPanel';
-import { passTime, skippableClock } from '@/test/skippableClock';
 
 function renderStack(names: readonly string[] = ['Base', 'Hero'], activeIndex = 1) {
   const layers = names.map((name, index) => createRasterLayer({
@@ -93,7 +92,6 @@ describe('LayersPanel Move Layer launcher tooltip', () => {
   });
 
   it('returns focus quietly on Escape even after an unfocused click, and stays quiet across repeated open/close cycles', async () => {
-    skippableClock();
     renderStack();
     const button = launcher();
 
@@ -112,7 +110,7 @@ describe('LayersPanel Move Layer launcher tooltip', () => {
 
     // Moving the pointer over the launcher wakes hover tooltips again after TOOLTIP_DELAY_MS.
     fireEvent.pointerMove(button);
-    await act(async () => { await passTime(400); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     expect(launcherTooltipShown()).toBe(true);
 
     // Second open/close cycle suppresses again while open and on focus return.

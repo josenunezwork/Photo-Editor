@@ -16,7 +16,6 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
-import { passTime, skippableClock } from '@/test/skippableClock';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
@@ -216,18 +215,16 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
   });
 
   it('an outside change to the photo inside the read\'s delay is never admitted as Ask\'s own', async () => {
-    skippableClock();
     const live = await liveSession();
     await keptUndoneKeptAgain(live);
     // A new photo object with no History step, before Ask's read starts.
     act(() => { const current = useEditorStore.getState().document!; useEditorStore.setState({ document: { ...current, name: 'Outside' } }); });
-    await passTime(400);
+    await new Promise(resolve => setTimeout(resolve, 400));
     expect(live.admitSource).toHaveBeenCalledTimes(1);
     await expectPhotoChangedWithContinue();
   });
 
   it('the editor\'s own Redo after Keep again and Cmd+Z is an outside change: the photo reads changed, with Continue', async () => {
-    skippableClock();
     const live = await liveSession();
     await keptUndoneKeptAgain(live);
     await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(2));
@@ -237,7 +234,7 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     // Cmd+Z brought the kept edit back as the draft, so that turn no longer reads Undone.
     await screen.findByRole('button', { name: ASK_COPY.keep });
     await act(async () => { useEditorStore.getState().redo(); });
-    await passTime(400);
+    await new Promise(resolve => setTimeout(resolve, 400));
     expect(live.admitSource).toHaveBeenCalledTimes(3);
     await expectPhotoChangedWithContinue();
   });

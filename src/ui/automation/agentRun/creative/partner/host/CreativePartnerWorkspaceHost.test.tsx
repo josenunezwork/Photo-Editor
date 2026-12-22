@@ -66,7 +66,6 @@ import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from 
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-import { passTime, skippableClock } from '@/test/skippableClock';
 
 /** Send, found by its one name; its glyph kind proves which send it is now that a steer and a reply are also "Send". */
 function sendAs(kind: 'show' | 'steer' | 'reply'): HTMLButtonElement {
@@ -1173,11 +1172,10 @@ describe('Ask production workspace host', () => {
   });
 
   it('keeps Undo plain when later work waits in Redo, so keeping again cannot drop it', async () => {
-    skippableClock();
     const { restoreUndoneKeep } = await keptSessionWithRestore();
     act(() => useEditorStore.getState().addLayer({ name: 'Moved afterwards' }));
     act(() => { useEditorStore.getState().undo(); useEditorStore.getState().undo(); });
-    await passTime(320);
+    await new Promise(resolve => setTimeout(resolve, 320));
     expect(useEditorStore.getState().history.redoStack).toHaveLength(2);
     for (const call of restoreUndoneKeep.mock.calls) expect(call[0]).toBeNull();
   });
@@ -1261,7 +1259,6 @@ describe('Ask production workspace host', () => {
   });
 
   it('flushes a pending raster stroke before Keep Undo, refuses with a plain message instead of undoing that stroke, and restores no draft', async () => {
-    skippableClock();
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     let kept = false;
@@ -1304,13 +1301,12 @@ describe('Ask production workspace host', () => {
     // Saving the stroke changed History, so the answer says so instead of implying nothing happened.
     expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(false))).length).toBeGreaterThan(0);
     expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
-    await passTime(320);
+    await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
   });
 
   it('does not admit or restore a draft when Undo finishes without a verified preimage', async () => {
-    skippableClock();
     const original = createBlankDocument(9, 5, 'Photo');
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
@@ -1346,7 +1342,7 @@ describe('Ask production workspace host', () => {
     } finally {
       unsubscribe();
     }
-    await passTime(320);
+    await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
   });
@@ -1499,7 +1495,6 @@ describe('Ask production workspace host', () => {
   });
 
   it.each([true, false])('waits for disk-backed crop Undo to hydrate (read succeeds: %s)', async (hydrationSucceeded) => {
-    skippableClock();
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     const listeners = new Set<() => void>();
@@ -1550,7 +1545,7 @@ describe('Ask production workspace host', () => {
     const undo = await screen.findByRole('button', { name: ASK_COPY.undoKeep });
     await act(async () => { fireEvent.click(undo); });
     // Even past UNDO_ADMISSION_DELAY_MS, disk hydration has not finished, so Ask must not admit the still-cropped photo.
-    await passTime(320);
+    await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
     const keptState = useEditorStore.getState();
@@ -1900,7 +1895,6 @@ describe('Ask production workspace host', () => {
   });
 
   it('reports a disk-backed Keep Undo that fails after it started, and restores no draft', async () => {
-    skippableClock();
     const host = await keepUndoHost();
     await host.keep();
     host.fixture.admitSource.mockClear();
@@ -1913,7 +1907,7 @@ describe('Ask production workspace host', () => {
       fireEvent.click(sendAs('steer'));
       expect(undoExpectedCommand).toHaveBeenCalledOnce();
       expect((await screen.findAllByText(HOST_COPY.actionFailed)).length).toBeGreaterThan(0);
-      await passTime(320);
+      await new Promise(resolve => setTimeout(resolve, 320));
       expect(host.fixture.admitSource).not.toHaveBeenCalled();
       expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
       expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).toBeNull();

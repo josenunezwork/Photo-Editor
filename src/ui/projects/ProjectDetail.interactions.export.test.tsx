@@ -39,7 +39,6 @@ import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocument
 import { createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, versionedDocument, project, InstallActions, renderDetail, RoutedProjectDetail } from './ProjectDetail.interactions.harness';
-import { passTime, skippableClock } from '@/test/skippableClock';
 
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
@@ -426,7 +425,6 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
 });
 
 it('does not leave the Make These Consistent hint open over the grid after its dialog closes', async () => {
-  skippableClock();
   const user = userEvent.setup();
   const shown = project('methods-hint-close', ['h1', 'h2', 'h3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
@@ -438,7 +436,7 @@ it('does not leave the Make These Consistent hint open over the grid after its d
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // Focus goes back to the button; that return must not open the hint, which would then sit over the photos.
   await waitFor(() => expect(document.activeElement).toBe(methodsButton));
-  await passTime(400);
+  await new Promise(resolve => setTimeout(resolve, 400));
   expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull();
   // A later hover still shows it.
   await user.unhover(methodsButton);
