@@ -214,7 +214,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<ProjectDeletionCommit | null> {
     return port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
@@ -243,7 +243,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
     const deletion = await port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);

@@ -13,6 +13,7 @@ import {
   readProjectIncarnationV1,
   removeProjectDocumentWithTileIntegrity,
   replaceProjectDocumentThumbnail,
+  reserveProjectSyncOperationV2,
   runImageMethodTransaction,
   saveProject,
 } from './libraryDb';
@@ -93,6 +94,9 @@ describe('project rows a newer version wrote', () => {
     await putRaw(future);
     await expect(saveProject(project('future', [photo('d2', 'library/other')]))).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
     expect(await deleteProjectWithTileIntegrity('future').catch((error: unknown) => error)).not.toBeInstanceOf(Error);
+    // Its cloud copy may be the only one that can be read, so it is not deleted as if nothing were here.
+    expect(await reserveProjectSyncOperationV2('b67696d5-5f76-4c2c-86d9-f966bd73b26b', 'future', 'delete', 'c'.repeat(64), null))
+      .toEqual({ status: 'conflict', reason: 'disabled' });
     expect(await getRaw('future')).toEqual(future);
   });
 
@@ -118,6 +122,14 @@ describe('project rows a newer version wrote', () => {
     // Looks are rows of their own, so they still save.
     expect(await readProjectIncarnationV1('mixed')).toEqual(expect.any(String));
     await runImageMethodTransaction('mixed', 'readwrite', (_incarnation, _rows, store) => { store.put({ id: JSON.stringify(['image-method', 'mixed', 'look', 'digest']) }); });
+    expect(JSON.stringify(await getRaw('mixed'))).toBe(before);
+
+    // A refused delete takes nothing with it: the looks go only when the project does.
+    const lookRows = () => runImageMethodTransaction('mixed', 'readonly', (_incarnation, rows) => rows.length);
+    const looksBefore = await lookRows();
+    expect(looksBefore).toBeGreaterThan(0);
+    await expect(deleteProjectWithTileIntegrity('mixed')).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    expect(await lookRows()).toBe(looksBefore);
     expect(JSON.stringify(await getRaw('mixed'))).toBe(before);
   });
 
