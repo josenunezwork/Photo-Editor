@@ -44,6 +44,7 @@ import {
   libraryOrganizationOnDemandChunkRoot,
   projectDuplicatesOnDemandChunkRoot,
   projectFamiliesOnDemandChunkRoot,
+  projectOverviewOnDemandChunkRoot,
   selectionRefinementOnDemandChunkRoot,
   maskReuseOnDemandChunkRoot,
   gradientRampOnDemandChunkRoot,
@@ -339,6 +340,7 @@ function hostedArtifactPostBuild() {
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
         projectDuplicates: emittedFiles(resolve(dist, 'project-duplicates-lazy')),
         projectFamilies: emittedFiles(resolve(dist, 'project-families-lazy')),
+        projectOverview: emittedFiles(resolve(dist, 'project-overview-lazy')),
         selectionRefinement: emittedFiles(resolve(dist, 'selection-refinement-lazy')),
         maskReuse: emittedFiles(resolve(dist, 'mask-reuse-lazy')),
         gradientRamp: emittedFiles(resolve(dist, 'gradient-ramp-lazy')),
@@ -1061,6 +1063,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/ProjectDocumentSelectionResults.tsx' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
@@ -2128,7 +2131,9 @@ export function emittedChunkFileName(chunkName: string): string {
   const projectDuplicatesRoot = projectDuplicatesOnDemandChunkRoot(chunkName);
   if (projectDuplicatesRoot) return `${projectDuplicatesRoot}/[name]-[hash].js`;
   const projectFamiliesRoot = projectFamiliesOnDemandChunkRoot(chunkName);
+  const projectOverviewRoot = projectOverviewOnDemandChunkRoot(chunkName);
   if (projectFamiliesRoot) return `${projectFamiliesRoot}/[name]-[hash].js`;
+  if (projectOverviewRoot) return `${projectOverviewRoot}/[name]-[hash].js`;
   const selectionRefinementRoot = selectionRefinementOnDemandChunkRoot(chunkName);
   if (selectionRefinementRoot) return `${selectionRefinementRoot}/[name]-[hash].js`;
   const maskReuseRoot = maskReuseOnDemandChunkRoot(chunkName);

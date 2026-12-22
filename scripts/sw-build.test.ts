@@ -692,6 +692,13 @@ it('excludes the first-use duplicate review chunk from install precache', () => 
     .toEqual(['./', './index.html']);
 });
 
+it('excludes the project overview chunk from install precache', () => {
+  expect(JSON.parse(standalonePrecachePaths(['app.js'], [], [], { projectOverview: ['overview.js'] })))
+    .toEqual(['./', './index.html', './assets/app.js']);
+  expect(JSON.parse(buildPrecacheManifest(['project-overview-lazy/overview.js'])))
+    .toEqual(['./', './index.html']);
+});
+
 it('excludes the first-use product families chunk from install precache', () => {
   expect(JSON.parse(standalonePrecachePaths(['app.js'], [], [], { projectFamilies: ['families.js'] })))
     .toEqual(['./', './index.html', './assets/app.js']);

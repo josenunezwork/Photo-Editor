@@ -555,6 +555,7 @@ src/ui/projects/catalogue-check-lazy/          storefront preview and on-device 
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
+src/ui/projects/overview-lazy/                 the project page's stage row, what happened while away, and delivery problems
 src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
