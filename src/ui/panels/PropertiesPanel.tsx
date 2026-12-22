@@ -152,6 +152,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
@@ -273,10 +274,12 @@ const LAYER_ANCHOR_OPTIONS: Array<{ anchor: LayerAnchor; label: string }> = [
 
 function InspectorDisclosure({ children, id, onOpenChange, open, summary, title }: InspectorDisclosureProps) {
   const contentId = 'inspector-disclosure-' + id;
+  const wrapper = useRef<HTMLElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
-    <section className="border-t border-border" data-inspector-section={id}>
+    <section className="border-t border-border" data-inspector-section={id} ref={wrapper}>
+      <FoldMotion of={wrapper} open={open} />
       <button
         aria-controls={open ? contentId : undefined}
         aria-expanded={open}
@@ -406,6 +409,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const effectAddButtonRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
+  const effectListRef = useRef<HTMLDivElement>(null);
   const effectBrowser = useEffectStackBrowser({
     active,
     documentId: document?.id ?? null,
@@ -1419,7 +1423,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </div>
           </div>
         ) : (
-          <div>
+          <div ref={effectListRef}>
+            <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
               <EffectRow
@@ -3868,7 +3873,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
     <div
       className={clsx(
         'relative grid min-h-10 grid-cols-[28px_minmax(0,1fr)_22px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[44px_minmax(0,1fr)_22px]',
-        'transition-colors duration-150 ease-pro hover:bg-hover',
+        'transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover',
         active && 'bg-accent-surface',
         browsing && 'ring-1 ring-inset ring-control',
         soloing && 'bg-accent-muted ring-1 ring-inset ring-accent',

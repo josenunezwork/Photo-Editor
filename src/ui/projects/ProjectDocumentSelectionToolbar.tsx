@@ -8,6 +8,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
+import { ExitMotion } from '@/ui/primitives/layoutMotion';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS,
@@ -132,7 +133,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const needsMorePhotos = total > 0 && total < 3;
   // While busy the menu is shut, so a row in an open menu is refused only for want of a selection.
   const noneSelected = selectionRefusal ? selectFirstId : undefined;
-  if (!enabled && total === 0 && !inspecting && !listOpen) return null;
+  const barRef = useRef<HTMLDivElement>(null);
+  const shownBar = enabled || total > 0 || inspecting || listOpen;
+  // Keyed, so it is the same instance with and without the bar beside it.
+  const exit = <ExitMotion key="exit" of={barRef} shown={shownBar} />;
+  if (!shownBar) return <>{exit}</>;
   const runInlineAction = (action: () => void) => {
     setActionsOpen(false);
     action();
@@ -155,7 +160,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   // Nothing chosen yet: the bar is one hint and More, not a row of refused controls.
   const awaitingSelection = enabled && total === 0 && !inspecting;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
-  return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
+  return <>{exit}<div ref={barRef} className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
     <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
       {active && awaitingSelection ? <span className="px-2 text-[12px] text-secondary" data-project-selection-hint="true">{COPY.clickToSelect}</span> : null}
       {active && !awaitingSelection ? clearButton : null}
@@ -303,7 +308,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         }}
       />
     ) : null}
-  </div>;
+  </div></>;
 }
 
 function SelectFromListDialog({ busy, documents, onClose, onSelect }: {

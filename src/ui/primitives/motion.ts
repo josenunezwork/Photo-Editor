@@ -16,6 +16,7 @@ export { usePrefersReducedMotion as useMotionStill } from '@/ui/hooks/usePrefers
 export const MOTION_MS = Object.freeze({
   press: 90,
   swap: 160,
+  move: 180,
   enter: 240,
   arrive: 320,
   reveal: 520,
@@ -86,9 +87,10 @@ function stripHooks(root: Element): void {
  * transform), absolutely placed against `el`'s containing block, and starts from `el`'s computed transform, so a
  * node moved by a translate class is not shifted twice. It carries no `id` or `data-*` hook, is `inert` and
  * `aria-hidden`, and is removed on finish, cancel or after one second. Returns the copy, or null when there is
- * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out).
+ * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out). `inBox` puts the copy in
+ * that containing block instead, for a parent that is itself being removed.
  */
-export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { motion: 'dismiss' }): HTMLElement | null {
+export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss'; inBox?: boolean } = { motion: 'dismiss' }): HTMLElement | null {
   const parent = el.parentElement;
   const box = el.offsetParent;
   if (!parent || !(box instanceof HTMLElement) || motionStill() || typeof el.animate !== 'function') return null;
@@ -100,7 +102,8 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { m
     position: 'absolute',
     left: `${el.offsetLeft}px`,
     top: `${el.offsetTop}px`,
-    width: `${el.offsetWidth}px`,
+    // offsetWidth rounds, and a copy a fraction too narrow would wrap its last word.
+    width: `${Math.max(el.offsetWidth, Math.ceil(Number.parseFloat(computed.width) || 0))}px`,
     height: `${el.offsetHeight}px`,
     margin: '0',
     pointerEvents: 'none',
@@ -108,7 +111,9 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { m
   });
   ghost.setAttribute('inert', '');
   ghost.setAttribute('aria-hidden', 'true');
-  parent.appendChild(ghost);
+  // A copied child would play its own entrance again (motion.css).
+  ghost.classList.add('mo-ghost');
+  (options.inBox ? box : parent).appendChild(ghost);
   let timer = 0;
   const remove = () => { window.clearTimeout(timer); ghost.remove(); };
   timer = window.setTimeout(remove, GHOST_LIMIT_MS);

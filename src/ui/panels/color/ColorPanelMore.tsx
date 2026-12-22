@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { Tooltip } from '@/ui/primitives';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
 import { COLOR_PANEL_MORE_COPY as COPY } from './colorPanelMoreCopy';
 
@@ -21,11 +22,13 @@ export function ColorPanelMore({ children, onOpenChange, open, summary }: {
   open: boolean;
   summary: string;
 }) {
+  const wrapper = useRef<HTMLDivElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
   const showSummary = !open && summary.length > 0;
 
   return (
-    <div data-color-panel-more={open ? 'open' : 'closed'}>
+    <div data-color-panel-more={open ? 'open' : 'closed'} ref={wrapper}>
+      <FoldMotion of={wrapper} open={open} />
       <div className="flex min-w-0 items-center gap-2">
         <Tooltip content={COPY.contents} side="bottom">
           <button

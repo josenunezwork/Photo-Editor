@@ -1,3 +1,5 @@
+import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ProjectPageWait } from '@/ui/projects/ProjectWait';
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
@@ -314,8 +316,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
       <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
-          style={{ width: `${(fraction * 100).toFixed(2)}%` }} />
+        <ProgressFill percent={fraction * 100} />
       </span>
       <span className="numeric shrink-0 text-secondary">{START_SECTION_COPY.dropProjectCount(done, total)}</span>
     </span>
@@ -1742,6 +1743,7 @@ export function ProjectsSection() {
                   role="list"
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
+                  <ListMotion of={projectGridRef} order={visibleProjects.map((project) => project.id)} />
                   {visibleProjects.map((project) => (
                     <ProjectCard
                       duplicateBusy={duplicate.busy}

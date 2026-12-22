@@ -10,6 +10,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
@@ -88,6 +89,7 @@ export function DocumentTabStrip() {
   const [operationRevision, setOperationRevision] = useState(0);
   const [overflow, setOverflow] = useState<TabOverflow>(NO_TAB_OVERFLOW);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const tabRowRef = useRef<HTMLDivElement | null>(null);
   const tabViewportRef = useRef<HTMLDivElement | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   const tabsRef = useRef(tabs);
@@ -374,7 +376,8 @@ export function DocumentTabStrip() {
             did not directly own them and posinset/setsize need not be computed.
             The per-tab wrappers below already carry the same treatment.
           */}
-          <div className="flex h-full min-w-max" role="presentation">
+          <div className="flex h-full min-w-max" ref={tabRowRef} role="presentation">
+            <ListMotion of={tabRowRef} order={tabs.map((tab) => tab.id)} />
             {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
           const tabDirty = tabUnsaved(tab);

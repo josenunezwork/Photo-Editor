@@ -100,6 +100,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -2750,6 +2751,7 @@ export function LayersPanel() {
             ref={layerListRef}
             role="treegrid"
           >
+            <ListMotion of={layerListRef} order={visibleLayerIds} />
             <LayerRowMenuContext.Provider value={rowMenuContext}>
             {layers.map((layer) => {
               const blockingGroupName = layerRowBlockingAncestorName(layerTreeIndex, layer.id);
@@ -3501,7 +3503,7 @@ const LayerRow = memo(function LayerRow({
             //
             // `group` is load-bearing for the rename button below — do not remove it.
             'group focus-ring relative isolate grid min-h-10 grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 px-2 py-0.5 text-left ',
-            'transition-colors duration-150 ease-pro hover:bg-hover',
+            'transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover',
             // Inset washes preserve the name track's width while separating selected rows.
             // One selection wash (`bg-accent-surface`) on the active row; the other selected rows sit one step quieter.
             // `before:absolute` is load-bearing: any `before:` utility gives the row a real `::before` box

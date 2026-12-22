@@ -6,6 +6,7 @@ import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -26,9 +27,6 @@ import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
   lives in `canvasCornerSeats.ts`.
 */
 
-// The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
-// and the Continue strip. The global reduced-motion cap in `index.css` flattens
-// it, so no per-component guard is needed here.
 const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade';
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
@@ -106,13 +104,13 @@ interface NotificationCenterProps {
   onDismiss: (id: number) => void;
 }
 
-function toneIcon(tone: EditorNotification['tone']) {
+function toneIcon(tone: EditorNotification['tone'], arriving = false) {
   if (tone === 'error') {
     return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
   }
 
   if (tone === 'success') {
-    return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />;
+    return <CheckCircle2 aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 text-success' + (arriving ? ' animate-done' : '')} />;
   }
 
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
@@ -354,6 +352,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   return (
     <>
       <EditorNotice><NotificationAnnouncer active={current} /></EditorNotice>
+      <ListMotion notices of={stackRef} order={live.shown.map((notification) => notification.id.toString())} />
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -395,7 +394,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           {open ? (
             <div
               aria-label={NOTIFICATION_CENTER_COPY.title}
-              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
+              className="absolute bottom-11 right-0 flex origin-bottom-right animate-pop-in max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
               onKeyDownCapture={() => setTipsArmed(true)}
               onPointerMoveCapture={() => setTipsArmed(true)}
               data-notification-center-open="true"
@@ -511,7 +510,7 @@ function NotificationToast({
   const detailCount = notification.details?.length ?? 0;
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
-      {toneIcon(notification.tone)}
+      {toneIcon(notification.tone, true)}
       <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
       {notification.tone !== 'success' && notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {detailCount > 0 && onShowDetails ? (

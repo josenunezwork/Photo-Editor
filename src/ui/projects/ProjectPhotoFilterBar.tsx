@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Select } from '@/ui/primitives';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
   type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
@@ -127,10 +128,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       return true;
     }, () => disclosureRef.current);
   }, [expanded, onExpandedChange]);
+  const barRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="min-w-0 space-y-2" data-project-photo-query="true">
+    <div className="min-w-0 space-y-2" data-project-photo-query="true" ref={barRef}>
+      <FoldMotion of={barRef} open={expanded} />
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-project-grid-toolbar="true">
@@ -175,7 +179,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
       {/* The summary line already names every pressed chip, so the pressed-chip row is drawn only without it. */}
       {expanded || summaryShown ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
-      <div hidden={!expanded} id={disclosureId}>
+      <div hidden={!expanded} id={disclosureId} ref={filtersRef}>
+        <FoldMotion of={filtersRef} open={advanced} />
         <ProjectPhotoQuickFilters onChange={onChange} query={query} />
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>

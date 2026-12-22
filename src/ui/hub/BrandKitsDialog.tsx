@@ -1,4 +1,5 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Palette, Trash2 } from 'lucide-react';
 import {
@@ -158,6 +159,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
   const focusLooksOnLoad = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const kitList = useRef<HTMLUListElement>(null);
   const focusReturn = useRef<FocusReturn | null>(null);
   // Read by the dialog once its content has mounted: the name field when the form is open, else the
   // first kit's Edit button, else New Brand Kit…, so focus never starts on the close button.
@@ -465,7 +467,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
           {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
-          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
+          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2" ref={kitList}>
+            <ListMotion of={kitList} order={kits.map(kit => kit.id)} />
             {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
               <KitTile swatches={kit.swatches} />
               <div className="grid min-w-0 gap-0.5">

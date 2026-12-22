@@ -1,4 +1,5 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import { ProjectGridWait } from './ProjectWait';
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
 import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -732,6 +733,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // offline precache. Keep it unmounted until the operator opens this row so
   // cold-offline Project Detail remains fully usable.
   const [briefOpen, setBriefOpen] = useState(false);
+  const briefFoldRef = useRef<HTMLDivElement>(null);
+  const notesFoldRef = useRef<HTMLDivElement>(null);
+  const detailsFoldRef = useRef<HTMLElement>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [duplicateReview, setDuplicateReview] = useState<LibraryProject | null>(null);
   const [runAutomationOpen, setRunAutomationOpen] = useState(false);
@@ -4513,7 +4517,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         } : undefined}
       />
 
-      <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true">
+      <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true" ref={detailsFoldRef}>
+        <FoldMotion of={detailsFoldRef} open={projectDetailsOpen} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-[12px] text-muted">
             {footerSummary.count}
@@ -4598,7 +4603,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-      <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
+      <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true" ref={briefFoldRef}>
+        <FoldMotion of={briefFoldRef} open={briefOpen} />
         <h2>
         <button
           aria-controls="project-brief-editor"
@@ -4630,7 +4636,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null}
       </div>
 
-      <div className="mt-2 overflow-hidden rounded bg-input" data-project-notes-section="true">
+      <div className="mt-2 overflow-hidden rounded bg-input" data-project-notes-section="true" ref={notesFoldRef}>
+        <FoldMotion of={notesFoldRef} open={notesOpen} />
         <h2>
         <button
           aria-controls="project-notes-input"

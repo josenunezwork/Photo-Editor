@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
 export const ADJUSTMENT_DISCLOSURE_COPY = {
   settings: 'More settings',
@@ -20,8 +22,10 @@ export function AdjustmentDisclosure({ children, id, summary, title = ADJUSTMENT
   const [open, setOpen] = useState(() => {
     try { return localStorage.getItem(key) === 'true'; } catch { return false; }
   });
+  const wrapper = useRef<HTMLDivElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
-  return <div className="border-t border-border" data-adjustment-disclosure={id}>
+  return <div className="border-t border-border" data-adjustment-disclosure={id} ref={wrapper}>
+    <FoldMotion of={wrapper} open={open} />
     <button aria-controls={contentId} aria-expanded={open}
       className="focus-ring flex min-h-7 w-full items-center gap-2 rounded text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary"
       onClick={() => {
