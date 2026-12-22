@@ -1,11 +1,9 @@
-import type { LibraryProject } from '@/lib/library/types';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { useEffect, useRef, useState } from 'react';
-import type { CreativeSeriesAcceptanceV1, CreativeSeriesIntentV1, CreativeSeriesNeutralPatchV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { CreativeSeriesAcceptanceV1, CreativeSeriesIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { digestCreativeSeriesManifestV1, parseCreativeSeriesAcceptanceV1 } from '@/lib/automation/agent/creative/creativeSeriesManifest';
 import type { ProjectSeriesPreparedViewV1 } from '@/lib/automation/agent/project/projectSeriesAdaptation';
-import { PROJECT_SERIES_MANIFEST_COPY as COPY, PROJECT_SERIES_EXCEPTION_COPY, PROJECT_SERIES_INTENT_COPY as INTENT_COPY } from './projectSeriesManifestCopy';
+import { PROJECT_SERIES_MANIFEST_COPY as COPY, PROJECT_SERIES_EXCEPTION_COPY } from './projectSeriesManifestCopy';
 
 export interface ProjectSeriesManifestProps {
   readonly prepared: ProjectSeriesPreparedViewV1;
@@ -82,63 +80,4 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
     <button className="btn btn-solid focus-ring mo-press mt-3 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
     {status !== 'ready' && status !== 'pending' ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY[status]}</p> : null}
   </section>;
-}
-
-
-export interface ProjectSeriesIntentDraftV1 {
-  readonly comparableLightingConfirmed: boolean;
-  readonly excludedRefIds: readonly string[];
-  readonly preserveMoodRefIds: readonly string[];
-  readonly neutralPatches: readonly CreativeSeriesNeutralPatchV1[];
-}
-export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orderedOtherTargetIds, busy, onPrepare, onStop, previewUrls }: {
-  readonly project: LibraryProject;
-  readonly canaryDocumentRefId: string;
-  readonly orderedOtherTargetIds: readonly string[];
-  readonly busy: boolean;
-  readonly previewUrls?: ReadonlyMap<string, string>;
-  readonly onPrepare: (draft: ProjectSeriesIntentDraftV1) => void;
-  readonly onStop: () => void;
-}): JSX.Element {
-  const [confirmed, setConfirmed] = useState(false);
-  const [excluded, setExcluded] = useState<readonly string[]>([]);
-  const [mood, setMood] = useState<readonly string[]>([]);
-  const [patches, setPatches] = useState<Readonly<Record<string, CreativeSeriesNeutralPatchV1>>>({});
-  const canaryName = project.documents.find((ref) => ref.id === canaryDocumentRefId)?.title ?? canaryDocumentRefId;
-  const setMembership = (current: readonly string[], id: string, include: boolean) => include ? [...current.filter((value) => value !== id), id] : current.filter((value) => value !== id);
-  return <><fieldset className="mt-3 rounded border border-border p-3" disabled={busy}>
-    <legend className="px-1 text-[13px] font-medium text-primary">{INTENT_COPY.heading}</legend>
-    <p className="text-[12px] leading-5 text-secondary">{INTENT_COPY.introduction}</p>
-    <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label={INTENT_COPY.group(canaryName)} />
-    <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">{orderedOtherTargetIds.map((id) => {
-      const ref = project.documents.find((candidate) => candidate.id === id);
-      if (!ref || ref.source.kind !== 'snapshot') return null;
-      const headTileId = ref.source.tileDocumentId;
-      const patch = patches[id];
-      return <li className="rounded border border-border p-2" key={id}>
-        <p className="break-words text-[12px] font-medium text-primary">{ref.title}</p>
-        {previewUrls?.get(id) ? <img alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" src={previewUrls.get(id)} />
-          : <LibraryThumbnailImage alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" fallback={null} value={ref.thumbnail} wrapperClassName="block" />}
-        <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.exclude(ref.title)} />
-        <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.mood(ref.title)} />
-        <details className="text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-7 cursor-pointer rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">{INTENT_COPY.patch}</summary>
-          <p>{INTENT_COPY.patchHelp}</p>
-          <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={Boolean(patch)} disabled={excluded.includes(id) || mood.includes(id)} onChange={(event) => setPatches((current) => {
-            const next = { ...current };
-            if (event.target.checked) next[id] = { documentRefId: id, headTileId, rect: { x: 0, y: 0, width: Math.min(ref.width, 32), height: Math.min(ref.height, 32) } };
-            else delete next[id];
-            return next;
-          })} label={INTENT_COPY.neutral(ref.title)} />
-          {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-7 w-full rounded border border-control bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
-            const value = Number(event.target.value);
-            setPatches((current) => ({ ...current, [id]: { ...patch, rect: { ...patch.rect, [field]: value } } }));
-          }} step={1} type="number" value={patch.rect[field]} /></label>)}</div> : null}
-        </details>
-      </li>;
-    })}</ul>
-    <p className="mt-2 text-[11px] leading-5 text-secondary">{INTENT_COPY.saveBoundary}</p>
-    <button className="btn btn-solid focus-ring mo-press mt-2 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={!confirmed || orderedOtherTargetIds.every((id) => excluded.includes(id))} onClick={() => onPrepare({ comparableLightingConfirmed: confirmed, excludedRefIds: [...excluded], preserveMoodRefIds: [...mood], neutralPatches: Object.values(patches).filter((patch) => !excluded.includes(patch.documentRefId) && !mood.includes(patch.documentRefId)) })} type="button">{busy ? INTENT_COPY.preparing : INTENT_COPY.saveAndPrepare}</button>
-  </fieldset>
-    {busy ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-8 w-full rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onStop} type="button">{INTENT_COPY.stop}</button> : null}
-  </>;
 }

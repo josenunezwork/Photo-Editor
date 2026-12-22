@@ -1,12 +1,6 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export function agentRunAutomaticSourceSentence(effectiveLabel: string): string {
-  return effectiveLabel
-    ? `Chosen automatically: ${effectiveLabel}.`
-    : 'Chosen automatically.';
-}
-
 export function agentRunProviderRecipientLabelV1(
   runSource: AgentRunSourceV1,
 ): string {

@@ -7,7 +7,7 @@ import type { EngineConnection } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_SPENDING_COPY } from './generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
-import { ENGINE_DOOR_CONNECTED_CLOSE_MS, EngineDoorBody, closeEngineDoor, openEngineDoor } from './EngineDoor';
+import { ENGINE_DOOR_CONNECTED_CLOSE_MS, EngineDoorBody } from './EngineDoor';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
@@ -21,7 +21,6 @@ vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => n
 } }));
 
 afterEach(() => {
-  act(() => closeEngineDoor());
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -107,48 +106,6 @@ describe('EngineDoorBody', () => {
   });
 });
 
-describe('openEngineDoor', () => {
-  it('opens the door as a popover inside an automation workspace host, anchored to the control', async () => {
-    const anchor = document.createElement('button');
-    document.body.append(anchor);
-    act(() => openEngineDoor(anchor));
-    const door = await screen.findByRole('dialog', { name: COPY.title });
-    expect(door.closest('[data-automation-workspace-host="true"]')).not.toBeNull();
-    expect(door.getAttribute('data-automation-workspace-host')).toBe('true');
-    expect(screen.getByText(COPY.sentence.offBrowser)).toBeTruthy();
-    act(() => closeEngineDoor());
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
-    anchor.remove();
-  });
-
-  it('Esc returns focus to the control that opened the door, not the page body', async () => {
-    const anchor = document.createElement('button');
-    document.body.append(anchor);
-    act(() => openEngineDoor(anchor));
-    const door = await screen.findByRole('dialog', { name: COPY.title });
-    await waitFor(() => expect(door.contains(document.activeElement)).toBe(true));
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(anchor));
-    anchor.remove();
-  });
-
-  it('Esc with the opening control gone puts focus in Ask\'s request box', async () => {
-    const anchor = document.createElement('button');
-    const composer = document.createElement('textarea');
-    composer.setAttribute('data-ask-composer', 'true');
-    document.body.append(anchor, composer);
-    act(() => openEngineDoor(anchor));
-    const door = await screen.findByRole('dialog', { name: COPY.title });
-    await waitFor(() => expect(door.contains(document.activeElement)).toBe(true));
-    anchor.remove();
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(composer));
-    composer.remove();
-  });
-});
-
 describe('the door as a popover', () => {
   it('shows no Terminal command until the person asks for it, then shows it in place', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
@@ -167,12 +124,6 @@ describe('the door as a popover', () => {
     expect(document.querySelector('[data-engine-command]')).not.toBeNull();
   });
 
-  it('openEngineDoor draws the popover without the command until asked', async () => {
-    act(() => openEngineDoor(null));
-    const door = await screen.findByRole('dialog', { name: COPY.title });
-    expect(door.querySelector('[data-engine-command]')).toBeNull();
-    expect(door.querySelector('[data-engine-show-command]')).not.toBeNull();
-  });
 });
 
 describe('the door\'s words', () => {

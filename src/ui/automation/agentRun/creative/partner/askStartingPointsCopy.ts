@@ -47,4 +47,3 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
 }
 
 export const askHeldPhotoReason = (reason: string): string => `This photo needs you: ${reason}.`;
-export const ASK_HELD_PHOTO_SUGGESTED = 'Suggested';

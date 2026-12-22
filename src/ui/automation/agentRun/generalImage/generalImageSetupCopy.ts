@@ -3,7 +3,7 @@ import { generalImageMoney, generalImageMoney as generalImageModelMoney } from '
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
@@ -275,12 +275,6 @@ export function generalImageModelReceiptCopy(receipt: GeneralImageModelReceipt):
 
 export function generalImageAssetSummary(name: string, width: number, height: number, role: string): string {
   return `${role}: ${name} (${dimensionText(width, height)})`;
-}
-
-export function generalImageRequestCopy(request: GeneralImageActiveRequest | null, copy: Readonly<Record<GeneralImageActiveRequest['kind'], string>>, now: number): string {
-  if (!request) return '';
-  const elapsed = Math.max(0, Math.floor((now - request.startedAt) / 1_000));
-  return `${copy[request.kind]} · ${formatSeconds(elapsed)} elapsed`;
 }
 
 export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number): string {

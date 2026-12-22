@@ -264,14 +264,6 @@ export function toggleAskAreaLiveHoverOutlines(): void {
   setAskAreaLiveHoverOutlines(!state.liveHoverOutlines);
 }
 
-export function useAskAreaLiveHoverOutlines(): boolean {
-  return useSyncExternalStore(
-    subscribeAskAreaState,
-    () => state.liveHoverOutlines,
-    () => true,
-  );
-}
-
 /** Arms a one-gesture live click or drag on the canvas for a targeted request without switching editor tools. */
 export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void {
   const mode = request.mode ?? 'brush';

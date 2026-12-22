@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -322,43 +321,4 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
-}
-
-// One door for the whole app: `openEngineDoor` from any button opens it; `EngineDoorHost` renders it where mounted.
-type DoorRequest = Readonly<{ id: number; anchor: HTMLElement | null }>;
-let request: DoorRequest | null = null;
-let sequence = 0;
-let hosts = 0;
-let fallbackRoot: Root | null = null;
-const doorListeners = new Set<() => void>();
-const publishDoor = (next: DoorRequest | null) => { request = next; for (const listener of doorListeners) listener(); };
-const subscribeDoor = (listener: () => void) => { doorListeners.add(listener); return () => { doorListeners.delete(listener); }; };
-const readDoor = () => request;
-
-/** Opens the engine door anchored to `anchor` (or near the top of the window). Mounts a host the first time if none is. */
-export function openEngineDoor(anchor: HTMLElement | null = null): void {
-  publishDoor({ id: ++sequence, anchor });
-  if (hosts === 0 && fallbackRoot === null && typeof document !== 'undefined') {
-    const container = document.createElement('div');
-    container.setAttribute('data-automation-workspace-host', 'true');
-    container.setAttribute('data-engine-door-host', 'true');
-    document.body.append(container);
-    fallbackRoot = createRoot(container);
-    fallbackRoot.render(<EngineDoorHost />);
-  }
-}
-
-export function closeEngineDoor(): void { publishDoor(null); }
-
-/** Renders the app's one engine door while `openEngineDoor` has it open. Mount it once; a second host renders nothing. */
-export function EngineDoorHost(props: Omit<EngineDoorBodyProps, 'onDone' | 'statusRef'>) {
-  const current = useSyncExternalStore(subscribeDoor, readDoor, readDoor);
-  const [primary, setPrimary] = useState(false);
-  useEffect(() => {
-    hosts += 1;
-    setPrimary(hosts === 1);
-    return () => { hosts -= 1; };
-  }, []);
-  if (!primary || current === null) return null;
-  return <EngineDoor key={current.id} {...props} open anchor={current.anchor} onClose={closeEngineDoor} />;
 }

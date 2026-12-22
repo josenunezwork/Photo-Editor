@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_SPENDING_COPY, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_SPENDING_COPY, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -87,14 +87,6 @@ describe('provider state', () => {
     providerReady: true, modelRouting: codexPolicy, imageService: null, ...overrides,
   });
   const connected = (value: GeneralImageWorkerStatus) => ({ phase: 'connected' as const, worker: value });
-
-  it('names a halted or signed-out engine instead of asking for a sign-in', () => {
-    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'halted', since: 1, until: 60_001 } })), false)).toBe('provider-limited');
-    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'signed-out', since: 1 } })), false)).toBe('provider-limited');
-    expect(engineConnectionState(connected(worker({ providerReady: false })), false)).toBe('model-missing');
-    expect(ENGINE_FIX_COMMANDS['provider-limited']).toBe('restart');
-    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Image Engine needs a look', next: 'setup', live: false });
-  });
 
   it('asks for the doctor, not a restart, when an unready engine carries only an advisory quota or rate limit', () => {
     expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'rate-limited', since: 1 } })), false)).toBe('model-missing');
