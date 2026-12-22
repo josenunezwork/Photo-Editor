@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 
-import { historyRecipeStepLabel } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 
 import { HISTORY_RECORDER_COPY } from './historyRecorderCopy';
@@ -35,14 +35,13 @@ export function HistoryRecorderDetails({ steps }: { readonly steps: readonly Aut
             <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium leading-4 text-primary">
-                {(index + 1).toString()}. {historyRecipeStepLabel(step)}
+                {(index + 1).toString()}. {recordedStepLabel(step)}
               </p>
               <p className="mt-0.5 text-[11px] leading-4 text-muted">{replayScopeCopy(step)}</p>
             </div>
           </div>
           {step.type === 'minted-effect-add' || step.type === 'minted-adjustment-add' ? (
             <dl className="mt-2 space-y-1 text-[12px] leading-4">
-              <DetailRow label={HISTORY_RECORDER_COPY.operation} value={step.op} />
               <DetailRow
                 label={HISTORY_RECORDER_COPY.opacity}
                 value={step.opacityBps === undefined ? HISTORY_RECORDER_COPY.notStored : `${(step.opacityBps / 100).toString()}%`}

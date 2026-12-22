@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { altKeyName } from './shortcutLabels';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { createTextContent } from '@/model/Layer';
@@ -169,13 +170,13 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush size',
       defaultValue: 48,
       label: 'Size',
-      tooltip: 'Brush width in pixels ([ and ])',
+      tooltip: 'Brush width in pixels ([ and ], or Ctrl+' + altKeyName() + '-drag on the photo)',
     });
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',
       defaultValue: 80,
       label: 'Hardness',
-      tooltip: 'How crisp the edge is (Shift+[ and Shift+])',
+      tooltip: 'How crisp the edge is (⇧[ and ⇧])',
     });
   });
 
@@ -521,7 +522,7 @@ describe('gradient toggle metadata', () => {
       {
         ariaLabel: 'Reverse gradient direction',
         label: 'Reverse',
-        tooltip: 'Swap the gradient start and end colors for the next drag',
+        tooltip: 'Swap the start and end colors',
         value: 'on',
       },
     ]);
@@ -549,13 +550,13 @@ describe('clone toggle metadata', () => {
   it('explains fixed and aligned clone source behavior', () => {
     expect(cloneAlignmentToggleItems()).toEqual([
       {
-        ariaLabel: 'Use fixed clone source',
+        ariaLabel: 'Same spot source',
         label: 'Same spot',
         tooltip: 'Every stroke copies from the source you set',
         value: 'fixed',
       },
       {
-        ariaLabel: 'Use aligned clone source',
+        ariaLabel: 'Aligned source',
         label: 'Aligned',
         tooltip: 'The source follows the brush from one stroke to the next',
         value: 'aligned',
@@ -566,15 +567,15 @@ describe('clone toggle metadata', () => {
   it('distinguishes active-layer and merged clone sampling', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
-        ariaLabel: 'Clone from the merged visible image',
+        ariaLabel: 'Sample all layers',
         label: 'All layers',
-        tooltip: 'Clone from everything you see',
+        tooltip: 'Sample everything you see',
         value: 'merged',
       },
       {
-        ariaLabel: 'Clone from the active layer',
+        ariaLabel: 'Sample this layer',
         label: 'This layer',
-        tooltip: 'Clone from the active layer only',
+        tooltip: 'Sample the active layer only',
         value: 'layer',
       },
     ]);
@@ -882,14 +883,14 @@ describe('pickerLastPickMeta', () => {
       color: '#AABBCC',
       copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
       copyTooltip: 'Copy #AABBCC to clipboard',
-      detail: 'BG · Layer · 5×5 · x 42, y 17',
+      detail: 'BG · This layer · 5×5 · x 42, y 17',
       label: 'Last #AABBCC',
       oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
       oppositeTarget: 'foreground',
       oppositeTooltip: 'Send #AABBCC to the foreground swatch',
       saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
       saveTooltip: 'Save #AABBCC to the saved palette',
-      tooltip: 'Last pick: #AABBCC - BG · Layer · 5×5 · x 42, y 17',
+      tooltip: 'Last pick: #AABBCC - BG · This layer · 5×5 · x 42, y 17',
     });
   });
 
@@ -928,27 +929,12 @@ describe('pickerLayerSampleWarningMeta', () => {
       pickerSampleSize: 5,
       pickerTarget: 'background',
     }, 'missing')).toEqual({
-      actionAriaLabel: 'Switch Color Picker source to Merged composite',
-      actionLabel: 'Use Merged',
-      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-      ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
-      label: 'Layer sample unavailable',
-      tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged',
-    });
-  });
-
-  it('explains locked active raster layers separately', () => {
-    expect(pickerLayerSampleWarningMeta({
-      pickerSampleMerged: false,
-      pickerSampleSize: 1,
-      pickerTarget: 'foreground',
-    }, 'locked')).toEqual({
-      actionAriaLabel: 'Switch Color Picker source to Merged composite',
-      actionLabel: 'Use Merged',
-      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
-      label: 'Layer sample locked',
-      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged',
+      actionAriaLabel: 'Use All layers for the Color Picker',
+      actionLabel: 'Use All layers',
+      actionTooltip: 'Sample the photo as you see it',
+      ariaLabel: 'Nothing to sample: the selected layer has no pixels',
+      label: 'No pixel layer selected',
+      tooltip: 'Select a pixel layer, or switch Sample to All layers',
     });
   });
 });

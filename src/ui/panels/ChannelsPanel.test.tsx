@@ -46,6 +46,27 @@ describe('ChannelsPanel', () => {
     expect(screen.queryByRole('button', { name: 'Which tools follow these channels' })).toBeNull();
   });
 
+  it('is one Tab stop whose arrows move between channels and their eyes without changing either', async () => {
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
+    const user = userEvent.setup();
+    renderPanel();
+    const list = screen.getByRole('list', { name: 'Channels' });
+    expect([...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0)).toHaveLength(1);
+
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show every channel and paint without restriction' }));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View Red and restrict painting to it' }));
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Red' }));
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show transparency' }));
+    expect(useEditorStore.getState().channelTarget).toEqual({ red: true, green: true, blue: true, alpha: false });
+    await user.keyboard('{Home}{ArrowDown}{Enter}');
+    expect(useEditorStore.getState().channelView.red).toBe(false);
+    expect([...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0)).toEqual([document.activeElement]);
+  });
+
   it('keeps the paint restriction when the composite eyeball restores the full-colour view', async () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     const user = userEvent.setup();

@@ -1,8 +1,9 @@
-import type { LassoMode, ToolId } from '@/model/EditorValueTypes';
+import type { LassoMode, MarqueeStyle, ToolId } from '@/model/EditorValueTypes';
+import type { SelectionCombineMode } from '@/model/Selection';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
-import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
-import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import { isSelectionTool, type SelectionToolId } from '@/lib/selection/selectionInteraction';
+import { altKeyName, currentPlatformLabel, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 
@@ -42,12 +43,22 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
+  transformRotating?: boolean;
   /**
    * Lasso's active mode. Polygon mode builds points by clicking rather than
    * dragging; optional so callers that do not track lasso mode keep the
    * generic selection hint.
    */
   lassoMode?: LassoMode;
+  /** Marquee's style (Fixed size places instead of drawing); optional like `lassoMode`. */
+  marqueeStyle?: MarqueeStyle;
+  /** The options bar's stored combine mode; only New lets a drag inside move the outline. */
+  selectionMode?: SelectionCombineMode;
+  /** Healing is on Sampled, so it needs a source. Absent describes Spot Healing, the default. */
+  healSampled?: boolean;
+  /** This document has a Clone and Healing source. Absent describes how to set one. */
+  retouchSourceSet?: boolean;
   /**
    * Ask's Point or Brush marking mode, as the Ask area state names it. While it
    * is armed the canvas sends every click or drag to Ask whatever the active
@@ -95,10 +106,15 @@ function cloneSourceRoutesHint(platform: string): string {
   return altKeyName(platform) + '-click or Set source';
 }
 
-/** Healing keeps source texture and publishes one undoable stroke on release. */
-export function healToolHint(platform = currentPlatformLabel()): string {
-  return `Drag to repair; Spot Healing works up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px. ${cloneSourceRoutesHint(platform)} pins a source.`;
+/** Spot Healing finds its own texture; Sampled needs a source first, then keeps it. */
+export function healToolHint(platform = currentPlatformLabel(), sampled = false, sourceSet = false): string {
+  if (!sampled) return `Click a speck to remove it, or drag along a scratch; ${altKeyName(platform)}-click picks a source instead.`;
+  return sourceSet
+    ? `Drag to heal, Shift-click for a line; ${altKeyName(platform)}-click picks a new source.`
+    : `${cloneSourceRoutesHint(platform)} picks clean texture to copy, then drag over the mark.`;
 }
+
+export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
 
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
 export function transformToolHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
@@ -131,7 +147,7 @@ export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>(
  */
 export const QUICK_MASK_REFUSAL_HINT =
   'Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask ('
-  + SHORTCUTS.quickMask
+  + shortcutGlyphLabel(SHORTCUTS.quickMask)
   + ') to use this tool.';
 
 /**
@@ -141,7 +157,7 @@ export const QUICK_MASK_REFUSAL_HINT =
  */
 export const QUICK_MASK_LAYER_EDIT_REFUSAL =
   'Quick mask is on, so this would change the layer instead of the selection. Leave quick mask ('
-  + SHORTCUTS.quickMask
+  + shortcutGlyphLabel(SHORTCUTS.quickMask)
   + ') first.';
 
 /**
@@ -158,7 +174,7 @@ export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.
 
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
-  'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
+  'Drag to paint the selection mask; ' + shortcutGlyphLabel(SHORTCUTS.quickMask) + ' leaves quick mask.';
 
 /**
  * What a click or drag does while Ask's Point or Brush is armed. The Esc words
@@ -173,7 +189,7 @@ export function askAreaHintText(
 ): string {
   if (state.finder === 'downloading') {
     // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
-    return 'Finding what you clicked (first time only)…';
+    return 'Downloading the object finder…';
   }
   if (state.finder === 'finding') {
     return 'Finding the object…';
@@ -189,12 +205,12 @@ export function askAreaHintText(
 }
 
 /** What a drag does with each effect brush, whichever of its modes is on. */
-function effectBrushAction(tool: ToolId): string {
+function effectBrushAction(tool: ToolId, platform: string): string {
   switch (tool) {
-    case 'blurSharpen': return 'Drag to blur or sharpen';
-    case 'dodgeBurn': return 'Drag to lighten or darken';
-    case 'smudge': return 'Drag to smear color along the stroke';
-    case 'sponge': return 'Drag to add or remove color';
+    case 'blurSharpen': return 'Drag to blur or sharpen (' + altKeyName(platform) + ' swaps them), Shift-click for a line';
+    case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
+    case 'smudge': return 'Drag to smear color, Shift-click for a line';
+    case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
     default: return 'Drag to apply the effect';
   }
 }
@@ -218,7 +234,52 @@ function targetName(context: ToolHintContext): string {
 }
 
 function selectionClearHint(context: ToolHintContext): string {
-  return context.hasSelection ? ' ' + SHORTCUTS.selectNone + ' deselects.' : '';
+  return context.hasSelection ? ' ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.' : '';
+}
+
+/**
+ * Idle selection hints. With nothing selected they name the keys that shape the outline; with a selection,
+ * Shift and Alt combine instead, so the hint names that and the way to deselect.
+ */
+function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt: string): string {
+  const combine = 'Shift adds, ' + alt + ' subtracts.' + selectionClearHint(context);
+  const startWith = 'start with Shift to add, ' + alt + ' to subtract.' + selectionClearHint(context);
+
+  if (tool === 'wand') {
+    return context.hasSelection ? 'Click to select similar pixels; ' + combine : WAND_TOOL_HINT;
+  }
+
+  if (tool === 'magneticLasso') {
+    return context.hasSelection
+      ? 'Click along an edge, Enter closes; ' + startWith
+      : 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.';
+  }
+
+  if (tool === 'lasso' && context.lassoMode === 'polygon') {
+    return context.hasSelection
+      ? 'Click points, Enter closes; ' + startWith
+      : 'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.';
+  }
+
+  if (tool === 'lasso' && context.lassoMode === 'ring-assist') {
+    return 'Circle an object to find its edge; Esc cancels.' + selectionClearHint(context);
+  }
+
+  if (tool === 'marquee' && context.marqueeStyle === 'fixed-size') {
+    return context.hasSelection
+      ? 'Click to place the set size; ' + combine
+      : 'Click to place a selection of the set size, or drag to position it; Esc cancels.';
+  }
+
+  if (context.hasSelection) {
+    // Only New carries the outline; the other modes draw from any press.
+    const carries = (context.selectionMode ?? 'replace') === 'replace';
+    return (carries ? 'Drag to select, or drag inside to move; ' : 'Drag to select; ') + combine;
+  }
+
+  return tool === 'marquee'
+    ? 'Drag to select, Esc cancels; Shift keeps sides equal, ' + alt + ' centers, Space moves it.'
+    : 'Drag around an area, Esc cancels; Space moves the outline.';
 }
 
 /**
@@ -285,7 +346,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked pixel layer to use this brush.';
     }
-    return effectBrushAction(activeTool) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    return effectBrushAction(activeTool, platform) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'clone') {
@@ -293,7 +354,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to clone.';
     }
 
-    return cloneSourceRoutesHint(platform) + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
+    if (context.retouchSourceSet) {
+      return 'Drag to clone, Shift-click for a line; ' + alt + '-click picks a new source.';
+    }
+
+    return cloneSourceRoutesHint(platform) + ' first, then drag to paint ' + targetName(context) + '.';
   }
 
   if (activeTool === 'heal') {
@@ -301,7 +366,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to heal.';
     }
 
-    return healToolHint(platform);
+    return healToolHint(platform, context.healSampled, context.retouchSourceSet);
   }
 
   if (activeTool === 'liquify') {
@@ -325,26 +390,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to transform.';
     }
 
-    return transformToolHint(context.transformMode, platform);
+    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformMode, platform);
   }
 
-  if (activeTool === 'magneticLasso') {
-    // Esc is the only way out of a half-drawn boundary, and the pen's hint one
-    // branch below has always said so. The clause lands inside the sentence, not
-    // after `selectionClearHint`, which is a separate statement about selections.
-    return 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.' + selectionClearHint(context);
-  }
-
-  if (activeTool === 'wand') {
-    return WAND_TOOL_HINT + selectionClearHint(context);
-  }
-
-  if (activeTool === 'lasso' && context.lassoMode === 'polygon') {
-    return 'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.' + selectionClearHint(context);
-  }
-
-  if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to select; Esc cancels.' + selectionClearHint(context);
+  if (isSelectionTool(activeTool)) {
+    return selectionToolHint(activeTool, context, alt);
   }
 
   if (activeTool === 'crop') {
@@ -360,7 +410,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return GRADIENT_TARGET_REQUIRED_HINT;
     }
 
-    return 'Drag from where the gradient should start to where it should end; Shift snaps to 45°.';
+    return 'Drag from where it should start to where it should end, then adjust its handles; Shift snaps to 45°.';
   }
 
   if (activeTool === 'text') {

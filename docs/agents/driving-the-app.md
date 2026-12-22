@@ -74,7 +74,7 @@ the words change. `src/driver/drivingDoc.test.ts` checks this table against the 
 | --- | --- |
 | `ask-composer` | The Ask text box. |
 | `ask-send` | The Ask send button (disabled until there are words). |
-| `ask-starter` | A starting-point tile in Ask; the first one in the document. |
+| `ask-starter` | A starter row in Ask; the first one in the document. |
 | `ask-keep-bar` | Keep on the draft bar over the photo, once Ask has a draft. |
 | `ask-point-tool` | Ask Point, which marks an object. |
 | `ask-brush-tool` | Ask Brush, which marks an area. |
@@ -95,6 +95,7 @@ the words change. `src/driver/drivingDoc.test.ts` checks this table against the 
 | `project-detail-back` | Back from the open project. |
 | `project-options` | The Project options menu trigger. |
 | `catalogue-look-proposal` | The look proposal; its value says preparing, ready, starting or stuck. |
+| `look-model-question` | The line that asks before the look model downloads, while nobody has answered it. |
 | `automation-job` | A job row in the Automation jobs dialog; the first one in the document. |
 | `review` | The Review screen of a project run. |
 | `review-grid` | The first photo grid in Review (one per section); its tiles are cards. |
@@ -126,30 +127,55 @@ Pass a scenario (a name under `scripts/drive/scenarios/` or a path to a `.json` 
 | `--scheme dark\|light` | `dark` | Colour scheme. |
 | `--profile <dir>` | fresh | Reuses a browser profile so cached on-device models survive. Stale service workers and shell caches are cleared first; the model cache is kept. |
 | `--cursor` | off | Draws a pointer that follows the real mouse. Added by the script, never by the app. |
+| `--allow-host <host>` | none | Lets the app reach one more host, by exact name; repeatable. There is no wildcard. |
 | `--headed` | off | Shows the browser window. |
 | `--browser chrome\|chromium` | `chrome` | The installed Google Chrome, or Playwright's Chromium. |
 
 Output in the folder: `NN-<name>.png` for each `shot` step, `frames/` and a screencast when a recording ran,
 `failed.png` when a step failed, and `run.json` (schema `drive-run-v1`): per-step timings, the idle waits, shots,
-marks, page and console errors, driver errors, any request that left the machine, and native dialogs it refused.
-The last line printed is `out: <folder>`.
+marks, page and console errors, driver errors, `allowHosts`, `blockedRequests`, `blockedDetails`, `allowedRequests`,
+`browserOwnBlocked`, and native dialogs it refused. The last two lines printed are `blocked hosts: ...` and `out: <folder>`.
 
-Exit code: `0` all steps passed; `1` a step failed, the page threw, or a request left this machine (unless the
-scenario allows model downloads); `2` bad arguments or the build has no driver.
+Exit code: `0` all steps passed; `1` a step failed, the page threw, or the app tried to reach a host outside
+this machine that the run does not allow; `2` bad arguments or the build has no driver.
+
+### Network
+
+The browser can reach this machine and nothing else. `localhost`, `*.localhost`, `127.0.0.1` and `[::1]` connect
+directly, so a stand-in engine on loopback works; every other connection goes to a proxy inside the script, which
+refuses it before it leaves. That covers workers, service workers and WebSockets as well as the page. An address the
+app tried is listed in `run.json` under `blockedRequests` as host and path, never with its query string or headers
+(host only for a bare connection), and the run exits `1`. `blockedDetails` adds the kind of request and the frame, worker
+or origin that made it.
+
+To let a host through, name it exactly: `"allowHosts": ["models.example.com"]` in the scenario, or `--allow-host`. A
+redirect needs its own entry. An allowed host gets whatever the app sends it, so list only what the take needs.
+
+Chrome makes requests of its own (updates, sign-in, Safe Browsing). They are refused too, appear under
+`browserOwnBlocked` and do not fail the run. The driver tells them apart by Chromium's net log, which gives every request
+its initiator: an origin for a page, frame or worker, none for Chrome. The log is complete only once the browser has
+closed, so `driveScenario` closes it before judging; a script that calls `runScenario` itself passes
+`settle: browser.close` for the same result. Without that, a host Chrome is not already known to use fails the run. A host
+that both Chrome and the page ask for fails it too. The log holds full URLs, so it is deleted as soon as it is read.
+
+An agent's own script gets the same block from `launchDriveBrowser`: the allow list is the argument to `emptyRunEvents`.
+
+`DRIVE_REAL_BROWSER=1 npx vitest run "scripts/drive/lib/egress.chromium.test.ts"` proves the block in a real headless
+Chromium; without the variable it is skipped.
 
 ### Scenarios shipped
 
 | Name | Shows |
 | --- | --- |
 | `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
-| `project-review-held` | Sample products after "Use This Look on All", then Review with ready and held tiles. Uses the on-device look model. |
+| `project-review-held` | Sample products with the look model's download question on screen, unanswered. The run and Review need the model, so it stops at the question; a `--profile` that already holds the model never shows it, and the take fails there. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
 | `ask-empty` | A sample photo with Ask open on its empty state. |
 | `automation-recorded` | Two edits recorded through History's record control, then Stop with the automation sheet open. |
 
 ## Writing a scenario
 
-A scenario is plain JSON: `name` (lower-case letters, digits, dashes), `description`, optional `allowNetwork`, and
+A scenario is plain JSON: `name` (lower-case letters, digits, dashes), `description`, optional `allowHosts`, and
 `steps` (1 to 400). Add `"$schema": "drive-scenario-v1"`. Unknown keys and unknown anchors are rejected before the browser starts, with the
 location of the problem. `project-grid` is a complete example:
 
@@ -158,7 +184,6 @@ location of the problem. `project-grid` is a complete example:
   "$schema": "drive-scenario-v1",
   "name": "project-grid",
   "description": "The built-in Sample products project open on its photo grid.",
-  "allowNetwork": "models",
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },
@@ -219,9 +244,10 @@ finder are slow there; use `--headed` for them.
   `samples/<name>` and the script refuses paths naming held-out data or the fixture photo folder.
 - **Model features go through the normal path.** The driver never downloads a model, changes a setting, accepts a
   prompt or touches a spending, consent, recipient or credential module. If a take needs a model, the scenario
-  clicks the same control a person would. A scenario that lets on-device models download on first use must say
-  `"allowNetwork": "models"`; any other request that leaves the machine fails the run.
-- **Loopback only.** `--url` must be on this machine, and the run records every non-loopback request in `run.json`.
+  clicks the same control a person would. The app asks before any model download, so a take that answers no
+  question needs no `allowHosts`; one that presses **Download** must name the model hosts there. Any other request
+  is blocked and fails the run.
+- **Loopback only.** `--url` must be on this machine, and so must every request except to a host the run allows.
 - **No storage or network from driver code.** It never reads or writes browser storage and never calls `fetch`;
   seeding takes bytes from the caller. A boundary test enforces this.
 - **Output stays out of the repo.** Use `.tmp/` or a folder outside the checkout; never commit frames from real

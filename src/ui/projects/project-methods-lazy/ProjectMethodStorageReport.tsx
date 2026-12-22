@@ -3,6 +3,7 @@
  * be freed with what a person would lose. It only reads (projectMethodStorageReclaimReport opens read-only
  * transactions) and offers no delete control. Loaded behind its own lazy() boundary, and only when opened.
  */
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { useEffect, useState } from 'react';
 import type { ProjectMethodStorageReclaimReport } from '@/lib/automation/project/jobs/projectMethodStorageReclaim';
 import { PROJECT_METHOD_STORAGE_REPORT_COPY as COPY, projectMethodStorageReportView } from './projectMethodStorageReportModel';
@@ -26,7 +27,7 @@ export function ProjectMethodStorageReport({ load = loadStorageReport, refreshKe
     return () => { live = false; };
   }, [load, refreshKey]);
 
-  if (state.kind === 'loading') return <p className="text-[12px] text-secondary" role="status">{COPY.loading}</p>;
+  if (state.kind === 'loading') return <WaitRows local className="" name="the storage report" rows={3} status={COPY.loading} />;
   if (state.kind === 'failed') return <p className="text-[12px] text-primary" role="alert">{COPY.failed}</p>;
   const view = projectMethodStorageReportView(state.report);
   return (

@@ -1,8 +1,11 @@
+import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
@@ -54,7 +57,7 @@ export const PROJECT_DETAIL_COPY = {
   recipeIngestBusy: 'Finish adding files before applying recorded steps',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
   /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
-  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look (one background, size and framing for all).`,
+  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
   methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
@@ -65,6 +68,11 @@ export const PROJECT_DETAIL_COPY = {
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
+  instructionsMore: (count: number): string => `+${count.toString()} more`,
+  /** On the closed row, for words that could not be stored; the open editor says why. */
+  instructionsUnsaved: 'Unsaved changes',
+  /** The row that names the project's saved looks and opens them. */
+  savedLooks: (count: number): string => count === 1 ? 'Saved Look' : 'Saved Looks',
   notesRetry: 'Save Again',
   notesSaveFailedToast: 'Couldn’t save the project notes. Your draft remains in this tab. Try saving again.',
   addDocumentFailed: 'Couldn’t confirm the photo was added. Check the project before trying again.',
@@ -90,9 +98,9 @@ export const PROJECT_DETAIL_COPY = {
       : `“${title}” from “${projectName}” was not opened.`,
   openRetry: 'Try Again',
   openDismiss: 'Dismiss',
-  openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
+  openTargetUnavailable: 'That photo or version changed or is no longer available. Check the project and choose Open again.',
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
-  openTabLimit: 'Document tab limit reached — close a tab before opening another.',
+  openTabLimit: documentTabLimitMessage(),
   openPixelsUnavailable: 'This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file to the project again.',
   openLinkedFileMissing: 'The original file is no longer where this photo was added from. Put it back there, then try again.',
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Try Again and grant access to open it.',
@@ -115,7 +123,7 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionClose: 'Close',
   restoreVersionWorking: 'Restoring…',
   restoreVersionNotRestored: 'The selected version was not restored. View the available versions before choosing another restore.',
-  restoreVersionUnconfirmed: 'The restore outcome could not be confirmed. It may already have changed this document. View the available versions before choosing another restore.',
+  restoreVersionUnconfirmed: 'Couldn’t confirm the restore. It may already have changed this photo. Check its versions before restoring again.',
   restoreVersionBusy: 'Finish the current document work, then review Versions before choosing Restore again.',
   restoreVersionView: 'View Versions',
   restoreVersionViewUnavailable: 'Versions are unavailable for this document in the current project. Close to review the project.',
@@ -210,8 +218,6 @@ export const PROJECT_FOOTER_COPY = {
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
 
-const removePhotoWarning = 'This can’t be undone. Photo files on your computer are not deleted.';
-
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
@@ -222,6 +228,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   busyWaiting: 'Waiting for the current photo action to finish…',
   /** Why Export, Ask, Clear and the More actions are refused while Select is on with nothing chosen. */
   selectFirst: 'Select photos first',
+  /** Why the select-many actions are refused when a filter hides every photo. */
+  noneShown: 'No photos are shown',
   /** The floating bar's one line while Select is on and nothing is chosen yet. */
   clickToSelect: 'Click photos to select them',
   moreLabel: 'More Selection Actions',
@@ -230,13 +238,16 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select',
   selectPhotos: 'Select Photos',
-  selectTooltip: '⌘-click to add · ⇧-click for a range',
+  selectTooltip: `${shortcutGestureLabel(shortcutDisplayLabel('Cmd+click'))} to add · ${shortcutGestureLabel('Shift+click')} for a range`,
   finish: 'Done',
   /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
   finishTooltip: 'Stop ticking. Your selection stays.',
-  selectShown: 'Select Shown',
+  /** Takes every photo on the page: Select All with no filter on, Select Shown while filters hide some. */
+  selectAll: 'Select All', selectShown: 'Select Shown',
+  allShownSelected: 'Every photo shown is already selected',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
+  selectionCleared: 'Selection cleared',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
   appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
@@ -250,10 +261,10 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   removeTitle: 'Remove Photos',
   removeOneTitle: 'Remove Photo',
   removeDetails: 'Details',
-  removeBody: (count: number, projectName: string) =>
-    `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${removePhotoWarning}`,
-  removeOneBody: (photoTitle: string, projectName: string) =>
-    `Remove “${photoTitle}” from “${projectName}”? ${removePhotoWarning}`,
+  removeBody: (count: number, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove ${countNoun(count, 'photo')} from “${project.name}”? ${photoRemovalConsequence(project)}`,
+  removeOneBody: (photo: Pick<LibraryDocumentRef, 'title' | 'source'>, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove “${photo.title}” from “${project.name}”? ${onePhotoRemovalConsequence(photo, project)}`,
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',
@@ -276,6 +287,12 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   productDetailsNothingToUndo: 'Nothing to undo: those photos changed since.',
   groupingUndone: 'Product grouping undone.',
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
+  projectNameUndone: 'Earlier project name restored.',
+  projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  deliveryUndone: 'Choice taken back.',
+  deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
+  redone: (action: string) => `${action} done again.`,
+  redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
   namesNothingToUndo: 'Nothing to undo: these photos were renamed again since.',
   /** The photos an undo left alone, as the end of a sentence. */
@@ -338,12 +355,11 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
   retryUnavailable: 'The photos that failed are no longer in this project',
-  busy: 'Finish the current photo work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,
   removalUnconfirmed: 'Removal was not confirmed as changed. Inspect this project before trying again.',
-  rejectFailureNotice: 'Couldn’t confirm every removal. Inspect this project before retrying Remove rejects; a rejected call may already have changed it.',
+  rejectFailureNotice: 'Couldn’t confirm every removal. Some photos may already be removed. Check the project before trying again.',
 } as const;
 
 export function versionHistoryLabel(title: string): string {

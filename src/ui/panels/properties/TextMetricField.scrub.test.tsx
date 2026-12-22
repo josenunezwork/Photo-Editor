@@ -77,3 +77,14 @@ it('a disabled metric offers no label scrub', () => {
   render(<Harness disabled />);
   expect(screen.getByText('Size').hasAttribute('data-scrub-label')).toBe(false);
 });
+
+it('Shift and an arrow step the figure by ten, and Enter commits it once', () => {
+  render(<Harness />);
+  const input = screen.getByRole('spinbutton') as HTMLInputElement;
+  input.focus();
+  fireEvent.keyDown(input, { key: 'ArrowUp', shiftKey: true });
+  expect(input.value).toBe('34');
+  expect(model.applyCalls).toEqual([]);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(model.applyCalls).toEqual([34]);
+});

@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { ChevronRight } from 'lucide-react';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, steerGeneralImageUpscale } from '@/lib/automation/generalImage/upscale';
 import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -40,6 +41,8 @@ import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImage
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { askEscapeClosesOverlay } from '@/lib/shell/askKeys';
+import { ignoreHeldKeyUntilRelease, sendCardOwnsPageEscape } from './generalImageSendCardKeys';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -113,10 +116,15 @@ import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageF
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
+import { useGeneralImageKeepAgain } from './useGeneralImageKeepAgain';
+import type { GeneralImageKeepAgain } from './generalImageKeepAgainCanvas';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS, TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 import { generalImageRequestSentence } from './generalImageLiveLine';
@@ -150,6 +158,8 @@ export interface GeneralImageTaskPanelProps {
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean, allowImageServices?: boolean) => Promise<GeneralImageCapture | null>;
+  /** The newest Keep this panel's canvas published, which Keep Again repeats after its Undo. */
+  readonly lastKeep?: () => GeneralImageKeepAgain | null;
   readonly createLocalUpscaleController?: () => GeneralImageTaskController;
   readonly autoStartLocalUpscale?: boolean;
   readonly localFrameCapture?: GeneralImageCapture;
@@ -269,7 +279,7 @@ const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
 /** A button that is busy stays focusable (aria-disabled) and refuses the press in its handler, so focus never drops to the page. */
 const BUSY_CLASS = 'aria-disabled:cursor-default';
 
-export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, lastKeep, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
@@ -396,6 +406,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const overrideRequest = useRef<{ controller: GeneralImageTaskController; taskId: string | null } | null>(null);
   const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);
   const keptUndo = useGeneralImageKeptUndo();
+  const keepingAgain = useGeneralImageKeepAgain(keptUndo);
+  /** The Keep on screen, with what Ask was told about it. */
+  const [keptCompletion, setKeptCompletion] = useState<Extract<GeneralImageTaskCompletion, { outcome: 'kept' }> | null>(null);
   const initialCapture = sourceSeed?.capture ?? null;
   const [rememberReferencesForProject, setRememberReferencesForProject] = useState(() => !sourceSeed && generalImageProjectReferences.has(initialProjectId));
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => {
@@ -446,7 +459,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const activeSelection = useEditorStore(store => store.document?.selection ?? null);
   const activeAskArea = useActiveAskArea(editorDocument);
   const keptStep = state.view?.steps.at(-1);
-  const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptStep.layerId);
+  const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptCompletion?.keepAgain?.layerId() ?? keptStep.layerId);
+  const keepAgain = keptUndone && keptCompletion?.keepAgain?.available() && keptCompletion.keepAgain.documentId === editorDocument?.id ? keptCompletion.keepAgain : null;
 
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
@@ -1353,11 +1367,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           useEditorStore.getState().setActiveTool(finishWith);
         }
         const keptGoal = state.view?.goal.trim() ?? '';
-        if (onComplete && !activeCollectionHandoff) onComplete({
-          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : keptGoal ? {
+        const again = lastKeep?.();
+        const completion: GeneralImageTaskCompletion = {
+          outcome: 'kept', ...(again?.layerId() === publication.layerId ? { keepAgain: again } : {}), before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : keptGoal ? {
             request: { words: stripAskPointerNoteV1(keptGoal), markedArea: stripAskPointerNoteV1(keptGoal) !== keptGoal || (state.view?.regions?.length ?? 0) > 0 },
           } : {}),
-        });
+        };
+        keepingAgain.clear();
+        setKeptCompletion(completion);
+        if (onComplete && !activeCollectionHandoff) onComplete(completion);
       }
     }
   }
@@ -1419,6 +1437,14 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   function undoKeep() {
     keptUndo.undo();
+  }
+  function keepResultAgain() {
+    if (!keepAgain || !keptCompletion) return;
+    void keepingAgain.run(keepAgain, landed => {
+      const completion = { ...keptCompletion, ...landed, again: true as const };
+      setKeptCompletion(completion);
+      if (onComplete && !activeCollectionHandoff) onComplete(completion);
+    });
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
@@ -1677,6 +1703,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       return;
     }
     revokeCapture();
+    if (sendCardShown) ignoreHeldKeyUntilRelease();
     onClose();
   }
   function confirmLeave() {
@@ -2027,6 +2054,27 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     return acquireAskAreaEngineOverlay();
   }, [engineAreaOverlayActive]);
   const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
+  const sendCardShown = settingUp && cardActive && !localUpscaleGoal;
+  /** Escape on the send card is Back to Ask. An active Point or Brush, a list or dialog, and composition keep theirs. */
+  function escapeLeavesSendCard(event: globalThis.KeyboardEvent, panel: Element): boolean {
+    if (!sendCardShown || confirmClose || event.defaultPrevented || activeAskArea.toolMode !== 'idle' || activeAskArea.finding
+      || !askEscapeClosesOverlay(event, panel)) return false;
+    event.preventDefault();
+    if (!event.repeat) requestClose();
+    return true;
+  }
+  // A click on plain text leaves focus on <body> or on something around the panel, where the panel's own handler hears
+  // nothing. Window capture, stopped there, so the same press never also reaches an editor shortcut or a marked area.
+  useEffect(() => {
+    if (!sendCardShown || !panelElement) return undefined;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.target instanceof Element) || event.target === panelElement || !event.target.contains(panelElement)
+        || !sendCardOwnsPageEscape(panelElement)) return;
+      if (escapeLeavesSendCard(event, panelElement)) event.stopPropagation();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
   async function startLocalUpscale(words: string) {
     if (!createLocalUpscaleController || !editorDocument || captureRequest.current || startingRef.current || pairing || locked) return;
     const operation = generalImageUpscaleRequestForSource(words, editorDocument);
@@ -2181,6 +2229,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const draftLineSpend = view && presentedSelected ? generalImageResultLineSpend(draftSettledMicros, view.imageReceipts?.length ?? 0) : null;
   // A paused run shows in Ask's Activity as Needs You, with the same paused sentence this panel's status reads and the
   // spend its result shows (the line over the photo once it is on the photo, the panel's pill otherwise), copied as is.
+  const onStartShown = threadSeat?.onStartShown;
+  useEffect(() => {
+    if (!onStartShown || !settingUp) return undefined;
+    onStartShown(true);
+    return () => onStartShown(false);
+  }, [onStartShown, settingUp]);
   const onPausedTurn = threadSeat?.onPausedTurn;
   const pausedGoal = view?.taskId && view.phase === 'held' ? view.goal : null;
   const pausedSpend = resultOnPhoto ? draftLineSpend : draftSettledSpendLabel;
@@ -2411,7 +2465,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             {COPY.updateAllowanceLabel}
             <input
               id={`${id}-assignment-allowance`}
-              className="numeric control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+              className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
               type="number"
               min={imageService ? String(imageService.maxCostMicrosPerCall / 1_000_000) : '0'}
               max="100"
@@ -2467,6 +2521,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   return (
     <section ref={setPanelElement} className={inThread ? 'flex min-h-0 min-w-0 flex-col rounded bg-panel' : 'flex h-full min-h-0 flex-col rounded bg-panel'}
       aria-labelledby={`${id}-title`} data-general-image-task="true"
+      onKeyDown={event => {
+        // A portaled list or dialog bubbles here through React without being inside the panel; its Escape is its own.
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)
+          && escapeLeavesSendCard(event.nativeEvent, event.currentTarget)) event.stopPropagation();
+      }}
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
       data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}
@@ -2483,7 +2542,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           <h3 id={`${id}-title`} className="flex min-w-0 items-center gap-1.5"><AskMark size={16} />
             <span className="shrink-0 text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{COPY.title}</span>
             <span className="min-w-0 text-[12px] font-normal leading-4 text-secondary">{localFrameCapture ? LOCAL_FRAME_COPY.title : autoStartLocalUpscale || localUpscaleGoal || selected?.upscale ? UPSCALE_COPY.start : COPY.subtitle}</span></h3>
-          <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{keptUndone ? COPY.keptUndone : view?.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
+          <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-secondary inline-flex">{keptUndone ? COPY.keptUndone : view?.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
         </div>
         {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} shrink-0`} disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} shrink-0`}
@@ -2503,7 +2562,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             <GeneralImagePendingSteps line={expressActive ? pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting : undefined} />
           </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
-          {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+          {sendCardShown ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}
@@ -2541,7 +2600,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             {PROVIDER_REFUSAL_COPY.declined(state.worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(state.worker.imageService?.provider)}
           </p> : null}
           {settingUp && (!cardActive || localUpscaleGoal) && !autoStartLocalUpscale && !localFrameCapture ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
-          {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
+          {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className={TEXT_AREA_CLASS.panel + ' min-h-20'} value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
           {settingUp && !cardActive && !autoStartLocalUpscale && !localFrameCapture ? <details data-general-image-more-ways="true" className="border-t border-border">
             <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11">{COPY.moreWays}</summary>
@@ -2550,7 +2609,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {settingUp && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
               {settingUp ? (<section className="grid gap-1 border-t border-border py-2">
                 <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
-                {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+                {methodsOpen ? <Suspense fallback={<WaitRows className="" name="your Looks" status={METHODS_COPY.loading} />}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
               </section>) : null}
             </div>
           </details> : null}
@@ -2690,11 +2749,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
-                <p className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-primary">{keptUndone ? null : <AskStatusGlyph state="met" motion="draw" size={14} className="shrink-0 text-success" />}{keptUndone ? COPY.keptUndone : COPY.kept}</p>
+                <p className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-primary">{keptUndone ? null : <AskStatusGlyph state="met" motion="draw" size={14} className="shrink-0 text-success" />}{!keptUndone ? COPY.kept : keepingAgain.unconfirmed ? keepingAgain.problem : COPY.keptUndone}</p>
+                {keptUndone && keepingAgain.problem && !keepingAgain.unconfirmed ? <p role="status" className="text-[12px] leading-4 text-primary">{keepingAgain.problem}</p> : null}
                 {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={ASK_CONTROL_CLASS} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
+                  {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain.busy || view.transitionPending} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
                   {onRepeatInProject && projectId && !keptUndone ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={view.transitionPending || !!view.imageVariantsPending} aria-disabled={starting || pairing || loadingAsset || undefined}
                     onClick={() => { if (!starting && !pairing && !loadingAsset) onRepeatInProject(projectId, view.goal); }}>{COPY.repeat}</button> : null}
                 </div>
@@ -2733,7 +2794,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       role="group"
                       aria-label={RESULT_COPY.draftVersionGroup}
                       data-general-image-draft-toggle="true"
-                      className="inline-flex items-center gap-0.5 rounded-full bg-control-fill p-0.5"
+                      className={SEGMENT_TRACK}
                     >
                       <button
                         type="button"
@@ -2741,7 +2802,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'local'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'local' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
@@ -2752,7 +2813,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'enhanced'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'enhanced' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}
@@ -2896,7 +2957,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <GeneralImageProgressUsage view={view} allowanceMicros={allowance} onPaceChange={changePace} now={Date.now} />
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
-            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+            {methodsOpen ? <Suspense fallback={<WaitRows className="" name="your Looks" status={METHODS_COPY.loading} />}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
               {!(view.regions && view.regions.length > 0 && !selected) ? <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
                 activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} sourceSize={view.source}
@@ -2930,7 +2991,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
         </div>
       </div>
-      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}><SteadyLabel busy={addingReplacement} rest={REVISION_COPY.add} working={REVISION_COPY.adding} /></button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {/* On the photo the versions strip above the bar holds these drafts; the panel strip is for when it is not. */}
       {view?.humanCandidates && selected && !resultOnPhoto ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}

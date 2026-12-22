@@ -56,6 +56,7 @@ function toneOf(message: AskTurnMessage, keeps: AskKeepStanding): AskStepTone {
   if (message.replaced) return 'replaced';
   const fate = askTurnFate(message, keeps);
   if (fate === 'kept' || fate === 'draft' || fate === 'undone') return fate;
+  if (message.restored) return 'earlier';
   // A drafted turn whose Keep History no longer holds, a turn read back from storage (only its words were stored),
   // and a turn about other photos: nothing here can say whether the photo changed, so the row claims nothing.
   if (message.replyDrafted === true || (message.reply && message.replyDrafted === undefined)) return 'earlier';
@@ -69,7 +70,8 @@ function toneOf(message: AskTurnMessage, keeps: AskKeepStanding): AskStepTone {
  */
 export function askTurnSummary(message: AskTurnMessage, keeps: AskKeepStanding): AskStepSummary {
   const tone = toneOf(message, keeps);
-  const named = tone === 'kept' || tone === 'draft' || tone === 'undone' || (tone === 'earlier' && message.replyDrafted === true);
+  // An earlier session's row reads as the person's own words: they are what can be asked again.
+  const named = !message.restored && (tone === 'kept' || tone === 'draft' || tone === 'undone' || (tone === 'earlier' && message.replyDrafted === true));
   const primary = (named ? formatAskDraftName(message.reply) : null) ?? askTurnWords(message);
   return { id: message.id, tone, primary, meta: ASK_STEP_COPY.state[tone], muted: tone === 'not-kept' || tone === 'replaced' || tone === 'no-change',
     glyph: GLYPH[tone], message };

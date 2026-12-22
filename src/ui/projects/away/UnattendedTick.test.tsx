@@ -15,7 +15,7 @@ const describedText = (element: HTMLElement): string =>
 describe('UnattendedTick', () => {
   it('is unticked by default, with the exact label and promise', () => {
     render(<UnattendedTick busy={false} folderName="Incoming" on={false} onChange={() => undefined} variant="band" />);
-    const box = screen.getByRole('checkbox', { name: 'Do this by itself when photos arrive in “Incoming”. It makes drafts only.' }) as HTMLInputElement;
+    const box = screen.getByRole('checkbox', { name: 'Run the look by itself when photos arrive in “Incoming”. It makes drafts only.' }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(describedText(box)).toBe('Nothing is kept, sent or paid for without you.');
   });

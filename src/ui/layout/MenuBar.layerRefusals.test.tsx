@@ -10,12 +10,15 @@ type Commands = Parameters<typeof prepareEditorCommandExecution>[0];
 const captured = new Map<string, Row[]>();
 let registered: Commands = [];
 
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/Dropdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: ({ items, trigger }: { items: Row[]; trigger: { props?: { children?: unknown } } }) => {
     captured.set(String(trigger.props?.children), items);
     return null;
   },
+}));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
