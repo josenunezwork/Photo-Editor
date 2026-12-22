@@ -50,12 +50,16 @@ export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
  * one the Layers context menu already gives for the same refusal, so the canvas
  * and the panel name the same remedy.
  */
-export function lockedTextLayerEditRefusalMessage(layerName: string): string {
-  return '“' + layerName + '” is locked. Unlock the text layer first.';
+export function lockedTextLayerEditRefusalMessage(layerName: string, lockedByGroup = false): string {
+  return '“' + layerName + (lockedByGroup ? '” is in a locked group. Unlock the group first.' : '” is locked. Unlock the text layer first.');
 }
 
-export function lockedTextDraftRetainedMessage(layerName: string): string {
-  return '“' + layerName + '” is locked. The draft is retained: unlock it, copy the draft if needed, then cancel and start a new text edit.';
+export function hiddenTextLayerEditRefusalMessage(layerName: string): string {
+  return '“' + layerName + '” is hidden. Show it first: check the eye and opacity of the layer and its groups in Layers.';
+}
+
+export function lockedTextDraftRetainedMessage(layerName: string, lockedByGroup = false): string {
+  return '“' + layerName + (lockedByGroup ? '” is in a locked group. The draft is retained: unlock the group' : '” is locked. The draft is retained: unlock it') + ', copy the draft if needed, then cancel and start a new text edit.';
 }
 
 /** The strip under the text being edited; its buttons and its key hint use the same two verbs. */

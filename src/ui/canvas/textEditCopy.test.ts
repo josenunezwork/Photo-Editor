@@ -10,6 +10,7 @@ import {
   inlineTextEditorKeyHintFor,
   inlineTextStripCopy,
   lockedTextDraftRetainedMessage,
+  hiddenTextLayerEditRefusalMessage,
   lockedTextLayerEditRefusalMessage,
   textCommitRefusalMessage,
   textEditUpdatedMessage,
@@ -56,6 +57,12 @@ describe('text edit copy', () => {
     expect(textEditUpdatedMessage('Title')).toBe('Updated “Title”.');
   });
 
+  it('names the group when the group, not the text layer, holds the lock', () => {
+    expect(lockedTextLayerEditRefusalMessage('Headline')).toBe('“Headline” is locked. Unlock the text layer first.');
+    expect(lockedTextLayerEditRefusalMessage('Headline', true)).toBe('“Headline” is in a locked group. Unlock the group first.');
+    expect(lockedTextDraftRetainedMessage('Headline', true)).toBe('“Headline” is in a locked group. The draft is retained: unlock the group, copy the draft if needed, then cancel and start a new text edit.');
+  });
+
   it('avoids developer jargon like "commit" across every exported string', () => {
     const exportedCopy: string[] = [
       inlineTextEditorKeyHint,
@@ -63,6 +70,7 @@ describe('text edit copy', () => {
       ...Object.values(inlineTextStripCopy),
       ...Object.values(textPlacementCopy).map((entry) => (typeof entry === 'function' ? entry('Headline') : entry)),
       textEditUpdatedMessage('Headline'),
+      hiddenTextLayerEditRefusalMessage('Headline'),
       lockedTextLayerEditRefusalMessage('Headline'),
       lockedTextDraftRetainedMessage('Headline'),
       textInputRefusalMessage('invalid-selection'),

@@ -178,6 +178,7 @@ import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   sourceToDocumentPoint,
   trySourceToDocumentPoint,
@@ -2456,11 +2457,11 @@ export function CanvasView() {
       return;
     }
 
-    if (layer.locked) {
+    if (!inlineTextEdit.newLayer && document && layerHasLockedAncestry(document, layer)) {
       const noticeKey = `${document?.id ?? 'none'}:${layer.id}`;
       if (inlineTextLockNoticeRef.current !== noticeKey) {
         inlineTextLockNoticeRef.current = noticeKey;
-        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info', 'inline-text-locked-draft');
+        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name, !layer.locked), 'info', 'inline-text-locked-draft');
       }
       return;
     }
@@ -5823,7 +5824,7 @@ export function CanvasView() {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
-    if (!currentDocument || !layer.text || layer.locked) {
+    if (!currentDocument || !layer.text || layerHasLockedAncestry(currentDocument, layer)) {
       return false;
     }
 
@@ -5839,7 +5840,7 @@ export function CanvasView() {
     // text draft against the document after selection settles.
     const editDocument = useEditorStore.getState().document;
     const editLayer = findLayerById(editDocument?.layers, layer.id);
-    if (!editDocument || !editLayer?.text || editLayer.locked) return false;
+    if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
@@ -5887,7 +5888,7 @@ export function CanvasView() {
       || renderHaltedRef.current || guideWorkflowEditIsActive()) return false;
 
     const layer = findLayerById(document.layers, layerId);
-    if (!layer?.text || layer.locked || !layerHasVisibleAncestry(document, layer)) return false;
+    if (!layer?.text || layerHasLockedAncestry(document, layer) || !layerHasVisibleAncestry(document, layer)) return false;
     const origin = trySourceToDocumentPoint(layer, layer.text);
     const workspace = containerRef.current;
     if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
@@ -5925,7 +5926,7 @@ export function CanvasView() {
     }
     const beforeEdit = useEditorStore.getState();
     const layer = findLayerById(beforeEdit.document?.layers, edit.layerId) ?? null;
-    if (!layer?.text || layer.locked) {
+    if (!beforeEdit.document || !layer?.text || layerHasLockedAncestry(beforeEdit.document, layer)) {
       showInlineTextToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return { kind: 'retained', status: 'target-unavailable' };
     }

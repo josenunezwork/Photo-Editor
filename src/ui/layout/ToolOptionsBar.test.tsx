@@ -16,7 +16,7 @@ import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
-import { activeLayerOf, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
@@ -1989,6 +1989,28 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().document?.layers).toEqual(before);
     act(() => useEditorStore.getState().redo());
     expect(text(picked)?.fontSize).toBe(size);
+  });
+
+  it('leaves a selected text layer inside a locked group alone and sets the tool default only', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Locked group text test'));
+    act(() => useEditorStore.getState().addTextLayer({ align: 'left', bold: false, content: 'Hello' }));
+    const open = useEditorStore.getState().document!;
+    const group = { ...createGroupLayer({ id: 'lockup', name: 'Lockup', width: 240, height: 160 }), locked: true };
+    const layers = [...open.layers.map((layer) => layer.text ? { ...layer, parentId: group.id } : layer), group];
+    useEditorStore.setState({ document: { ...open, layers }, canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.getState().updateToolOptions({ textAlign: 'center', textBold: false });
+    renderBar();
+    const before = useEditorStore.getState();
+    expect(activeLayerOf(before.document)?.text?.content).toBe('Hello');
+
+    await clickEnabled(user, 'Align text right');
+    await clickEnabled(user, 'Turn bold text on');
+
+    expect(useEditorStore.getState().toolOptions).toMatchObject({ textAlign: 'right', textBold: true });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
   });
 
   it('only sets the tool default when no text layer is selected', async () => {

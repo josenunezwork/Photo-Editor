@@ -113,16 +113,16 @@ export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoin
   return matches;
 }
 export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layerHasLockedAncestry(document, layer)) ?? null;
 }
 /**
  * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
- * that no edit can open. It is consulted only when the editable lookup found
+ * that no edit can open, for its own lock or a parent group's. It is consulted only when the editable lookup found
  * nothing, so a locked headline over an editable caption still opens the
  * caption exactly as before.
  */
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
 }
 export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);

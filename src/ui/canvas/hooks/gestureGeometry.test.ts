@@ -413,6 +413,22 @@ describe('text layers under a press', () => {
     expect(hit(documentWith(caption), 1, 20)).toBeNull();
   });
 
+  it('treats text inside a locked group as locked, at any depth', () => {
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 100, top: 100, right: 180, bottom: 120 });
+    const document = documentWith(caption);
+    const outer = { ...createGroupLayer({ id: 'outer', name: 'Lockup', width: 4000, height: 3000 }), locked: true };
+    const inner = { ...createGroupLayer({ id: 'inner', name: 'Words', width: 4000, height: 3000 }), parentId: 'outer' };
+    const child = { ...document.layers[0]!, parentId: 'inner' };
+    const grouped = { ...document, layers: [child, inner, outer] };
+    const point = { x: 140, y: 110 };
+
+    expect(textLayerAtDocumentPoint(grouped, point)).toBeNull();
+    expect(lockedTextLayerAtDocumentPoint(grouped, point)?.id).toBe('caption');
+    const unlocked = { ...grouped, layers: [child, inner, { ...outer, locked: false }] };
+    expect(textLayerAtDocumentPoint(unlocked, point)?.id).toBe('caption');
+    expect(lockedTextLayerAtDocumentPoint(unlocked, point)).toBeNull();
+  });
+
   it('reads painted pixels only when the browser has no ink metrics', () => {
     vi.mocked(renderTextToPixels).mockImplementationOnce((_text, width, height) => {
       const pixels = new Uint8Array(width * height * 4);

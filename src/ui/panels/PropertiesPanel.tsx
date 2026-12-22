@@ -2346,7 +2346,7 @@ function TextEditorSection({
   const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
   const locked = layer.locked;
   const canEditOnCanvas = active && !locked && !!actions?.editActiveTextOnCanvas
-    && !!currentDocument && layerHasVisibleAncestry(currentDocument, layer);
+    && !!currentDocument && layerHasVisibleAncestry(currentDocument, layer) && !layerHasLockedAncestry(currentDocument, layer);
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
   const handoffDetail = textLayerHandoffDetail(handoffFormat, layer.name);
   const copyTextFormat = async (format: TextLayerClipboardFormat) => {
