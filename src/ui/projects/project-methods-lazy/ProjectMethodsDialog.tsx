@@ -242,7 +242,7 @@ function SavedLookPreview({ src }: { readonly src: string | undefined }) {
     : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />;
 }
 
-/** One row of the Choose Samples notes list: a small dot, then the note. */
+/** One row of the notes list on Choose Samples and Apply: a small dot, then the note. */
 function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
   return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
     <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-warn' : 'bg-secondary'}`} />
@@ -1046,6 +1046,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const sharedReason = view === 'samples' ? sharedSampleReason([...sampleNotes.values()].map(note => note?.reason ?? null)) : null;
   const logosNotChecked = !markSet?.templates.length && Boolean(markSet && markSet.photos > 0
     && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses);
+  const runSmallerShown = Boolean(runTarget && runSize && runSmaller.length);
+  const runShrunkShown = Boolean(runTarget && runSize && representativeProjectMethodSize(runShrunk));
   const smallerShown = Boolean(pickerSize && pickerSmaller.length);
   const shrunkShown = Boolean(pickerSize && pickerShrunk.length && representativeProjectMethodSize(pickerShrunk));
   const fewFindable = scopeIds.length >= 3 && currentInventory?.pending.length === 0 && Boolean(assessedOptions)
@@ -2137,10 +2139,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   scopedRunIds.length > scopedArrivals ? COPY.runWaiting(scopedRunIds.length - scopedArrivals) : null].filter(Boolean).join(' · ')
             : COPY.newScopeUnavailable}</p> : null}
           <LookChangeLine kept={applyKeptToRedo} />
-          {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
-          {runSizeMix && !runProgress ? <p className="text-[11px] text-secondary">{runSizeMix}</p> : null}
-          {runOtherSizeCount > 0 && !runProgress ? <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(runOtherSizeCount)}</p> : null}
-          {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}
+          {/* The same notes list as Choose Samples; the kept-photos line above stays on its own, never one note among several. */}
+          {!runProgress && (runSmallerShown || runSizeMix || runOtherSizeCount > 0 || runShrunkShown)
+            ? <ul aria-label={COPY.sampleNotesLabel} className="grid gap-1.5" data-project-method-run-notes="true">
+              {runSmallerShown ? <SampleNote><SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /></SampleNote> : null}
+              {runSizeMix ? <SampleNote>{runSizeMix}</SampleNote> : null}
+              {runOtherSizeCount > 0 ? <SampleNote>{COPY.mixedSizesOthers(runOtherSizeCount)}</SampleNote> : null}
+              {runShrunkShown ? <SampleNote><MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /></SampleNote> : null}
+            </ul> : null}
           {runProgress ? <div className="flex flex-wrap items-center gap-2">
             <p className="text-[12px] text-primary" role="status">
               {runProgress.controller.signal.aborted ? COPY.runStopping
