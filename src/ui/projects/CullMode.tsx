@@ -1773,7 +1773,7 @@ export function CullMode() {
           <div className="flex min-w-0 items-center gap-3">
             <DialogIconTile icon={Check} tone="success" />
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
+              <h2 className="text-[15px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
             </div>
           </div>

@@ -166,7 +166,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
         role="alert"
       >
         <div className="w-[min(440px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
-          <h1 className="text-[14px] font-semibold text-primary">{LAZY_BOUNDARY_COPY.heading}</h1>
+          <h1 className="text-[15px] font-semibold leading-5 text-primary">{LAZY_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">
             {online ? LAZY_BOUNDARY_COPY.body : LAZY_BOUNDARY_COPY.offlineBody}
           </p>
