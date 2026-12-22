@@ -146,6 +146,12 @@ export const DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS =
   `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
 
 /**
+ * Reset, at the far left of a pinned footer. `aria-disabled` at the defaults, never natively `disabled`:
+ * pressing Reset lands on the defaults, and a disabled button would drop focus.
+ */
+export const DIALOG_RESET_BUTTON_CLASS = `${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} mr-auto`;
+
+/**
  * The 1 px top-inner highlight and small drop shadow light the one primary from above.
  * Held off while focus-visible, where the shared focus ring owns the box shadow.
  */

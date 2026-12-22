@@ -26,7 +26,7 @@ import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/pro
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
@@ -372,10 +372,9 @@ export function PhotoActionDialog({
 
   const footer = (
     <>
-      {/* aria-disabled, not disabled: pressing Reset lands the values on their defaults, and a natively disabled button would drop focus. */}
       <button
         aria-disabled={atDefaults || undefined}
-        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        className={DIALOG_RESET_BUTTON_CLASS}
         onClick={() => { if (!atDefaults) resetToDefaults(); }}
         type="button"
       >
