@@ -19,8 +19,8 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   unsupported: 'Groups and adjustment layers can’t be merged; deselect it.',
   invalid: 'The selected layers could not be read. Check Layers, then open this again.',
   blocked: 'Some selected layers can’t be merged. Show hidden layers and deselect groups or adjustment layers.',
-  count: 'Select 2 to ' + countNoun(8, 'visible raster layer') + ' for this merge.',
-  filtered: 'Hidden by the Layers filter; still merged',
+  count: 'Select 2 to ' + countNoun(8, 'visible photo layer') + ', then open this again.',
+  filtered: 'Not shown by the Layers filter, but still selected',
   collapsed: 'Inside a closed group',
   ancestorHidden: 'Its group is hidden; this layer is still used',
   locked: 'Locked; the merge reads it and leaves it as it is',
@@ -39,7 +39,7 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   memory: (input: number, working: number, inputLimit: number, workingLimit: number) =>
     'Image memory: ' + formatBytes(input) + ' (limit ' + formatBytes(inputLimit) + '). Estimated working set: '
     + formatBytes(working) + ' (limit ' + formatBytes(workingLimit) + ').',
-  memoryLimit: 'This selection exceeds an existing merge memory limit.',
+  memoryLimit: 'These layers need more memory than a merge can use. Select fewer layers or scale the image down.',
   memoryCaveat: 'This is an estimate. The browser, the photo display, and Undo history also use memory.',
   create: 'Merge',
   creating: 'Merging…',
