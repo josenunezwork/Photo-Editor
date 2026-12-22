@@ -295,6 +295,7 @@ import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun,
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { useCropPutAway } from './useCropPutAway';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
@@ -5964,6 +5965,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
 
+  useCropPutAway({ activeTool, containerRef, document, interactionRef, setInteraction });
+
   // A Text tool placement drag is dropped the same way, so its release cannot
   // open a text box under another tool or document.
   useEffect(() => {
@@ -9508,7 +9511,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (interaction?.type === 'crop' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      // Option and Control with an arrow belong to other things (alternatives, desktops): neither nudges.
+      const plainArrow = !event.altKey && !event.ctrlKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key);
+      if (interaction?.type === 'crop' && plainArrow) {
         const currentDocument = useEditorStore.getState().document;
 
         if (!currentDocument) {
@@ -9680,7 +9685,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      if (activeTool === 'move' && plainArrow) {
         // Mid-drag, a nudge would commit the live preview and strand the
         // drag's own commit on release.
         if (moveRef.current || selectionMoveRef.current) {

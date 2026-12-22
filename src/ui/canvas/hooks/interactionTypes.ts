@@ -359,7 +359,7 @@ export interface RectDragSession {
   priorRect?: RectShape;
 }
 
-interface RectInteraction {
+export interface RectInteraction {
   type: 'marquee' | 'crop';
   angle?: number;
   constrain?: boolean;
