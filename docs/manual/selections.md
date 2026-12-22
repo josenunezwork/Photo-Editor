@@ -77,7 +77,7 @@ Modifiers while dragging:
 
 Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
 
-Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
+Ratio presets are **Free**, **Square**, **4:3**, **3:4**, **3:2**, **2:3**, **4:5**, **16:9**, and **9:16**. They only apply in
 **Drag** style.
 
 **Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **Width** and
@@ -401,8 +401,9 @@ The dialog says so before it happens. It lists what the document already has, wi
 the eight-per-document cap; it names the slot a repeated name would replace and calls the action
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
 selections are reversible document edits: Save, Replace, Rename and Delete each mark the document unsaved
-and add one History entry. Undo restores the previous stored records. **Load** and **Delete**
-open with the keyboard on the **Source** picker, the control those modes exist to use.
+and add one History entry. Undo restores the previous stored records. **Load**
+opens with the keyboard on **Apply to Selection**, so Enter loads the selection shown; **Delete** opens on the
+**Source** picker.
 
 The item is disabled without a selection ("Make a selection before saving it").
 
@@ -652,8 +653,7 @@ layer really is fully transparent. Neither changes the current selection.
 anchor closer in; snapping resumes on the next segment.
 
 **A marquee drag committed nothing.** The rectangle was smaller than 1 × 1 px after clamping to the
-canvas. Note also that **Esc** does not cancel a marquee drag (it cancels lasso, magnetic lasso,
-crop, and transform); drag back to a zero-area box instead, or undo after release.
+canvas. **Esc** also cancels a drag in progress.
 
 **A lasso committed nothing.** Freehand and polygon both need at least three points.
 
@@ -674,7 +674,7 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Cut selected pixels | **Cmd/Ctrl+X** |
 | Close polygon lasso / magnetic lasso | **Enter** |
 | Remove last magnetic-lasso anchor | **Backspace** or **Delete** |
-| Cancel lasso or magnetic lasso | **Esc** |
+| Cancel a marquee, lasso or magnetic lasso | **Esc** |
 | Clear the wand's hover preview | **Esc** |
 | Constrain marquee to a square | **Shift**-drag |
 | Draw marquee from the center | **Alt/Option**-drag |
