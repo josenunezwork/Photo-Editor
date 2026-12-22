@@ -25,7 +25,7 @@ export interface AskReferencePillProps {
   readonly onRemove: () => void;
   /**
    * Where Send would take the box's words, read by the host from the same values as its route line. Known, it replaces
-   * the size as the second line ("Sent with this request" / "Stays on this device"); left out or null, nothing is said.
+   * the size as the second line (`ASK_REFERENCE_DROP_COPY.sent` or `stays`); left out or null, nothing is said.
    */
   readonly route?: AskReferenceRoute;
   /** Offers the three uses under the pill; each tap reports its use and the composer writes the sentence. */
@@ -94,7 +94,8 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
   }, [unused]);
 
   const ready = state === 'ready';
-  const routeLine = ready ? askReferenceRouteLine(route) : null;
+  // The unused line below already says the image stayed here. A route to the engine is news about the next Send and stays.
+  const routeLine = ready && !(unused && route === 'device') ? askReferenceRouteLine(route) : null;
   const showSize = ready && routeLine === null && width > 0 && height > 0;
   const showUses = ready && onUse !== undefined;
   return <>

@@ -143,7 +143,16 @@ describe('AskReferencePill route line and uses', () => {
     expect(routeLine()?.textContent).toBe(ASK_REFERENCE_DROP_COPY.stays);
   });
 
-  it('says "Sent with this request" only for the engine route, and nothing for an unknown one', () => {
+  it('while the unused line says the image stayed here, "Stays on this device" is not said twice, but a route to the engine still is', () => {
+    pill({ route: 'device', unused: true });
+    expect(routeLine()).toBeNull();
+    expect(document.querySelector('[data-ask-reference-unused]')?.textContent).toBe('Stayed on this device. Only the image engine uses images.');
+    cleanup();
+    pill({ route: 'engine', unused: true });
+    expect(routeLine()?.textContent).toBe('Goes to the image engine after you confirm');
+  });
+
+  it('says where the image goes only for the engine route, and nothing for an unknown one', () => {
     const { rerender } = pill({ route: 'engine' });
     expect(routeLine()?.textContent).toBe(ASK_REFERENCE_DROP_COPY.sent);
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled={false} onRemove={vi.fn()} route={null} />);

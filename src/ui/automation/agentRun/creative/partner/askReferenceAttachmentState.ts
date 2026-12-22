@@ -25,8 +25,8 @@ export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
   attachTooltip: 'Attach a logo or reference image for this request',
   remove: (name: string) => `Remove ${name}`,
   dropHere: 'Drop to use as reference',
-  /** Shown under a pill whose image was sent with a request that was answered without it. */
-  unused: 'This image is used only when the image engine answers.',
+  /** Shown under a pill whose image nothing took, so it never left the composer; the next request may still take it. */
+  unused: 'Stayed on this device. Only the image engine uses images.',
   unreadable: (name: string) => `Couldn’t read ${name} as an image.`,
   /** Said instead of reading a file over ASK_REFERENCE_ATTACHMENT_MAX_BYTES; keep the number in step with that limit. */
   tooLarge: (name: string) => `${name} is over 32 MB. Attach a smaller image.`,
