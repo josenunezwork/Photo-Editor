@@ -355,7 +355,7 @@ positions, and guides that fall outside the new bounds are dropped.
 ## The pixel grid
 
 **View ▸ Pixel Grid** (**Cmd/Ctrl+'**) draws a one-pixel lattice over the
-document. It is **off** by default.
+document, a light and a dark line side by side so it shows on any photo. It is **off** by default.
 
 Turning it on from further out says *Pixel grid is on. Zoom to 800% or closer to see it.*
 The grid is enabled by the toggle but only *drawn* at **800% zoom or higher**, and it becomes more
