@@ -7,6 +7,7 @@ import { DialogIconTile, DialogStatRow, type DialogTone } from '@/ui/primitives/
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptCounts } from './exportDeliveryReceiptModel';
 import type { ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as COPY, exportDeliveryReceiptSummary } from './exportDeliveryReceiptOwnerCopy';
+import { Spot } from '@/ui/primitives/Spot';
 
 export interface ExportDeliveryReceiptReviewProps {
   readonly receipt: ExportDeliveryReceipt;
@@ -136,7 +137,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
   return <section aria-label={COPY.title} className="space-y-3 rounded-floating bg-elevated p-3">
     {receipt ? <>
       <div className="flex items-center gap-2.5">
-        <DialogIconTile icon={Download} tone={receiptTone(receipt)} />
+        {receiptTone(receipt) === 'success' ? <Spot name="exported" size={64} /> : <DialogIconTile icon={Download} tone={receiptTone(receipt)} />}
         <div className="min-w-0 flex-1">
           <p className="break-words text-[13px] font-semibold leading-4 text-primary">{receiptOutcomeTitle(receipt.outcome)}</p>
           <p className="truncate text-[11px] leading-4 text-secondary" title={subtitle}>{subtitle}</p>

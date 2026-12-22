@@ -15,7 +15,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
@@ -73,6 +73,7 @@ import {
   cullPersistenceSaving,
   cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
+import { Spot } from '@/ui/primitives/Spot';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1800,7 +1801,7 @@ export function CullMode() {
       {isComplete ? (
         <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
           <div className="flex min-w-0 items-center gap-3">
-            {tally.unflagged === 0 ? <DialogIconTile icon={Check} tone="success" /> : null}
+            {tally.unflagged === 0 ? <Spot name="setDone" size={64} /> : null}
             <div className="min-w-0">
               <h2 className="text-[15px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, tally)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
