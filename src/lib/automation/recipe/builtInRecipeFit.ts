@@ -1,7 +1,8 @@
-/** Sizes the text of a built-in recipe to the photo it runs on. */
+/** Sizes the text, layer style and square crop of a built-in recipe to the photo it runs on. */
 
 import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
-import type { AutomationRecipe, AutomationTextLayerStep } from './recipeTypes';
+import { automationRecipeStepLabel } from './recipeStats';
+import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from './recipeTypes';
 
 /** Built-in text sizes and positions are written for a photo whose shorter side is this long. */
 const BUILT_IN_FRAME_PX = 1000;
@@ -25,25 +26,68 @@ function fitText(text: AutomationTextLayerStep, photo: Readonly<{ width: number;
   };
 }
 
+const builtInFor = (id: string) => BUILT_IN_AUTOMATION_RECIPES.find((candidate) => candidate.id === id);
+
 /**
- * A recipe states text in photo pixels, which suits the one photo it was made on. A built-in recipe runs on any photo,
- * so its own text steps are scaled. A person's recipe, and a built-in step whose size or position was changed, keep
- * their exact pixels.
+ * The built-in's own step of the same kind, whatever its place: a job started before a starter gained a step still
+ * runs the steps it was approved with. Each starter has at most one text, one style and one crop.
  */
-export function fitBuiltInRecipeText(
+function ownStep<Type extends AutomationRecipeStep['type']>(recipe: AutomationRecipe, type: Type) {
+  return builtInFor(recipe.id)?.steps.find((step): step is Extract<AutomationRecipeStep, { type: Type }> => step.type === type);
+}
+
+function sameText(text: AutomationTextLayerStep, own: AutomationTextLayerStep): boolean {
+  return text.fontSize === own.fontSize && text.position?.x === own.position?.x && text.position?.y === own.position?.y;
+}
+
+/** The starters' square crop: a centered square canvas. */
+function isOwnSquare(recipe: AutomationRecipe, step: AutomationRecipeStep): step is Extract<AutomationRecipeStep, { type: 'resize-canvas' }> {
+  const own = ownStep(recipe, 'resize-canvas');
+  return step.type === 'resize-canvas' && own !== undefined && own.width === own.height
+    && step.width === own.width && step.height === own.height && step.anchor === own.anchor;
+}
+
+/**
+ * A recipe states sizes in photo pixels, which suits the one photo it was made on. A built-in recipe runs on any photo,
+ * so its own steps are scaled: the square crop is the photo's shorter side, and the text is a share of it. A person's
+ * recipe, and a built-in step whose size or position was changed, keep their exact pixels.
+ */
+export function fitBuiltInRecipe(
   recipe: AutomationRecipe,
   photo: Readonly<{ width: number; height: number }> | null | undefined,
 ): AutomationRecipe {
-  const builtIn = BUILT_IN_AUTOMATION_RECIPES.find((candidate) => candidate.id === recipe.id);
-  if (!builtIn || !photo || photo.width <= 0 || photo.height <= 0) return recipe;
+  if (!builtInFor(recipe.id) || !photo || photo.width <= 0 || photo.height <= 0) return recipe;
+  const ownText = ownStep(recipe, 'add-text-layer')?.text;
+  let canvas = { width: photo.width, height: photo.height };
   return {
     ...recipe,
-    steps: recipe.steps.map((step, index) => {
-      const own = builtIn.steps[index];
-      if (step.type !== 'add-text-layer' || own?.type !== 'add-text-layer') return step;
-      const unchanged = step.text.fontSize === own.text.fontSize
-        && step.text.position?.x === own.text.position?.x && step.text.position?.y === own.text.position?.y;
-      return unchanged ? { ...step, text: fitText(step.text, photo) } : step;
+    steps: recipe.steps.map((step) => {
+      if (step.type === 'resize-canvas') {
+        const side = Math.min(canvas.width, canvas.height);
+        const fitted = isOwnSquare(recipe, step) ? { ...step, width: side, height: side } : step;
+        canvas = { width: fitted.width, height: fitted.height };
+        return fitted;
+      }
+      return step.type === 'add-text-layer' && ownText && sameText(step.text, ownText) ? { ...step, text: fitText(step.text, canvas) } : step;
     }),
   };
+}
+
+/**
+ * How much larger than its preset a starter's own layer style is drawn: as much as the text it outlines, so the
+ * Sticker casing is the same share of the letters on every photo. 1 for anything a person made or changed.
+ */
+export function builtInStyleScale(recipe: AutomationRecipe, fitted: AutomationRecipe): number {
+  const style = recipe.steps.find((step) => step.type === 'apply-layer-style-preset');
+  const text = recipe.steps.find((step) => step.type === 'add-text-layer');
+  const fittedText = fitted.steps.find((step) => step.type === 'add-text-layer');
+  const own = ownStep(recipe, 'add-text-layer')?.text;
+  if (style?.type !== 'apply-layer-style-preset' || text?.type !== 'add-text-layer' || fittedText?.type !== 'add-text-layer') return 1;
+  if (!own?.fontSize || !sameText(text.text, own) || style.presetId !== ownStep(recipe, 'apply-layer-style-preset')?.presetId) return 1;
+  return (fittedText.text.fontSize ?? own.fontSize) / own.fontSize;
+}
+
+/** A step as listed before a run: a starter's square crop has no pixel size until it meets a photo. */
+export function builtInRecipeStepLabel(recipe: AutomationRecipe, step: AutomationRecipeStep): string {
+  return isOwnSquare(recipe, step) ? 'Crop to a centered square' : automationRecipeStepLabel(step);
 }

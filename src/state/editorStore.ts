@@ -1084,7 +1084,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
   rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
-  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
+  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;

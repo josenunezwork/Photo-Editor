@@ -110,6 +110,15 @@ export function instantiateStylePreset(preset: LayerStylePreset): LayerStyle[] {
   return preset.styles.map((style) => ({ id: createId('style'), type: style.type, enabled: style.enabled ?? true, params: { ...style.params } }));
 }
 
+const PIXEL_PARAMS = ['width', 'distance', 'size'];
+
+/** The preset with its pixel sizes multiplied, in whole pixels and never thinner than one. */
+export function scaleLayerStylePreset(preset: LayerStylePreset, scale: number): LayerStylePreset {
+  if (scale === 1) return preset;
+  return { ...preset, styles: preset.styles.map((style) => ({ ...style, params: Object.fromEntries(Object.entries(style.params)
+    .map(([key, value]) => [key, typeof value === 'number' && value > 0 && PIXEL_PARAMS.includes(key) ? Math.max(1, Math.round(value * scale)) : value])) })) };
+}
+
 const CUSTOM_LAYER_STYLE_PRESETS_KEY = 'gimpshop:customLayerStylePresets';
 
 export function loadCustomLayerStylePresets(): LayerStylePreset[] {

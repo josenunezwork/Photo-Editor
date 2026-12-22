@@ -15,7 +15,8 @@ import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInReci
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from '@/lib/automation/recipe/designerLoopTaskPacks';
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
 import { automationRecipeJson, automationRecipeMarkdown } from '@/lib/automation/recipe/recipeMarkdown';
-import { automationRecipeStats, automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
+import { automationRecipeStats } from '@/lib/automation/recipe/recipeStats';
+import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
 import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
@@ -2169,7 +2170,7 @@ export function AutomationPanel() {
         <div className="mt-2">
           <DialogDetails summary="Review Recipe Steps">
             <DialogChecklist
-              facts={selectedRecipe.steps.map((step, index) => ({ label: automationRecipeStepLabel(step), value: (index + 1).toString() }))}
+              facts={selectedRecipe.steps.map((step, index) => ({ label: builtInRecipeStepLabel(selectedRecipe, step), value: (index + 1).toString() }))}
               label="Recipe steps"
             />
           </DialogDetails>
