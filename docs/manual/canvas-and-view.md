@@ -403,7 +403,7 @@ its side is wide enough (roughly 104 px and 72 px respectively), so pushing the 
 hides the label on the squeezed side rather than overlapping it. During a `\` peek the label reads
 **Before effects · release \ to return**.
 
-The status bar mirrors the state as **Before 50% · After**, or as **Before effects** during a peek.
+The status bar mirrors the state as **Without effects 50% · With effects**, or as **Without effects** during a peek.
 
 ### Boundaries
 

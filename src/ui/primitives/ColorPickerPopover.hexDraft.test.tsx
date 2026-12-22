@@ -12,6 +12,12 @@ beforeEach(resetRecentPickerColors);
 const hexField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
 
 describe('hex field draft', () => {
+  it('shows the shared field ring, not its own accent inset line', () => {
+    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    expect(hexField().className).toContain('focus-ring-within');
+    expect(hexField().className).not.toContain('focus-visible:shadow');
+  });
+
   it('says nothing while a hex is still being typed; Enter on a short one does', () => {
     render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
     const hex = hexField();

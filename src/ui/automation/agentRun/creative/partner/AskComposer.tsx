@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askHoverOutlinesChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
@@ -91,6 +91,10 @@ export interface AskComposerProps {
   readonly stopsEngine?: boolean;
   /** Where Send would take the words; an attached image's pill says whether it would leave the device. */
   readonly sendRoute?: AskReferenceRoute;
+  /** Replaces the empty box's placeholder (a project request says how many photos it covers); a draft's own two stay. */
+  readonly placeholder?: string;
+  /** Replaces the Ideas tip's words. */
+  readonly ideasTooltip?: string;
 }
 
 
@@ -146,7 +150,8 @@ export const ASK_HELD_SEND_MS = 5000;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, stopsEngine = false, sendRoute }: AskComposerProps) {
+  onStop = null, stopsEngine = false, sendRoute, placeholder: emptyPlaceholder = ASK_COMPOSER_COPY.placeholder,
+  ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
@@ -387,7 +392,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     reportEnterKeeps.current?.(enterKeepsNow);
   }, [enterKeepsNow, guardTick]);
   const draftShown = useCanvasDraftPresent() || draftArrivedAt !== null;
-  const placeholder = areaQuestion ?? (!draftShown ? ASK_COMPOSER_COPY.placeholder
+  const placeholder = areaQuestion ?? (!draftShown ? emptyPlaceholder
     : onKeepDraft && draftArrivedAt !== null && !keepChecking && !beforeShown ? ASK_COMPOSER_COPY.placeholderKeepable : ASK_COMPOSER_COPY.placeholderDraft);
   const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
     fieldRef.current = node;
@@ -569,7 +574,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </div>
     <div className="group/tools flex h-9 w-full min-w-0 max-w-full flex-nowrap items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {/* Left to right: Ideas, Add image, then the area tools; every tool says its name; Ideas, Add image and the area tools drop to icons while the engine send pill or the character count is shown, so the row stays on one line. */}
-      {onIdeas ? <AskTip content={ASK_COMPOSER_COPY.ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
+      {onIdeas ? <AskTip content={ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
         aria-expanded={listOpen} aria-disabled={compositionActive || undefined}
         onClick={() => { if (!composing.current && !compositionActive) onIdeas(); }}><Lightbulb size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /><span className="group-has-[[data-ask-send-face=engine]]/tools:sr-only group-has-[[data-ask-composer-count]]/tools:sr-only">{ASK_COMPOSER_COPY.ideas}</span></button></AskTip> : null}
       {attachDocumentId !== null ? <>
@@ -587,7 +592,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} wordsKind={submitKind} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
-        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutGlyphLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and

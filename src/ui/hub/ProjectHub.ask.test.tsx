@@ -139,8 +139,10 @@ describe('Project Hub Ask entry explanation', () => {
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
     fireEvent.focus(entry);
-    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubProjectDestination)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Ask for a change across this project’s photos')).length).toBeGreaterThan(0);
     expect(screen.queryByText(ASK_ENTRY_COPY.hubDestination)).toBeNull();
+    // One line on a project page: the photo-first description is not drawn there.
+    expect(screen.queryByText(ASK_ENTRY_COPY.description)).toBeNull();
     fireEvent.click(entry);
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: 'catalogue' });

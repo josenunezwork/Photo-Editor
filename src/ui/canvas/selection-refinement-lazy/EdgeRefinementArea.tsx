@@ -109,7 +109,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
       {host && drawing && view.ready && createPortal(
         <div
           aria-label={COPY.areaInstructions}
-          className="absolute inset-0 z-[9] cursor-crosshair touch-none outline-none"
+          className="absolute inset-0 z-[9] cursor-crosshair touch-none outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
           data-refine-edge-area
           ref={overlay}
           role="group"

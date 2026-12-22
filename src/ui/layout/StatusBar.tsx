@@ -82,6 +82,8 @@ class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: 
 function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
   meta: StatusBarMeta; className: string; savedProjectName: string | null; linked: boolean;
 }) {
+  // The next step, saving, shows itself: unsaved changes read in full-strength text behind the tab's own accent dot.
+  const unsaved = meta.label === 'Unsaved changes';
   // Its own view subscription: the active tab can change without an editor-store change.
   const actions = useCanvasActionsView();
   const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
@@ -96,7 +98,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
   const close = () => setVisit(null);
   return <>
     <Tooltip content={linked ? meta.tooltip : SAVE_COPY.entry} side="top">
-      <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + className}
+      <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + (unsaved ? 'text-primary' : className)}
         aria-label={meta.ariaLabel + ' ' + (linked ? SAVE_COPY.projectEntry : SAVE_COPY.entry)} aria-haspopup="dialog" aria-expanded={currentVisit}
         aria-disabled={!actions} onClick={(event) => {
           const destination = actions?.readProjectSaveDestination();
@@ -106,6 +108,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
             setVisit(destination);
           }
         }}>
+        {unsaved ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" /> : null}
         <span aria-hidden="true">{meta.label}</span>
       </button>
     </Tooltip>

@@ -156,7 +156,7 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
-    const keepAllButton = screen.getByRole('button', { name: 'Keep 2' });
+    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Ticked' });
     expect(keepAllButton).toBeTruthy();
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
@@ -562,6 +562,27 @@ it('requires a visible confirmation before starting a set engine task', () => {
   expect(start).toHaveBeenCalledExactlyOnceWith('chosen-policy');
 });
 
+it('says the cost and the spending limit together before the send button, and again where the person agrees to send', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={vi.fn()} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: 100_000, spendingLimitMicros: 5_000_000, onOpenEngine: vi.fn(), consentKey: 'chosen-policy',
+    recipients: 'Example provider', sharePreviews: true, imageServiceEnabled: true }} />);
+  const strip = document.querySelector<HTMLElement>('[data-ask-set-engine-cost="true"]')!;
+  const cost = within(strip).getByText(`About ${generalImageMoney(100_000 * view.tiles.length)} for ${view.tiles.length} photos.`);
+  const limit = within(strip).getByText(ASK_SET_REVIEW_COPY.engineLimit(generalImageMoney(5_000_000)));
+  expect(limit.textContent).toBe('Spending limit: $5.00.');
+  expect(cost.nextElementSibling).toBe(limit);
+  expect(limit.className).toBe('text-[11px] text-secondary');
+  expect(limit.compareDocumentPosition(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine }));
+  const consent = screen.getByRole('group', { name: ASK_SET_REVIEW_COPY.runEngine });
+  expect(within(consent).getByText('Spending limit: $5.00.')).toBeTruthy();
+  expect(within(consent).getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine })).toBeTruthy();
+  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(2);
+});
+
 it('sends an answer only from its photo’s question', () => {
   const base = makeView();
   const question = { text: 'Which color?', intentRevision: 7 };
@@ -832,7 +853,7 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
         onClose={() => undefined}
       />,
     );
-    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2' });
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Ticked' });
     expect(keepAll.closest('[inert]')).toBeNull();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
@@ -929,7 +950,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(props.onClose).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // Clicking Close Review also opens the confirmation dialog; Keep Open dismisses it.
+    // Clicking Close Review also opens the confirmation dialog; Cancel dismisses it.
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     expect(props.onClose).not.toHaveBeenCalled();
     const reopened = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
@@ -940,7 +961,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Confirming Close Review inside the dialog closes the review.
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     const confirmDialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardConfirm }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -974,7 +995,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
       ],
       expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: false, unkeptCount: 1, keptCount: 2 }),
     },
-  ])('guards Close Review and reports accurate counts for $label, focusing Keep Open by default', async ({ engineRunning = false, tiles, expectedBody }) => {
+  ])('guards Close Review and reports accurate counts for $label, focusing Cancel by default', async ({ engineRunning = false, tiles, expectedBody }) => {
     const props = surfaceProps(makeView({ engineRunning, tiles }));
     render(<AskSetReviewSurface {...props} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
@@ -983,6 +1004,10 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(within(dialog).getByText(expectedBody)).toBeTruthy();
     const keepOpen = within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel });
     await waitFor(() => expect(document.activeElement).toBe(keepOpen));
+    // Cancel first and focused, then the button that says it discards; the X outside keeps its own name.
+    expect(within(dialog).getAllByRole('button').filter(button => button.closest('.mt-4')).map(button => button.textContent))
+      .toEqual(['Cancel', 'Discard and Close']);
+    expect(document.querySelector('[data-ask-set-close="true"]')!.getAttribute('aria-label')).toBe('Close Review');
   });
 
   it('closes immediately without a guard once every engine draft has already been kept', () => {
@@ -1061,6 +1086,35 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('in Ask\'s column draws a one-row header: no Results|Compare, and Save as Look… as the last row of Options', () => {
+    const projectLook = {
+      project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
+      samples: [],
+      isCurrent: () => true,
+      settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep' as const, size: { width: 32, height: 32 } },
+    };
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ hasSelection: true, projectLook }))} inline />);
+    const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
+    expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+      .toEqual(['Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
+    expect(toolbar.previousElementSibling!.className).toBe('min-w-0 flex-1');
+    fireEvent.click(within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
+    const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
+    const rows = [...popover.children];
+    expect(rows[rows.length - 1]!.textContent).toBe(LOOK_COPY.action);
+    expect(within(popover).getByRole('button', { name: LOOK_COPY.action }).className).toContain('w-full');
+  });
+
+  it('in Ask\'s column shows Results even when the review was left on Compare, since the column has no way back', () => {
+    const props = surfaceProps(makeView());
+    const mounted = render(<AskSetReviewSurface {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.compare }));
+    expect(document.querySelector('[data-ask-set-tile]')).toBeNull();
+    mounted.rerender(<AskSetReviewSurface {...props} inline />);
+    expect(document.querySelector('[data-ask-set-tile]')).not.toBeNull();
+    expect(screen.queryByText(ASK_SET_COMPARE_COPY.loading)).toBeNull();
+  });
+
   it('keeps scope and save format in Options, puts Save as Look… in the header, hides Options when empty, and lets Escape dismiss only the popover', () => {
     const onClose = vi.fn();
     const projectLook = {
@@ -1075,13 +1129,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Header toolbar at rest: Results/Compare, Save as Look…, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Keep 2' })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Ticked' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
     // Direction order: Results|Compare, Save as Look… and Options (ghost text buttons), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
     expect(within(toolbar).getByRole('button', { name: 'Save as Look…' }).className).toBe(optionsTrigger.className);
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
@@ -1194,7 +1248,7 @@ it('keeps the disabled Keep while a photo still needs the person', () => {
   expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
 });
 
-it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Keep", and keeps K working', () => {
+it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Include", and keeps K working', () => {
   const props = surfaceProps(makeView({ tiles: [
     makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
     makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
@@ -1208,7 +1262,7 @@ it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels
   expect(plainKeep.parentElement!.className).toContain('group-focus-within/tile:opacity-100');
   const tick = within(plain).getByRole('checkbox', { name: ASK_SET_REVIEW_COPY.includeCheckboxLabel(1, 'shoe-01.jpg') });
   const visibleLabel = tick.closest('label')!.querySelector('[aria-hidden="true"]')!;
-  expect(visibleLabel.textContent).toBe(ASK_SET_REVIEW_COPY.keepOne);
+  expect(visibleLabel.textContent).toBe('Include');
   expect(visibleLabel.className).toContain('text-[11px]');
   // A photo that needs the person always shows its action.
   const check = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;

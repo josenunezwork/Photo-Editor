@@ -145,6 +145,10 @@ it('renames an on-device Look directly to sample trial (skipping Settings) and k
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
   const input = screen.getByLabelText(COPY.renameTo);
+  // The form opens right under the name and status lines, not at the foot of the row below the steps.
+  const row = input.closest<HTMLElement>('[data-project-method-saved]')!;
+  expect(row.children[1]?.contains(input)).toBe(true);
+  expect(within(row.children[1] as HTMLElement).getByText(COPY.renameHelp)).toBeTruthy();
   fireEvent.change(input, { target: { value: 'Renamed studio' } });
   await user.click(screen.getByRole('button', { name: COPY.renameContinue }));
 
@@ -251,7 +255,7 @@ it('warns about the 12-version limit before trials and lets the person free a sl
   const saveButton = screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
   await waitFor(() => expect(saveButton.disabled).toBe(false));
 
-  // Hitting quota keeps the person on Proof with accepted samples intact and offers inline Manage Versions.
+  // Hitting quota keeps the person on Proof with accepted samples intact and offers inline Show Versions.
   await user.click(saveButton);
   await screen.findByText(COPY.saveQuota);
   const manageBtn = await screen.findByRole('button', { name: COPY.manageVersions });

@@ -240,7 +240,9 @@ it.each([true, false])('describes first-run notice photos as waiting to try the 
     ...(preselected && { methodId: method.methodId }), photoIds: ids.slice(3), waitingToTry: true,
   } });
   if (!preselected) {
-    await screen.findByText(COPY.coverage(2, 5, 1, 0, 2));
+    // The row's "Apply to 2 Photos" says the waiting count, so the status line leaves it out.
+    await screen.findByText(COPY.coverage(2, 5, 1));
+    expect(screen.queryByText(COPY.coverage(2, 5, 1, 0, 2))).toBeNull();
     expect(screen.queryByText(COPY.coverage(2, 5, 1, 2))).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(2) }));
   }
@@ -252,7 +254,7 @@ it('keeps the arrival wording when the notice opens a chooser and the chosen loo
   const { ids, project, method } = await catalogue();
   const arrivals = ids.slice(3);
   mount({ project: withArrivals(project, 'another-look', arrivals), selectedIds: [], newPhotos: { photoIds: arrivals } });
-  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  await screen.findByText(COPY.coverage(2, 5, 1));
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(arrivals.length) }));
   await screen.findByText(COPY.runNew(arrivals.length));
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
@@ -387,9 +389,14 @@ it('keeps the dialog open with its message when the run is refused', async () =>
   expect(takeClosedProjectMethodRun('shop')).toBeNull();
 });
 
-it('Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
+it('Apply and Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
   takeClosedProjectMethodRun('shop');
   const { onClose } = await openWholeProjectApply();
+  // It starts the run, so its label says so; Apply Look stays the one primary beside it.
+  const watch = screen.getByRole('button', { name: 'Apply and Watch Here' });
+  expect(watch.classList.contains('bg-action')).toBe(false);
+  expect(watch.nextElementSibling?.textContent).toBe(COPY.run);
+  expect(watch.nextElementSibling?.classList.contains('bg-action')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
   await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   expect(onClose).not.toHaveBeenCalled();
@@ -484,8 +491,12 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   const { ids, method, project: base } = await catalogue();
   const project = withArrivals(base, method.methodId, ids.slice(3));
   const ordinary = mount({ project, selectedIds: ids.slice(0, 3) });
-  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  await screen.findByText(COPY.coverage(2, 5, 1));
   const row = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
+  // One short status line: version, kept, ready; the new count lives on the Apply to 2 New Photos button only.
+  const status = row.querySelector('[data-project-method-saved-meta="true"]')!;
+  expect(status.textContent).toBe(`${COPY.version(1)} · 2 of 5 kept · 1 ready`);
+  expect(status.textContent).not.toContain('new');
   const rowButtons = within(row).getAllByRole('button');
   expect(rowButtons.map(button => button.textContent?.trim())).toEqual([
     COPY.applyNew(2),
@@ -498,6 +509,10 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
+  // Three choices still use the vertical list: a segmented control sized every cell to the longest label.
+  const scopeGroup = screen.getByRole('radiogroup', { name: 'Apply to' });
+  expect(scopeGroup.className.split(/\s+/)).toContain('flex-col');
+  expect(within(scopeGroup).getAllByRole('radio')).toHaveLength(3);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
@@ -712,7 +727,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   const user = userEvent.setup();
   await user.click(within(savedRow).getByRole('button', { name: COPY.reviewMore }));
   const mixedMenu = await screen.findAllByRole('menuitem');
-  expect(mixedMenu.slice(0, 2).map(item => item.textContent)).toEqual([EDIT_COPY.editLook, TEACH.teachStepAction]);
+  expect(mixedMenu.slice(0, 4).map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, TEACH.teachStepAction, COPY.manageVersions]);
   await user.keyboard('{Escape}');
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }))).toBe(true);
@@ -741,16 +756,17 @@ it('places secondary look actions in the row More menu in order, omits inapplica
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
   const meta = document.querySelector('[data-project-method-saved-meta="true"]') as HTMLElement;
-  expect(meta.className.split(/\s+/)).not.toContain('truncate');
+  expect(meta.className.split(/\s+/)).toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
+  // Look changes first (Edit, Rename, teach a step, versions), then outputs.
   expect(items.map(item => item.textContent)).toEqual([
     EDIT_COPY.editLook,
+    COPY.rename,
     COPY.manageVersions,
     PROOF_SHEET_COPY.launch,
     COPY.exportKept,
     COPY.saveLookFile,
-    COPY.rename,
   ]);
   expect(items[0]?.getAttribute('title')).toBe(EDIT_COPY.editLookHelp);
   expect(items.every(item => !item.hasAttribute('data-disabled'))).toBe(true);
@@ -764,7 +780,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const minimalItems = await screen.findAllByRole('menuitem');
-  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.manageVersions, COPY.saveLookFile, COPY.rename]);
+  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, COPY.manageVersions, COPY.saveLookFile]);
   second.unmount();
   readKept.mockRestore();
 });
@@ -1072,7 +1088,7 @@ it('offers arrivals and replacements as new while an older edited original waits
 
   useAutomationJobsStore.setState({ jobs: [jobRecord] });
   mount({ project: evolvedProject, selectedIds: [ids[0]!, ids[2]!] });
-  await screen.findByText(COPY.coverage(1, 5, 1, 2, 1));
+  await screen.findByText(COPY.coverage(1, 5, 1));
   expect(screen.getByRole('button', { name: COPY.applyNew(2) })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
@@ -1427,9 +1443,9 @@ it('defaults the next run to the photos a saved Teach step was for, with the wid
   await user.click(await screen.findByRole('button', { name: COPY.back }));
   await user.click(await screen.findByRole('button', { name: COPY.apply }));
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
-  expect(radios[0]!.textContent).toBe('The 2 photos this change was for');
+  expect(radios[0]!.labels?.[0]?.textContent).toBe('The 2 photos this change was for');
   expect(on(radios[0]!)).toBe(true);
-  expect(radios.map(radio => radio.textContent)).toContain(COPY.runProject(5));
+  expect(radios.map(radio => radio.labels?.[0]?.textContent)).toContain(COPY.runProject(5));
 });
 
 it('shows loading and already-covered status on Saved Looks rows when opened for new photos', async () => {
@@ -1490,8 +1506,8 @@ it('does not auto-pick the new-photos scope when every uncovered arrival is left
   // If the left-alone set later clears on this view, scope stays on project instead of flipping to a stale 'new' choice.
   view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={{ lookId: method.methodId, ids: new Set() }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
-  const projectOption = radios.find(radio => radio.textContent === COPY.runProject(5))!;
-  const newOption = radios.find(radio => radio.textContent === COPY.runNew(1))!;
+  const projectOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runProject(5))!;
+  const newOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runNew(1))!;
   expect(on(projectOption)).toBe(true);
   expect(on(newOption)).toBe(false);
 });

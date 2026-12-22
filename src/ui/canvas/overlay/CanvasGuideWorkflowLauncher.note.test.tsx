@@ -37,4 +37,22 @@ describe('CanvasGuideWorkflowLauncher refusal note', () => {
 
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('floats the note beside the view bar, never inside it, so the bar keeps its width', () => {
+    const { container } = render(
+      <TooltipProvider><div data-testid="seat"><div data-canvas-bottom-controls="true"><CanvasGuideWorkflowLauncher hasDocument editIsActive={() => true} /></div></div></TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: COPY.launch }));
+
+    const note = screen.getByRole('status');
+    expect(note.closest('[data-canvas-bottom-controls]')).toBeNull();
+    expect(note.parentElement).toBe(screen.getByTestId('seat'));
+    expect(note.className).toContain('absolute right-3 z-20 max-w-[220px] truncate');
+    expect(container.querySelector('[data-canvas-bottom-controls] [data-guide-launcher-note]')).toBeNull();
+  });
+
+  it('keeps the loading button short and its full accessible name', () => {
+    expect(COPY.cancelLoading).toBe('Cancel');
+    expect(COPY.cancelLoadingLabel).toBe('Cancel Opening Guides');
+  });
 });

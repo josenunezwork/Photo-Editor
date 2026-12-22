@@ -51,7 +51,7 @@ export function CompareGrip({ ask = false, size = 28, hook }: Readonly<{ ask?: b
   const tone = ask ? '--ask' : '--accent';
   const tint = ask ? '--ask-muted' : '--accent-veil';
   return <span aria-hidden="true" {...(hook ? { [hook]: 'idle' } : {})} data-compare-grip={ask ? 'ask' : 'plain'}
-    className={`pointer-events-none flex items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-hover:bg-[var(--grip-tint)] group-active:bg-[var(--grip-tint)] ${reduced ? '' : 'group-hover:scale-[1.2] group-active:scale-[1.3]'} group-focus-visible:ring-2 group-focus-visible:ring-[var(--grip-tone)] group-focus-visible:ring-offset-1`}
+    className={`pointer-events-none flex items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-hover:bg-[var(--grip-tint)] group-active:bg-[var(--grip-tint)] ${reduced ? '' : 'group-hover:scale-[1.2] group-active:scale-[1.3]'} group-focus-visible:ring-2 ${ask ? 'group-focus-visible:ring-[var(--ask-hover)]' : 'group-focus-visible:ring-[var(--accent-hover)]'} group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app`}
     style={{ width: size, height: size, color: `var(${tone})`, background: 'var(--bg-panel-raised)',
       ['--grip-tone' as string]: `var(${tone})`, ['--grip-tint' as string]: `var(${tint})`,
       transition: reduced ? undefined : `transform ${String(GROW_MS)}ms ${EASING}, background-color ${String(GROW_MS)}ms ${EASING}` }}>

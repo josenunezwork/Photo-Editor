@@ -111,18 +111,18 @@ export function statusBarEffectComparisonMeta(
 
   if (peek) {
     return {
-      ariaLabel: 'Before effects preview is active',
-      label: 'Before effects',
-      tooltip: 'Before effects preview · eligible effects and layer styles are temporarily bypassed',
+      ariaLabel: 'Without effects preview is active',
+      label: 'Without effects',
+      tooltip: 'Showing the photo without effects',
     };
   }
 
   const splitPercent = Math.round(normalizeEffectComparisonSplit(split) * 100).toString() + '%';
 
   return {
-    ariaLabel: 'Before and After effects comparison, split at ' + splitPercent,
-    label: 'Before ' + splitPercent + ' · After',
-    tooltip: 'Before effects on the left and After on the right · split at ' + splitPercent,
+    ariaLabel: 'Without effects and with effects comparison, split at ' + splitPercent,
+    label: 'Without effects ' + splitPercent + ' · With effects',
+    tooltip: 'Without effects on the left, with effects on the right · split at ' + splitPercent,
   };
 }
 

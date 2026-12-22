@@ -78,9 +78,10 @@ describe('canvas bottom-right view bar', () => {
     expect(seat).toContain('onClick={buttons.actualSize}');
     const action = CANVAS_VIEW_BAR.slice(CANVAS_VIEW_BAR.indexOf('    actualSize: () => {'), CANVAS_VIEW_BAR.indexOf('    },', CANVAS_VIEW_BAR.indexOf('    actualSize: () => {')));
     expect(action).toContain('actualSize();');
-    // CanvasView owns the readout, passed through the bar's readout prop.
-    expect(action).toContain('onZoomReadout(1);');
-    expect(CANVAS_VIEW).toContain('<CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />');
+    // The field already shows the new zoom: the bar flashes no second readout chip over the canvas.
+    expect(action).not.toContain('onZoomReadout');
+    expect(CANVAS_VIEW_BAR).not.toContain('onZoomReadout');
+    expect(CANVAS_VIEW).toContain('<CanvasViewBar guideEditIsActive={guideWorkflowEditIsActive} />');
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
     expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));

@@ -45,11 +45,11 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
   const zero = { total: 9, drafts: 4, eligible: 2, edgeChecks: 0, subjectChoices: 0, scenes: 0, skipped: 1, kept: 1, unchanged: 1,
     unavailable: 1, waitingOnAnswer: 0, withEngine: 0 };
 
-  it('reads need you, ready, kept: at most three parts, in that order, zero parts left out', () => {
+  it('reads ready, need you, kept: at most three parts, in the band\'s order, zero parts left out', () => {
     // zero has 4 drafts, 1 kept and 1 unavailable photo.
-    expect(COPY.headerCounts(zero)).toBe('1 needs you · 4 ready · 1 kept');
+    expect(COPY.headerCounts(zero)).toBe('4 ready · 1 needs you · 1 kept');
     expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 2, edgeChecks: 1, subjectChoices: 2, scenes: 1 }, 1, 2))
-      .toBe('10 need you · 3 ready · 1 kept');
+      .toBe('3 ready · 10 need you · 1 kept');
     expect(COPY.headerCounts({ ...zero, unavailable: 0, kept: 0 })).toBe('4 ready');
     expect(COPY.headerCounts({ ...zero, drafts: 1, edgeChecks: 1, kept: 0 })).toBe('2 need you');
     expect(COPY.headerCounts({ ...zero, drafts: 0, unavailable: 0 })).toBe('1 kept');
@@ -62,8 +62,8 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
   });
 });
 
-it('labels the bulk Keep "Keep N", with plain "Keep" at zero, and never calls the ticked count "Keep All"', () => {
-  expect(COPY.keepAll(12)).toBe('Keep 12');
+it('labels the bulk Keep "Keep N Ticked", with plain "Keep" at zero, and never calls the ticked count "Keep All"', () => {
+  expect(COPY.keepAll(12)).toBe('Keep 12 Ticked');
   expect(COPY.keepAll(0)).toBe('Keep');
   expect(COPY.includeCheckboxLabel(3, 'Mug')).toBe('Include #3 Mug');
   expect(COPY.replyIncludedTiles([1, 2])).toBe('Ticked #1, #2 to keep.');
@@ -76,4 +76,14 @@ describe('review grid run headings', () => {
     expect(COPY.runHeading.ready(40)).toBe('40 ready');
     expect(COPY.runHeading.done(4)).toBe('4 done');
   });
+});
+
+it('calls the engine "the image engine" in sentences and "Image Engine" on buttons, and points at the button that exists', () => {
+  expect(COPY.sendToEngine).toBe('Send to Image Engine');
+  expect(COPY.engineOverBudget).toContain('higher than your image engine spending limit');
+  expect(COPY.noteWaitingForEngine).toBe('Waiting for the image engine. Press Review and Send… above to send this photo.');
+  expect(COPY.replyRequeuedTiles([2])).toBe('#2 is back in the engine queue. Press Review and Send… to send it.');
+  expect(COPY.replyRequeuedTiles([2, 3])).toBe('#2, #3 are back in the engine queue. Press Review and Send… to send them.');
+  expect(COPY.engineRecipient('Example provider')).toBe('Goes to: Example provider.');
+  expect(COPY.runEngine).toBe('Review and Send…');
 });

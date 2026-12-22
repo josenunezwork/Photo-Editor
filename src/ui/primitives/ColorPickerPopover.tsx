@@ -414,7 +414,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]',
+            'focus-ring-within numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
             !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
           )}
           data-color-picker-hex=""

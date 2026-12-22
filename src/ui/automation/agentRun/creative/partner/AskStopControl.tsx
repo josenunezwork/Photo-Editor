@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
+import { AskTip } from './AskTip';
 import { ASK_CONTROL_CLASS } from './askCopy';
 
 // Local copy of the motion tokens until the shared module exists on this base.
@@ -50,8 +51,8 @@ export function AskStopControl({ onStop, label, stoppingLabel, compact = false, 
   const { locked, press } = useAskStopOnce(onStop);
   const animate = locked && !reduced;
   const ease = { transitionTimingFunction: 'var(--ease-out)' } as const;
-  return <button type="button" data-ask-stop="true" aria-disabled={locked || undefined} onClick={press}
-    aria-keyshortcuts={keyHint ? 'Escape' : undefined} title={keyHint ? askKeyTitle(label, 'Esc') : undefined}
+  const button = <button type="button" data-ask-stop="true" aria-disabled={locked || undefined} onClick={press}
+    aria-keyshortcuts={keyHint ? 'Escape' : undefined}
     className={`${ASK_CONTROL_CLASS} group gap-1.5 ${compact ? 'text-[11px]' : ''} ${locked ? 'cursor-default' : ''}`}>
     <svg data-ask-stop-glyph="true" viewBox="0 0 16 16" width={12} height={12} aria-hidden="true" focusable="false"
       fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round"
@@ -65,4 +66,5 @@ export function AskStopControl({ onStop, label, stoppingLabel, compact = false, 
     </svg>
     <span data-reserve={stoppingLabel} className="inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">{locked ? stoppingLabel : label}</span>
   </button>;
+  return keyHint ? <AskTip content={askKeyTitle(label, 'Esc')}>{button}</AskTip> : button;
 }

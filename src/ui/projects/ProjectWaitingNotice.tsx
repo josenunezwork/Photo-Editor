@@ -52,7 +52,7 @@ function waitingAppearance(destination: ProjectWaitingDestination, resumable = f
   const section = isReview ? destination.section : null;
   const isStale = destination.kind === 'stale-look';
   const tone = projectWaitingDotClass(destination);
-  const action = isNew ? COPY.applyToPhotos(destination.photoIds.length)
+  const action = isNew ? (destination.arrivals ? COPY.applyToNewPhotos : COPY.applyToPhotos)(destination.photoIds.length)
     : isStale ? COPY.retryStaleLook : resumable ? COPY.resumeOrReview : section === 'progress' ? COPY.viewWaiting : COPY.reviewWaiting;
   return { isNew, isReview, tone, action };
 }

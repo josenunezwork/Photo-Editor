@@ -31,10 +31,10 @@ function resetStore(document: ReturnType<typeof createDocument> | null): void {
   });
 }
 
-function renderBar(readouts: number[] = []): HTMLInputElement {
+function renderBar(): HTMLInputElement {
   render(
     <TooltipProvider>
-      <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={(zoom) => readouts.push(zoom)} />
+      <CanvasViewBar guideEditIsActive={() => false} />
     </TooltipProvider>,
   );
   return screen.getByRole('textbox', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
@@ -51,8 +51,7 @@ afterEach(() => {
 
 describe('canvas view bar zoom field arrow keys', () => {
   it('ArrowUp steps in and ArrowDown steps back out, keeping focus in the field', () => {
-    const readouts: number[] = [];
-    const input = renderBar(readouts);
+    const input = renderBar();
     input.focus();
 
     fireEvent.keyDown(input, { key: 'ArrowUp' });
@@ -60,7 +59,6 @@ describe('canvas view bar zoom field arrow keys', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(STEP_UP);
     expect(input.value).toBe(String(Math.round(STEP_UP * 100)));
     expect(document.activeElement).toBe(input);
-    expect(readouts).toEqual([STEP_UP]);
 
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(useEditorStore.getState().viewport.zoom).toBe(1);

@@ -14,7 +14,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { ASK_CLEAN_UP_TEXT_STARTER, type AskStarter } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
 import {
   askProjectRestState,
@@ -24,6 +24,7 @@ import {
   type AskProjectRestStep,
 } from './askProjectRestState';
 import { ASK_PROJECT_REST_COPY as REST_COPY, ASK_SET_START_COPY as COPY } from './askSetCopy';
+import { askSetGridHosted, askSetGridSnapshot, subscribeAskSetGrid } from './askSetGridResults';
 import { askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 
@@ -188,6 +189,10 @@ export function AskSetStartingPoints({
   const { projectId, projectPhotoCount, selectedCount: storeSelectedCount, targets } = useAskSetPhotos();
   const selectedCount = selectedCountProp ?? storeSelectedCount;
   const { answer: held, heldGroup } = useHeldPhotoContext(projectId, targets);
+  // Beside the project page the band already says where the project stands and offers its steps; repeating them here
+  // put a second Keep beside the draft bar's. Ask beside a photo in the editor has no page, so it keeps them.
+  const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
+  const pageOnScreen = askSetGridHosted(projectId, gridBridge);
   const arrival = useAskProjectArrival(projectId, targets);
   // What the caller does not pass comes from the project's own page (askProjectStanding): its band, the band's
   // actions and the look on it. With neither, the line can only count photos.
@@ -255,6 +260,7 @@ export function AskSetStartingPoints({
   </span>;
 
   if (pinned) {
+    if (pageOnScreen) return null;
     // A selection's own scope is said by the composer; the pinned row is for where the whole project stands.
     if (rest.scope.kind !== 'project' || !rest.sentence) return null;
     return <div data-ask-set-start="pinned" data-ask-project-rest-stage={rest.group} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -284,9 +290,9 @@ export function AskSetStartingPoints({
     </div> : null}
     {sendable && cleanUp ? <div data-ask-clean-up-text="true" className="flex flex-wrap gap-1">{renderChip(cleanUp)}</div> : null}
 
-    {rest.sentence ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{rest.sentence}</p> : null}
+    {rest.sentence && !pageOnScreen ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{rest.sentence}</p> : null}
 
-    {rest.lookRow ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
+    {rest.lookRow && !pageOnScreen ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
       className="flex min-w-0 items-center gap-3 rounded bg-panel-raised p-2.5">
       {lookOnPage?.previewPixels ? <Suspense fallback={lookPlaceholder}><LookPreview pixels={lookOnPage.previewPixels} /></Suspense>
         : lookPlaceholder}
@@ -301,7 +307,7 @@ export function AskSetStartingPoints({
       </div>
     </div> : null}
 
-    {rest.lookChanges.length > 0 ? <div role="group" aria-label={REST_COPY.lookChangesLabel} data-ask-project-look-changes="true"
+    {rest.lookChanges.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.lookChangesLabel} data-ask-project-look-changes="true"
       className="flex flex-wrap items-center gap-1.5">
       <span className="text-[11px] leading-4 text-secondary">{REST_COPY.lookChangesCaption}</span>
       {rest.lookChanges.map(option => <button key={option.id} type="button"
@@ -313,8 +319,13 @@ export function AskSetStartingPoints({
       </button>)}
     </div> : null}
 
-    {lookRowSteps.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
+    {lookRowSteps.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
       onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
+
+    {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
+    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
+      {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
+    </div> : null}
   </div>;
 }

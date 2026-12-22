@@ -11520,7 +11520,7 @@ export function CanvasView() {
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {lookPresetPreviewVisible && lookPresetPreviewState
           ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
-            + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
+            + lookPresetPreviewNodeLabel + '. Enter or Space applies. Esc restores.'
           : transientDocumentPreviewAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
@@ -11856,7 +11856,7 @@ export function CanvasView() {
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/90" />
                 </>
               ) : null}
-              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-white/60 bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:border-accent-hover group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-canvas">
+              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-white/60 bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app">
                 <GripVertical className="h-3.5 w-3.5" />
               </span>
             </div>
@@ -12007,10 +12007,10 @@ export function CanvasView() {
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
-          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border bg-panel p-1 shadow-xl shadow-black/20
-            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+          className={`absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
+            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
             ${experienceMode === 'essentials'
-              ? '[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto [:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'
+              ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
               : ''}`}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
@@ -12063,7 +12063,7 @@ export function CanvasView() {
           <SubjectPartsReview {...subjectSelection.review} choose={subjectSelection.choose} keep={subjectSelection.keepReview} cancel={subjectSelection.closeReview} />
         </Suspense>
       ) : null}
-      <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
+      <CanvasViewBar guideEditIsActive={guideWorkflowEditIsActive} />
       <InstantEffectPill />
       {circleItRegion ? (
         <CircleItReviewMount

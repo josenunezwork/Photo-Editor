@@ -9,6 +9,7 @@ import { countAskSetOutcomes } from './askSetProgress';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
+  ASK_SET_GRID_INLINE_GAP,
   ASK_SET_GRID_HEADING_HEIGHT,
   ASK_SET_GRID_QUESTION_EXTRA_HEIGHT,
   ASK_SET_GRID_WINDOW_THRESHOLD,
@@ -204,6 +205,26 @@ describe('askSetGridWindow pure math', () => {
     const farTarget = askSetRowScrollTarget(layout, 249, 12, 720, 0, 'nearest');
     expect(farTarget).not.toBeNull();
     expect(farTarget!).toBeGreaterThan(10_000);
+  });
+});
+
+describe('the inline list in Ask\'s column', () => {
+  it('spaces its 56 px rows 4 px apart, and windows with the same 4 px', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const restoreGeometry = installGridGeometry(336, 720);
+    try {
+      const tiles = Array.from({ length: 100 }, (_, i) => makeTile(i));
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles), { inline: true })} />);
+      const list = document.querySelector<HTMLElement>('[data-ask-set-grid]')!.firstElementChild as HTMLElement;
+      expect(list.className).toBe('grid grid-cols-1 gap-1');
+      const mounted = list.querySelectorAll('article[data-ask-set-tile]').length;
+      expect(mounted).toBeLessThan(100);
+      // Every unmeasured compact row is 56 px plus the 4 px gap, so the rows below the window are held by 60 px each.
+      expect(ASK_SET_GRID_INLINE_GAP).toBe(4);
+      expect(Number.parseFloat(list.style.paddingBottom)).toBe((100 - mounted) * (56 + ASK_SET_GRID_INLINE_GAP));
+    } finally {
+      restoreGeometry();
+    }
   });
 });
 

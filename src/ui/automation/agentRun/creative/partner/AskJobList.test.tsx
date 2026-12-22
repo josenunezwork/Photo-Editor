@@ -250,6 +250,23 @@ describe('AskExperience set job list', () => {
     expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'submit', text: ASK_JOBS_SET[0]!.text, context: null }));
   });
 
+  it('says in the box how many photos a project request covers: all of them, or the selected ones', () => {
+    const project = makeProject();
+    act(() => {
+      useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+      rememberProjectPhotoSelection(project.id, []);
+    });
+    const experience = () => <AskExperience view={unboundView()} draft={{ text: '', context: null }} onDraftChange={vi.fn()} onInput={vi.fn()}
+      onKeep={vi.fn()} canAdmitProjectSet presentation="column" activeBody="conversation" onBodyChange={vi.fn()}
+      onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} />;
+    const mounted = render(experience());
+    const box = () => document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]')!;
+    expect(box().placeholder).toBe('Describe a change for all 4 photos');
+    act(() => { rememberProjectPhotoSelection(project.id, ['p-1', 'p-3', 'p-4']); });
+    mounted.rerender(experience());
+    expect(box().placeholder).toBe('Describe a change for the 3 selected photos');
+  });
+
   it('keeps the set job list closed on a whole project until Ideas is clicked, and routes Make these consistent to onMakeConsistent', () => {
     const project = makeProject();
     act(() => {

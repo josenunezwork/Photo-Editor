@@ -289,7 +289,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
 
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
-  expect(shortStatus(container)).toBe('3 need you · 2 ready');
+  expect(shortStatus(container)).toBe('2 ready · 3 need you');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
   expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteGroupNotSent);
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteGroupNotSent);
@@ -301,7 +301,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 1 not sent · 1 skipped');
-  expect(shortStatus(container)).toBe('2 need you · 2 ready');
+  expect(shortStatus(container)).toBe('2 ready · 2 need you');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.
@@ -485,4 +485,18 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
   } finally {
     HTMLElement.prototype.scrollTo = originalScroll;
   }
+});
+
+it('in Ask\'s column the approval strips scroll within 45% of the review so the photo list keeps its rows', () => {
+  const none = () => undefined;
+  const props = { view: view(), engineCost, onToggleChecked: none, onKeepTile: none, onKeepAll: none, onToggleSkipTile: none, onUndoTile: none,
+    onInspectTile100: none, onCloseInspection: none, onChangeScope: none, onChangeFidelity: none, onStop: none, onClose: none } as const;
+  const inline = render(<AskSetReviewSurface {...props} inline groupCard={<div data-testid="group-card" />} />);
+  expect(inline.container.querySelector('[data-ask-set-group-strip]')!.className).toContain('max-h-[45%] overflow-y-auto');
+  cleanup();
+  const overCanvas = render(<AskSetReviewSurface {...props} groupCard={<div data-testid="group-card" />} />);
+  expect(overCanvas.container.querySelector('[data-ask-set-group-strip]')!.className).not.toContain('max-h-[45%]');
+  cleanup();
+  const cost = render(<AskSetReviewSurface {...props} inline />);
+  expect(cost.container.querySelector('[data-ask-set-engine-cost]')!.className).toContain('max-h-[45%] overflow-y-auto');
 });

@@ -1172,6 +1172,12 @@ it('names the logo policy in words on the saved look row', async () => {
     return el!;
   });
   expect(summary.textContent).toContain('new logo, bottom right');
+  // One fixed line, always drawn: no hover or focus reveal that would make the rows below jump.
+  expect(summary.className.split(/\s+/)).toContain('truncate');
+  expect(summary.getAttribute('title')).toBe(summary.textContent);
+  const details = document.querySelector('[data-project-method-saved-details="true"]') as HTMLElement;
+  expect(details.className).not.toMatch(/hidden|group-hover|group-focus-within/);
+  expect(details.closest('[data-project-method-saved]')?.textContent).not.toContain('Checked on');
 });
 
 it('waits for brand-mark learning before starting sample checks, shows Checking while pending, and passes the learned markSet to the worker', async () => {

@@ -16,15 +16,15 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
   const [engaged, setEngaged] = useState(false);
   // The spark and the words say the same thing as the light: working, or a draft waiting behind this button.
   const stateLine = disabled ? null : askEntryStateLine({ working: energy === 'working', waiting: energy === 'waiting' });
-  const tooltipHeading = `${ASK_ENTRY_COPY.open} (${shortcutGlyphLabel(SHORTCUTS.ask)})`;
   return (
     <Tooltip
       content={(
         <span className="block max-w-[230px]">
-          <span className="block font-medium">{tooltipHeading}</span>
+          <span className="block font-medium">{ASK_ENTRY_COPY.open}</span>
           <span className="mt-1 block leading-4 text-secondary">{disabled ? ASK_ENTRY_COPY.legacyBusy : stateLine ?? ASK_ENTRY_COPY.description}</span>
         </span>
       )}
+      shortcut={shortcutGlyphLabel(SHORTCUTS.ask)}
       side="bottom"
     >
       {/* The visible control remains compact in the 40px top bar. Its

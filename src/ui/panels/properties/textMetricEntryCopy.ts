@@ -1,5 +1,5 @@
 export const TEXT_METRIC_ENTRY_COPY = {
-  hint: 'Press Enter or leave the field to apply. Escape cancels.',
+  hint: 'Enter or leaving the field applies. Esc cancels.',
   shortHint: 'Enter applies · Esc cancels',
   invalid: 'Enter a number.',
   tooLong: 'Too long. Use at most 32 characters.',

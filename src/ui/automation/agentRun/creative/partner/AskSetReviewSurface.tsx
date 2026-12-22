@@ -33,6 +33,7 @@ import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
+  ASK_SET_GRID_INLINE_GAP,
   askSetGridColumns,
   askSetRowScrollTarget,
   askSetGridRowHeight,
@@ -738,7 +739,7 @@ const SetTileCard = memo(function SetTileCard({
         ) : null}
         {ready ? (
           <Checkbox
-            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
@@ -792,7 +793,7 @@ const SetTileCard = memo(function SetTileCard({
         {/* An image engine result is kept only by its own Keep, so it draws no tick that bulk Keep would ignore. */}
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped && !tile.engineDraft ? (
           <Checkbox
-            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.includeOne}</span></>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
@@ -1162,10 +1163,10 @@ function AskSetTileGrid({
   );
   const layout = useMemo(
     () => (windowed && viewport
-      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, inline ? ASK_SET_GRID_INLINE_GAP : ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
-    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision],
+    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision, inline],
   );
   const range = useMemo(
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
@@ -1404,7 +1405,7 @@ function AskSetTileGrid({
     <div
       ref={gridRef}
       style={gridStyle}
-      className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
+      className={inline ? 'grid grid-cols-1 gap-1' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
       onFocus={event => {
         const ordinal = event.target.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
         focusedTileId.current = latest.current.tiles.find(tile => String(tile.ordinal) === ordinal)?.id ?? null;
@@ -1657,10 +1658,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
   const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
   const hasReviewOptions = showScopeSelect || showFidelitySelect;
+  // In Ask's column the header is one row: Save as Look… moves to the Options popover's last row, so the popover
+  // exists whenever that button does, even with no select to show.
+  const lookInOptions = inline && showProjectLook;
+  const showOptions = hasReviewOptions || lookInOptions;
 
   useEffect(() => {
-    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !hasReviewOptions)) setOptionsOpen(false);
-  }, [optionsOpen, shown, inspectionOpen, confirmClose, hasReviewOptions]);
+    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !showOptions)) setOptionsOpen(false);
+  }, [optionsOpen, shown, inspectionOpen, confirmClose, showOptions]);
 
   if (!shown || !view.intent || !counts) return null;
 
@@ -1680,7 +1685,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
 
-  // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
+  // Photos queued for the engine one by one (Retry, Send to Image Engine) are the ones the estimate covers.
   // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
   const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft && !t.engineTaskOpen).length;
   // A set step with no photo in the engine queue yet is estimated across the included photos. Once photos are
@@ -1765,7 +1770,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       }
     >
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
-        <div className="min-w-[min(220px,100%)] flex-1">
+        <div className={inline ? 'min-w-0 flex-1' : 'min-w-[min(220px,100%)] flex-1'}>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
@@ -1787,7 +1792,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
 
         <div data-ask-set-toolbar="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
+          {!inline && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1806,8 +1811,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
-          {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. */}
-          {showProjectLook ? (
+          {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. In Ask's column it is the popover's last row instead. */}
+          {showProjectLook && !lookInOptions ? (
             <button
               type="button"
               className={BUTTON_GHOST}
@@ -1820,7 +1825,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           ) : null}
 
-          {hasReviewOptions ? (
+          {showOptions ? (
             <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
               <Popover.Trigger asChild>
                 <button type="button" data-ask-set-options="true" className={BUTTON_GHOST}>
@@ -1871,6 +1876,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                       />
                       <p id={`${headingId}-fidelity`} className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p>
                     </div>
+                  ) : null}
+
+                  {lookInOptions ? (
+                    <button
+                      type="button"
+                      className={`${BUTTON_GHOST} w-full`}
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+                      }}
+                    >
+                      {LOOK_COPY.action}
+                    </button>
                   ) : null}
                 </Popover.Content>
               </Popover.Portal>
@@ -1933,12 +1951,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
       {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
           over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
-      {groupCard ? <div data-ask-set-group-strip="true" className="shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden">{groupCard}</div> : null}
+      {groupCard ? <div data-ask-set-group-strip="true" className={`shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden${inline ? ' max-h-[45%] overflow-y-auto' : ''}`}>{groupCard}</div> : null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
       {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
           data-ask-set-engine-cost="true"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]${inline ? ' max-h-[45%] overflow-y-auto' : ''}`}
         >
           {!groupCard && engineWords && !view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>
@@ -1952,6 +1970,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   ? COPY.engineEstimateUnavailable
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
+              {/* Cost and limit sit together before the choice; the send confirmation repeats the limit because consent is given there. */}
+              {engineCost && engineCost.spendingLimitMicros !== null
+                ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
@@ -2001,7 +2022,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
           <p className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
-        ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
+        ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
           </Suspense>
@@ -2076,7 +2097,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
         <button type="button" className={ASK_CONTROL_CLASS}
-          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeSurface}</button>
+          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
   </>;

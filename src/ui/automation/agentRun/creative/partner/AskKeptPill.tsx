@@ -9,7 +9,7 @@ export const ASK_KEPT_PILL_MS = Object.freeze({ kept: 6000, discarded: 8000 });
 /** After the pointer or focus leaves, the pill stays at least this long, so it never vanishes under a departing hand. */
 const RESUME_FLOOR_MS = 1500;
 /** The bar's height when the mount gives no measured box to settle from. */
-const BAR_HEIGHT_PX = 40;
+const BAR_HEIGHT_PX = 36;
 
 export interface AskKeptPillProps {
   /** Which judgement the bar settled into. */
@@ -135,7 +135,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   };
 
   const pill = <div ref={pillRef} data-ask-kept-pill={state} data-automation-workspace-host="true"
-    className="pointer-events-auto inline-flex h-8 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
+    className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/20"
     onMouseEnter={() => hold('hover')} onMouseLeave={() => release('hover')}
     onFocus={focusIn} onBlur={focusOut}>
     <span role="status" className="sr-only">{said ? word : ''}</span>

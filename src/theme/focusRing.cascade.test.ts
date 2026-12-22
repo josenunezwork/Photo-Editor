@@ -39,7 +39,8 @@ function unlayered(selector: string): Rule | undefined {
 }
 
 describe('the keyboard focus ring cannot be defeated by shadow or ring utilities', () => {
-  for (const selector of ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.focus-ring-within:focus-within']) {
+  // `.ask-focus-ring` alone (the recorded Ask cards' Send) had only the halo; with the halo gone it needs the outline.
+  for (const selector of ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.ask-focus-ring:focus-visible', '.focus-ring-within:focus-within']) {
     it(selector + ' draws a visible outline in an unlayered rule', () => {
       const outline = /(?:^|[\s;])outline:\s*([^;]+)/.exec(unlayered(selector)?.body ?? '')?.[1]?.trim();
       expect(outline, selector + ' needs an unlayered outline declaration').toBeDefined();
@@ -47,6 +48,21 @@ describe('the keyboard focus ring cannot be defeated by shadow or ring utilities
       expect(outline).not.toMatch(/transparent/);
     });
   }
+
+  it('draws one ring: the plain focus rules add no box-shadow halo beside the outline', () => {
+    const plain = ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.ask-focus-ring:focus-visible', '.ask-focus-ring.bg-ask-action:focus-visible'];
+    const halos = RULES.filter(rule => !rule.forced && rule.selector.split(',').map(sel => sel.trim()).some(sel => plain.includes(sel)) && /box-shadow:/.test(rule.body));
+    expect(halos.map(rule => rule.selector)).toEqual([]);
+  });
+
+  it('lights a field frame with the outline alone: no recoloured border or halo', () => {
+    const rules = RULES.filter(rule => !rule.forced && rule.selector.split(',').map(sel => sel.trim()).includes('.focus-ring-within:focus-within'));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      expect(rule.body).not.toMatch(/box-shadow:|border-color:/);
+      expect(rule.body).toMatch(/outline:\s*2px solid var\(--accent-hover\)/);
+    }
+  });
 
   it('keeps the ring inside the box so an overflow-hidden parent cannot clip it', () => {
     expect(unlayered('.focus-ring:focus-visible')?.body).toMatch(/outline-offset:\s*-2px/);

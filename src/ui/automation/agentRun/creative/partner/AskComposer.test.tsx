@@ -1072,6 +1072,13 @@ describe('AskComposer quiet box', () => {
     expect(onUndoKeep).toHaveBeenCalledOnce();
   });
 
+  it('takes the empty box\'s placeholder from its caller, and keeps the draft placeholders once a draft is shown', () => {
+    const view = render(<Harness placeholder="Describe a change for all 46 photos" />);
+    expect(field().placeholder).toBe('Describe a change for all 46 photos');
+    view.rerender(<Harness placeholder="Describe a change for all 46 photos" onKeepDraft={vi.fn()} draftArrivedAt={Date.now() - 1000} keepChecking />);
+    expect(field().placeholder).toBe(ASK_COMPOSER_COPY.placeholderDraft);
+  });
+
   it('opens the list on Down Arrow in the empty box and closes it on the first Escape', () => {
     const onListKey = vi.fn(), bubble = vi.fn();
     const view = render(<div onKeyDown={bubble}><Harness onListKey={onListKey} /></div>);

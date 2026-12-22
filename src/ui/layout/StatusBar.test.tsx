@@ -181,7 +181,11 @@ describe('StatusBar', () => {
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
     expectNoRepeatedChromeFacts(footer, 'Poster');
     expect(footer.textContent).not.toContain('50%');
-    expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
+    const saveField = expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
+    // Unsaved changes read in full-strength text behind the tab's accent dot, so saving is the visible next step.
+    expect(saveField.className).toContain('text-primary');
+    expect(saveField.className).not.toContain('text-muted');
+    expect(saveField.querySelector('span.bg-accent')?.className).toBe('mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle');
     expectStatusField('Tool hint: Drag, or nudge with arrows (Shift: 10 px)');
     const sizeField = expectStatusField('Image size: 20 × 10 px', '20 × 10 px');
     const sizeCell = sizeField.parentElement!.parentElement!;
@@ -249,7 +253,7 @@ describe('StatusBar', () => {
     expect(cursorCell.className).not.toContain('invisible');
     expect(footer.lastElementChild).toBe(cursorCell);
     expectStatusField(/Color pipeline: .*8-bit GPU fallback/, 'RGB/Linear U8');
-    expectStatusField('Before and After effects comparison, split at 25%', 'Before 25% · After');
+    expectStatusField('Without effects and with effects comparison, split at 25%', 'Without effects 25% · With effects');
     expectStatusField(/^Active layer: Background · Raster layer/);
     const targetField = expectStatusField('Editing pixels for Background', 'Pixels');
     expect(targetField.parentElement!.parentElement!.className).toContain('min-[1440px]:inline');
