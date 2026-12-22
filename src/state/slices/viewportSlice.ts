@@ -56,6 +56,17 @@ export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize'
   });
 }
 
+/** The photo centered and just large enough to leave no empty canvas on any side. */
+export function fillViewport(document: Document, canvasSize: CanvasSize): Viewport {
+  if (!hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) return { zoom: 1, panX: 0, panY: 0 };
+  const zoom = clampZoom(Math.max(canvasSize.width / document.width, canvasSize.height / document.height));
+  return {
+    zoom,
+    panX: (canvasSize.width - document.width * zoom) / 2,
+    panY: (canvasSize.height - document.height * zoom) / 2,
+  };
+}
+
 export function fitViewportForDocument(document: Document, state: Pick<ViewportSliceState, 'canvasSize' | 'viewport'>) {
   const measured = hasMeasuredCanvas(state.canvasSize);
   return {

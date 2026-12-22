@@ -45,6 +45,7 @@ import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/mo
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
@@ -200,8 +201,8 @@ export function Toolbar() {
   const actualSize = useEditorStore((state) => state.actualSize);
   // The painters' shortcut: double-click Hand to fit the photo, Zoom for 100 %.
   const handleViewToolDoubleClick = useCallback((tool: ToolId) => {
-    if (tool === 'hand') fitToWindow();
-    else if (tool === 'zoom') actualSize();
+    if (tool === 'hand') glideViewportChange(useEditorStore.getState, fitToWindow);
+    else if (tool === 'zoom') glideViewportChange(useEditorStore.getState, actualSize);
   }, [actualSize, fitToWindow]);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);

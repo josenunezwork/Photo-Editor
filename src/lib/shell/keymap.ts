@@ -12,6 +12,7 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
+import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { repeatLastFilter } from './repeatLastFilter';
@@ -347,7 +348,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (event.key === '+') {
-            stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+            glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
             event.preventDefault();
             return;
           }
@@ -550,25 +551,25 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (event.key === '0') {
-          actions?.fitToWindow();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.fitToWindow);
           event.preventDefault();
           return;
         }
 
         if (event.key === '1') {
-          actions?.actualSize();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.actualSize);
           event.preventDefault();
           return;
         }
 
         if (event.key === '+' || event.key === '=') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
           event.preventDefault();
           return;
         }
 
         if (event.key === '-') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'out');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'out'));
           event.preventDefault();
           return;
         }
