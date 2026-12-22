@@ -690,6 +690,42 @@ describe('renderComparison immutable-input identity', () => {
     expect(compositor.quad.drawFullscreen).toHaveBeenCalledTimes(1);
   });
 
+  it('draws Before from the photo itself while panning, and composites it only when layers need it', () => {
+    const base = paintDocument();
+    const photo = {
+      ...base.layers[0]!,
+      effects: [{ ...createAdjustmentNode('exposure'), id: 'exp', params: { exposure: 0.4, blackLevel: 0 } }],
+      styles: [createLayerStyle('drop-shadow')],
+    };
+    const grade = createAdjustmentLayer({
+      id: 'grade', name: 'Grade', width: base.width, height: base.height, effects: [createAdjustmentNode('exposure')],
+    });
+    const views = [{ panX: 0, panY: 0, zoom: 1 }, { panX: 12, panY: -4, zoom: 1 }, { panX: 12, panY: -4, zoom: 2 }];
+    const pan = (layers: Document['layers']) => {
+      const { compositor, compositeVariant } = makeComparisonHarness();
+      const texture = { width: base.width, height: base.height };
+      const presentTexture = vi.fn();
+      Object.assign(compositor, { resources: { getTexture: () => texture }, presentTexture });
+      for (const view of views) compositor.renderComparison({ ...base, layers }, view, { dpr: 1, height: 80, width: 100 }, 0.5);
+      return {
+        before: compositeVariant.mock.calls.filter(([, variant]) => variant === 'effects-bypassed').length,
+        direct: presentTexture.mock.calls.filter(([drawn]) => drawn === texture).length,
+      };
+    };
+
+    expect(pan([photo, grade])).toEqual({ before: 0, direct: 3 });
+    expect(pan([photo, { ...photo, id: 'hidden', visible: false }])).toEqual({ before: 0, direct: 3 });
+    for (const layers of [
+      [photo, { ...photo, id: 'second' }],
+      [{ ...photo, opacity: 0.5 }],
+      [{ ...photo, blendMode: 'multiply' as const }],
+      [{ ...photo, hasMask: true, maskEnabled: true }],
+      [{ ...photo, offset: { x: 1, y: 0 } }],
+      [{ ...photo, rotation: 0.1 }],
+      [{ ...photo, clipToBelow: true }],
+    ]) expect(pan(layers)).toEqual({ before: 3, direct: 0 });
+  });
+
   it('renderDraftComparison routes through askDraftRenderer without releasing draft resources and maps cropped split', () => {
     const document = paintDocument();
     const childRenderComparison = vi.fn();

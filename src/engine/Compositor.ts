@@ -2348,8 +2348,11 @@ export class Compositor {
       this.comparisonCaptureKey !== captureKey
       || this.comparisonCaptureSelection !== document.selection
     ) {
-      const before = this.compositeVariant(document, 'effects-bypassed');
-      this.present(before, viewport, canvasSize, document);
+      // A plain photo under its edits is its own Before. Compositing it would evict the one cached composite, so every
+      // pan or zoom frame would rebuild both sides at full size.
+      const directBefore = this.directSingleLayerSampleTexture(document, true);
+      if (directBefore) this.presentTexture(directBefore, viewport, canvasSize, document);
+      else this.present(this.compositeVariant(document, 'effects-bypassed'), viewport, canvasSize, document);
       snapshot.bind(0);
       this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
       this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
@@ -6290,9 +6293,14 @@ export class Compositor {
     ));
   }
 
-  private directSingleLayerSampleTexture(document: Document): Texture | null {
+  /**
+   * The photo layer's own texture when it is exactly what the composite would hold. `bypassModifiers` asks the same of
+   * the Before side, which skips adjustment layers, live effects and layer styles.
+   */
+  private directSingleLayerSampleTexture(document: Document, bypassModifiers = false): Texture | null {
     if (
-      this.cachedComposite
+      !bypassModifiers
+      && this.cachedComposite
       && this.pendingDirty === null
       && this.cachedDocumentId === document.id
       && this.cachedLayers === document.layers
@@ -6304,10 +6312,14 @@ export class Compositor {
     ) {
       return null;
     }
-    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers) || document.layers.length !== 1) {
+    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers)) {
       return null;
     }
-    const layer = document.layers[0]!;
+    const drawn = bypassModifiers
+      ? document.layers.filter(entry => entry.type !== 'adjustment' && entry.visible && entry.opacity > 0)
+      : document.layers;
+    if (drawn.length !== 1) return null;
+    const layer = drawn[0]!;
     if (
       layer.type !== 'raster'
       || !layer.visible
@@ -6323,8 +6335,7 @@ export class Compositor {
       || layer.offset.y !== 0
       || layer.size.w !== document.width
       || layer.size.h !== document.height
-      || layer.effects.some(effect => effect.enabled)
-      || layer.styles.some(style => style.enabled)
+      || (!bypassModifiers && (layer.effects.some(effect => effect.enabled) || layer.styles.some(style => style.enabled)))
     ) {
       return null;
     }
