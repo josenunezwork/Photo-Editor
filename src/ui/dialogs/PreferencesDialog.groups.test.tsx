@@ -184,9 +184,9 @@ describe('PreferencesDialog groups', () => {
     const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
-    // Read with each card (its accessible description), not printed under both.
-    const note = within(experience).getByText(/Both workspaces use the same document/);
-    expect(note.className).toContain('sr-only');
+    // Printed once under the choice, and read with each option as its accessible description.
+    const note = within(experience).getByText('Your photos, history and shortcuts are the same in both.');
+    expect(note.className).not.toContain('sr-only');
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
     expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
@@ -236,7 +236,9 @@ describe('PreferencesDialog workspace choice', () => {
     const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
-    expect(within(experience).getByText(experienceModeOption('pro').description)).toBeTruthy();
+    expect(within(experience).getByText('Shows every tool, panel and automation.')).toBeTruthy();
+    // Both descriptions still end with the fixed line, so it is never printed twice.
+    for (const mode of ['pro', 'essentials'] as const) expect(experienceModeOption(mode).description.endsWith(` ${PREFERENCES_COPY.modeParity}`)).toBe(true);
     fireEvent.click(within(experience).getByRole('radio', { name: 'Use Pro workspace' }));
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }));

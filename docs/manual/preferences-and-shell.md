@@ -44,10 +44,9 @@ the same description each workspace carries everywhere else in the app:
 | **Essentials** | *Shows the core tools and panels. Your photos, history and shortcuts are the same in both.* |
 | **Pro** | *Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* |
 
-Each option carries, as its accessible description, the note that matters most:
-
-> Both workspaces use the same document, history, shortcuts, and file format. Only direct controls
-> change.
+Preferences shows the first sentence for the chosen workspace and, on its own line below, the part
+that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
+carries that line as its accessible description.
 
 Picking the other workspace switches immediately and raises a success notification of the form
 *Pro workspace on* (or *Essentials workspace on*). The choice is stored on this

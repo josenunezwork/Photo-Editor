@@ -17,7 +17,6 @@ import {
 } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
-  EXPERIENCE_MODE_PARITY_NOTE,
   experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
@@ -193,10 +192,10 @@ export function PreferencesDialog({
             }}
             value={experienceMode}
           />
-          <p className="text-[11px] leading-4 text-muted">{experienceModeOption(experienceMode).description}</p>
-          {/* The line above says what the chosen workspace is; what stays the same
-              across them is read with each option rather than printed under both. */}
-          <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
+          <div className="space-y-0.5 text-[11px] leading-4 text-muted">
+            <p>{experienceModeOption(experienceMode).description.replace(COPY.modeParity, '').trim()}</p>
+            <p id="preferences-experience-parity">{COPY.modeParity}</p>
+          </div>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2.5">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
