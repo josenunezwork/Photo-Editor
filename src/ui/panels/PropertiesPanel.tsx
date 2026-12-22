@@ -1755,7 +1755,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
         open={inspectorDisclosures.position}
-        summary={activeLayer.type !== 'raster' ? '' :
+        summary={selectedLayerCount > 1 ? countNoun(selectedLayerCount, 'layer') : activeLayer.type !== 'raster' ? '' :
           Math.round(position.x).toString()
           + ', '
           + Math.round(position.y).toString()
@@ -1948,7 +1948,8 @@ function LayerPositionSection({
   const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
-  const ownDocument = useEditorStore((state) => layer.type === 'group' ? state.document : null);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const setDocument = useEditorStore((state) => layer.type === 'group' || state.selectedLayerIds.length > 1 ? state.document : null);
   // The store refuses these for a layer inside a locked group, so the buttons say so instead of doing nothing.
   const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
   const groupReason = groupLocked ? transformGeometryCopy.groupLockedReason : null;
@@ -2013,10 +2014,9 @@ function LayerPositionSection({
     />
   );
 
-  if (layer.type === 'group') {
-    const target = layerSetTarget(ownDocument, layer.id);
-    return target ? <div className="p-3"><LayerSetTransformFields key={layer.id} target={target} /></div> : null;
-  }
+  // A group, or several selected layers, move, size, turn and flip as one, as they do on the canvas.
+  const set = layerSetTarget(setDocument, layer.id, selectedLayerIds);
+  if (set) return <div className="p-3"><LayerSetTransformFields key={layer.id} target={set} /></div>;
 
   if (layer.type !== 'raster') {
     return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform}</p>;
