@@ -8,6 +8,8 @@ import {
   SHORTCUT_CONTEXT_LABELS,
   detectShortcutContext,
 } from './shortcutContexts';
+import { KEYBOARD_SHORTCUT_SECTIONS, filterShortcutSections, shortcutSectionsForContext } from './shortcutHelp';
+import { SHORTCUTS } from './shortcutLabels';
 
 describe('Review and check-strip shortcut hints', () => {
   it('describes A as moving on after Hold, not Keep', () => {
@@ -62,5 +64,26 @@ describe('Shortcut sheet wording', () => {
 
   it('names the Projects tab for the screen it opens', () => {
     expect(SHORTCUT_CONTEXT_LABELS.project).toBe('Project photos');
+  });
+});
+
+describe('The editor sheet order', () => {
+  it('starts with the keys of editing, ends with moving around the app, and drops no section', () => {
+    const titles = shortcutSectionsForContext('editor').map(section => section.title);
+    expect(titles.slice(0, 4)).toEqual(['General', 'Edit', 'Tools', 'Brush and Color']);
+    expect(titles.at(-1)).toBe('Project Hub');
+    expect([...titles].sort()).toEqual(KEYBOARD_SHORTCUT_SECTIONS.map(section => section.title)
+      .filter(title => title !== 'Ask' && title !== 'Cull Mode').sort());
+  });
+
+  it('prints a second key beside the first, and still finds the row by either chord', () => {
+    const editor = shortcutSectionsForContext('editor');
+    const rows = editor.flatMap(section => section.rows);
+    expect(rows).toContainEqual({ action: 'Keyboard shortcuts', shortcut: '? / F1' });
+    expect(rows).toContainEqual({ action: 'Redo', shortcut: `${SHORTCUTS.redo} / ${SHORTCUTS.redoAlt}` });
+    expect(rows.filter(row => /alternate/i.test(row.action))).toEqual([]);
+    const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
+    for (const query of ['Ctrl+Y', 'Ctrl+Shift+Z', 'Cmd+Shift+Z']) expect(found(query), query).toEqual(['Redo']);
+    expect(found('Cmd+Y')).toEqual([]);
   });
 });

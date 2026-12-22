@@ -146,8 +146,9 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
 
     expect(renderedKbds).toEqual(sectionShortcuts);
 
+    const caps = [...dialog.querySelectorAll('[data-key-cap]')].map((node) => node.textContent);
     for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
-      expect(renderedKbds, shortcut).toContain(shortcutGlyphLabel(shortcut));
+      expect(caps, shortcut).toContain(shortcutGlyphLabel(shortcut));
     }
   });
 });

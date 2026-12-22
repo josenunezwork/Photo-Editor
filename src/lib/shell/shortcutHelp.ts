@@ -329,6 +329,30 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
   return section ? [section] : [];
 };
 
+/** The editor's sections as the sheet shows them: what a hand reaches for while editing first, moving around the app last. */
+const EDITOR_SECTION_ORDER: readonly string[] = [
+  'General', 'Edit', 'Tools', 'Brush and Color', 'Canvas and Pointer', 'View',
+  'Layer', 'Select', 'Image', 'File', 'Document Tabs', 'Search Commands', 'Project Hub',
+];
+
+/** A second key for a command, printed beside the first instead of on a row of its own. */
+const SECOND_KEY_ROWS: Readonly<Record<string, string>> = {
+  'Keyboard shortcuts (alternate)': 'Keyboard shortcuts',
+  'Redo alternate': 'Redo',
+};
+
+function joinSecondKeys(section: ShortcutHelpSection): ShortcutHelpSection {
+  const second = section.rows.filter((row) => row.action in SECOND_KEY_ROWS);
+  if (second.length === 0) return section;
+  return {
+    ...section,
+    rows: section.rows.filter((row) => !(row.action in SECOND_KEY_ROWS)).map((row) => {
+      const alternate = second.find((candidate) => SECOND_KEY_ROWS[candidate.action] === row.action);
+      return alternate ? { ...row, shortcut: `${row.shortcut} / ${alternate.shortcut}` } : row;
+    }),
+  };
+}
+
 const SCREEN_ONLY_TITLES = new Set(['Cull Mode', 'Ask']);
 const EVERYWHERE_TITLES = ['General', 'Search Commands'];
 
@@ -338,7 +362,13 @@ const EVERYWHERE_TITLES = ['General', 'Search Commands'];
  * nothing there is never offered.
  */
 export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
-  const editorSections = KEYBOARD_SHORTCUT_SECTIONS.filter((section) => !SCREEN_ONLY_TITLES.has(section.title));
+  return sectionsForContext(context).map(joinSecondKeys);
+}
+
+function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
+  const editorSections = KEYBOARD_SHORTCUT_SECTIONS
+    .filter((section) => !SCREEN_ONLY_TITLES.has(section.title))
+    .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
       return editorSections;
@@ -516,9 +546,12 @@ function shortcutRowMatches(
   if (row.action.toLowerCase().includes(normalizedQuery)) return true;
   if (queryChord === null) return row.shortcut.toLowerCase().includes(normalizedQuery);
 
-  const aliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
-  const expected = aliasesPrimary ? primaryChord : queryChord;
-  return expected !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => (
-    shortcutSearchChord(chord.replace(/ (?:mask|layer thumbnail)$/, ''), aliasesPrimary) === expected
-  ));
+  const rowAliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
+  return row.shortcut.split(/\s+\/\s+/).some((chord) => {
+    // A row can join a primary chord with one that is Ctrl on every platform (Redo), so each chord answers for itself.
+    const aliasesPrimary = rowAliasesPrimary || PRIMARY_SEARCH_SHORTCUT_VALUES.has(chord);
+    const expected = aliasesPrimary ? primaryChord : queryChord;
+    return expected !== null
+      && shortcutSearchChord(chord.replace(/ (?:mask|layer thumbnail)$/, ''), aliasesPrimary) === expected;
+  });
 }
