@@ -153,6 +153,9 @@ export const ASK_COPY = Object.freeze({
   /** The box's reasons while a discarded result still offers Undo, for words that would start nothing. */
   discardedResult: 'That result was discarded. Choose Undo to bring it back.',
   discardedEngineLost: 'The image engine is not connected, so this can’t be sent. Undo still brings the result back.',
+  discardedOtherUndo: 'To undo another edit, use Edit → Undo. To bring the discarded result back, choose Undo above.',
+  discardedEnginePaused: 'The image engine has failed three times, so Ask paused it. Undo still brings the result back.',
+  discardedExtension: 'Ask can’t add new photo content past the edges. Undo still brings the result back.',
   discardedWait: 'Choose Undo to bring the result back, or ask this in a few seconds.',
   noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */

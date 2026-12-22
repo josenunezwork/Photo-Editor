@@ -2798,11 +2798,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /**
    * Which of `askInput`'s engine branches Send takes for these words with the engine's panel closed, or null when
    * Ask answers them: its earlier branches are mirrored in order, so the route hint and send button agree with Send
-   * while typing. A project look revision is mirrored by its pure reading only; a page that then refuses it
+   * while typing. `engineTurnCloses` reads them as they would go once a discarded result's open turn ends. A project look revision is mirrored by its pure reading only; a page that then refuses it
    * (`port.revise` false) lets the press fall through, which no label can know beforehand.
    */
-  const engineSendFor = (text: string): 'explicit' | 'perspective' | 'usual' | null => {
-    if (!generalImageTasksAvailable || generalImageOpen) return null;
+  const engineSendFor = (text: string, engineTurnCloses = false): 'explicit' | 'perspective' | 'usual' | null => {
+    if (!generalImageTasksAvailable || generalImageOpen && !engineTurnCloses) return null;
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
@@ -2825,7 +2825,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const source = useEditorStore.getState().document;
     if (source && source.id === currentDocumentId && actions?.generalImage && !generalImageUpscaleRequestForSource(text, source)
       && typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object' && !resolveActiveAskArea(source).hasArea) return 'perspective';
-    return usualRequestGoesToEngine(text) ? 'usual' : null;
+    return usualRequestGoesToEngine(text, engineTurnCloses) ? 'usual' : null;
   };
   /**
    * Where Send's own engine press lands for these words, read from the hand-off each `askInput` engine branch makes
@@ -2852,7 +2852,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   /**
    * Why these words would start nothing if the wait of a discarded engine result ended for them, or null when they
-   * would. It follows `askInput`'s order, so a send never loses that result for an answer that only says no.
+   * would. The engine's part is `engineSendFor`, the route Send itself is held to; the rest are `askInput`'s answers that
+   * only say no. Words about the discarded result itself never get here (`readAskDiscardWords`).
    */
   const discardSendRefusal = (text: string): string | null => {
     if (text.trim().length > CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters) return ASK_REFUSAL_COPY['invalid-input'];
@@ -2860,8 +2861,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
     if (isNonPhotoRequest(text)) return ASK_COPY.photoEditsOnly;
-    // "Undo that and …" names the discarded result first, so its Undo comes first too.
-    if (splitKeepUndoPrefix(text) !== null) return ASK_COPY.discardedResult;
     const reuse = askPhotoReuseRequest(text);
     if (reuse === 'others' && askSet.view.open) return ASK_COPY.discardedWait;
     if (reuse === 'all' || reuse === 'others' || reuse === 'next') return documentWorkspace.currentLook() ? null : ASK_DOCUMENT_COPY.noEditToRepeat;
@@ -2874,10 +2873,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     if (askSet.view.open || setRequestFor(text) !== null) return null;
-    const needsEngine = isExplicitImageEngineRequest(text) || isGlassRealismEdit(text) || !onDeviceServes(text);
-    if (needsEngine && connection.phase !== 'connected' && connection.phase !== 'checking') return ASK_COPY.discardedEngineLost;
+    const route = engineSendFor(text, true);
+    if ((route !== null || !onDeviceServes(text)) && connection.phase !== 'connected' && connection.phase !== 'checking') return ASK_COPY.discardedEngineLost;
+    // `handOffToEngine` holds every hand-off but the person's own engine words while the engine is paused.
+    if (route !== null) return engineAutoOpenPaused && !(route === 'explicit' && isExplicitImageEngineRequest(text)) ? ASK_COPY.discardedEnginePaused : null;
+    // An extension never goes to the engine: past what the device serves, Ask only answers with its tools.
+    if (imageEngineFallbackKind(text) === 'extension' && !onDeviceServes(text) && readLocalFrameRequest(text) === null) return ASK_COPY.discardedExtension;
     // Ask's own answer reads the photo first, and refuses a second request while it does.
-    return checking && !usualRequestGoesToEngine(text, true) ? ASK_COPY.checkingPhoto : null;
+    return checking ? ASK_COPY.checkingPhoto : null;
   };
   const setRequest = setRequestFor(draft.text);
   const setOnGrid = askSet.view.open && askSet.view.onGrid === true;

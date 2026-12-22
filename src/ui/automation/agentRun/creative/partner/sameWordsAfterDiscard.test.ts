@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { GeneralImageTaskPanel } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskPanel';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   tasks: [] as { controller: GeneralImageTaskController; finish: () => void }[],
   goals: [] as string[],
   engineLost: false,
+  dispatch: vi.fn(() => ({ code: 'accepted' as const })),
   /** Changes what Ask's session says about the photo. */
   changeView: (() => undefined) as (change: object) => void,
   pair: (() => { throw new Error('unset'); }) as () => { controller: GeneralImageTaskController; status: GeneralImageWorkerStatus },
@@ -92,7 +94,7 @@ function session(): CreativePartnerCanvasSessionV1 {
   let shown = view;
   const listeners = new Set<() => void>();
   mocks.changeView = change => act(() => { shown = { ...shown, ...change, viewRevision: shown.viewRevision + 1 } as typeof fixture; listeners.forEach(listener => listener()); });
-  const client = { getView: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getReviewedRegions: () => null, dispatch: () => ({ code: 'accepted' as const }) };
+  const client = { getView: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getReviewedRegions: () => null, dispatch: mocks.dispatch };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
   const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
   const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
@@ -121,8 +123,8 @@ const waiting = () => document.querySelector('[data-general-image-discard-pendin
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
 const started = () => mocks.tasks.filter(task => vi.mocked(task.controller.start).mock.calls.length > 0);
 
-/** Ask sends WORDS to the engine, a result arrives and the person discards it. */
-async function discardFirstResult(paid = false) {
+/** Ask over an open photo, paired with the engine. */
+async function openAsk(paid = false) {
   mocks.pair = () => { const task = newTask(); mocks.tasks.push(task); return { controller: task.controller, status: status(paid) }; };
   generalImageSessionSetup.set({ pairingAddress: `http://127.0.0.1:48732/#${'a'.repeat(64)}`, sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted',
     allowImageServices: paid, maxImageCostMicros: paid ? 1_500_000 : 0, imageServiceName: paid ? 'gemini / gemini-nano-banana-2.1' : null });
@@ -131,6 +133,10 @@ async function discardFirstResult(paid = false) {
   renderStrict(createElement(EditorCommandRegistryProvider, null, createElement(TooltipProvider, null, createElement(CreativePartnerWorkspaceHost, { active: true, presentation: 'column' }))));
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   await settle();
+}
+/** Ask sends WORDS to the engine, a result arrives and the person discards it. */
+async function discardFirstResult(paid = false) {
+  await openAsk(paid);
   type(WORDS);
   enter();
   if (paid) await pressSendCard();
@@ -155,6 +161,7 @@ afterEach(() => {
   mocks.tasks.length = 0;
   mocks.goals.length = 0;
   mocks.engineLost = false;
+  mocks.dispatch.mockClear();
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useEditorStore.setState({ document: null });
@@ -224,7 +231,7 @@ describe('the same words after Discard', () => {
     expect(mocks.goals).toEqual([WORDS]);
   });
 
-  it.each(['undo', 'Undo that', 'go back'])('brings the result back for "%s", as Undo does', async words => {
+  it.each(['undo', 'Undo that', 'go back', 'bring it back', 'Bring back', 'please bring that back', 'bring back the result', 'get it back', 'undo the discard', 'restore it', 'Restore the result', 'don’t discard it'])('brings the result back for "%s", as Undo does', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();
@@ -240,6 +247,10 @@ describe('the same words after Discard', () => {
     ['a question that is not about the photo', 'What is the weather today?', () => ASK_COPY.photoEditsOnly],
     ['a repeat with no edit to repeat', 'do the same to the others', () => ASK_DOCUMENT_COPY.noEditToRepeat],
     ['an undo with a new request behind it', 'undo that and make it warmer', () => ASK_COPY.discardedResult],
+    ['an undo with a change behind "but"', 'undo that but warmer', () => ASK_COPY.discardedResult],
+    ['asking for it back with a change', 'bring it back but warmer', () => ASK_COPY.discardedResult],
+    ['an undo that names another edit', 'undo the crop', () => ASK_COPY.discardedOtherUndo],
+    ['a photo extension, which Ask only answers', 'extend the photo to the left', () => ASK_COPY.discardedExtension],
   ])('leaves Undo waiting for %s', async (_what, words, reason) => {
     const first = await discardFirstResult();
     type(words);
@@ -261,6 +272,31 @@ describe('the same words after Discard', () => {
     expect(undoOffered()).not.toBeNull();
     expect(screen.getByText(ASK_COPY.discardedEngineLost)).toBeTruthy();
     expect(box().value).toBe(WORDS);
+  });
+
+  it.each([WORDS, 'make the glass look real'])('leaves Undo waiting while the engine is paused after three failures, for "%s"', async words => {
+    const first = await discardFirstResult();
+    act(() => { for (let failure = 0; failure < 3; failure += 1) engineFailFastGuard.recordFailure(); });
+    try {
+      type(words);
+      enter();
+      await settle();
+      expect(first.controller.stop).not.toHaveBeenCalled();
+      expect(undoOffered()).not.toBeNull();
+      expect(screen.getByText(ASK_COPY.discardedEnginePaused)).toBeTruthy();
+      expect(box().value).toBe(words);
+      // The person's own engine words are never held by the pause, so they still go.
+      type('Use the image engine to put it on a beach');
+      enter();
+      await waitFor(() => expect(first.controller.stop).toHaveBeenCalledTimes(1));
+    } finally { act(() => engineFailFastGuard.clear()); }
+  });
+
+  it.each(['bring back the sky', 'restore the old photo', 'not that, put it on a beach'])('still sends "%s" as a request', async words => {
+    const first = await discardFirstResult();
+    type(words);
+    enter();
+    await waitFor(() => expect(first.controller.stop).toHaveBeenCalledTimes(1));
   });
 
   it.each([
@@ -285,5 +321,28 @@ describe('the same words after Discard', () => {
     await settle();
     expect(first.controller.stop).not.toHaveBeenCalled();
     expect(undoOffered()).not.toBeNull();
+  });
+
+  // The wait's refusals and Ask's ordinary send are two readings of the same words. They must agree: words that start
+  // something on an ordinary send end the wait, and words that only get an answer leave it.
+  it.each([
+    WORDS, 'make it warmer', 'Use the image engine to put it on a beach', 'make the glass look real', 'straighten the front of the building',
+    'What is the weather today?', 'do the same to the others', 'do the same to the next photo', 'same as the last photo', 'which photos are blurry?',
+  ])('holds "%s" exactly when an ordinary send would start nothing', async words => {
+    await openAsk();
+    type(words);
+    enter();
+    await settle();
+    const didStart = () => mocks.dispatch.mock.calls.length > 0 || document.querySelector('[data-general-image-task]') !== null;
+    await waitFor(() => expect(didStart()).toBe(true), { timeout: 600 }).catch(() => undefined);
+    const starts = didStart();
+    cleanup();
+    mocks.tasks.length = 0;
+    mocks.goals.length = 0;
+    const first = await discardFirstResult();
+    type(words);
+    enter();
+    await settle();
+    expect(vi.mocked(first.controller.stop).mock.calls.length > 0, document.body.textContent ?? '').toBe(starts);
   });
 });

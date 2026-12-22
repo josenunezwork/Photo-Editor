@@ -33,6 +33,7 @@ import { filterAskSuggestions, recentKinds, type AskSuggestionKind, type AskSugg
 import { provideAskAreaMenuHandlers, type AskAreaMenuHandlers } from './area/askAreaMenu';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskComposer, preloadAskReferenceSurfaces } from './AskComposer';
+import { ASK_KEEP_WORDS, readAskDiscardWords } from './askDiscardWords';
 import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
@@ -154,9 +155,6 @@ const BEFORE_LOST_MS = 1500;
 
 /** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
-
-/** Words that keep the draft in view. */
-const KEEP_WORDS = /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u;
 
 export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
@@ -335,9 +333,9 @@ export function AskExperience(props: AskExperienceProps) {
     : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
   // While a discarded engine result still offers Undo, only words that start a new request may end that wait: ending it
   // loses the result. "Undo" is the Undo button; every other word stays in the box with its reason.
-  const discardUndoWords = engineDiscard !== undefined && creativeAssignmentFollowUpV1(draft.text)?.kind === 'undo';
-  const discardRefusal = !engineDiscard || discardUndoWords || !draft.text.trim() ? null
-    : KEEP_WORDS.test(stripConversationalEdgesV1(draft.text)) || isAskKeepConfirmation(draft.text) ? ASK_COPY.discardedResult
+  const discardWords = engineDiscard ? readAskDiscardWords(draft.text) : null;
+  const discardRefusal = !engineDiscard || discardWords === 'undo' || !draft.text.trim() ? null
+    : discardWords !== null ? discardWords === 'undo-other' ? ASK_COPY.discardedOtherUndo : ASK_COPY.discardedResult
       : canSubmit ? engineDiscard.refusal(draft.text) : disabledReason ?? ASK_REFUSAL_COPY.busy;
   const canSubmitToEngine = draft.text.trim().length > 0 && (engineDiscard ? discardRefusal === null : onEngineFollowUp !== undefined);
   const currentDraft = view.currentDraft;
@@ -875,7 +873,7 @@ export function AskExperience(props: AskExperienceProps) {
       const words = draft.text.trim();
       if (engineDiscard) {
         if (!canSubmitToEngine || composingRef.current) return;
-        if (discardUndoWords) {
+        if (discardWords === 'undo') {
           engineDiscard.undo();
           onDraftChange({ text: '', context: null });
           return;
@@ -890,7 +888,7 @@ export function AskExperience(props: AskExperienceProps) {
       return;
     }
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
-      && KEEP_WORDS.test(stripConversationalEdgesV1(draft.text))) {
+      && ASK_KEEP_WORDS.test(stripConversationalEdgesV1(draft.text))) {
       if (keepControl.canKeep && activeAskArea.toolMode === 'idle') {
         keepControl.keep();
         onDraftChange({ text: '', context: null });
