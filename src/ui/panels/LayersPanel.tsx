@@ -7,7 +7,6 @@ import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import {
   FILE_DROP_OVERLAY_LABELS,
   layersPanelExtraDroppedFilesMessage,
-  UNSUPPORTED_FILE_DROP_MESSAGE,
 } from '@/lib/shell/emptyCanvas';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
@@ -47,6 +46,7 @@ import { Brush, Pencil, Shapes } from '@/ui/icons/toolIcons';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -2071,7 +2071,7 @@ export function LayersPanel() {
         actions?.showToast(layersPanelExtraDroppedFilesMessage(openableFiles.length, mode), 'info');
       }
     } else if (event.dataTransfer.files.length > 0) {
-      actions?.showToast(UNSUPPORTED_FILE_DROP_MESSAGE, 'error');
+      actions?.showToast(nothingOpenableMessage(Array.from(event.dataTransfer.files)), 'error');
     }
   };
 

@@ -1064,8 +1064,8 @@ limit. Reduce the target size, or remove layers, masks, or history first." If th
 estimated at all, the message is "The memory this change would retain could not be estimated safely,
 so nothing was changed." Nothing is changed in either case.
 
-**A file dropped on the layer list is rejected.** The toast reads "This file type is not supported.
-Drop an image, .gimpshop, .ora, or .psd/.psb file."
+**A file dropped on the layer list is rejected.** The toast names the file, says why it cannot be
+opened, and says which kinds of file can.
 
 **A Copy action fails.** Clipboard writes report the browser's own reason, or a fallback such as
 "Could not copy layer stack summary." If the browser reports the document is not focused, the

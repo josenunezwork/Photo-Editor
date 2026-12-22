@@ -160,8 +160,8 @@ open" when none is.
 - **One `.gimpshoproj`** → dispatched before any document sniffing to a Library project import, so
   it is never opened as a document and never placed.
 - **Several files** → each opens into its own tab, subject to the tab limit.
-- **Nothing supported** → `This file type is not supported. Drop an image, .gimpshop, .ora, or
-  .psd/.psb file.`
+- **Nothing supported** → one file is named with its reason and what to do. Several share
+  `None of these N files can be opened. The files are unchanged.` and the list of types that open.
 
 ### Place as Layer
 
@@ -612,9 +612,9 @@ See the Projects chapter for the full workflow.
 
 The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
 the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
-time, to fetch the decoder; the photo itself is decoded on this device. Other files the browser
-reports as `image/*` open if *your browser* can decode them. Folder scans see names only, so they
-find the types above plus the project formats.
+time, to fetch the decoder; the photo itself is decoded on this device. SVG, PDF, `.ai` and `.eps`
+files do not open: export them as PNG first. Folder scans see names only, so they find the types above
+plus the project formats.
 
 On open the app:
 
@@ -624,12 +624,16 @@ On open the app:
 - extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
   `This photo’s colors (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
-  downscaled.
+  downscaled;
+- says what was left out: `“<name>” is animated. Only its first frame was opened.` for an animated GIF,
+  PNG, WebP or AVIF, and `This CMYK image has no color profile, so its colors were converted to RGB
+  approximately.` for a CMYK JPEG or TIFF without one.
 
-Camera **RAW files do not open**. CR2, NEF, ARW, DNG and similar containers are not decodable by
-browser codecs, and the RAW decoder decision (ADR 0011) is recorded as *"Accepted for qualification;
-distribution blocked"* — qualification work exists, but no RAW path ships. Dropping a RAW file gives
-you the unsupported-file-type message.
+Camera **RAW files do not open** in the editor or a project. That covers CR2, CR3, NEF, ARW, RAF and
+DNG, including a DNG named `.tif`. Many of these hold a small thumbnail; the editor refuses the file
+rather than open that thumbnail as if it were your photo:
+`“<name>” is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG
+or TIFF, then open it.` The catalogue command line does read DNG.
 
 ## Exporting flat images
 
@@ -850,10 +854,20 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 
 ## What can go wrong
 
-**"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
-contained nothing openable. Camera RAW lands here.
+**"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
+the types that do open. Camera RAW, GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
 
-**"“`<name>`” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again."** — The file could not be decoded.
+**"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
+finished. Fetch the file again.
+
+**"“`<name>`” is 30000 × 30000 px, which is too large for this browser to open. …"** — Save a smaller copy
+in another application first.
+
+**"“`<name>`” holds nothing the editor recognizes as an image, whatever its name says. …"** — The name ends like an image but the
+contents are something else. A saved web page and a video are named as such.
+
+**"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
+but it could not be decoded.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 

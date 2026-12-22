@@ -178,11 +178,10 @@ the layered formats `.gimpshop`, `.ora` (OpenRaster), and `.psd` / `.psb`. A `.g
 file is recognized too, but it is a *project* archive and is routed into the Library rather
 than a document tab (see *Portable project archives*).
 
-Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. A decoder
-was technically qualified, but it is not included until its modified LibRaw
-binary has a distribution-cleared corresponding-source build. Project pickers and folder
-scans do not admit RAW files, and the app never opens an embedded preview while claiming
-the RAW itself was decoded.
+Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported in the app; the
+catalogue command line reads DNG. Project pickers and folder scans do not admit RAW files, and
+the app never opens a RAW's embedded preview as if it were the photo. RAW files dropped on Start
+beside photos are left out and named; the photos still become a project.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
@@ -1144,6 +1143,6 @@ system wrote the files; confirm them yourself.
 - A portable archive is **not guaranteed** to contain remote-only, unreadable,
   permission-denied, or intentionally excluded documents. Inspect the result dialog before
   treating the file as a complete backup.
-- Camera RAW is unsupported until a distribution-cleared decoder ships.
+- Camera RAW, DNG included, does not open in the app.
 - Survival of browser-managed IndexedDB is not guaranteed if the browser clears site data or
   disables storage.
