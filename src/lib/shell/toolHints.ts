@@ -100,7 +100,7 @@ export function transformToolHint(mode: 'scale' | 'distort' | undefined, platfor
   if (mode === 'distort') {
     return 'Drag a corner to distort; Enter applies, Esc cancels; release applies, Undo reverts.';
   }
-  return 'Drag corners to scale; ' + altKeyName(platform) + ' scales from the centre; release applies, Undo reverts.';
+  return 'Drag a corner to scale (' + altKeyName(platform) + ': from center), outside it to rotate; release applies, Undo reverts.';
 }
 
 /**
