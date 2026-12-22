@@ -57,7 +57,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
+import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk, strokeInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -4386,10 +4386,11 @@ export function CanvasView() {
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
-      context.strokeStyle = accent;
       context.lineWidth = canvasInk.light ? 2 : 1;
       context.setLineDash([]);
-      context.strokeRect(a.x, a.y, w, h);
+      context.beginPath();
+      context.rect(a.x, a.y, w, h);
+      strokeInk(context, canvasInk);
 
       for (const handle of [
         [a.x, a.y],
@@ -4888,21 +4889,13 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = inkCasing(canvasInk, 0.95);
-      context.beginPath();
-      context.moveTo(anchor.x - 7, anchor.y);
-      context.lineTo(anchor.x + 7, anchor.y);
-      context.moveTo(anchor.x, anchor.y - 7);
-      context.lineTo(anchor.x, anchor.y + 7);
-      context.stroke();
-      context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 6, anchor.y);
       context.lineTo(anchor.x + 6, anchor.y);
       context.moveTo(anchor.x, anchor.y - 6);
       context.lineTo(anchor.x, anchor.y + 6);
-      context.stroke();
-      context.strokeRect(anchor.x - 3, anchor.y - 3, 6, 6);
+      context.rect(anchor.x - 3, anchor.y - 3, 6, 6);
+      strokeInk(context, canvasInk);
 
       context.fillStyle = 'rgba(31,31,34,0.94)';
       context.strokeStyle = 'rgba(58,58,66,0.98)';
@@ -5089,8 +5082,7 @@ export function CanvasView() {
         );
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = canvasInk.ink;
-        strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
+        strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview), canvasInk);
         // A line's box is signed and often has no height, so it reads out its own
         // length and angle at the end being dragged.
         const box = interaction.rect;
@@ -5104,10 +5096,9 @@ export function CanvasView() {
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = canvasInk.ink;
 
         if (draft) {
-          strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft));
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft), canvasInk);
         }
 
         // Rubber band from the last anchor to the cursor so the next segment is visible
@@ -5118,8 +5109,7 @@ export function CanvasView() {
 
         if (nextSegment) {
           context.setLineDash([4, 4]);
-          context.strokeStyle = canvasInk.ink;
-          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment));
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment), canvasInk);
           context.setLineDash([]);
         }
 
@@ -5132,15 +5122,16 @@ export function CanvasView() {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
         context.setLineDash([]);
-        context.strokeStyle = canvasInk.ink;
         context.lineWidth = 1;
         context.beginPath();
         context.moveTo(start.x, start.y);
         context.lineTo(end.x, end.y);
-        context.stroke();
-        context.fillStyle = canvasInk.ink;
-        context.fillRect(start.x - 3, start.y - 3, 6, 6);
-        context.fillRect(end.x - 3, end.y - 3, 6, 6);
+        strokeInk(context, canvasInk);
+        context.fillStyle = inkHandleFill(canvasInk);
+        for (const point of [start, end]) {
+          context.fillRect(point.x - 3, point.y - 3, 6, 6);
+          context.strokeRect(point.x - 3, point.y - 3, 6, 6);
+        }
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
@@ -5212,8 +5203,7 @@ export function CanvasView() {
           const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
           context.setLineDash([]);
           context.lineWidth = 1;
-          context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
-          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
+          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, 0.65);
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
           drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk);
 
@@ -5233,31 +5223,16 @@ export function CanvasView() {
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
         const markerSize = 7;
-        const panelWidth = 164;
-        const panelHeight = 34;
-        const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-        const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-        // The options bar's own words; Healing has no alignment to state.
-        const modeText = (activeTool === 'heal' ? '' : (toolOptions.cloneAligned ? 'Aligned' : 'Same spot') + ' · ') + (toolOptions.cloneSampleMerged ? 'All layers' : 'This layer');
-        const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = inkCasing(canvasInk, 0.95);
-        context.beginPath();
-        context.moveTo(source.x - markerSize - 1, source.y);
-        context.lineTo(source.x + markerSize + 1, source.y);
-        context.moveTo(source.x, source.y - markerSize - 1);
-        context.lineTo(source.x, source.y + markerSize + 1);
-        context.stroke();
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.beginPath();
         context.moveTo(source.x - markerSize, source.y);
         context.lineTo(source.x + markerSize, source.y);
         context.moveTo(source.x, source.y - markerSize);
         context.lineTo(source.x, source.y + markerSize);
-        context.stroke();
-        context.strokeRect(source.x - 3, source.y - 3, 6, 6);
+        context.rect(source.x - 3, source.y - 3, 6, 6);
+        strokeInk(context, canvasInk);
 
         if (brushCursorRef.current) {
           const layer = activeRasterLayer(document);
@@ -5330,18 +5305,16 @@ export function CanvasView() {
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
                 context.setLineDash([4, 4]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
                 context.beginPath();
                 context.moveTo(cursor.x, cursor.y);
                 context.lineTo(preview.x, preview.y);
-                context.stroke();
+                strokeInk(context, canvasInk, 0.7);
               }
 
               context.setLineDash([]);
-              context.strokeStyle = inkAlpha(canvasInk.ink, 0.85);
               context.beginPath();
               context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
-              context.stroke();
+              strokeInk(context, canvasInk);
 
               if (metrics.innerRadius) {
                 context.setLineDash([3, 3]);
@@ -5355,23 +5328,10 @@ export function CanvasView() {
           }
         }
 
-        context.fillStyle = 'rgba(31,31,34,0.94)';
-        context.strokeStyle = 'rgba(58,58,66,0.98)';
-        context.fillRect(panelX, panelY, panelWidth, panelHeight);
-        context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-        context.fillStyle = 'rgba(236,236,240,0.12)';
-        context.strokeStyle = 'rgba(236,236,240,0.55)';
-        context.fillRect(panelX + 7, panelY + 8, 20, 18);
-        context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText('SRC', panelX + 9, panelY + 21);
-        context.font = '11px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText(modeText, panelX + 35, panelY + 15);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#a6a6b0';
-        context.fillText(coordText, panelX + 35, panelY + 28);
+        // The options bar states the sampling mode; the pill steps aside while the stroke needs a clear view.
+        if (!cloneRef.current && !healStrokeRef.current) {
+          drawHudPill('Source · x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString(), source);
+        }
       } else {
         cloneCursorPreviewRef.current.reset();
       }

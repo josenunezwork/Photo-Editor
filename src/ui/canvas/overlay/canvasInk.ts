@@ -32,3 +32,17 @@ export function inkHandleFill({ light }: CanvasInk): string {
 export function inkCasing({ light }: CanvasInk, alpha: number): string {
   return `rgba(${light ? '255,255,255' : '14,14,16'},${alpha.toString()})`;
 }
+
+/**
+ * Strokes the current path as a mark over the photo: a casing two pixels wider, then the ink at the
+ * context's own line width and dash. A bare one-pixel ink line disappears over busy or like-colored areas.
+ */
+export function strokeInk(context: CanvasRenderingContext2D, canvasInk: CanvasInk, alpha = 1): void {
+  const { lineWidth } = context;
+  context.lineWidth = lineWidth + 2;
+  context.strokeStyle = inkCasing(canvasInk, 0.7 * alpha);
+  context.stroke();
+  context.lineWidth = lineWidth;
+  context.strokeStyle = inkAlpha(canvasInk.ink, alpha);
+  context.stroke();
+}
