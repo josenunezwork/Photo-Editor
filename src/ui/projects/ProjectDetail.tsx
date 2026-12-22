@@ -364,7 +364,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
-
+const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/deliverables-lazy/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 const ProjectProductsView = retryableSurface(async () => ({ default: (await import('@/ui/projects/products-lazy/ProjectProductsView')).ProjectProductsView }), PROJECT_GRID_COPY.products, 'inline');
 
@@ -962,8 +962,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
+  const [destinationsOpen, setDestinationsOpen] = useState(false);
+  const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
   const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, photoFixKinds, delivery?.sameContent);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
+  const showingDestination = photoQuery.query.lookState === 'destination';
+  useEffect(() => {
+    // Both end together: the filter without its set, or the set after another look filter was chosen.
+    if (showingDestination && !destinationShownIds) photoQuery.change({ lookState: 'any' });
+    else if (!showingDestination && destinationShownIds) setDestinationShownIds(null);
+  }, [showingDestination, destinationShownIds, photoQuery]);
   const shownStage = projectStageOfFilter(photoQuery.query.lookState);
   useEffect(() => {
     if (shownStage && overview.ids[shownStage].size === 0) photoQuery.change({ lookState: 'any' });
@@ -2240,7 +2248,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   const reviewedExportRun = useRef<{ operation: ProjectDocumentBatchOperation; guard: ReviewedExportGuard } | null>(null);
   const runSelectedExportWithSettings = (
-    { settings, destination, scope, names, auditContext, look, presetRuns }: ConfirmedBatchExportReview,
+    { settings, destination, scope, names, auditContext, look, presetRuns, parts }: ConfirmedBatchExportReview,
     guard?: ReviewedExportGuard,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
@@ -2262,7 +2270,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       destination,
       auditContext,
       ...(look ? { look } : {}),
-      ...(presetRuns ? { presetRuns, onPresetsSettled: (summary: string) => actions?.showToast(summary, 'info') } : {}),
+      ...(presetRuns ? { presetRuns, ...(parts ? {} : { onPresetsSettled: (summary: string) => actions?.showToast(summary, 'info') }) } : {}),
+      ...parts,
       onOverFileSizeCap: (summary: string) => actions?.showToast(summary, 'info'),
       resolveDocumentFile: resolveProjectDocumentFile,
       runBatch: batchExport.run,
@@ -3105,6 +3114,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
     if (operation?.kind !== 'export') return;
+    // What each destination still needs is kept with the destination, so finishing starts there.
+    if (operation.destinations) { setDestinationsOpen(true); return; }
     const previous = reviewedExportRun.current;
     const guard = previous?.operation === operation ? previous.guard : undefined;
     selection.retry(refs => reviewExport({
@@ -3277,6 +3288,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     asOriginals: quickExportKind === 'export'
       && quickExportDocuments.every(ref => photoLookStates.get(ref.id) === 'kept' || isUneditedPhoto(ref)),
   } : null;
+  const unsavedPhotoIdsNow = () => {
+    const tabs = useDocumentTabsStore.getState();
+    const editor = useEditorStore.getState();
+    return projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+  };
+  const exportToDestinations = (review: ConfirmedBatchExportReview, operation: ProjectDocumentBatchOperation) => {
+    if (!actions || documentWorkRef.current || batchExportReview.showing || !selection.isCurrentView()) return false;
+    selection.run(operation, review.documents, runSelectedExportWithSettings(review));
+    return true;
+  };
   const runQuickExport = () => {
     const kind = quickExportKind;
     if (!quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
@@ -3390,6 +3411,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
     {
+      key: 'destinations', label: 'Destinations…', dataAttribute: 'data-project-destinations-open',
+      detail: hasPhotos ? undefined : PROJECT_ARCHIVE_RECEIPT_COPY.addDocument, refused: !hasPhotos,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDestinationsOpen(true); },
+    }, {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
@@ -4378,6 +4403,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
+      {hasPhotos ? <Suspense fallback={null}><ProjectDeliverables project={project} lookStates={photoLookStates} lookReady={photoLookSnapshot.status === 'ready'}
+        open={destinationsOpen} onOpenChange={setDestinationsOpen} showing={showingDestination}
+        onShow={ids => { setDestinationShownIds(ids); photoQuery.change({ lookState: ids ? 'destination' : 'any' }); }}
+        selectedIds={selection.ids} unsavedIds={unsavedPhotoIdsNow} refusal={exportPhotosRefusal} onExport={exportToDestinations} /></Suspense> : null}
       {/* What was saved and what was left alone are two notes on one line, so the second never costs the grid a row of its own. */}
       {savedResults.length > 0 || leftAloneCompact ? <div className="flex items-baseline gap-3">
         {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 min-w-0 space-y-1 px-3 text-[11px]" data-project-saved-result="true">

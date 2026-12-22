@@ -9,6 +9,7 @@ type OutputOutcome = 'unchanged' | 'reduced' | 'padded' | 'reduced-and-padded';
 interface PlannedOutput {
   readonly resize?: EncodeOptions['resize'];
   readonly padToSquare?: number;
+  readonly padToCanvas?: NonNullable<BatchExportSettings['canvas']>;
   readonly width: number;
   readonly height: number;
   readonly outcome: OutputOutcome;
@@ -17,6 +18,7 @@ interface PlannedOutput {
 }
 
 export function plannedBatchExportOutput(width: number, height: number, settings: BatchExportSettings): PlannedOutput {
+  if (settings.canvas) return canvasOutput(width, height, settings.canvas);
   const target = resolveBatchExportLongEdgePx(settings);
   const limit = longestExportSide([settings.format]);
   const longEdge = Math.max(width, height);
@@ -35,6 +37,21 @@ export function plannedBatchExportOutput(width: number, height: number, settings
     ...(resize ? { resize } : {}),
     ...(formatLimited ? { formatLimited } : {}),
     outcome,
+  };
+}
+
+/** The photo fitted inside the canvas, never enlarged, then centred on it: every file is exactly the canvas. */
+function canvasOutput(width: number, height: number, canvas: NonNullable<BatchExportSettings['canvas']>): PlannedOutput {
+  const scale = Math.min(1, canvas.width / width, canvas.height / height);
+  const fitted = {
+    width: Math.min(canvas.width, Math.max(1, Math.round(width * scale))),
+    height: Math.min(canvas.height, Math.max(1, Math.round(height * scale))),
+  };
+  const padded = fitted.width !== canvas.width || fitted.height !== canvas.height;
+  return {
+    width: canvas.width, height: canvas.height, padToCanvas: canvas,
+    ...(scale < 1 ? { resize: { mode: 'pixels' as const, ...fitted } } : {}),
+    outcome: padded ? (scale < 1 ? 'reduced-and-padded' : 'padded') : (scale < 1 ? 'reduced' : 'unchanged'),
   };
 }
 

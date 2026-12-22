@@ -120,6 +120,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         ? [...LOOK_STATE_OPTIONS, { value: 'changed-since-export', label: COPY.changedSinceExport }]
         : query.lookState !== 'any' && projectStageOfFilter(query.lookState)
           ? [...LOOK_STATE_OPTIONS, { value: query.lookState, label: LOOK_LABELS[query.lookState] }]
+        : query.lookState === 'destination'
+          ? [...LOOK_STATE_OPTIONS, { value: 'destination', label: COPY.destinationPhotos }]
           : LOOK_STATE_OPTIONS;
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';

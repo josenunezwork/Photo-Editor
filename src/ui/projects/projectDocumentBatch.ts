@@ -21,7 +21,9 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'remove' }
   | { kind: 'export'; scope: string; keptOnly?: true; resume?: BatchExportResume;
     /** What the export left out and why, as it said before it started; shown on its receipt. */
-    leftOut?: string };
+    leftOut?: string;
+    /** An export to the project's destinations; finishing it starts from what each destination still needs. */
+    destinations?: true };
 /**
  * The resume record of a confirmed export, for "Finish this export". An export with one setting records exactly the
  * three fields it always has; a several-preset export adds each preset as it ran, so the resume reopens them.

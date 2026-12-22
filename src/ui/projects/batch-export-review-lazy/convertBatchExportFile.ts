@@ -145,7 +145,10 @@ export async function exportConfiguredProjectPhotoDetailed(
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
-  const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
+  const fill = settings.backgroundColor;
+  const matte: EncodeOptions['matte'] = fill !== undefined
+    ? [Number.parseInt(fill.slice(1, 3), 16), Number.parseInt(fill.slice(3, 5), 16), Number.parseInt(fill.slice(5, 7), 16)]
+    : settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
   // Only what the person typed: source metadata is never carried, and an empty field adds no option at all.
   const metadata = batchExportFileMetadata(settings);
@@ -180,7 +183,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata;
+    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata && !settings.canvas;
     // Decoder text (IDAT, WASM traps) is not for the person; it stays on `cause` for logs.
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
       if (error instanceof BatchExportRefusal || error instanceof StorageFullError) throw error;
@@ -205,7 +208,7 @@ export async function exportConfiguredProjectPhotoDetailed(
   const capKb = settings.format === 'png' ? undefined : normalizeBatchExportMaxFileKb(settings.maxFileKb);
   const watch = watchFence(current);
   const encodeAt = (
-    options: Pick<EncodeOptions, 'resize' | 'padToSquare'>, quality: number, size: { readonly width: number; readonly height: number },
+    options: Pick<EncodeOptions, 'resize' | 'padToSquare' | 'padToCanvas'>, quality: number, size: { readonly width: number; readonly height: number },
   ) => {
     const fileMetadata = metadataFor(size);
     return encodePixelsToBlob(
@@ -214,6 +217,7 @@ export async function exportConfiguredProjectPhotoDetailed(
         format: settings.format,
         ...(options.resize ? { resize: options.resize } : {}),
         ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
+        ...(options.padToCanvas ? { padToCanvas: options.padToCanvas } : {}),
         ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
         ...(matte ? { matte, flattenAlpha: true } : {}),
         ...(fileMetadata ? { metadata: fileMetadata } : {}),
@@ -232,13 +236,15 @@ export async function exportConfiguredProjectPhotoDetailed(
       encoded = await encodeAt(planned, settings.quality, planned);
     } else {
       const plannedLong = Math.max(planned.width, planned.height);
+      const exactSize = planned.padToCanvas !== undefined;
       const found = await planBatchExportFileSize({
         capBytes: capKb * BATCH_EXPORT_FILE_KB_BYTES,
         quality: settings.quality,
-        width: planned.width,
-        height: planned.height,
+        // An exact size stays exact: a 1 px plan has no smaller size to try, so only the quality is lowered.
+        width: exactSize ? 1 : planned.width,
+        height: exactSize ? 1 : planned.height,
         encode: async ({ quality, longEdge }) => {
-          const size = longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
+          const size = exactSize || longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
           const blob = await encodeAt(size, quality, size);
           return { bytes: blob.size, result: { blob, width: size.width, height: size.height } };
         },
