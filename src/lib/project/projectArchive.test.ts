@@ -147,6 +147,17 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(JSON.parse(readManifestJson(new Uint8Array(await result.archive.arrayBuffer())))).toEqual(result.manifest);
   });
 
+  it('opens an archive whose project and photo have empty names', async () => {
+    const built = await buildProjectArchiveWithManifest(makeProject({ name: '', documents: [{ ...snapshotRef(), title: '' }] }), buildDeps());
+    const opened = await openProjectArchive(built.archive);
+    expect([opened.manifest.project.name, opened.manifest.documents[0]!.title]).toEqual(['Untitled', 'Untitled']);
+  });
+
+  it('refuses to build an archive whose list of photos and notes is over the size opening allows', async () => {
+    const notes = 'x'.repeat(64 * 1024 * 1024);
+    await expect(buildProjectArchiveWithManifest(makeProject({ notes, documents: [] }), buildDeps())).rejects.toThrow(/manifest\.json.*above the .* per-entry limit/);
+  }, 60_000);
+
   it('preserves project + document manifest fields including rating and flag', async () => {
     const project = makeProject({
       notes: 'shoot notes',

@@ -43,6 +43,7 @@ import {
   resolveArchiveLimits,
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
+import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
@@ -216,7 +217,13 @@ function finishProjectArchive(
   excluded: ProjectArchiveExclusion[],
 ): BuiltProjectArchive {
   const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
-  writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
+  const bytes = strToU8(JSON.stringify(manifest));
+  // Opening reads the manifest under its own cap and strict shape, so both are checked here before the file exists.
+  if (bytes.byteLength > MAX_MANIFEST_BYTES) {
+    throw new ArchiveLimitError({ actual: bytes.byteLength, code: 'entry-expanded-limit', entryName: MANIFEST_PATH, label: ARCHIVE_LABEL, limit: MAX_MANIFEST_BYTES });
+  }
+  parseManifest(JSON.parse(strFromU8(bytes)));
+  writer.add(MANIFEST_PATH, { bytes, deflate: true });
   return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
 }
 
@@ -309,7 +316,8 @@ export async function buildProjectArchiveWithManifest(
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
       }
     } catch (error) {
-      if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError) {
+      if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError
+        || (error instanceof DocumentFileRefusal && error.reason === 'size')) {
         throw error;
       }
       excluded.push({ title: ref.title, reason: messageOf(error) });
@@ -687,7 +695,7 @@ function parseManifest(value: unknown): ProjectArchiveManifest {
     format: ARCHIVE_FORMAT,
     version: ARCHIVE_VERSION,
     project: {
-      name: requiredString(project.name, 'project.name'),
+      name: titleText(project.name, 'project.name'),
       ...(typeof project.notes === 'string' ? { notes: project.notes } : {}),
       ...(isColorTag(project.colorTag) ? { colorTag: project.colorTag } : {}),
       createdAt: finiteNumber(project.createdAt, 'project.createdAt'),
@@ -741,7 +749,7 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
 
   return {
     id: requiredString(value.id, 'document.id'),
-    title: requiredString(value.title, 'document.title'),
+    title: titleText(value.title, 'document.title'),
     width: finiteNumber(value.width, 'document.width'),
     height: finiteNumber(value.height, 'document.height'),
     layerCount: finiteNumber(value.layerCount, 'document.layerCount'),
@@ -775,7 +783,7 @@ function parseExclusion(value: unknown): ProjectArchiveExclusion {
   }
 
   return {
-    title: requiredString(value.title, 'exclusion.title'),
+    title: titleText(value.title, 'exclusion.title'),
     reason: typeof value.reason === 'string' ? value.reason : '',
   };
 }
@@ -794,6 +802,11 @@ function requiredString(value: unknown, label: string): string {
   }
 
   return value;
+}
+
+/** A project or photo may have an empty name; the archive that carries one still opens. */
+function titleText(value: unknown, label: string): string {
+  return value === '' ? 'Untitled' : requiredString(value, label);
 }
 
 function finiteNumber(value: unknown, label: string): number {
