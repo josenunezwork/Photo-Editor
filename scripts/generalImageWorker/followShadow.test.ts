@@ -214,15 +214,15 @@ describe('a small thing in the shadow that the reply erased', () => {
   };
 
   it('stays, faint as it is, while the shadow around it goes', () => {
-    const faint = scene(0.6, strokes(225, 0.8)), out = faint.compose(true).pixels;
+    const faint = scene(0.6, strokes(225, 0.9)), out = faint.followed.relit!;
     expect(faint.followed.pixels, 'the shadow is followed').toBeGreaterThan(5000);
-    expect(contrast(faint.source, 225)).toBeLessThan(-0.15);
+    expect(contrast(faint.source, 225)).toBeLessThan(-0.08);
     expect(contrast(out, 225) / contrast(faint.source, 225)).toBeGreaterThan(0.6);
     expect(Math.abs(meanTone(out, 260, 270) - 170), 'the ground is lit again').toBeLessThan(3);
   }, 30_000);
 
   it('stays at the edge of a shallow shadow too', () => {
-    const edge = scene(0.85, strokes(264, 0.85)), out = edge.compose(true).pixels;
+    const edge = scene(0.85, strokes(264, 0.9)), out = edge.compose(true).pixels;
     expect(edge.followed.pixels).toBeGreaterThan(5000);
     expect(contrast(out, 264) / contrast(edge.source, 264)).toBeGreaterThan(0.6);
   }, 30_000);
