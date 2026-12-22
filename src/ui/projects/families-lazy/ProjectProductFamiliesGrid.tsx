@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
+  type ReactNode,
   type Ref,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -164,6 +165,24 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
   return draw.current(tile);
 });
 
+/** Owns its open state, so opening it draws this submenu and no tile. */
+function MoveSubmenu({ photoId, label, children }: { photoId: string; label: string; children: ReactNode }) {
+  const submenu = useSubmenu();
+  return (
+    <DropdownMenu.Sub {...submenu.rootProps}>
+      <DropdownMenu.SubTrigger className={MENU_ROW_CLASS} data-product-family-move={photoId}>
+        <span>{label}</span>
+        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...submenu.contentProps} className={'min-w-[200px] ' + MENU_SURFACE_CLASS}>
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+
 export function ProjectProductFamiliesGrid({
   projectId,
   photos,
@@ -217,8 +236,6 @@ export function ProjectProductFamiliesGrid({
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
-  // One menu is open at a time, so one submenu state serves every card.
-  const moveSubmenu = useSubmenu();
   const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
   const [contextPhotoId, setContextPhotoId] = useState<string | null>(null);
   const [dragPhotoId, setDragPhotoId] = useState<string | null>(null);
@@ -1066,58 +1083,43 @@ export function ProjectProductFamiliesGrid({
                       </DropdownMenu.Item>
                     ) : null}
                     {hasMoveTargets ? (
-                      <DropdownMenu.Sub {...moveSubmenu.rootProps}>
-                        <DropdownMenu.SubTrigger
-                          className={MENU_ROW_CLASS}
-                          data-product-family-move={photo.id}
-                        >
-                          <span>{many ? COPY.moveManyTo(moving.length) : COPY.moveTo}</span>
-                          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-                        </DropdownMenu.SubTrigger>
-                        <DropdownMenu.Portal>
-                          <DropdownMenu.SubContent
-                            {...SUBMENU_PLACEMENT}
-                            {...moveSubmenu.contentProps}
-                            className={'min-w-[200px] ' + MENU_SURFACE_CLASS}
+                      <MoveSubmenu label={many ? COPY.moveManyTo(moving.length) : COPY.moveTo} photoId={photo.id}>
+                        {many ? (
+                          <DropdownMenu.Item
+                            className={MENU_ROW_CLASS}
+                            data-product-family-new={photo.id}
+                            onSelect={() => { newProductIds.current = moving; }}
                           >
-                            {many ? (
-                              <DropdownMenu.Item
-                                className={MENU_ROW_CLASS}
-                                data-product-family-new={photo.id}
-                                onSelect={() => { newProductIds.current = moving; }}
-                              >
-                                {COPY.newProduct}
-                              </DropdownMenu.Item>
-                            ) : null}
-                            {owningFamilyId || many ? (
-                              <DropdownMenu.Item
-                                className={MENU_ROW_CLASS}
-                                onSelect={() => void tileHost.current.movePhotos(moving, null, true)}
-                              >
-                                {COPY.moveToLoose}
-                              </DropdownMenu.Item>
-                            ) : null}
-                            {otherFamilies.map(target => (
-                              <DropdownMenu.Item
-                                className={MENU_ROW_CLASS}
-                                key={target.id}
-                                onSelect={() => void tileHost.current.movePhotos(moving, target, true)}
-                              >
-                                <span className="min-w-0 truncate">{COPY.moveToFamily(target.label)}</span>
-                              </DropdownMenu.Item>
-                            ))}
-                            {many ? null : looseCandidates.map(other => (
-                              <DropdownMenu.Item
-                                className={MENU_ROW_CLASS}
-                                key={other.id}
-                                onSelect={() => void tileHost.current.pairLoosePhotos([photo.id], other, true)}
-                              >
-                                <span className="min-w-0 truncate">{COPY.newFamilyWith(other.title)}</span>
-                              </DropdownMenu.Item>
-                            ))}
-                          </DropdownMenu.SubContent>
-                        </DropdownMenu.Portal>
-                      </DropdownMenu.Sub>
+                            {COPY.newProduct}
+                          </DropdownMenu.Item>
+                        ) : null}
+                        {owningFamilyId || many ? (
+                          <DropdownMenu.Item
+                            className={MENU_ROW_CLASS}
+                            onSelect={() => void tileHost.current.movePhotos(moving, null, true)}
+                          >
+                            {COPY.moveToLoose}
+                          </DropdownMenu.Item>
+                        ) : null}
+                        {otherFamilies.map(target => (
+                          <DropdownMenu.Item
+                            className={MENU_ROW_CLASS}
+                            key={target.id}
+                            onSelect={() => void tileHost.current.movePhotos(moving, target, true)}
+                          >
+                            <span className="min-w-0 truncate">{COPY.moveToFamily(target.label)}</span>
+                          </DropdownMenu.Item>
+                        ))}
+                        {many ? null : looseCandidates.map(other => (
+                          <DropdownMenu.Item
+                            className={MENU_ROW_CLASS}
+                            key={other.id}
+                            onSelect={() => void tileHost.current.pairLoosePhotos([photo.id], other, true)}
+                          >
+                            <span className="min-w-0 truncate">{COPY.newFamilyWith(other.title)}</span>
+                          </DropdownMenu.Item>
+                        ))}
+                      </MoveSubmenu>
                     ) : null}
                     {hasOverride ? (
                       <DropdownMenu.Item
