@@ -24,7 +24,11 @@ import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
+import { MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT } from '@/ui/primitives/menuStyles';
+import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
+import { PROJECT_PLACEHOLDER_REFUSAL } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
@@ -48,9 +52,6 @@ import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealO
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
-const MENU_ITEM_CLASS =
-  'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
-
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
   readonly photos: readonly LibraryDocumentRef[];
@@ -161,6 +162,8 @@ export function ProjectProductFamiliesGrid({
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
+  // One menu is open at a time, so one submenu state serves every card.
+  const moveSubmenu = useSubmenu();
   const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
   const [contextPhotoId, setContextPhotoId] = useState<string | null>(null);
   const [dragPhotoId, setDragPhotoId] = useState<string | null>(null);
@@ -778,7 +781,8 @@ export function ProjectProductFamiliesGrid({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className="z-50 min-w-[200px] max-w-[280px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+                {...MENU_PLACEMENT}
+                className={'min-w-[200px] ' + MENU_SURFACE_CLASS}
                 ref={node => {
                   const previous = focusedNode.current;
                   if (!node || !previous || previous.isConnected || previous.getAttribute('role') !== 'menuitem') return;
@@ -811,31 +815,35 @@ export function ProjectProductFamiliesGrid({
                 <DropdownMenu.Label className="break-words px-2 py-1 text-[11px] text-secondary">
                   {productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : photo.title}
                 </DropdownMenu.Label>
-                <DropdownMenu.Item
-                  className={MENU_ITEM_CLASS}
-                  disabled={isPlaceholder}
-                  onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'open' }; }}
+                <MenuReasonTip reason={isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null} side="left"><DropdownMenu.Item
+                  className={MENU_ROW_CLASS}
+                  aria-label={isPlaceholder ? `${PROJECT_OPEN_SESSION_COPY.savedSource}, unavailable: ${PROJECT_PLACEHOLDER_REFUSAL}` : undefined}
+                  onSelect={event => {
+                    if (isPlaceholder) event.preventDefault();
+                    else menuAction.current = { photoId: photo.id, kind: 'open' };
+                  }}
+                  {...(isPlaceholder ? REFUSED_ROW_PROPS : {})}
                 >
-                  {PROJECT_OPEN_SESSION_COPY.savedSource}
-                </DropdownMenu.Item>
+                  <span className={MENU_ROW_DIM_CLASS}>{PROJECT_OPEN_SESSION_COPY.savedSource}</span>
+                </DropdownMenu.Item></MenuReasonTip>
                 <DropdownMenu.Item
-                  className={MENU_ITEM_CLASS}
+                  className={MENU_ROW_CLASS}
                   onSelect={() => onQuickLookPhoto(photo)}
                 >
                   {PROJECT_GRID_COPY.quickLook}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
-                  className={MENU_ITEM_CLASS}
+                  className={MENU_ROW_CLASS}
                   onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'rename' }; }}
                 >
                   {PROJECT_GRID_COPY.renameOne}
                 </DropdownMenu.Item>
                 {hasGroupingItems ? (
                   <>
-                    <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                    <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
                     {owningFamily ? (
                       <DropdownMenu.Item
-                        className={MENU_ITEM_CLASS}
+                        className={MENU_ROW_CLASS}
                         data-product-family-pull-out={photo.id}
                         onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
                       >
@@ -843,22 +851,23 @@ export function ProjectProductFamiliesGrid({
                       </DropdownMenu.Item>
                     ) : null}
                     {hasMoveTargets ? (
-                      <DropdownMenu.Sub>
+                      <DropdownMenu.Sub {...moveSubmenu.rootProps}>
                         <DropdownMenu.SubTrigger
-                          className={MENU_ITEM_CLASS}
+                          className={MENU_ROW_CLASS}
                           data-product-family-move={photo.id}
                         >
                           <span>{COPY.moveTo}</span>
-                          <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
+                          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
                         </DropdownMenu.SubTrigger>
                         <DropdownMenu.Portal>
                           <DropdownMenu.SubContent
-                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
-                            sideOffset={4}
+                            {...SUBMENU_PLACEMENT}
+                            {...moveSubmenu.contentProps}
+                            className={'min-w-[200px] ' + MENU_SURFACE_CLASS}
                           >
                             {owningFamily ? (
                               <DropdownMenu.Item
-                                className={MENU_ITEM_CLASS}
+                                className={MENU_ROW_CLASS}
                                 onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
                               >
                                 {COPY.moveToLoose}
@@ -866,20 +875,20 @@ export function ProjectProductFamiliesGrid({
                             ) : null}
                             {otherFamilies.map(target => (
                               <DropdownMenu.Item
-                                className={`${MENU_ITEM_CLASS} block truncate leading-5`}
+                                className={MENU_ROW_CLASS}
                                 key={target.id}
                                 onSelect={() => void applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label }, true)}
                               >
-                                {COPY.moveToFamily(target.label)}
+                                <span className="min-w-0 truncate">{COPY.moveToFamily(target.label)}</span>
                               </DropdownMenu.Item>
                             ))}
                             {looseCandidates.map(other => (
                               <DropdownMenu.Item
-                                className={`${MENU_ITEM_CLASS} block truncate leading-5`}
+                                className={MENU_ROW_CLASS}
                                 key={other.id}
                                 onSelect={() => void pairLoosePhotos(photo.id, other, true)}
                               >
-                                {COPY.newFamilyWith(other.title)}
+                                <span className="min-w-0 truncate">{COPY.newFamilyWith(other.title)}</span>
                               </DropdownMenu.Item>
                             ))}
                           </DropdownMenu.SubContent>
@@ -888,7 +897,7 @@ export function ProjectProductFamiliesGrid({
                     ) : null}
                     {hasOverride ? (
                       <DropdownMenu.Item
-                        className={MENU_ITEM_CLASS}
+                        className={MENU_ROW_CLASS}
                         data-product-family-auto-item={photo.id}
                         onSelect={() => void applyOverride(photo.id, null, true)}
                       >

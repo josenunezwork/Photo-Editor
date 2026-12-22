@@ -1,25 +1,21 @@
 import type { ReactNode } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import { Check, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
+  REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
+} from '@/ui/primitives/menuStyles';
+import { useSubmenu } from '@/ui/primitives/useSubmenu';
+import { PROJECT_PLACEHOLDER_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
-const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-2 py-1.5 outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:opacity-50';
-const CONTENT = 'z-50 min-w-40 rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
-const SEPARATOR = 'my-1 h-px bg-hairline';
+const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+const CONTENT = 'min-w-40 ' + MENU_SURFACE_CLASS;
 
-function Hint({ keys }: { keys?: string }) {
-  return keys ? <span className="ml-auto text-muted" aria-hidden="true">{keys}</span> : null;
-}
-
-/** A fixed leading slot so a marked label does not shift against an unmarked one. */
-function Mark({ on }: { on: boolean }) {
-  return <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" data-menu-mark={on ? 'on' : undefined}>
-    {on ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}
-  </span>;
-}
-
+/** The menu ticks a flag and a rating, so every row keeps the tick column and all labels line up. */
 function Label({ marked, children }: { marked?: boolean; children: ReactNode }) {
-  return <span className="flex min-w-0 items-center gap-2"><Mark on={marked === true} />{children}{marked === true ? <span className="sr-only">, {COPY.menu.current}</span> : null}</span>;
+  return <span className="flex min-w-0 items-center gap-2"><MenuCheck on={marked === true} />{children}{marked === true ? <span className="sr-only">, {COPY.menu.current}</span> : null}</span>;
 }
 
 /**
@@ -43,38 +39,49 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   onRemove?: () => void;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const submenu = useSubmenu();
+  const ticks = Boolean(onFlag);
+  const name = (label: string) => ticks ? <Label>{label}</Label> : label;
+  const openRefusal = canOpen ? null : PROJECT_PLACEHOLDER_REFUSAL;
+  const clearRefusal = flag === null ? COPY.menu.noFlag : null;
   return <ContextMenu.Root onOpenChange={onOpenChange}>
     <ContextMenu.Trigger asChild disabled={disabled}>{children}</ContextMenu.Trigger>
     <ContextMenu.Portal>
-      <ContextMenu.Content className={CONTENT} data-project-photo-menu="">
+      <ContextMenu.Content {...MENU_PLACEMENT} className={CONTENT} data-project-photo-menu="">
         {onOpen ? <>
-          <ContextMenu.Item disabled={disabled || !canOpen} onSelect={() => onOpen()} className={ITEM}>{COPY.menu.open}<Hint keys="Enter" /></ContextMenu.Item>
-          <ContextMenu.Separator className={SEPARATOR} />
+          <MenuReasonTip reason={openRefusal}><ContextMenu.Item disabled={disabled} className={ITEM}
+            aria-label={openRefusal ? `${COPY.menu.open}, unavailable: ${openRefusal}` : undefined}
+            onSelect={event => { if (openRefusal) event.preventDefault(); else onOpen(); }}
+            {...(openRefusal ? REFUSED_ROW_PROPS : {})}>{name(COPY.menu.open)}<MenuKeys keys="Enter" /></ContextMenu.Item></MenuReasonTip>
+          <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} />
         </> : null}
         {onFlag ? <>
-          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}><Label marked={flag === 'pick'}>{COPY.menu.pick}</Label><Hint keys="P" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}><Label marked={flag === 'reject'}>{COPY.menu.reject}</Label><Hint keys="X" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}><Label marked={flag === 'pick'}>{COPY.menu.pick}</Label><MenuKeys keys="P" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}><Label marked={flag === 'reject'}>{COPY.menu.reject}</Label><MenuKeys keys="X" /></ContextMenu.Item>
+          <MenuReasonTip reason={clearRefusal}><ContextMenu.Item disabled={disabled} className={ITEM}
+            aria-label={clearRefusal ? `${COPY.menu.clearFlag}, unavailable: ${clearRefusal}` : undefined}
+            onSelect={event => { if (clearRefusal) event.preventDefault(); else onFlag(null); }}
+            {...(clearRefusal ? REFUSED_ROW_PROPS : {})}>{name(COPY.menu.clearFlag)}</ContextMenu.Item></MenuReasonTip>
         </> : null}
-        {onRate ? <ContextMenu.Sub>
+        {onRate ? <ContextMenu.Sub {...submenu.rootProps}>
           <ContextMenu.SubTrigger disabled={disabled} className={ITEM}>
-            <span>{COPY.menu.rating}{typeof rating === 'number' && rating > 0 ? COPY.menu.ratingNow(rating) : ''}</span><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            {name(COPY.menu.rating + (typeof rating === 'number' && rating > 0 ? COPY.menu.ratingNow(rating) : ''))}<ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
-            <ContextMenu.SubContent className={CONTENT} sideOffset={2} alignOffset={-4}>
+            <ContextMenu.SubContent {...SUBMENU_PLACEMENT} {...submenu.contentProps} className={CONTENT}>
               <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label></ContextMenu.Item>
               {[1, 2, 3, 4, 5].map(value => <ContextMenu.Item key={value} disabled={disabled} onSelect={() => onRate(value)} className={ITEM}>
-                <Label marked={rating === value}>{COPY.menu.stars(value)}</Label><Hint keys={value.toString()} />
+                <Label marked={rating === value}>{COPY.menu.stars(value)}</Label><MenuKeys keys={value.toString()} />
               </ContextMenu.Item>)}
             </ContextMenu.SubContent>
           </ContextMenu.Portal>
         </ContextMenu.Sub> : null}
-        {onFlag || onRate ? <ContextMenu.Separator className={SEPARATOR} /> : null}
+        {onFlag || onRate ? <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
         <ContextMenu.Item disabled={disabled} onSelect={() => onRename()} className={ITEM}>
-          {many ? COPY.rename : COPY.renameOne}<Hint keys="F2" />
+          {name(many ? COPY.rename : COPY.renameOne)}<MenuKeys keys="F2" />
         </ContextMenu.Item>
-        {onRemove ? <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={ITEM}>
-          {many ? COPY.menu.removeMany : COPY.menu.removeOne}
+        {onRemove ? <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`} data-tone="danger">
+          {name(many ? COPY.menu.removeMany : COPY.menu.removeOne)}
         </ContextMenu.Item> : null}
       </ContextMenu.Content>
     </ContextMenu.Portal>

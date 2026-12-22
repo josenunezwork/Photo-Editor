@@ -1,12 +1,18 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
-import { useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
+import { MenuReasonTip } from '@/ui/primitives/menuParts';
+import {
+  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS,
+  MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
+} from '@/ui/primitives/menuStyles';
+import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { matchPhotosFromList } from './projectPhotoQueryModel';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -40,10 +46,38 @@ const SELECTION_TOOLS_COPY = {
 
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
-const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]';
-const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const MENU_SEPARATOR = 'my-1 h-px bg-hairline';
-const MENU_GROUP_LABEL = 'px-2 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted';
+const MENU_CONTENT = 'min-w-[220px] ' + MENU_SURFACE_CLASS;
+
+/**
+ * One row of More. A refused row stays in the arrow keys and is described by its reason, which the menu already
+ * shows (its first line, or a line in the row).
+ */
+function SelectionMenuRow({ refusedBy, reason, danger = false, disabled, onSelect, children, ...rest }: {
+  /** The id of the text that says why the row cannot run now. */
+  refusedBy?: string;
+  /** Why the row cannot run, when the menu does not already say it: shown as a tooltip. */
+  reason?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: ReactNode;
+  'aria-label'?: string;
+} & Record<`data-${string}`, string>) {
+  const reasonId = useId();
+  const labelId = useId();
+  const refused = Boolean(refusedBy ?? reason);
+  return <MenuReasonTip reason={reason} side="left"><DropdownMenu.Item {...rest} aria-labelledby={reason ? labelId : undefined} aria-describedby={refusedBy ?? (reason ? reasonId : undefined)}
+    className={danger ? MENU_ROW_DANGER_CLASS : MENU_ROW_CLASS} data-tone={danger ? 'danger' : undefined} disabled={disabled}
+    onSelect={event => { if (refused) event.preventDefault(); else onSelect(); }} {...(refused ? REFUSED_ROW_PROPS : {})}>
+    {/* The name stays the label alone; the reason is read after it. */}
+    {reason ? <span className="contents" id={labelId}>{children}</span> : children}
+    {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
+  </DropdownMenu.Item></MenuReasonTip>;
+}
+
+function RowLabel({ children }: { children: ReactNode }) {
+  return <span className={MENU_ROW_DIM_CLASS}>{children}</span>;
+}
 
 /**
  * Selection mode toggle in the project page's filter row. The floating toolbar
@@ -77,6 +111,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const ratingSubmenu = useSubmenu();
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
@@ -94,6 +129,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const refusedProps = (refusal: string | null) => busy ? { disabled: true, title: busyTitle }
     : { 'aria-disabled': refusal !== null || undefined, 'aria-describedby': describedBy(refusal), title: refusal ?? undefined };
   const needsMorePhotos = total > 0 && total < 3;
+  // While busy the menu is shut, so a row in an open menu is refused only for want of a selection.
+  const noneSelected = selectionRefusal ? selectFirstId : undefined;
   if (!enabled && total === 0 && !inspecting && !listOpen) return null;
   const runInlineAction = (action: () => void) => {
     setActionsOpen(false);
@@ -147,7 +184,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" className={MENU_CONTENT + ' max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto'} side="top" sideOffset={6}
+            <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={MENU_CONTENT} side="top" sideOffset={6}
               onCloseAutoFocus={event => {
                 if (suppressCloseFocusRef.current) {
                   event.preventDefault();
@@ -160,96 +197,92 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {selectionRefusal ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-reason="true">
                 {selectionRefusal}
               </DropdownMenu.Label> : null}
-              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupSelection}</DropdownMenu.Label>
-              <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
-                {COPY.selectShown}
-              </DropdownMenu.Item>
-              {onInvertSelection ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-invert="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onInvertSelection)}>
-                {SELECTION_TOOLS_COPY.invert}
-              </DropdownMenu.Item> : null}
-              {onSelectSample ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-sample="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectSample)}>
-                {SELECTION_TOOLS_COPY.selectSample}
-              </DropdownMenu.Item> : null}
-              {onSelectIds && documents ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-from-list="true" disabled={busy || documents.length === 0}
+              <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupSelection}</DropdownMenu.Label>
+              <SelectionMenuRow data-project-selection-select-shown="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectShown)}>
+                <RowLabel>{COPY.selectShown}</RowLabel>
+              </SelectionMenuRow>
+              {onInvertSelection ? <SelectionMenuRow data-project-selection-invert="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onInvertSelection)}>
+                <RowLabel>{SELECTION_TOOLS_COPY.invert}</RowLabel>
+              </SelectionMenuRow> : null}
+              {onSelectSample ? <SelectionMenuRow data-project-selection-sample="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectSample)}>
+                <RowLabel>{SELECTION_TOOLS_COPY.selectSample}</RowLabel>
+              </SelectionMenuRow> : null}
+              {onSelectIds && documents ? <SelectionMenuRow data-project-selection-from-list="true" disabled={busy} reason={documents.length === 0 ? COPY.noneShown : undefined}
                 onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); setListOpen(true); })}>
-                {SELECTION_TOOLS_COPY.selectFromList}
-              </DropdownMenu.Item> : null}
-              {hidden > 0 ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy} onSelect={() => runInlineAction(onReveal)}>
-                {COPY.reveal}
-              </DropdownMenu.Item> : null}
-              <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupPhotos}</DropdownMenu.Label>
-              {onMakeConsistent ? <DropdownMenu.Item aria-label={PROJECT_METHODS_LAUNCH} aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
-                className={MENU_ITEM + ' aria-disabled:cursor-not-allowed'} data-project-selection-methods="true"
-                disabled={unavailable} onSelect={event => {
-                  // Keep the menu open so the reason stays in view; the item stays focusable so the reason is read.
-                  if (needsMorePhotos) { event.preventDefault(); return; }
-                  // The dialog returns focus to whatever held it when it opened, so hand it More, not the closing item.
-                  runOverlayAction(opener => { opener.focus({ preventScroll: true }); onMakeConsistent(); });
-                }}>
+                <RowLabel>{SELECTION_TOOLS_COPY.selectFromList}</RowLabel>
+              </SelectionMenuRow> : null}
+              {hidden > 0 ? <SelectionMenuRow disabled={busy} onSelect={() => runInlineAction(onReveal)}>
+                <RowLabel>{COPY.reveal}</RowLabel>
+              </SelectionMenuRow> : null}
+              <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
+              <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupPhotos}</DropdownMenu.Label>
+              {onMakeConsistent ? <SelectionMenuRow aria-label={PROJECT_METHODS_LAUNCH} data-project-selection-methods="true"
+                disabled={busy} refusedBy={needsMorePhotos ? methodsReasonId : noneSelected}
+                // The dialog returns focus to whatever held it when it opened, so hand it More, not the closing item.
+                onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); onMakeConsistent(); })}>
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className={needsMorePhotos ? 'opacity-40' : undefined}>{PROJECT_METHODS_LAUNCH}</span>
+                  <RowLabel>{PROJECT_METHODS_LAUNCH}</RowLabel>
                   {needsMorePhotos ? <span className="text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
                 </span>
-              </DropdownMenu.Item> : null}
-              <DropdownMenu.Item aria-describedby={total > 0 && !canExport ? openReasonId : undefined} className={MENU_ITEM} data-project-selection-open="true"
-                disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
+              </SelectionMenuRow> : null}
+              <SelectionMenuRow data-project-selection-open="true" disabled={busy} refusedBy={noneSelected ?? (canExport ? undefined : openReasonId)}
+                onSelect={() => runOverlayAction(onOpenSelected)}>
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span>{PROJECT_SNAPSHOT_OPEN_COPY.launch}</span>
+                  <RowLabel>{PROJECT_SNAPSHOT_OPEN_COPY.launch}</RowLabel>
                   {total > 0 && !canExport ? <span className="text-[11px] text-secondary" id={openReasonId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span> : null}
                 </span>
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onCull())}>
-                {COPY.cull}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onRename())}>
-                {total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('pick'))}>
-                {COPY.pick}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('reject'))}>
-                {COPY.reject}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag(null))}>
-                {COPY.clearFlag}
-              </DropdownMenu.Item>
-              <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger className={MENU_ITEM} disabled={unavailable}>
-                  <span>{COPY.ratingSubmenu}</span>
-                  <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
+              </SelectionMenuRow>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onCull())}>
+                <RowLabel>{COPY.cull}</RowLabel>
+              </SelectionMenuRow>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onRename())}>
+                <RowLabel>{total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}</RowLabel>
+              </SelectionMenuRow>
+              <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(() => onFlag('pick'))}>
+                <RowLabel>{COPY.pick}</RowLabel>
+              </SelectionMenuRow>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(() => onFlag('reject'))}>
+                <RowLabel>{COPY.reject}</RowLabel>
+              </SelectionMenuRow>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(() => onFlag(null))}>
+                <RowLabel>{COPY.clearFlag}</RowLabel>
+              </SelectionMenuRow>
+              <DropdownMenu.Sub {...ratingSubmenu.rootProps}>
+                <DropdownMenu.SubTrigger aria-describedby={selectionRefusal ? selectFirstId : undefined} className={MENU_ROW_CLASS} disabled={unavailable}>
+                  <RowLabel>{COPY.ratingSubmenu}</RowLabel>
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
                 </DropdownMenu.SubTrigger>
                 <DropdownMenu.Portal>
-                  <DropdownMenu.SubContent className={MENU_CONTENT} sideOffset={4}>
-                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onRating(null))}>
-                      {COPY.unrated}
-                    </DropdownMenu.Item>
+                  <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...ratingSubmenu.contentProps} className={'min-w-40 ' + MENU_SURFACE_CLASS}>
+                    <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(() => onRating(null))}>
+                      <RowLabel>{COPY.unrated}</RowLabel>
+                    </SelectionMenuRow>
                     {[1, 2, 3, 4, 5].map(value => (
-                      <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} key={value} onSelect={() => runInlineAction(() => onRating(value))}>
-                        {COPY.ratingValue(value)}
-                      </DropdownMenu.Item>
+                      <SelectionMenuRow disabled={busy} refusedBy={noneSelected} key={value} onSelect={() => runInlineAction(() => onRating(value))}>
+                        <RowLabel>{COPY.ratingValue(value)}</RowLabel>
+                      </SelectionMenuRow>
                     ))}
                   </DropdownMenu.SubContent>
                 </DropdownMenu.Portal>
               </DropdownMenu.Sub>
               {onClearProductDetails ? (
-                <DropdownMenu.Item className={MENU_ITEM} data-project-selection-clear-product="true" disabled={unavailable} onSelect={() => runInlineAction(onClearProductDetails)}>
-                  {COPY.clearProductDetails}
-                </DropdownMenu.Item>
+                <SelectionMenuRow data-project-selection-clear-product="true" disabled={busy} refusedBy={noneSelected} onSelect={() => runInlineAction(onClearProductDetails)}>
+                  <RowLabel>{COPY.clearProductDetails}</RowLabel>
+                </SelectionMenuRow>
               ) : null}
-              <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupProject}</DropdownMenu.Label>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onCreateProject)}>
-                {PROJECT_SUBSET_COPY.launch}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onAddToProject)}>
-                {PROJECT_COLLECTION_APPEND_COPY.launch}
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-ai-error-raised data-[highlighted]:text-ai-error-raised'} disabled={unavailable} onSelect={() => runOverlayAction(onRemove)}>
-                {COPY.remove}
-              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
+              <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupProject}</DropdownMenu.Label>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(onCreateProject)}>
+                <RowLabel>{PROJECT_SUBSET_COPY.launch}</RowLabel>
+              </SelectionMenuRow>
+              <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(onAddToProject)}>
+                <RowLabel>{PROJECT_COLLECTION_APPEND_COPY.launch}</RowLabel>
+              </SelectionMenuRow>
+              <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
+              <SelectionMenuRow danger disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(onRemove)}>
+                <RowLabel>{COPY.remove}</RowLabel>
+              </SelectionMenuRow>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

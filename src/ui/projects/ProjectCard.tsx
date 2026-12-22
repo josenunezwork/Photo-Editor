@@ -10,6 +10,10 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
+  MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
+} from '@/ui/primitives/menuStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
@@ -202,8 +206,8 @@ function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neigh
 }
 
 /** The card menu's rows: the same 14 px icon column as the project page's Project options menu. */
-const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-ai-error-raised').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-ai-error-raised');
+const MENU_ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+const DANGER_MENU_ITEM = `${MENU_ROW_DANGER_CLASS} ${MENU_ROW_ICON_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 /**
  * A card menu row that may be refused. A refused row keeps focus (`aria-disabled`, not `disabled`), so a
@@ -217,7 +221,6 @@ function RefusableMenuItem({ children, className, data, label, onSelect, refusal
   const item = (
     <DropdownMenu.Item
       aria-describedby={refusal ? reasonId : undefined}
-      aria-disabled={refusal ? true : undefined}
       // The name stays the label alone; the reason is announced after it as the description.
       aria-label={refusal ? label : undefined}
       className={className}
@@ -225,6 +228,7 @@ function RefusableMenuItem({ children, className, data, label, onSelect, refusal
         if (refusal) { event.preventDefault(); return; }
         onSelect();
       }}
+      {...(refusal ? REFUSED_ROW_PROPS : {})}
       {...data}
     >
       {children}
@@ -411,6 +415,7 @@ export function ProjectCard({
   const renameReturnTarget = useRef<() => HTMLElement | null>(() => menuTrigger.current);
   const duplicateHandoff = useRef(false);
   const renameHandoff = useRef(false);
+  const contextOpener = useRef<HTMLElement | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   // The project the open menu belongs to: a different project under the same id is not it.
   const menuProjectCreatedAt = useRef(project.createdAt);
@@ -472,6 +477,8 @@ export function ProjectCard({
     // The keyboard context-menu key reports no pointer button; it keeps the ⋯ anchor.
     const fromPointer = event.button === 2 || event.ctrlKey;
     setPointerAt(fromPointer ? { x: event.clientX, y: event.clientY } : null);
+    const focused = document.activeElement;
+    contextOpener.current = focused instanceof HTMLElement && focused !== menuTrigger.current && wrap.current?.contains(focused) ? focused : cardButton.current;
     setMenuOpen(true);
   };
 
@@ -622,7 +629,7 @@ export function ProjectCard({
         : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
-        if (open) { menuProjectCreatedAt.current = project.createdAt; setPointerAt(null); }
+        if (open) { menuProjectCreatedAt.current = project.createdAt; contextOpener.current = null; setPointerAt(null); }
         setMenuOpen(open);
       }} open={menuOpen}>
         <DropdownMenu.Trigger asChild>
@@ -655,10 +662,19 @@ export function ProjectCard({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align={pointerAt ? 'start' : 'end'}
-            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            {...MENU_PLACEMENT}
+            className={'min-w-[160px] ' + MENU_SURFACE_CLASS}
             data-project-card-menu-anchor={pointerAt ? 'pointer' : 'button'}
             sideOffset={pointerAt ? 0 : 4}
             onCloseAutoFocus={event => {
+              const opener = contextOpener.current;
+              contextOpener.current = null;
+              // A right-click anchors the menu to a bare point, which cannot take focus back: return it to the card.
+              const handedOff = duplicateHandoff.current || renameHandoff.current || deleteHandoff.current;
+              if (opener?.isConnected && !handedOff && (!document.activeElement || document.activeElement === document.body)) {
+                event.preventDefault();
+                opener.focus({ preventScroll: true });
+              }
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
               if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
               if (deleteHandoff.current) { event.preventDefault(); deleteHandoff.current = false; }
@@ -705,7 +721,7 @@ export function ProjectCard({
               <MenuIcon icon={Archive} />
               {PROJECT_CARD_COPY.cardArchive}
             </RefusableMenuItem>
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <RefusableMenuItem
               className={DANGER_MENU_ITEM}
               data={{ 'data-project-card-delete': project.id }}
