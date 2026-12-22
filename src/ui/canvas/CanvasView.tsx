@@ -11287,8 +11287,8 @@ export function CanvasView() {
       }
     : null;
   const inlineTextLiveBounds = useMemo(() => inlineTextEdit
-    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds)
-    : null, [inlineTextEdit]);
+    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds, inlineTextLayer?.text)
+    : null, [inlineTextEdit, inlineTextLayer?.text]);
   const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
         const { x, y, w, h } = inlineTextLiveBounds;

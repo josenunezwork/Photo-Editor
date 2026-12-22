@@ -67,6 +67,8 @@ describe('inline text edit defects', () => {
     // Bounded empty text still preserves its explicit box geometry instead of falling back to point fallback.
     expect(inlineTextDraftBounds({ ...emptyPointText, boxWidth: 300, boxHeight: 120 }, fallback))
       .toEqual({ x: 240, y: 180, w: 300, h: 120 });
+    // A draft moved after it opened takes its strip along even while it is empty.
+    expect(inlineTextDraftBounds({ ...emptyPointText, x: 270, y: 150 }, fallback, emptyPointText)).toEqual({ x: 270, y: 150, w: 160, h: 48 });
   });
 });
 

@@ -1092,4 +1092,49 @@ describe('InlineTextEditor deferred mount', () => {
       container.remove();
     }
   });
+
+  it('moves the text by its frame or with Cmd held, stops at the layer edge, and puts it back when the drag is cancelled', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const container = document.createElement('div');
+    const layer = createRasterLayer({ id: 'move', name: 'Caption', width: 200, height: 150 });
+    const opened = { ...createTextContent(200, 150), content: 'Caption', fontSize: 20, x: 40, y: 30 };
+    const onLayoutChange = vi.fn();
+    function Harness() {
+      const [text, setText] = useState(opened);
+      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onCancel={vi.fn()} onCommit={vi.fn()}
+        onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
+        <InlineTextEditorPlane containerRef={{ current: container }} fallbackHeight={25} layer={layer} text={text} value={text.content}
+          onLayoutChange={(patch, drag) => { onLayoutChange(patch, drag); setText(current => ({ ...current, ...patch })); }}
+          viewport={{ panX: 0, panY: 0, zoom: 1 }} />
+      </InlineTextInput>;
+    }
+    try {
+      render(<Harness />);
+      const strip = document.querySelector<HTMLElement>('[data-inline-text-move="top"]')!;
+      pointer(strip, 'pointerdown', 50, 3);
+      pointer(strip, 'pointermove', 50, 3);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+      pointer(strip, 'pointermove', 62, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 52, y: 30 }, 'start');
+      // The origin has moved under the pointer; the text still follows it one to one.
+      pointer(strip, 'pointermove', 70, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 60, y: 30 }, 'move');
+      pointer(strip, 'pointermove', 900, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 199, y: 30 }, 'move');
+      pointer(strip, 'pointercancel', 900, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 40, y: 30 }, 'move');
+
+      const body = document.querySelector<HTMLElement>('[data-inline-text-editor]')!;
+      pointer(body, 'pointerdown', 60, 4, true, { metaKey: true });
+      pointer(body, 'pointermove', 55, 4);
+      pointer(body, 'pointerup', 55, 4);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 35, y: 30 }, 'start');
+      onLayoutChange.mockClear();
+      pointer(body, 'pointerdown', 60, 5);
+      pointer(body, 'pointermove', 90, 5);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+    }
+  });
 });
