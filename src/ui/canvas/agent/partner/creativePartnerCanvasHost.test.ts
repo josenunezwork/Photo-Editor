@@ -21,6 +21,7 @@ import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDepende
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { noteAskAreaBrushStroke, readAskAreaBrushUse } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
+import { waitForState } from '@/test/waitForState';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
@@ -89,7 +90,7 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
   const ready = async () => {
     expect(await session.admitSource(document)).toEqual({ code: 'admitted' });
     expect(session.client.dispatch({ type: 'submit', text: 'Warmer overall', context: session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(session.client.getView().publicationReview).not.toBeNull());
     return session.client.getView().publicationReview!;
   };
   return { session, adapter, document, environment, ready, ports, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
@@ -103,7 +104,7 @@ it('readmits the exact same photo over a restored draft and retires that draftâ€
   expect(await f.session.keep(retired)).toMatchObject({ code: 'refused', reason: 'stale-frame' });
   expect(f.adapter.keep).not.toHaveBeenCalled();
   expect(f.session.client.dispatch({ type: 'submit', text: 'Cooler overall', context: f.session.client.getView().inputContext })).toMatchObject({ code: 'accepted' });
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(f.session.client.getView().publicationReview?.finalFrameId).not.toBe(retired.finalFrameId);
 });
 
@@ -115,7 +116,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
   f.session.provider.setRoute('model');
   expect(f.session.provider.getView().route).toBe('model');
   expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
     expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
@@ -130,7 +131,7 @@ it('drafts the named corner logo repair while preserving the rest of the locker 
   const before = useEditorStore.getState();
   const text = 'Remove the little logo in the bottom right. Keep the rest of the locker photo exactly the same.';
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
     { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
@@ -150,7 +151,7 @@ it.each([
   await f.session.admitSource(f.document);
   f.session.provider.setRoute('model');
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe(refusal));
+  await waitForState(() => expect(f.session.client.getView().refusal).toBe(refusal));
   expect(prepare).toHaveBeenCalledTimes(calls);
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
   expect(f.session.client.getView().publicationReview).toBeNull();
@@ -163,7 +164,7 @@ it('keeps a compound native draft available when a logo step requires a separate
   await f.session.admitSource(f.document);
   const text = 'Remove the small logo, warm it and darken the background';
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).not.toHaveBeenCalled();
   expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
     expect.objectContaining({ kind: 'temperature' }),
@@ -184,7 +185,7 @@ it.each(['Remove this text', 'Remove this', 'Remove this and keep everything els
   mask.fill(1, 43, 49);
   setAskMarkedArea({ documentId: id, revision, width, height }, mask);
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
+  await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
   expect(prepare).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ origin: 'local' }), expect.objectContaining({ supported: true }),
     expect.any(AbortSignal), Uint8Array.from(mask, value => value * 255),
@@ -204,7 +205,7 @@ it('records that a brushed repair used the stroke exactly, so the outline shows 
   noteAskAreaBrushStroke(mask, width, height, resolve);
   setAskMarkedArea({ documentId: id, revision, width, height }, mask);
   expect(f.session.client.dispatch({ type: 'submit', text: 'Remove this', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
+  await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
   expect(readAskAreaBrushUse(mask)).toBe('stroke');
   expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(AbortSignal),
     Uint8Array.from(mask, value => value * 255));
@@ -220,7 +221,7 @@ it('withdraws an in-flight brushed repair when the marked area is cleared', asyn
   const mask = new Float32Array(width * height).fill(1, 43, 49);
   setAskMarkedArea({ documentId: id, revision, width, height }, mask);
   expect(f.session.client.dispatch({ type: 'submit', text: 'Remove this', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('stale-region'));
+  await waitForState(() => expect(f.session.client.getView().refusal).toBe('stale-region'));
   expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledOnce();
   expect(f.adapter.native.prepare).not.toHaveBeenCalled();
 });
@@ -256,14 +257,14 @@ describe('source-bound subject proposals through the canvas host', () => {
       await f.session.admitSource(f.document);
       const send = () => f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
       expect(send().code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+      await waitForState(() => expect(f.session.client.getView().reply).toMatchObject({
         kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject,
       }));
       expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
       setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height },
         Float32Array.from(alpha, (_, i) => product(i) ? 1 : 0));
       expect(send().code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
       expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{
         kind: 'color-fill', opacityPermille: 1000, transparentPermille: text.startsWith('Cut out') ? 1000 : 0,
         scope: { kind: 'region', regionId: 'confirmed-background' },
@@ -293,15 +294,15 @@ describe('source-bound subject proposals through the canvas host', () => {
     f.adapter.getSource = (source => () => source)({ ...f.adapter.getSource(), sourceTier: 'S4' as const });
     await f.session.admitSource(f.environment.document!);
     f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
   });
 
   it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
     const f = fixture(64, 64); Object.assign(f.adapter, { maskHidesPhoto: true });
     await f.session.admitSource(f.environment.document!);
     f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('mask-hides-photo'));
+    await waitForState(() => expect(f.session.client.getView().refusal).toBe('mask-hides-photo'));
     expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   });
 
@@ -330,7 +331,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     noteAskAreaBrushStroke(stroke, width, height, async () => object);
     setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, stroke);
     expect(f.session.client.dispatch({ type: 'submit', text: 'Put it on white', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(readAskAreaBrushUse(stroke)).toBe('object');
     const [binding] = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]!;
     expect(binding.alpha8).toEqual(Uint8Array.from(object, value => value ? 0 : 255));
@@ -370,15 +371,15 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
     const send = (text: string) => f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
     expect(send('Darken the background').code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect({ draft: f.session.client.getView().currentDraft !== null,
       reply: f.session.client.getView().reply, adopted: regions.length }).toMatchObject({ draft: true, adopted: 1 });
     expect(send('Make the background pure white').code).toBe('accepted');
-    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(2));
+    await waitForState(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(2));
     expect(regions[1]!.maskDigest).toBe(regions[0]!.maskDigest);
     const latest = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
     expect(latest.forKeep).toEqual(expect.any(Function));
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
 
     const { width, height } = f.document;
     const previousMark = new Float32Array(width * height);
@@ -387,7 +388,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     setAskMarkedArea(markBinding, previousMark);
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(send(correction).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
       expect(f.session.client.getView().reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
       expect(regions).toHaveLength(2);
     }
@@ -396,7 +397,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     for (let y = 5; y < 30; y++) marked.fill(1, y * width + 5, y * width + 31);
     setAskMarkedArea(markBinding, marked);
     expect(send(correction).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
+    await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', scope: { kind: 'region', regionId: 'background-region-2' } }),
     ]));
     const binding = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[2]![0];
@@ -437,13 +438,13 @@ describe('source-bound subject proposals through the canvas host', () => {
     const before = useEditorStore.getState();
     f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
     if (!marked) {
-      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+      await waitForState(() => expect(f.session.client.getView().reply).toMatchObject({
         kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.protectLettering,
       }));
       expect(f.session.client.getView().currentDraft).toBeNull();
       expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
     } else {
-      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
       expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
         { kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'lettering-bg' } },
       ]);
@@ -490,7 +491,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const before = useEditorStore.getState();
     const text = 'Make it a 40 Ã— 40 square, turn the background white, and brighten the locker a little.';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const view = f.session.client.getView();
     expect(view.brief?.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
     expect(view.currentDraft?.graph.operations).toMatchObject([
@@ -540,7 +541,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const text = kind === 'compound' ? 'Recolor the blue locker forest green and darken the background, but keep the handles silver'
       : `Recolor the blue locker ${finish}, keeping the handles silver`;
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
     expect(admitted.alpha8[15 * width + 15]).toBe(255);
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
@@ -571,7 +572,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         const context = current.inputContext;
         if (!context) throw new Error('A checked recolour draft must admit steering.');
         expect(f.session.client.dispatch({ type: 'steer', text: followUp, context }).code).toBe('accepted');
-        await vi.waitFor(() => {
+        await waitForState(() => {
           const steered = f.session.client.getView();
           expect(steered.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(followUp) });
           expect(steered.publicationReview).not.toBeNull();
@@ -586,7 +587,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         const steer = async (text: string) => {
           const context = f.session.client.getView().inputContext!;
           expect(f.session.client.dispatch({ type: 'steer', text, context }).code).toBe('accepted');
-          await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+          await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
           return f.session.client.getView().currentDraft?.graph.operations[0];
         };
         const palette = await steer('navy instead');
@@ -609,7 +610,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, changedMark);
       const retarget = `a deeper ${finish}`;
       expect(f.session.client.dispatch({ type: 'steer', text: retarget, context: revisedDraft.inputContext }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toContainEqual(
+      await waitForState(() => expect(f.session.client.getView().brief?.clauses).toContainEqual(
         expect.objectContaining({ wording: retarget, support: 'needs-target' }),
       ));
       expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(1);
@@ -633,7 +634,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
     expect(f.session.client.dispatch({ type: 'submit', text: 'Recolor the cap dark green', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toMatchObject([{ wording: 'Recolor the cap dark green', support: 'needs-target' }]));
+    await waitForState(() => expect(f.session.client.getView().brief?.clauses).toMatchObject([{ wording: 'Recolor the cap dark green', support: 'needs-target' }]));
     expect(f.session.client.getView().currentDraft).toBeNull();
     expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -646,7 +647,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const before = useEditorStore.getState();
     const text = 'Warm it, but keep the labels unchanged';
     session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext });
-    await vi.waitFor(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
+    await waitForState(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
     expect(session.client.getView().brief?.clauses).toMatchObject([{ wording: 'keep the labels unchanged', support: 'needs-clarification' }]);
     expect(adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -659,8 +660,8 @@ describe('source-bound subject proposals through the canvas host', () => {
     const before = f.session.client.getView();
     vi.mocked(f.adapter.native.prepare).mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
     expect(f.session.client.dispatch({ type: 'submit', text: 'brighten it', context: before.inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().retainedDraftAfterRefusal).toBe(true));
-    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    await waitForState(() => expect(f.session.client.getView().retainedDraftAfterRefusal).toBe(true));
+    await waitForState(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
     const restored = f.session.client.getView();
     expect(restored.publicationReview).toMatchObject({ branchId: firstReview.branchId, graphDigest: firstReview.graphDigest });
     expect(restored.reply).toEqual(before.reply);
@@ -684,7 +685,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     await f.session.admitSource(f.document);
     const send = async (words: string) => {
       expect(f.session.client.dispatch({ type: 'submit', text: words, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
       expect(f.environment.history.undoStack).toHaveLength(0);
       return f.session.client.getView().currentDraft!.graph;
     };
@@ -697,7 +698,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     }
     expect(f.session.peekSquareCropChoice?.()).toBe('fit-whole-product');
     expect(f.session.repositionCrop?.({ x: 0, y: 7 })).toBe(true);
-    await vi.waitFor(() => expect(findWholePhotoCropV1(f.session.client.getView().currentDraft!.graph)?.topPixels).toBe(7));
+    await waitForState(() => expect(findWholePhotoCropV1(f.session.client.getView().currentDraft!.graph)?.topPixels).toBe(7));
     const chosenCrop = findWholePhotoCropV1(f.session.client.getView().currentDraft!.graph);
     const framed = await send('Fit Whole Product');
     expect(framed.operations).toEqual([expect.objectContaining({ kind: 'frame-subject', square: 1 })]);
@@ -728,7 +729,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
     expect(f.session.client.dispatch({ type: 'submit', text: 'darken the background without changing the product', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     const graph = f.session.client.getView().currentDraft!.graph;
     expect(graph.regions).toHaveLength(1);
     expect(graph.operations).toEqual([expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'typed-region' } })]);
@@ -736,9 +737,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(f.session.client.dispatch({ type: 'steer', text: 'more', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ exposureMilliEv: -525 }));
+    await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ exposureMilliEv: -525 }));
     expect(subjectCutout.compute).toHaveBeenCalledOnce();
     expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
   });
@@ -812,7 +813,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(f.session.client.getView().refusal).toBeNull();
     expect(f.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
@@ -852,7 +853,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'blur the background',
       context: f2.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f2.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f2.session.client.getView().currentDraft).not.toBeNull());
     expect(f2.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
     ]);
@@ -924,7 +925,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         text: 'brighten the face',
         context: f.session.client.getView().inputContext,
       }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+      await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
       expect(adoptedTarget).toBe('face');
       expect(adoptedAlpha![24 * 40 + 20]).toBe(0); // Torso inside subjectAlpha stays 0 in face mask
       expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
@@ -934,14 +935,14 @@ describe('source-bound subject proposals through the canvas host', () => {
         text: 'undo that',
         context: f.session.client.getView().inputContext!,
       }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
 
       expect(f.session.client.dispatch({
         type: 'steer',
         text: 'brighten just the face',
         context: f.session.client.getView().inputContext!,
       }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
       expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
 
       // 2. Photo with no clear face on-device: asks for one drag over the face without setting a refusal banner, then reuses the dragged area.
@@ -978,7 +979,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         text: 'brighten just the face',
         context: fNoFace.session.client.getView().inputContext,
       }).code).toBe('accepted');
-      await vi.waitFor(() => expect(fNoFace.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(fNoFace.session.client.getView().execution).toBe('idle'));
       expect(fNoFace.session.client.getView().currentDraft).toBeNull();
       expect(fNoFace.session.subjectBackground!.getFailure?.() ?? null).toBeNull();
       expect(fNoFace.session.client.getView().reply).toEqual({
@@ -995,7 +996,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         text: 'brighten the face',
         context: fNoFace.session.client.getView().inputContext,
       }).code).toBe('accepted');
-      await vi.waitFor(() => expect(fNoFace.session.client.getView().currentDraft).not.toBeNull());
+      await waitForState(() => expect(fNoFace.session.client.getView().currentDraft).not.toBeNull());
       expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
     } finally {
       resetAskAreaState();
@@ -1052,7 +1053,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'Blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
     expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true, onRefusalReason: expect.any(Function) });
 
@@ -1062,7 +1063,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'Darken the background',
       context: f.session.client.getView().inputContext!,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
 
     // Editing to a second visual version computes once for v2.
@@ -1083,7 +1084,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'Blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(2);
 
     // Undoing back to v1 restores v1's cached cutout without calling computeSubjectCutout a third time.
@@ -1104,7 +1105,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'Blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(2);
   });
 });
@@ -1152,7 +1153,7 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.context.install(saved.manifest, Object.freeze({}) as ProjectContextTicketV1, [], null, saved.material)).toBe(true);
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
     expect(f.session.client.dispatch({ type: 'submit', text: 'Make it brighter', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     const view = f.session.client.getView();
     expect(view.brief?.context?.manifestDigest).toBe(saved.manifest.manifestDigest);
     expect(view.currentDraft?.graph.operations.some(operation => operation.kind === 'temperature' && operation.temperaturePermille === 180)).toBe(true);
@@ -1193,7 +1194,7 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     const favorite = f.session.client.getView().currentDraft!.branchId;
     const context = f.session.client.getView().inputContext!;
     expect(f.session.client.dispatch({ type: 'start-taste', context }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
     const view = f.session.client.getView(), review = f.session.getTasteReview(view.decision!.decisionId);
     expect(review?.axis).toBe('temperature'); expect(review?.previews).toHaveLength(2);
     expect(review?.answeredQuestions).toBe(0); expect(captures).toBe(2);
@@ -1202,10 +1203,10 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.getTasteReview('other-question')).toBeNull();
     const branchId = view.decision!.branchIds[1]!;
     expect(f.session.client.dispatch({ type: 'view-taste', decisionId: view.decision!.decisionId, branchId, context: view.inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(branchId));
+    await waitForState(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(branchId));
     expect(f.session.getTasteReview(view.decision!.decisionId)?.answeredQuestions).toBe(0);
     expect(f.session.client.dispatch({ type: 'finish-taste', decisionId: view.decision!.decisionId, context: f.session.client.getView().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(favorite));
+    await waitForState(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(favorite));
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(captures).toBe(2);
   });
@@ -1215,9 +1216,9 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
     expect(f.session.client.dispatch({ type: 'submit', text: 'Make it warmer and give it a vintage film look',
       context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('partial'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('partial'));
     expect(f.session.client.getView().brief?.clauses.map(clause => clause.support)).toEqual(['executable', 'unsupported']);
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const view = f.session.client.getView();
     expect(view.actions.keep.enabled).toBe(true);
     expect(view.decision?.kind).toBe('partial');
@@ -1226,7 +1227,7 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
     expect(f.session.client.getView()).toMatchObject({ execution: 'awaiting-choice', publication: 'none', publicationReview: null });
     expect(f.session.client.getView().decision?.kind).toBe('partial');
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const refreshed = f.session.client.getView();
     expect(refreshed.decision).toMatchObject({ kind: 'partial', clauseIds });
     expect(refreshed.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
@@ -1258,23 +1259,23 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
         thumbnail: { imageUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...png)), width, height, coordinate: 'top-left' } };
     });
     expect(f.session.client.dispatch({ type: 'start-taste', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
     const question = f.session.client.getView();
     expect(question.publicationReview).toBeNull();
     expect(question.actions.keep.enabled).toBe(false);
     const preferred = question.decision!.branchIds[0]!;
     expect(f.session.client.dispatch({ type: 'answer-taste', decisionId: question.decision!.decisionId,
       answer: 'prefer-a', context: question.inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
     const second = f.session.client.getView();
     expect(f.session.client.dispatch({ type: 'finish-taste', decisionId: second.decision!.decisionId,
       context: second.inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     const settled = f.session.client.getView();
     expect(settled.currentDraft?.branchId).toBe(preferred);
     expect(settled.decision).toBeNull();
     expect(settled.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified']);
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.session.client.getView().actions.keep.enabled).toBe(true);
     expect(f.adapter.keep).not.toHaveBeenCalled();
   });
@@ -1364,7 +1365,7 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     const previous = await f.ready();
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
     expect(f.session.client.getView()).toMatchObject({ execution: 'idle', publication: 'none', publicationReview: null });
-    await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
+    await waitForState(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
     const refreshed = f.session.client.getView().publicationReview;
     expect(refreshed).not.toBeNull();
     expect(refreshed).not.toBe(previous);
@@ -1379,7 +1380,7 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.getView()).toMatchObject({ publication: 'none', publicationReview: null });
     expect((await f.session.keep(previous)).code).toBe('refused');
     f.session.cancelRegionReview(region!);
-    await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
+    await waitForState(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
     const refreshed = f.session.client.getView().publicationReview;
     expect(refreshed).not.toBeNull();
     expect(refreshed).not.toBe(previous);
@@ -1407,7 +1408,7 @@ describe('CP02 displayed progressive preview (R6)', () => {
       return prepared(attempt, draft, signal);
     });
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer overall', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.progressive.get()).not.toBeNull());
+    await waitForState(() => expect(f.session.progressive.get()).not.toBeNull());
     const shown = f.session.progressive.get()!;
     expect(seen).toEqual([shown]);
     const displaying = f.session.client.getView();
@@ -1416,7 +1417,7 @@ describe('CP02 displayed progressive preview (R6)', () => {
     expect(displaying.displayedFrame).toBeNull();
     expect(f.adapter.preparePublicationReview).not.toHaveBeenCalled();
     settle!();
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.session.progressive.get()).toBeNull();
     expect(f.session.client.getView().displayedFrame?.quality).toBe('exact');
     expect(seen).toEqual([shown, null]);
@@ -1434,7 +1435,7 @@ describe('CP02 displayed progressive preview (R6)', () => {
       return prepared(attempt, draft, signal);
     });
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer overall', context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.progressive.get()).not.toBeNull());
+    await waitForState(() => expect(f.session.progressive.get()).not.toBeNull());
     // R71: the runtime view says what is on screen, so the label and the view cannot disagree.
     expect(f.session.client.getView().presentation).toBe('progressive-draft');
     expect(f.session.client.getView().actions.keep.enabled).toBe(false);
@@ -1442,7 +1443,7 @@ describe('CP02 displayed progressive preview (R6)', () => {
     settle!();
     // `prepareReview` returns early on any presentation but `exact-draft`, so a preview that
     // outlived its settle would silently withhold Keep. It does not: the exact frame flips it.
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.session.client.getView().presentation).toBe('exact-draft');
     expect(f.session.client.getView().actions.keep.enabled).toBe(true);
   });
@@ -1644,7 +1645,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
         context: f.session.client.getView().inputContext,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
     expect(captureCompositeSample.mock.calls.filter(([, longEdge]) => longEdge === 1500)).toHaveLength(1);
   } finally {
@@ -1741,7 +1742,7 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   await f.session.admitSource(f.document);
   const before = useEditorStore.getState();
   f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   const original = f.session.client.getView().currentDraft!.graph;
   expect(original.operations.every(op => op.scope.kind === 'region')).toBe(true);
   expect(original.operations.map(op => op.kind)).toContain('temperature');
@@ -1751,11 +1752,11 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   expect(useEditorStore.getState().document).toBe(before.document);
   expect(useEditorStore.getState().history).toBe(before.history);
   f.session.client.dispatch({ type: 'steer', text: 'a bit more', context: f.session.client.getView().inputContext! });
-  await vi.waitFor(() => expect(f.session.client.getView().currentDraft!.graph.operations).not.toEqual(original.operations));
-  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+  await waitForState(() => expect(f.session.client.getView().currentDraft!.graph.operations).not.toEqual(original.operations));
+  await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
   const steered = f.session.client.getView().currentDraft!.graph;
   f.session.client.dispatch({ type: 'steer', text: 'including the background', context: f.session.client.getView().inputContext! });
-  await vi.waitFor(() => expect(f.session.client.getView().currentDraft!.graph.regions).toHaveLength(0));
+  await waitForState(() => expect(f.session.client.getView().currentDraft!.graph.regions).toHaveLength(0));
   const whole = f.session.client.getView().currentDraft!.graph;
   expect(whole.operations).toEqual(steered.operations.map(op => ({ ...op, scope: { kind: 'whole-photo' } })));
   expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
@@ -1787,7 +1788,7 @@ it('keeps a white catalogue backdrop out of a warm look when the product legs an
   f.adapter.getSubjectBackgroundCapability = () => capability;
   await f.session.admitSource(f.document);
   f.session.client.dispatch({ type: 'submit', text: 'make it warmer', context: f.session.client.getView().inputContext });
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   const graph = f.session.client.getView().currentDraft!.graph;
   expect(graph.operations.map(op => op.kind)).toContain('temperature');
   expect(graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === 'catalogue-subject')).toBe(true);
@@ -1799,7 +1800,7 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
   f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }) } as unknown as Compositor;
   await f.session.admitSource(f.document);
   f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
-  await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses.every(clause => clause.support === 'already-satisfied')).toBe(true));
+  await waitForState(() => expect(f.session.client.getView().brief?.clauses.every(clause => clause.support === 'already-satisfied')).toBe(true));
   expect(f.session.client.getView().currentDraft).toBeNull();
   expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   expect(f.adapter.keep).not.toHaveBeenCalled();
@@ -1827,15 +1828,15 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     f.session.client.dispatch({ type: 'submit', text: look, context: f.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const graph = () => f.session.client.getView().currentDraft!.graph;
     const original = graph();
     expect(original.regions.map(region => region.regionId)).toEqual(['area-0']);
     const follow = async (text: string) => {
       const before = graph();
       f.session.client.dispatch({ type: 'steer', text, context: f.session.client.getView().inputContext! });
-      await vi.waitFor(() => expect(graph()).not.toBe(before));
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(graph()).not.toBe(before));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
       return graph();
     };
     return { f, adopted, original, follow };
@@ -1851,7 +1852,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
       const { f, original } = await protectedDraft('cinematic');
       expect(inRegion(original, 'area-0')).toBe(true);
       expect(f.session.client.dispatch({ type: 'steer', text: 'the whole photo instead', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
       expect(inRegion(f.session.client.getView().currentDraft!.graph, 'area-0')).toBe(true);
       expect(f.adapter.keep).not.toHaveBeenCalled();
     } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
@@ -1975,7 +1976,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     colored.adapter.getSubjectBackgroundCapability = () => capability;
     await colored.session.admitSource(colored.document);
     colored.session.client.dispatch({ type: 'submit', text: 'make the background white', context: colored.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(colored.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(colored.session.client.getView().publicationReview).not.toBeNull());
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({
         kind: 'color-fill',
@@ -1990,13 +1991,13 @@ describe('Ask follow-ups on an automatically protected light background', () => 
 
     // Steer to named colour ("light grey") and then "transparent".
     colored.session.client.dispatch({ type: 'steer', text: 'make the background light grey', context: colored.session.client.getView().inputContext! });
-    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light grey.' }));
+    await waitForState(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light grey.' }));
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, transparentPermille: 0 }),
     ]);
 
     colored.session.client.dispatch({ type: 'steer', text: 'make the background transparent', context: colored.session.client.getView().inputContext! });
-    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background transparent.' }));
+    await waitForState(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background transparent.' }));
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', opacityPermille: 1000, transparentPermille: 1000 }),
     ]);
@@ -2043,20 +2044,20 @@ describe('Ask follow-ups on an automatically protected light background', () => 
       nearWhite.adapter.getSubjectBackgroundCapability = () => whiteCap;
       await nearWhite.session.admitSource(nearWhite.document);
       nearWhite.session.client.dispatch({ type: 'submit', text: 'make the background white', context: nearWhite.session.client.getView().inputContext });
-      await vi.waitFor(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
+      await waitForState(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
       expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
       expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background cleaner and whiter.' });
       const steerCorrection = () => nearWhite.session.client.dispatch({ type: 'steer', text: correction,
         context: nearWhite.session.client.getView().inputContext! });
       expect(steerCorrection().code).toBe('accepted');
-      await vi.waitFor(() => expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'hint', reason: 'needs-area' }));
+      await waitForState(() => expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'hint', reason: 'needs-area' }));
       expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
 
       const width = 40, height = 30;
       const pickedBag = Float32Array.from(subjectAlpha, (_, i) => i % width >= 2 && i % width < 10 && i >= 6 * width && i < 26 * width ? 1 : 0);
       setAskMarkedArea({ documentId: nearWhite.document.id, revision: nearWhite.document.revision, width, height }, pickedBag);
       expect(steerCorrection().code).toBe('accepted');
-      await vi.waitFor(() => expect(nearWhite.session.client.getView().execution).toBe('idle'));
+      await waitForState(() => expect(nearWhite.session.client.getView().execution).toBe('idle'));
       expect(nearWhite.session.client.getView().currentDraft?.graph.operations).toMatchObject([{
         kind: 'color-fill', opacityPermille: 1000, redByte: 255, greenByte: 255, blueByte: 255,
         scope: { kind: 'region', regionId: 'bg-clean-1' },
@@ -2100,7 +2101,7 @@ describe('Ask one-gesture marked region drafts and follow-ups', () => {
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
 
-    await vi.waitFor(() => {
+    await waitForState(() => {
       const view = f.session.client.getView();
       expect(view.execution).toBe('idle');
       expect(view.reply).toEqual({ kind: 'hint', reason: 'needs-area', text: 'Drag over the eyes' });
@@ -2123,7 +2124,7 @@ describe('Ask one-gesture marked region drafts and follow-ups', () => {
       text: 'sharpen the eyes',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
     expect(f.session.client.getView().reply?.text).toBe('Sharper, +90 %');
     expect(f.session.subjectBackground?.hasDraft?.()).toBe(true);
@@ -2147,7 +2148,7 @@ describe('Ask one-gesture marked region drafts and follow-ups', () => {
         text: words,
         context: f.session.client.getView().inputContext!,
       }).code).toBe('accepted');
-      await vi.waitFor(() => {
+      await waitForState(() => {
         const view = f.session.client.getView();
         expect(view.execution).toBe('idle');
         expect(view.currentDraft?.graphDigest).not.toBe(beforeDigest);
@@ -2165,7 +2166,7 @@ it('drafts an explicit studio mood on the whole photograph with matching subject
   f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
   await f.session.admitSource(f.document);
   f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
-  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   const graph = f.session.client.getView().currentDraft!.graph;
   expect(graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
   expect(graph.operations.find(op => op.kind === 'vignette')).toMatchObject({ centerXPermille: 292, centerYPermille: 500, radiusXPermille: 375, radiusYPermille: 750 });
@@ -2185,7 +2186,7 @@ it('refuses label-colour treatments before rendering and rechecks a new project 
     expect(f.adapter.keep).not.toHaveBeenCalled();
     vi.mocked(f.adapter.native.prepare).mockClear();
     f.session.client.dispatch({ type: 'steer', text: 'Make it cooler', context: f.session.client.getView().inputContext! });
-    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
+    await waitForState(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
   } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
 });
@@ -2203,7 +2204,7 @@ it('does not turn an ordinary editor marquee into a confirmed subject', async ()
   subjectCutout.compute.mockResolvedValue(null);
   await f.session.admitSource(document);
   f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
-  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+  await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
   expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   expect(f.session.client.getView().currentDraft).toBeNull();
   expect(useEditorStore.getState().document?.selection).toBe(selection);
@@ -2224,7 +2225,7 @@ it.each(['brighten the background behind it', 'darken the background behind this
     subjectCutout.compute.mockResolvedValue(null);
     await f.session.admitSource(document);
     f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    await waitForState(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
     const { target, alpha8 } = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
     expect(target).toBe('background');
     expect([alpha8[0], alpha8[20 * 60 + 30]]).toEqual([255, 0]);
@@ -2275,7 +2276,7 @@ it.each([
   expect(f.session.client.dispatch({
     type: 'submit', text: words, context: f.session.client.getView().inputContext,
   }).code).toBe('accepted');
-  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+  await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
 
   expect(adopt).toHaveBeenCalledOnce();
   expect(adopt.mock.calls[0]?.[0].alpha8)
@@ -2306,7 +2307,7 @@ it.each(['no selection', 'detached selection', 'explicit whole photo', 'includin
     const text = scenario === 'explicit whole photo' ? 'make the whole photo brighter'
       : scenario === 'including the background' ? 'make it brighter including the background' : 'make it brighter';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.session.client.getView().currentDraft?.graph).toMatchObject({
       regions: [], operations: [{ kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'whole-photo' } }],
     });

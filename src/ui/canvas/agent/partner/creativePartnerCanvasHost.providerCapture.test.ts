@@ -9,6 +9,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAs
 import type { CreativePartnerProviderRequestV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { CreativePartnerCandidateAdapterV1, CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { waitForState } from '@/test/waitForState';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 
@@ -158,14 +159,14 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     expect(session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext }).code).toBe('accepted');
   };
   const approveSharing = async (expectedRequests = 0) => {
-    await vi.waitFor(() => expect(session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(session.provider.getView().review).not.toBeNull());
     expect(requests).toHaveLength(expectedRequests);
     expect(session.provider.approve(session.provider.getView().review!.reviewId)).toBe(true);
   };
   const purposes = () => requests.map(request => request.purpose).join(',');
   const settled = async (value: string) => {
-    await vi.waitFor(() => expect(purposes()).toBe(value));
-    await vi.waitFor(() => expect(session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(purposes()).toBe(value));
+    await waitForState(() => expect(session.client.getView().execution).toBe('idle'));
   };
   return { session, adapter, document, requests, submit, approveSharing, purposes, settled,
     // The public Cancel gesture on the sharing review: `CreativePartnerWorkspaceHost` cancels the
@@ -193,8 +194,8 @@ describe('mounted model route capture and evidence seams', () => {
     const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review']));
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review']));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     const draft = f.session.client.getView().currentDraft;
     expect(draft).not.toBeNull();
 
@@ -202,7 +203,7 @@ describe('mounted model route capture and evidence seams', () => {
     // carries the current draft as the `derived` image and names no frame of its own: the host has
     // to resolve the live native frame it already registered for that branch.
     await f.submit('Make it warmer');
-    await vi.waitFor(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review', 'proposal', 'review']));
+    await waitForState(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review', 'proposal', 'review']));
     const correction = f.requests[2]!;
     expect(correction.images.map(part => part.role)).toEqual(['derived']);
     expect(correction.images[0]!.branchId).toBe(draft!.branchId);
@@ -217,8 +218,8 @@ describe('mounted model route capture and evidence seams', () => {
         candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: request.purpose === 'revision' ? 100 : 180, tintPermille: 0 }] }] });
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review', 'revision', 'review']));
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review', 'revision', 'review']));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     // One uncertain clause buys exactly one evidence-driven revision, and every request that
     // crossed the transport stays spent: the limits are a ledger, not a retry budget.
     expect(new Set(f.requests.map(request => request.requestId)).size).toBe(4);
@@ -231,7 +232,7 @@ describe('mounted model route capture and evidence seams', () => {
     const f = await fixture(request => request.purpose === 'review' ? null : proposal(request));
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('partial'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('partial'));
     const view = f.session.client.getView();
     // The clause is executable and the native proof is complete, so nothing mechanical is missing.
     expect(view.brief?.clauses.map(clause => clause.acceptanceMethod)).toEqual(['semantic-advisory']);
@@ -304,17 +305,17 @@ describe('mounted model route capture and evidence seams', () => {
 
     // New words are new selected material, so a revised review is raised before anything is sent.
     await f.submit('Make it a little less warm');
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     expect(f.purposes()).toBe('proposal,review');
 
     f.cancelSharingReview();
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
     expect(f.session.provider.getView().review).toBeNull();
     expect(f.purposes()).toBe('proposal,review');
     expect(f.isDisplayed(draft!.branchId)).toBe(true);
 
     expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     expect(f.purposes()).toBe('proposal,review');
     await f.approveSharing(2);
     await f.settled('proposal,review,proposal,review');
@@ -340,14 +341,14 @@ describe('mounted model route capture and evidence seams', () => {
       { before: async request => { if (request.purpose === 'review') await checking; } });
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.purposes()).toBe('proposal,review'));
-    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(f.purposes()).toBe('proposal,review'));
+    await waitForState(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     const draft = f.session.client.getView().currentDraft!;
     expect(f.isDisplayed(draft.branchId)).toBe(true);
 
     expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
     open();
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
     expect(f.session.client.getView().currentDraft).toEqual(draft);
     expect(f.isDisplayed(draft.branchId)).toBe(true);
     // The checking request that was in flight is spent, not refunded and not retried.
@@ -387,11 +388,12 @@ describe('mounted model route capture and evidence seams', () => {
       referenceGate = new Promise<void>(resolve => { releaseReference = resolve; });
       await f.submit(text);
       await f.approveSharing(index);
-      await vi.waitFor(() => expect(f.allowance()).toMatchObject({ requestsSpent: index + 1, modelAttemptsSpent: index + 1 }));
-      expect(f.session.client.getView().execution).toBe('evaluating');
+      await waitForState(() => expect(f.allowance()).toMatchObject({ requestsSpent: index + 1, modelAttemptsSpent: index + 1 }));
+      // The held reference keeps it here until released.
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('evaluating'));
       releaseReference();
       // Charging an attempt precedes reference capture and evaluation; only the terminal decision permits the next submit.
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('awaiting-choice'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('awaiting-choice'));
       expect(f.session.client.getView().decision?.kind).toBe('partial');
     }
     expect(f.purposes()).toBe('proposal,proposal,proposal');
@@ -400,13 +402,13 @@ describe('mounted model route capture and evidence seams', () => {
     // Three of six requests remain, so the request ceiling on its own would admit this correction
     // and offer a sharing review for it.
     await f.submit('Cooler now');
-    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    await waitForState(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
     expect(f.session.provider.getView().review).toBeNull();
     expect(f.purposes()).toBe('proposal,proposal,proposal');
     expect(f.allowance()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3 });
     // Asking again neither refunds it nor offers the review a second time.
     await f.submit('Cooler now');
-    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    await waitForState(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
     expect(f.session.provider.getView().review).toBeNull();
     expect(f.allowance()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3 });
   });
@@ -422,17 +424,17 @@ describe('mounted model route capture and evidence seams', () => {
       { before: async () => { if (f.requests.length === 1) await answering; } });
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    await waitForState(() => expect(f.requests).toHaveLength(1));
     const { allowanceId } = f.allowance();
     expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
     expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 1 });
 
     await f.submit(words);
-    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('permission'));
+    await waitForState(() => expect(f.session.client.getView().decision?.kind).toBe('permission'));
     // The stopped request's answer arrives now: it draws nothing.
     open();
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     expect(f.session.client.getView().currentDraft).toBeNull();
     // Continue is not an approval, whether the review is still being prepared or is on screen.
     expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'refused', reason: 'permission-required' });
@@ -457,7 +459,7 @@ describe('mounted model route capture and evidence seams', () => {
       if (f.session.client.getView().decision?.kind === 'permission' && tried.length === 0) tried.push(f.session.client.dispatch({ type: 'continue' }));
     });
     await f.submit('Make it warmer');
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     unsubscribe();
     expect(tried).toEqual([{ code: 'refused', reason: 'permission-required' }]);
     expect(f.purposes()).toBe('proposal,review');
@@ -475,7 +477,7 @@ describe('mounted model route capture and evidence seams', () => {
     await f.settled('proposal,review,proposal,review');
     f.session.client.dispatch({ type: 'stop' });
     await f.submit('Make it cooler');
-    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    await waitForState(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
     expect(f.session.provider.getView().review).toBeNull();
     expect(f.requests).toHaveLength(4);
     expect(f.allowance().requestsSpent).toBe(4);
@@ -486,9 +488,9 @@ describe('mounted model route capture and evidence seams', () => {
     await f.submit('Make it warmer');
     await f.approveSharing();
     await f.settled('proposal,review');
-    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    await waitForState(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
     f.session.client.dispatch({ type: 'stop' });
-    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    await waitForState(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
   });
 
   /** Continue restores a permission only for the request it was given to. A declined review was never given one. */
@@ -500,12 +502,12 @@ describe('mounted model route capture and evidence seams', () => {
     f.session.client.dispatch({ type: 'stop' });
     await f.submit(words);
     for (let declined = 0; declined < 2; declined++) {
-      await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+      await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
       f.cancelSharingReview();
-      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+      await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
       expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
     }
-    await vi.waitFor(() => expect(f.session.provider.getView().review?.scope.selectedText).toContain(words));
+    await waitForState(() => expect(f.session.provider.getView().review?.scope.selectedText).toContain(words));
     expect(f.purposes()).toBe('proposal,review');
     expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 2, modelAttemptsSpent: 1 });
     await f.approveSharing(2);
@@ -518,14 +520,14 @@ describe('mounted model route capture and evidence seams', () => {
       { before: async () => { if (f.requests.length === 1) await new Promise(() => undefined); } });
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    await waitForState(() => expect(f.requests).toHaveLength(1));
     f.session.client.dispatch({ type: 'stop' });
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
     f.session.provider.setProvider('gemini');
     f.session.provider.setProvider(last);
     expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
     if (restores) { await f.settled('proposal,proposal,review'); return; }
-    await vi.waitFor(() => expect(f.session.provider.getView().review?.scope.provider).toBe('gemini'));
+    await waitForState(() => expect(f.session.provider.getView().review?.scope.provider).toBe('gemini'));
     expect(f.purposes()).toBe('proposal');
     expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 1 });
   });
@@ -539,7 +541,7 @@ describe('mounted model route capture and evidence seams', () => {
     f.session.provider.setProvider('openai');
     expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 2 });
     await f.submit('Make it warmer');
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     expect(f.purposes()).toBe('proposal,review');
   });
 
@@ -548,12 +550,12 @@ describe('mounted model route capture and evidence seams', () => {
       { before: async request => { if (request.purpose === 'review') await new Promise(() => undefined); } });
     await f.submit('Make it warmer');
     await f.approveSharing();
-    await vi.waitFor(() => expect(f.purposes()).toBe('proposal,review'));
+    await waitForState(() => expect(f.purposes()).toBe('proposal,review'));
     const draft = f.session.client.getView().currentDraft!;
     f.session.client.dispatch({ type: 'stop' });
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await waitForState(() => expect(f.session.client.getView().execution).toBe('stopped'));
     await f.submit('Make it a little less warm');
-    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    await waitForState(() => expect(f.session.provider.getView().review).not.toBeNull());
     expect(f.session.client.getView().currentDraft).toEqual(draft);
     expect(f.isDisplayed(draft.branchId)).toBe(true);
     expect(f.session.provider.getView().review?.images.map(image => image.role)).toEqual(['original']);
