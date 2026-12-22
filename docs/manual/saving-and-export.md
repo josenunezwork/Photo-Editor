@@ -823,8 +823,10 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   downloads before retrying. Selection does not change the scope of Export Project.
 - **Back Up Project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
-  bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
-  and flags). It deliberately excludes per-document version history, on-device analytics, and
+  bytes verbatim (for linked files). It carries project metadata, your culling decisions (ratings
+  and flags), product groups and details, the Instructions for Ask, saved decisions and the settings of saved looks; a
+  dialog lists all of it first. See
+  [Portable project archives](project-hub.md#portable-project-archives-gimpshoproj). It deliberately excludes per-document version history, on-device analytics, and
   placeholder documents whose bytes live on another device. Limits: 5,000 documents,
   512 MiB per expanded entry, 64 GiB in all.
 - When some documents could not be included, the export stops for review rather than downloading
