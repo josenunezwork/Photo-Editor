@@ -10,7 +10,7 @@ export const ASK_AREA_COPY = Object.freeze({
   pointToolTooltip: 'Click an object to change just that part',
   brushTool: 'Brush on Photo',
   brushToolShort: 'Brush',
-  brushToolTooltip: 'Drag across the photo to change just that part',
+  brushToolTooltip: 'Brush over a part to change just that part. Or click an object on the photo.',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
   toolsWaitForFinder: 'Finding the object you clicked; Brush is back in a moment',
   toolsWaitForTyping: 'Finish typing, then mark an area',

@@ -6,6 +6,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 export const ASK_COMPOSER_COPY = Object.freeze({
   placeholder: 'Describe a change',
+  /** With a photo open on Move and nothing marked, where a click on the photo marks the object under it. */
+  placeholderClick: 'Describe a change, or click the photo',
   /** With a draft on the photo that Enter may keep. */
   placeholderKeepable: 'Change this draft, or press ↵ to keep it',
   /** With a draft on the photo that Enter cannot keep (Keep is busy, Before is showing, or no Keep is offered). */

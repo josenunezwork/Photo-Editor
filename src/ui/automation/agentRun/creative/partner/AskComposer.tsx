@@ -150,7 +150,7 @@ export const ASK_HELD_SEND_MS = 5000;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, stopsEngine = false, sendRoute, placeholder: emptyPlaceholder = ASK_COMPOSER_COPY.placeholder,
+  onStop = null, stopsEngine = false, sendRoute, placeholder: situationPlaceholder,
   ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
@@ -391,6 +391,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     reportedEnterKeeps.current = enterKeepsNow;
     reportEnterKeeps.current?.(enterKeepsNow);
   }, [enterKeepsNow, guardTick]);
+  // A click on the photo marks an object only on Move (`resolveAskAreaMode`); with any other tool the line would be untrue.
+  const clickMarks = useEditorStore(state => state.activeTool === 'move') && Boolean(areaTools);
+  const emptyPlaceholder = situationPlaceholder ?? (clickMarks ? ASK_COMPOSER_COPY.placeholderClick : ASK_COMPOSER_COPY.placeholder);
   const draftShown = useCanvasDraftPresent() || draftArrivedAt !== null;
   const placeholder = areaQuestion ?? (!draftShown ? emptyPlaceholder
     : onKeepDraft && draftArrivedAt !== null && !keepChecking && !beforeShown ? ASK_COMPOSER_COPY.placeholderKeepable : ASK_COMPOSER_COPY.placeholderDraft);

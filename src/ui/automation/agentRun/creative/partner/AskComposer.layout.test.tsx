@@ -41,7 +41,11 @@ it('rests as one fixed line of words with no key caps, and three labelled tools 
     canSubmit disabledReason={null} onChange={vi.fn()} onSubmit={vi.fn()} onClear={vi.fn()} composing={false} onCompositionChange={vi.fn()}
     documentId="doc-1" onIdeas={vi.fn()} areaTools={<AskAreaComposerTools />} /></TooltipProvider>);
   const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+  // On Move a click on the photo marks, so the line says so; another tool's click does not.
+  expect(field.placeholder).toBe('Describe a change, or click the photo');
+  act(() => useEditorStore.setState({ activeTool: 'brush' }));
   expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+  act(() => useEditorStore.setState({ activeTool: 'move' }));
   const surface = document.querySelector('[data-ask-composer-surface]')!;
   expect(surface.querySelectorAll('kbd')).toHaveLength(0);
   // Nothing drawn over the box: the placeholder is the only resting line.
