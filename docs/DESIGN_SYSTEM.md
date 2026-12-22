@@ -71,6 +71,9 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --graph-blue:            #0a84ff;
 --accent-surface:        color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
 --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+--accent-surface-hover: color-mix(in srgb, var(--accent) 15%, var(--bg-panel));
+--accent-surface-strong-hover: color-mix(in srgb, var(--accent) 26%, var(--bg-panel));
+--accent-surface-strong-pressed: color-mix(in srgb, var(--accent) 32%, var(--bg-panel));
 --accent-veil:           color-mix(in srgb, var(--accent) 18%, transparent);
 --danger-surface:        color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
 --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
@@ -89,7 +92,13 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --button-fill:           rgba(255, 255, 255, 0.1);   /* the quiet button fill, on any surface */
 --button-fill-hover:     rgba(255, 255, 255, 0.15);
 --button-fill-pressed:   rgba(255, 255, 255, 0.2);
---button-lit-edge:       rgba(255, 255, 255, 0.07);
+--button-lit-edge:       rgba(255, 255, 255, 0.13);
+--button-edge: rgba(255, 255, 255, 0.04);
+--button-base-edge: rgba(255, 255, 255, 0.02);
+--button-solid-lit: rgba(255, 255, 255, 0.4);
+--button-solid-base: rgba(0, 0, 0, 0.2);
+--button-solid-sheen: rgba(255, 255, 255, 0.1);
+--button-well: rgba(0, 0, 0, 0.28);
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
 --button-disabled-text:  #929296;
 --ruler-ink:             #8b8b90;
@@ -139,7 +148,9 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
 --field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
 --control-fill-hover:    rgba(255, 255, 255, 0.09);
---segment-thumb:         #55555a;  /* the selected segment of a segmented control */
+--segment-thumb:         #55555a;  /* the selected segment of a segmented control; -hover and -pressed answer the pointer */
+--segment-thumb-hover: #606066;
+--segment-thumb-pressed: #4d4d52;
 --control-track:         rgba(255, 255, 255, 0.14);  /* slider track */
 --control-edge:          rgba(255, 255, 255, 0.44);  /* unticked box, off switch, colour well: 3:1 on every panel */
 --shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -204,6 +215,9 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --graph-blue: #1d4ed8;
   --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
   --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  --accent-surface-hover: color-mix(in srgb, var(--accent) 15%, var(--bg-panel));
+  --accent-surface-strong-hover: color-mix(in srgb, var(--accent) 26%, var(--bg-panel));
+  --accent-surface-strong-pressed: color-mix(in srgb, var(--accent) 32%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
   --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
@@ -222,7 +236,13 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
   --button-fill-pressed: rgba(0, 0, 0, 0.22);
-  --button-lit-edge: transparent;
+  --button-lit-edge: rgba(0, 0, 0, 0.03);
+  --button-edge: rgba(0, 0, 0, 0.06);
+  --button-base-edge: rgba(0, 0, 0, 0.17);
+  --button-solid-lit: rgba(255, 255, 255, 0.24);
+  --button-solid-base: rgba(0, 0, 0, 0.2);
+  --button-solid-sheen: rgba(255, 255, 255, 0.1);
+  --button-well: rgba(0, 0, 0, 0.16);
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
   --button-disabled-text: #78787c;
   --ruler-ink: #5e5e5e;
@@ -247,6 +267,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --field-fill: rgba(0, 0, 0, 0.045);
   --control-fill-hover: rgba(0, 0, 0, 0.07);
   --segment-thumb: var(--bg-elevated);
+  --segment-thumb-hover: #f7f7f8;
+  --segment-thumb-pressed: #eeeeef;
   --control-track: rgba(0, 0, 0, 0.12);
   --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
@@ -414,7 +436,7 @@ stylesheet's reduced-motion rule. `motionFocusScan.contract.test.ts` and `motion
 One hand: outline icons on a square grid with round caps and joins, in `currentColor` only.
 
 - **Weight** is measured in screen pixels, not grid units: 1.25 px at 12 px and below, 1.5 px from 14 to 20 px, 1.75 px
-  from 24 px. `.lucide` in `src/index.css` applies it, so a `strokeWidth` prop on an icon has no effect. The Ask glyphs
+  from 24 px. `.lucide` in `src/index.css` applies it for a size class and for `size={24}` alike, so a `strokeWidth` prop on an icon has no effect. The Ask glyphs
   use the same weights (`ASK_GLYPH_STROKE_PX`).
 - **Size**: 14 px in rows, buttons and panels; 16 px in the tool rail and icon tiles; 12 px only beside 11 px text.
 - **Source**: `lucide-react`, except where its drawing closes up at 14 px or looks like a neighbour. Those are drawn in
@@ -450,6 +472,7 @@ The rule in short:
    and handles on a photo are not buttons in this sense; they keep the ring and their own look.
 2. One filled action in a place. Everything else is quiet or ghost.
 3. Every state answers in fill, never in size: rest, one step on hover, one more step pressed. Only the 97% dip moves.
+   A thing that is on (toggle, segment, filter chip, choice card) takes the same two steps above its own fill.
 4. On, chosen and busy never change the label's weight or the button's width.
 5. Heights are 32, 28, 24 (chips, segments, small icons). A 20 px icon still takes a 24 px press (`.btn-hit`).
 6. A call site adds layout only. `src/ui/primitives/buttonSystem.contract.test.ts` holds this.
@@ -458,13 +481,14 @@ The rule in short:
   dialog footers and a view's main action standing alone. Buttons in one row share one size, so they align. A coarse
   pointer raises both to 44 px. `*_WRAPPING` recipes are for a narrow column (Ask beside the photo): 28 px for one
   line, growing by whole 16 px lines.
-- **Shape and type.** 8 px radius (`rounded`) for every button; full round only for 24 px chips and the composer's send
+- **Shape and type.** 8 px radius (`rounded`) for every button, 6 px (`rounded-inner`) for a 24 or 20 px icon square; full round only for 24 px chips and the composer's send
   disc. Labels are medium weight (500), Title Case (sentence case inside Ask cards), never all capitals. An icon is
   14 px, 6 px from the label (`gap-1.5`), before it; a chevron or count comes after.
 - **Hover** lifts the fill one step. **Pressed** takes one more step on quiet and ghost buttons
-  (`--button-fill-pressed`), darkens a solid one to 94% and drops its shadow, and dips every one to 97% in 90 ms
-  (`mo-press`; no dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
-  inside ink fills, the Ask hue inside Ask, white on the danger fill.
+  (`--button-fill-pressed`), darkens a solid one to 94%, turns the drop shadow into a well (`--button-well`), and dips every one to 97% in 90 ms
+  (`mo-press`; no dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons. A filled button (ink,
+  Ask, danger) takes two tones, because no single hue shows on both the fill and the surface: a `--bg-input` keyline
+  inside and the ring outside, ink or the Ask hue. A menu row under the pointer has the highlight and no ring.
 - **Disabled** is flat and inert whatever the variant: `--button-disabled-fill` (none on a ghost),
   `--button-disabled-text`, no shadow, no hover, no dip, `cursor: default`. A refused coral or ink button therefore
   stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
@@ -472,9 +496,11 @@ The rule in short:
   seat, takes `cursor: progress`, and ignores presses. When the words change ("Save" to "Saving…"), use `SteadyLabel`: the
   button is as wide as the longer of the two from the start. With no icon seat, the ring takes the label's place
   (`BUSY_OVERLAY` over `BUSY_UNDER`).
-- **Solid actions** (primary, Ask, destructive) are lit from above: a 1 px inner highlight and a 1–2 px drop shadow,
-  dropped while the focus ring shows and when disabled. In dark, a quiet fill has a faint lit top edge
-  (`--button-lit-edge`).
+- **Finish.** Light falls from above, and all of it lives in the button's own 1 px border, so nothing moves. A solid
+  action has a lit top edge, a darker base, a 5–10% sheen and a 1–2 px drop shadow. A quiet button and the select trigger
+  have the same in a whisper (`--button-lit-edge`, `--button-edge`, `--button-base-edge`). A disabled button keeps only
+  the edge, so it still reads as a button.
+- **The door to Ask** is `BUTTON_ASK_ENTRY` in the editor and on the Projects page: a quiet button led by the spark.
 - **Outlines** remain in three places: a control on a photo (`ON_PHOTO_CHIP`), fields (a field has no label inside it),
   and every quiet or disabled button under `prefers-contrast: more`, which restores `--border-control` (the destructive
   fill gains a `--danger` edge).

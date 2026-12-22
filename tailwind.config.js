@@ -65,7 +65,9 @@ export default {
         // what that idiom has to become; `scripts/check-ui-contract.ts` derives
         // its ban list from this map so the dead form cannot come back.
         'accent-surface': 'var(--accent-surface)',
+        'accent-surface-hover': 'var(--accent-surface-hover)',
         'accent-surface-strong': 'var(--accent-surface-strong)',
+        'accent-surface-strong-hover': 'var(--accent-surface-strong-hover)',
         'accent-veil': 'var(--accent-veil)',
         'danger-surface': 'var(--danger-surface)',
         'danger-surface-strong': 'var(--danger-surface-strong)',
