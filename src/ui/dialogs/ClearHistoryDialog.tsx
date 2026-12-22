@@ -12,6 +12,7 @@ import type { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_RICH_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBTITLE_CLASS,
@@ -58,7 +59,7 @@ export function ClearHistoryDialog({ workflow }: ClearHistoryDialogProps) {
       <DialogPrimitive.Root onOpenChange={(next) => { if (!next) close(); }} open={open}>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay
-            className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
+            className={DIALOG_OVERLAY_CLASS}
             data-history-clear-visit={workflow.focusId}
           />
           <DialogPrimitive.Content

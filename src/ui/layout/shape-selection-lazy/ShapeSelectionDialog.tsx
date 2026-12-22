@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
-import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -87,7 +87,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
 
   return <DialogPrimitive.Root open onOpenChange={open => { if (!open && !composingRef.current) close(visit); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
         className={dialogSurfaceClass({ widthClass: 'w-[min(460px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
         onOpenAutoFocus={event => {

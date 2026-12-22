@@ -20,6 +20,7 @@ import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } 
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
+import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
@@ -47,7 +48,7 @@ export function AutomationJobTargetResults({
   return (
     <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
         <Dialog.Content
           className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           data-gimpshop-focus-layer="true"

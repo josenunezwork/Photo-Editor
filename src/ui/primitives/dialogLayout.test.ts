@@ -179,6 +179,12 @@ describe('dialog layout classes', () => {
     expect(instant.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
+  it('types the scrim once: no Overlay spells the shared 55% scrim by hand', () => {
+    const typed = productSources(resolve(__dirname, '../..')).filter((path) =>
+      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55 data-\[state=open\]/u.test(readFileSync(path, 'utf8')));
+    expect(typed.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
+  });
+
   it('keeps dialog content scrollable without moving the header', () => {
     expect(DIALOG_SURFACE_CLASS).toContain('flex-col');
     expect(DIALOG_HEADER_CLASS).toContain('shrink-0');
@@ -313,5 +319,14 @@ describe('dialog width steps', () => {
     expect(DIALOG_WIDTH_MD).toBe('w-[min(560px,calc(100vw-24px))]');
     expect(DIALOG_WIDTH_LG).toBe('w-[min(720px,calc(100vw-24px))]');
     expect(DIALOG_WIDTH_XL).toBe('w-[min(960px,calc(100vw-24px))]');
+  });
+});
+
+describe('dialog scrim', () => {
+  it('dims at 55% with a 2 px blur and fades in and out', async () => {
+    const { DIALOG_OVERLAY_CLASS } = await import('./dialogLayout');
+    expect(DIALOG_OVERLAY_CLASS.split(' ')).toEqual(expect.arrayContaining([
+      'bg-black/55', 'backdrop-blur-[2px]', 'data-[state=open]:animate-fade-in', 'data-[state=closed]:animate-fade-out',
+    ]));
   });
 });

@@ -2,8 +2,16 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_HEADER_CLASS,
+  DIALOG_OVERLAY_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_TITLE_CLASS,
+  dialogSurfaceClass,
+} from '@/ui/primitives/dialogLayout';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 import { admitLayerMaskReviewPresentation, bindLayerMaskReviewContent, captureLayerMaskReviewFocus,
   closeLayerMaskReview, confirmLayerMaskReview, focusLayerMaskReviewAction, hasLayerMaskConsequences,
@@ -109,7 +117,7 @@ export function LayerMaskReviewDialogHost() {
   };
   return <DialogPrimitive.Root open={true} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(480px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
         data-gimpshop-focus-layer="true"
         data-layer-mask-review="true"

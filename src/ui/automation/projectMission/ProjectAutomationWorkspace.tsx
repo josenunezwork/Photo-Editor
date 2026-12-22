@@ -8,7 +8,7 @@ import {
 } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Info, Play, Sparkles, X } from 'lucide-react';
@@ -355,7 +355,7 @@ export function ProjectAutomationWorkspace({
       open
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
         <Dialog.Content
           data-gimpshop-focus-layer="true"
           aria-busy={running}
