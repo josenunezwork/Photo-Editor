@@ -175,6 +175,11 @@ describe('DialogEmptyState', () => {
     expect(document.querySelector('p')?.className).toContain('max-w-[34ch]');
   });
 
+  it('keeps 12 px between the parts of a multi-part action, as the command palette passes a line and a button', () => {
+    render(<DialogEmptyState action={<><p>Try a shorter word.</p><button type="button">Clear Search</button></>} icon={ImagePlus} message="No commands match “zz”" />);
+    expect(screen.getByRole('button', { name: 'Clear Search' }).parentElement?.className.split(/\s+/u)).toContain('gap-3');
+  });
+
   it('adds an optional title above the line, with the caller\'s id and tabIndex', () => {
     render(<DialogEmptyState icon={ImagePlus} message="Runs appear here." title="No activity yet" titleProps={{ id: 'empty-h', tabIndex: -1 }} />);
     const heading = screen.getByRole('heading', { name: 'No activity yet' });
