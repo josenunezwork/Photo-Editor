@@ -1,6 +1,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import { createBlankDocument } from '@/model/Document';
 import { addLayer, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
@@ -1278,6 +1279,26 @@ it('offers the engine beside the question when the object is not known, and send
   expect(offer()).toBeNull();
 });
 
+it.each([
+  { earlier: 'make the spatula blue', asked: 'make it amazing', offered: false },
+  { earlier: 'brighter', asked: 'make the spatula blue', offered: true },
+])('offers the engine for the words the question is about, never an earlier turn: $asked', ({ earlier, asked, offered }) => {
+  const view = creativeAssignmentViewFixtureV1({ refusal: null, reply: null });
+  const onOpenEngine = vi.fn();
+  render(<AskExperience {...props({ view, draft: { text: asked, context: view.inputContext }, onOpenEngine, engineOpenRoute: () => 'express',
+    onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })),
+    messages: [{ id: 'turn-1', role: 'user', text: earlier }] })} />);
+  fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+  expect(document.querySelector('[data-ask-question="true"]')!.textContent).toContain(ASK_COPY.clarification(asked));
+  const button = document.querySelector<HTMLButtonElement>('[data-ask-question-engine="true"]');
+  expect(button !== null).toBe(offered);
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  if (button) {
+    fireEvent.click(button);
+    expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith(asked);
+  }
+});
+
 it('names each change of a several-part request and offers no unrelated preset (showcase item 6)', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const text = 'warm golden hour glow with a soft vignette';
@@ -1511,6 +1532,27 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
   expect(getAskAreaRawState().toolMode).toBe('point');
+});
+
+it('never records the “click the mug” prompt as the answer once the area is marked', () => {
+  act(() => resetAskAreaState());
+  const base = creativeAssignmentViewFixtureV1();
+  const document = useEditorStore.getState().document;
+  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pickNamedObject('mug');
+  const view = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: 'make the mug blue', support: 'needs-target' as const }] },
+    refusal: null, reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: prompt } };
+  const onReply = vi.fn();
+  const shown = props({ view, messages: [{ id: 'one', role: 'user', text: 'make the mug blue' }], onReply });
+  const mounted = render(<AskExperience {...shown} />);
+  expect(getAskAreaRawState()).toMatchObject({ toolMode: 'point', pendingRequest: { text: 'make the mug blue', mode: 'point' } });
+  act(() => {
+    const doc = document ?? createBlankDocument(8, 4);
+    if (!document) useEditorStore.setState({ document: doc });
+    setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: doc.width, height: doc.height }, new Float32Array(doc.width * doc.height).fill(1, 0, 5));
+  });
+  mounted.rerender(<AskExperience {...shown} />);
+  expect(onReply).not.toHaveBeenCalled();
+  act(() => { resetAskAreaState(); if (!document) useEditorStore.setState({ document: null }); });
 });
 
 it('says the marking request once: in the composer status when a photo is open, not again in the thread', () => {

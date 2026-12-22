@@ -11,6 +11,7 @@ import {
   type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import {
   describeAlreadySatisfiedReplyV1,
@@ -89,7 +90,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
     return { kind: 'admit-first' };
   }
-  if (readSubjectBackgroundRequest(words, 'local', { width: document.width, height: document.height }) !== null) {
+  if (readSubjectBackgroundRequest(words, 'local', { width: document.width, height: document.height }) !== null || readNamedObjectRequestV1(words) !== null) {
     return { kind: 'subject-background' };
   }
 

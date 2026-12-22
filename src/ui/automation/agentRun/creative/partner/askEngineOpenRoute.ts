@@ -20,11 +20,12 @@ export function askEngineOpenRoute(remembered: boolean, offered: boolean, opensR
 
 /**
  * Where the press lands, in the host's own order: beside a project page a person's non-setup hand-off opens the page's
- * photo first (`openHubAskPhotoForEngine`), so neither a send nor the Send card happens there.
+ * photo first (`openHubAskPhotoForEngine`), so neither a send nor the Send card happens there. An express send whose
+ * remembered settings include paid images stops at the Send card (`GeneralImageTaskPanel`), so it is a review by name.
  */
 export type AskEngineOpenTarget = AskEngineOpenRoute | 'hub-photo';
-export function askEngineOpenTarget(route: AskEngineOpenRoute, hubTakes: () => boolean): AskEngineOpenTarget {
-  return route !== 'setup' && hubTakes() ? 'hub-photo' : route;
+export function askEngineOpenTarget(route: AskEngineOpenRoute, hubTakes: () => boolean, paidImages = false): AskEngineOpenTarget {
+  return route !== 'setup' && hubTakes() ? 'hub-photo' : route === 'express' && paidImages ? 'review' : route;
 }
 
 /**

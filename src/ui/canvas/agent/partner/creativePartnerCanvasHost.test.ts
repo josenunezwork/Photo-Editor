@@ -620,6 +620,113 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
   });
 
+  describe('an everyday object named in the words', () => {
+    const width = 60, height = 40;
+    type Box = Readonly<{ at: readonly [left: number, top: number, right: number, bottom: number]; rgb: readonly [number, number, number] }>;
+    const BOTTLE: Box = { at: [8, 4, 26, 36], rgb: [40, 140, 60] };
+    const MUG: Box = { at: [42, 24, 52, 34], rgb: [190, 40, 40] };
+    const LONE_MUG: Box = { at: [18, 8, 42, 34], rgb: [190, 40, 40] };
+    const inside = ({ at: [left, top, right, bottom] }: Box, i: number) => i % width >= left && i % width < right && i >= top * width && i < bottom * width;
+    /** Draws the objects on a plain backdrop; the cutout finds only `found`, as a real one can with a small second object. */
+    const ask = async (text: string, drawn: readonly Box[], found: readonly Box[] = drawn.slice(0, 1)) => {
+      const f = fixture(width, height);
+      const data = new Uint8Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) data.set([...(drawn.find(box => inside(box, i))?.rgb ?? [238, 238, 238]), 255], i * 4);
+      f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+      subjectCutout.compute.mockResolvedValue({ alpha: Uint8Array.from({ length: width * height }, (_, i) => found.some(box => inside(box, i)) ? 255 : 0), method: 'portrait' });
+      let capability: SubjectBackgroundCapabilityV1 | undefined;
+      const regions: CreativeAssignmentRegionV1[] = [];
+      vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+        const region = { regionId: `${target}-${regions.length}`, acceptanceId: `${target}-accepted-${regions.length}`, source: attempt.source,
+          referenceBranchId: 'named-source', referenceFrameId: 'named-frame', width, height, mapping: 'identity-v1' as const, maskGeneration: 0,
+          maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!, provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+        regions.push(region);
+        capability = issueSubjectBackgroundCapabilityV1(attempt, regions) ?? undefined;
+        return { code: 'accepted', region, capability: capability! };
+      });
+      f.adapter.getSubjectBackgroundCapability = () => capability;
+      await f.session.admitSource(f.document);
+      const submit = async () => {
+        const before = f.session.client.getView().currentDraft;
+        const context = f.session.client.getView().inputContext;
+        expect(f.session.client.dispatch({ type: 'submit', text, context }).code).toBe('accepted');
+        await waitForState(() => {
+          const view = f.session.client.getView();
+          expect(['idle', 'awaiting-choice']).toContain(view.execution);
+          expect(view.publicationReview !== null || view.reply !== null || view.refusal !== null).toBe(true);
+        });
+        const view = f.session.client.getView();
+        expect(before).toBeNull();
+        expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+        return { view, operations: view.currentDraft?.graph.operations ?? [], adopted: vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls.map(call => call[0].alpha8) };
+      };
+      const again = async (marked: Box) => {
+        setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, Float32Array.from({ length: width * height }, (_, i) => inside(marked, i) ? 1 : 0));
+        return submit();
+      };
+      return { ...await submit(), again };
+    };
+
+    it.each(['make the mug blue', 'make the red mug blue', 'make the coffee mug navy', 'make the mug brighter', 'warm the mug'])('says which object it changed, and never that it was the one named: %s', async text => {
+      const { view, operations } = await ask(text, [LONE_MUG]);
+      expect(operations).toHaveLength(1);
+      expect(operations[0]!.scope.kind).toBe('region');
+      expect(view.reply).toMatchObject({ kind: 'draft', text: expect.stringMatching(/\bthe main product\b/u) });
+      expect(view.reply!.text).not.toMatch(/\bmug\b|\bMade it\b/u);
+      expect(view.brief?.clauses.map(clause => clause.wording.toLowerCase())).toEqual([text]);
+    });
+
+    it.each(['make the mug blue', 'make the red mug blue', 'make the mug navy', 'make the mug brighter', 'darken the mug'])('asks which one when the photo shows two objects: %s', async text => {
+      const { view, operations, adopted } = await ask(text, [BOTTLE, MUG]);
+      expect(operations).toEqual([]);
+      expect(adopted).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      expect(view.brief?.clauses).toMatchObject([{ support: 'needs-target' }]);
+    });
+
+    it('asks when the object it found is not the colour the words give', async () => {
+      const { view, operations } = await ask('make the red mug blue', [BOTTLE]);
+      expect(operations).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+    });
+
+    it('does not say it is done when only a detail of the object would change', async () => {
+      // A white mug of tea: only the tea has a hue to move.
+      const { view, operations } = await ask('make the mug blue', [{ at: [22, 10, 38, 14], rgb: [90, 30, 20] }, { ...LONE_MUG, rgb: [150, 150, 150] }], [LONE_MUG]);
+      expect(operations).toEqual([]);
+      expect(view.reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+    });
+
+    it('does not say it is done when the change would not show', async () => {
+      const { view, operations } = await ask('make the mug red', [{ ...LONE_MUG, rgb: [220, 38, 38] }]);
+      expect(operations).toEqual([]);
+      expect(view.reply?.kind).toBe('hint');
+    });
+
+    it.each([['make the mug navy', 'Made it navy.'], ['make the mug brighter', 'Made the subject brighter, a little.'], ['warm the mug', 'Made the subject warmer, +48%.']] as const)(
+      'changes the object the person then clicks, and only that one: %s', async (text, reply) => {
+        const { view, operations, adopted, again } = await ask(text, [BOTTLE, MUG]);
+        expect(operations).toEqual([]);
+        expect(adopted).toEqual([]);
+        expect(view.reply).toMatchObject({ kind: 'hint', text: 'Click the mug you want to change.' });
+        const picked = await again(MUG);
+        expect(picked.operations).toHaveLength(1);
+        expect(picked.adopted).toHaveLength(1);
+        expect(picked.adopted[0]!.some((coverage, i) => coverage > 0 && !inside(MUG, i))).toBe(false);
+        expect(picked.view.reply).toMatchObject({ kind: 'draft', text: reply });
+        expect(picked.view.brief?.clauses).toMatchObject([{ wording: text, support: 'executable' }]);
+      });
+
+    it.each(['make the mug red and blue', 'make the mug blue but not the handle', 'make the mug blue and warmer', 'darken it but not the mug'])('answers %s as it answers a name it does not know', async text => {
+      const outcome = async (words: string) => {
+        const { view, operations } = await ask(words, [LONE_MUG]);
+        return JSON.stringify({ operations: operations.map(({ instanceId: _id, ...operation }) => operation), refusal: view.refusal, reply: view.reply,
+          clauses: view.brief?.clauses.map(clause => [clause.wording, clause.support, clause.scope]) }).replaceAll(/\bspatula\b/gu, 'mug');
+      };
+      expect(await outcome(text)).toBe(await outcome(text.replace('mug', 'spatula')));
+    });
+  });
+
   it('asks for a marked area instead of recolouring the whole product when the words name one part', async () => {
     const width = 40, height = 30;
     const f = fixture(width, height);

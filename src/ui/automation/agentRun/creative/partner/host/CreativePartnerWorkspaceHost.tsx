@@ -2725,7 +2725,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /** Where Ask's engine button press lands (a person's press, as `handOffToEngine` orders it): it names the button. */
   const askEngineOpenTargetFor = (text: string): AskEngineOpenTarget => {
     const handOff = engineHandOffFor(askEngineGoal(text));
-    return askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false);
+    const setup = generalImageSessionSetup.get();
+    return askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false,
+      setup !== null && setup.allowImageServices && setup.maxImageCostMicros > 0);
   };
   /**
    * A removal the device declined, handed to the engine's review with the person's words. Only a paired or offered

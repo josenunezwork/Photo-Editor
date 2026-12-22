@@ -26,6 +26,12 @@ describe('askEngineOpenRoute', () => {
     expect(askEngineOpenLabel(undefined)).toBe(ASK_COPY.openInEngine);
   });
 
+  it('names a press that stops at the Send card for paid images as a review', () => {
+    expect(askEngineOpenLabel(askEngineOpenTarget('express', () => false, true))).toBe(ASK_OFFER_COPY.reviewInEngine);
+    expect(askEngineOpenTarget('setup', () => false, true)).toBe('setup');
+    expect(askEngineOpenTarget('express', () => true, true)).toBe('hub-photo');
+  });
+
   it('beside a project page a non-setup press opens the page photo, so the button keeps the neutral name', () => {
     expect(askEngineOpenTarget('express', () => true)).toBe('hub-photo');
     expect(askEngineOpenTarget('review', () => true)).toBe('hub-photo');

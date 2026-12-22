@@ -1,5 +1,3 @@
-import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
-
 export interface AskSpellingRepairV1 {
   readonly from: string;
   readonly to: string;
@@ -139,8 +137,7 @@ export function boundedEditDistanceV1(a: string, b: string, limit: number): numb
 }
 
 function findUniqueRepairTarget(word: string): string | null {
-  // A product's own name is never a slip for a look word ("couch" is not "touch").
-  if (word.length < 5 || VALID_VOCABULARY.has(word) || SUBJECT_NOUN_RE.test(word)) return null;
+  if (word.length < 5 || VALID_VOCABULARY.has(word)) return null;
   const dist1: string[] = [];
   for (const target of COMPILER_REPAIR_TARGETS) {
     if (boundedEditDistanceV1(word, target, 1) === 1) {

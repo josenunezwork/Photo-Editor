@@ -1,72 +1,77 @@
 import { describe, expect, it } from 'vitest';
+import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
+import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { askNamesUnreadObjectV1, askOnDeviceServesV1 } from './askOnDevice';
+import { askNamesUnreadObjectV1, askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
-const read = (words: string) => readSubjectBackgroundRequest(words, 'local');
+const size = { width: 1200, height: 800 } as const;
 
-/** Everyday things a shop photo shows. */
-const PRODUCTS = [
-  'product', 'item', 'mug', 'cup', 'teapot', 'kettle', 'jar', 'bowl', 'vase', 'candle', 'lamp', 'lantern', 'clock', 'pillow',
-  'chair', 'armchair', 'stool', 'sofa', 'couch', 'bench', 'box', 'package', 'basket', 'book', 'notebook', 'pen', 'phone',
-  'laptop', 'camera', 'headphones', 'speaker', 'keyboard', 'toy', 'doll', 'ball', 'guitar', 'bike', 'helmet', 'umbrella',
-  'wallet', 'purse', 'suitcase', 'sandals', 'ring', 'necklace', 'bottle', 'shoe', 'locker',
+/** Everyday things a photo shows. Ask knows some of them by name; the rest prove the rule does not depend on the list. */
+const NOUNS = [
+  'mug', 'cup', 'teacup', 'teapot', 'kettle', 'jug', 'tumbler', 'flask', 'jar', 'bowl', 'vase', 'candle', 'lamp', 'lantern', 'clock',
+  'pillow', 'chair', 'armchair', 'stool', 'sofa', 'bench', 'box', 'package', 'basket', 'crate', 'book', 'notebook', 'pen', 'pencil',
+  'phone', 'laptop', 'camera', 'headphones', 'earbuds', 'speaker', 'keyboard', 'toaster', 'blender', 'toy', 'doll', 'ball', 'guitar',
+  'bike', 'bicycle', 'ring', 'necklace', 'bracelet', 'earrings', 'perfume', 'lipstick', 'soap', 'sandals', 'slippers', 'trainers',
+  'wallet', 'purse', 'suitcase', 'umbrella', 'helmet', 'table', 'gnome',
 ];
+/** A word no list holds, so what Ask does with it is what it did before it knew any everyday product. */
+const UNLISTED = 'spatula';
+const TEMPLATES = [
+  'brighten the X', 'darken my X', 'make the X brighter', 'make the X blue', 'make the red X blue', 'make the X red', 'turn the X navy',
+  'warm the X', 'make the X warmer', 'make the X a bit cooler', 'sharpen the X', 'blur the X', 'crop to the X', 'remove the X',
+  // Adjectives and look words before the name.
+  ...['matte', 'strong', 'old', 'vintage', 'soft', 'dramatic', 'coffee', 'wooden', 'red', 'big', 'left', 'whole']
+    .flatMap(word => [`brighten the ${word} X`, `make the ${word} X brighter`, `make the ${word} X blue`]),
+  'brighten the X a little', 'brighten the X a lot', 'darken the X much', 'brighten the X overall', 'brighten the X rack', 'darken the X case',
+  // Something left out.
+  'make the X blue but not the handle', 'brighten the X except the lid', 'brighten the X, but keep the label unchanged',
+  'brighten the X a lot, but keep the label unchanged', 'brighten the X rack, but keep the label unchanged', 'darken it but not the X',
+  'make everything but the X warmer', 'brighten the X without changing the background',
+  // A second part.
+  'make the X red and blue', 'brighten the X and add a plant', 'brighten the old X and add a plant', 'darken the X case and add a plant',
+  'make the X blue and warmer', 'brighten the X, then crop to a square', 'make the X blue and the background white', 'warm the X and the wall',
+];
+/** The words with the name taken out, so two objects' readings can be compared. */
+const plain = (value: unknown, noun: string) => (JSON.stringify(value) ?? 'null').replaceAll(new RegExp(`\\b${noun}\\b`, 'gu'), 'X');
 
-describe('a named product is edited on the device', () => {
-  it.each([
-    ['make the X brighter', 'exposure'], ['brighten the X', 'exposure'], ['make the X warmer', 'temperature'],
-    ['make the X a bit cooler', 'temperature'], ['sharpen the X', 'sharpen'], ['make the red X brighter', 'exposure'],
-  ])('%s', (template, kind) => {
-    const missed = PRODUCTS.filter(noun => {
-      const requests = read(template.replace('X', noun));
-      return requests?.length !== 1 || requests[0]!.target !== 'subject' || requests[0]!.operations[0]?.kind !== kind;
-    });
-    expect(missed).toEqual([]);
+describe('knowing more names never sends more away', () => {
+  it.each(TEMPLATES)('%s', template => {
+    const control = askOnDeviceServesV1(template.replace('X', UNLISTED), photo);
+    const lost = NOUNS.filter(noun => control && !askOnDeviceServesV1(template.replace('X', noun), photo));
+    expect(lost).toEqual([]);
   });
 
-  it.each(['make the X blue', 'make the red X blue', 'recolor the X to blue'])('%s', template => {
-    const missed = PRODUCTS.filter(noun => {
-      const recolor = read(template.replace('X', noun))?.[0]?.recolor;
-      return recolor?.destinationText !== 'blue' || recolor.namesPart || (recolor.source !== null) !== template.includes('red X');
-    });
-    expect(missed).toEqual([]);
-  });
-
-  it('reads what the product is made of or for, and never takes it for its colour', () => {
-    expect(read('make the coffee mug blue')?.[0]?.recolor).toMatchObject({ namesPart: false, source: null });
-    expect(read('make the red coffee mug blue')?.[0]?.recolor).toMatchObject({ namesPart: false, source: expect.any(Array) });
-    expect(read('sharpen the wooden chair a little')?.[0]).toMatchObject({ target: 'subject', operations: [{ kind: 'sharpen', scalePermille: 300 }] });
-    // One of several still needs the person's mark.
-    expect(read('make the left mug blue')?.[0]?.recolor?.namesPart).toBe(true);
-    expect(read('make the left mug brighter')).toBeNull();
-  });
-
-  it('never takes a part of the photo, a surface or clothing for the product', () => {
-    for (const noun of ['sky', 'shadows', 'highlights', 'colors', 'lighting', 'photo', 'image', 'whole photo', 'room', 'table', 'wall', 'shirt', 'dress', 'jacket', 'eyes', 'hair']) {
-      for (const template of ['make the X brighter', 'brighten the X', 'make the X warmer', 'make the X cooler', 'sharpen the X', 'make the X blue']) {
-        // "Make the colors blue" already means the product's own colour ("change the colour to blue").
-        if (noun === 'colors' && template.endsWith('blue')) continue;
-        expect(read(template.replace('X', noun))?.some(request => request.target === 'subject') ?? false, template.replace('X', noun)).toBe(false);
-      }
-    }
-    // A portrait is the photo itself; its sharpening stays a whole-photo edit.
-    expect(read('sharpen the portrait')).toBeNull();
-  });
-});
-
-describe('askNamesUnreadObjectV1', () => {
-  it('knows a clear change to an object the device cannot name', () => {
-    for (const words of ['make the spatula blue', 'Make the wooden spatula brighter.', 'please sharpen the old garden gnome', 'make my sweater a bit warmer', 'make the spatula darker']) {
-      expect(askNamesUnreadObjectV1(words), words).toBe(true);
-      // It stays Ask's own question: nothing here may route the words to the engine.
+  it('keeps the requests two reviews saw leave the device', () => {
+    for (const words of ['brighten the matte vase', 'brighten the strong mug', 'make it a couch vintage', 'brighten the mug a lot, but keep the label unchanged',
+      'brighten the old mug and add a plant', 'brighten the bike rack, but keep the label unchanged', 'make it a couch warmer and add a plant']) {
       expect(askOnDeviceServesV1(words, photo), words).toBe(true);
     }
   });
 
+  it('leaves exceptions, second parts, spelling and the ordinary readers as they were for every name', () => {
+    const read = (template: string, noun: string) => {
+      const words = template.replace('X', noun);
+      return plain({ steps: readCreativeAssignmentCompoundStepsV1(words, size), subject: readSubjectBackgroundRequest(words, 'local', size),
+        graph: askOnDeviceGraphV1(words, photo)?.operations, region: canDraftCreativeAssignmentInRegionV1(words), spelling: repairAskSpellingV1(words) }, noun);
+    };
+    const changed = NOUNS.filter((_, index) => index % 5 === 0).flatMap(noun => TEMPLATES.filter(template => read(template, noun) !== read(template, UNLISTED)).map(template => template.replace('X', noun)));
+    expect(changed).toEqual([]);
+    expect(repairAskSpellingV1('make it a couch vintage').text).toContain('touch');
+  }, 60_000);
+});
+
+describe('askNamesUnreadObjectV1', () => {
+  it('knows a clear change to an object the device may not find', () => {
+    for (const words of ['make the spatula blue', 'Make the wooden spatula brighter.', 'please darken the old garden gnome', 'make my sweater warmer', 'make the mug blue']) {
+      expect(askNamesUnreadObjectV1(words), words).toBe(true);
+    }
+  });
+
   it('is false for an unclear change, a served request, and words about the photo', () => {
-    for (const words of ['make it amazing', 'make the spatula amazing', 'make the mug blue', 'make it blue', 'warmer', 'make the photo brighter',
-      'make the colors warmer', 'make the lighting warmer', 'make the shadows blue', 'sharpen the eyes', 'make the tones cooler', '']) {
+    for (const words of ['make it amazing', 'make the spatula amazing', 'make the bottle blue', 'make it blue', 'warmer', 'make the photo brighter',
+      'make the colors warmer', 'make the lighting warmer', 'make the shadows blue', 'brighten the eyes', 'make the midtones brighter', 'make the darks brighter', '']) {
       expect(askNamesUnreadObjectV1(words), words).toBe(false);
     }
   });

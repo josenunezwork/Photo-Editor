@@ -60,6 +60,7 @@ import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askK
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -526,6 +527,7 @@ export function AskExperience(props: AskExperienceProps) {
     readSubjectBackgroundRequest(words, 'local')?.some(request => request.protectMarkedLettering));
   const needsSubjectPointConfirm = !needsLetteringProtection && needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => readSubjectCorrectionV1(words) !== null
+      || readNamedObjectRequestV1(words) !== null
       || readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
@@ -537,6 +539,7 @@ export function AskExperience(props: AskExperienceProps) {
   const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
     || (clause.support === 'needs-target' && !readSubjectCorrectionV1(clause.wording) && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
+      && readNamedObjectRequestV1(clause.wording) === null
       && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
@@ -1138,7 +1141,12 @@ export function AskExperience(props: AskExperienceProps) {
   const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
   const waitingOnPerson = pointPrompt && activeAskArea.toolMode !== 'idle';
   const waiting: AskWaiting | null = waitingOnPerson ? { sentence: waitingLine, onCancel: () => cancelAskAreaPendingRequest() } : null;
+  // Marking the area answers the prompt and sends the same words again. In between, the prompt is still the view's line:
+  // recording it then would leave "Click the mug" standing over the finished draft.
+  const answeredPrompt = useRef<typeof view.reply>(null);
   useEffect(() => {
+    if (pointPrompt) answeredPrompt.current = view.reply;
+    else if (view.reply !== null && view.reply === answeredPrompt.current) return;
     if (!setReviewOpen && replySettled && retainedReplyLine && !pointPrompt && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
       onReply?.(retainedReplyLine, requestDrafted && !needsAnswer);
     }
@@ -1325,7 +1333,7 @@ export function AskExperience(props: AskExperienceProps) {
   const answersUnsafe = unboundAdmission ? !setReviewOpen && view.publication === 'uncertain' : wordsUnsafe;
   // The change is clear and only its object is unknown: the engine can be the answer. The button is the person's own hand-off.
   const openQuestionEngine = question && !explicitQuestion && !options && !protectionQuestion && !props.engineSetupOpen && !offTopic
-    && askNamesUnreadObjectV1(latestWords) ? onOpenEngine ?? onConnectEngine : undefined;
+    && askNamesUnreadObjectV1(affectedWords) ? onOpenEngine ?? onConnectEngine : undefined;
   const answerButtons = question ? <><div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
     {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
       disabled={composing || answersUnsafe || !unboundAdmission && !wordsSendable || answersWaitForWords}
@@ -1342,7 +1350,7 @@ export function AskExperience(props: AskExperienceProps) {
       }}>{answer.label}</button>)}
     <button type="button" className={ASK_CHIP_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
     {openQuestionEngine ? <button type="button" className={ASK_CHIP_CLASS} data-ask-question-engine="true"
-      onClick={() => openQuestionEngine(latestWords)}>{onOpenEngine ? engineOpenLabel(latestWords) : ASK_COPY.connectEngine}</button> : null}
+      onClick={() => openQuestionEngine(affectedWords)}>{onOpenEngine ? engineOpenLabel(affectedWords) : ASK_COPY.connectEngine}</button> : null}
     {!options ? <button type="button" className={ASK_CHIP_CLASS}
       disabled={composing || explicitQuestion && !view.actions['dismiss-preview'].enabled}
       onClick={() => {

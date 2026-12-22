@@ -2,6 +2,7 @@ import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoC
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { SUBJECT_PHRASE_V1 } from '@/lib/automation/agent/creativePartner/regions/subjectPhrase';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -81,6 +82,7 @@ export function createAskOnDeviceGraphCacheV1() {
 
 /** True when Ask should read the request before offering an engine handoff. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
+  if (readNamedObjectRequestV1(text) !== null) return true;
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
   // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
@@ -101,11 +103,11 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
 
 const OBJECT_REFERENCE = new RegExp(`^${SUBJECT_PHRASE_V1}$`, 'u');
 /** Words for the whole photo's look, not for a thing in it. */
-const PHOTO_QUALITY = /\b(?:colou?rs?|tones?|light|lights|lighting|highlights?|exposure|contrast|mood|look|style|details?|whites?|blacks?|room|space|view)\b/u;
+const PHOTO_QUALITY = /\b(?:colou?rs?|tones?|light|lights|lighting|highlights?|midtones?|darks|exposure|contrast|mood|look|style|details?|whites?|blacks?|room|space|view)\b/u;
 
 /**
- * True when the change is one the device makes ("make the … blue", "sharpen the …") and only the object's name is not
- * known to it. Ask keeps its question and puts the engine's button beside it. This never routes a request: the words
+ * True when the change is one the device makes ("make the … blue", "sharpen the …") and only the object is one it
+ * does not know by name or may not find. Ask keeps its question and puts the engine's button beside it. This never routes a request: the words
  * leave only by the person's press, through the engine's usual hand-off.
  */
 export function askNamesUnreadObjectV1(text: string): boolean {
