@@ -2,9 +2,11 @@ import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
+import { hasSetGeometry, setCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
+  type SetPhotoGeometryEvidence,
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -222,13 +224,39 @@ export async function clickFaceIsProductPrint(evidence: ClickFaceEvidence | unde
   return evidence.faces.every(face => clickedFaceIsProductPrint(face, working.width, working.height, clicked, personMatte));
 }
 
+/** The size a tile's crop is written in: the whole photo, so Keep cuts to the pixel and not to the working copy. */
+export const askSetGeometrySize = (internal: Pick<InternalTileData, 'sourceSize' | 'workingWidth' | 'workingHeight'>) =>
+  internal.sourceSize ?? { width: internal.workingWidth, height: internal.workingHeight };
+
+function askSetGeometryEvidence(internal: Pick<InternalTileData, 'sourceSize' | 'workingWidth' | 'workingHeight' | 'geometry'>): SetPhotoGeometryEvidence {
+  const { width, height } = askSetGeometrySize(internal);
+  const subject = internal.geometry?.subject;
+  return {
+    subjectBounds: subject ? { x: subject.x * width, y: subject.y * height, width: subject.width * width, height: subject.height * height } : null,
+    straighten: internal.geometry?.straighten ?? null,
+  };
+}
+
+/** Where a tile's crop sits in its photo; null for a draft with no crop. */
+export const askSetCropPlacement = (internal: AskSetReplanTileData) =>
+  setCropPlacement(internal.operations, askSetGeometrySize(internal), askSetGeometryEvidence(internal).subjectBounds);
+
+/**
+ * Whether a set can carry a crop or straighten: one of adjustments alone. A new background, a tone match and the image
+ * engine each draw the whole photo, so a cut frame under them would not be what the draft showed.
+ */
+export const askSetIntentReshapes = (intent: AskSetCompiledIntent): boolean =>
+  !intent.backgroundFill && intent.toneMatch === 'none' && !intent.engineStepWords;
+
 /** Compiles a tile's draft from its measurements, then replays the person's follow-ups so a recompile never drops them. */
 export function compileTileOperations(
   internal: AskSetReplanTileData,
   intent: AskSetCompiledIntent,
   referenceProfile: ReferenceLookProfile | null,
 ): string[] {
-  const size = { width: internal.workingWidth, height: internal.workingHeight };
+  const size = askSetGeometrySize(internal);
+  const reshapes = askSetIntentReshapes(intent);
+  const geometry = reshapes ? askSetGeometryEvidence(internal) : null;
   let operations = compileSetPhotoOperations({
     intent,
     size,
@@ -237,6 +265,7 @@ export function compileTileOperations(
     toneAdjustment: internal.toneAdjustment?.regional ? null : internal.toneAdjustment,
     toneHandledInBackgroundFill: Boolean(intent.backgroundFill && internal.cutout),
     referenceProfile,
+    geometry,
   });
   const undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[] = [];
   // Words that change nothing on this photo are passed over, as a follow-up that changed nothing never landed.
@@ -244,8 +273,10 @@ export function compileTileOperations(
   for (const words of internal.steerWords) {
     const steered = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics, {
       words: effective, undo: undoDraftStack,
-    });
+    }, geometry);
     if (steered === operations) continue;
+    // A new background or a match is drafted over the whole photo, so a crop said over one changes nothing.
+    if (!reshapes && hasSetGeometry(steered)) continue;
     undoDraftStack.push(operations);
     effective.push(words);
     operations = steered;
@@ -270,6 +301,7 @@ export function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetC
     backgroundFill: intent.backgroundFill,
     toneAdjustment: internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
     operations: internal.operations,
+    geometrySize: askSetGeometrySize(internal),
     previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
   } as const;
 }
@@ -395,17 +427,18 @@ export function toneAgainstFrozenSet(
 export async function decodeFileWorkingPixels(
   file: File,
   maxEdge: number,
-): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }> {
+): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceSize?: { readonly width: number; readonly height: number } }> {
   if (file.type === 'image/png' || /\.png$/iu.test(file.name)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (canDecodePngWithoutColorConversion(bytes)) {
       const pixels = await decodePngPixels(bytes);
-      return downsampleBuffer(pixels.data, pixels.width, pixels.height, maxEdge);
+      return { ...downsampleBuffer(pixels.data, pixels.width, pixels.height, maxEdge), sourceSize: { width: pixels.width, height: pixels.height } };
     }
   }
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(file);
+    const sourceSize = { width: bitmap.width, height: bitmap.height };
     try {
       const longest = Math.max(bitmap.width, bitmap.height);
       const scale = longest > maxEdge ? maxEdge / longest : 1;
@@ -417,7 +450,7 @@ export async function decodeFileWorkingPixels(
         if (ctx) {
           ctx.drawImage(bitmap, 0, 0, width, height);
           const img = ctx.getImageData(0, 0, width, height);
-          return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
+          return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), sourceSize };
         }
       }
       const canvas = document.createElement('canvas');
@@ -427,7 +460,7 @@ export async function decodeFileWorkingPixels(
       if (!ctx) throw new Error(COPY.noteSaveFailed);
       ctx.drawImage(bitmap, 0, 0, width, height);
       const img = ctx.getImageData(0, 0, width, height);
-      return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
+      return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), sourceSize };
     } finally {
       bitmap.close();
     }

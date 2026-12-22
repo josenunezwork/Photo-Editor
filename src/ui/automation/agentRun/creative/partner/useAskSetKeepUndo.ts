@@ -47,7 +47,7 @@ import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskSetUndoReceipt, InternalTileData, AskSetTileView, PreservedKeptRecord } from './askSetTypes';
-import { photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
+import { askSetGeometrySize, photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -154,6 +154,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const applyRequest = {
         label: COPY.noteWithSubject(deliveredLabel, subjectNote),
         operations: internal.operations,
+        geometrySize: askSetGeometrySize(internal),
         backgroundFill: activeIntent.backgroundFill,
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
@@ -514,7 +515,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || error.message === COPY.noteCropRefused || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {

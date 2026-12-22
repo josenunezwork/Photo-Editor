@@ -41,6 +41,8 @@ export interface AskSetScopeLineProps {
   readonly looks?: 'dark' | 'bright' | 'blur' | null;
   /** The live set takes the words as changes to its drafts, so the line names the drafts. */
   readonly changesDrafts: boolean;
+  /** Unkept drafts the words would replace with a new set; 0 when they replace none. */
+  readonly replacesDrafts?: number;
   readonly sample: AskSetSampleView | null;
   readonly preparing: boolean;
   readonly rememberedScope: () => AskSetRememberedScope | null;
@@ -93,7 +95,7 @@ function Thumbnail({ photo, className }: { readonly photo: Pick<LibraryDocumentR
  * them as the request itself will (`resolveAskSetTargets`), typed words and remembered scope included, so it never
  * names photos the request would skip. Choosing here moves the grid's own selection: there is no second scope to keep.
  */
-export function AskSetScopeLine({ request, looks = null, changesDrafts, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
+export function AskSetScopeLine({ request, looks = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
   useAskScopeFacts();
   useLibraryStore(state => state.projects);
   useDocumentTabsStore(state => state.tabs);
@@ -147,7 +149,7 @@ export function AskSetScopeLine({ request, looks = null, changesDrafts, sample, 
   const usableShown = project ? (shownGridPhotos(project.id, grid) ?? []).filter(id => usableIds.has(id)) : [];
   const narrowed = scope === 'project' && usableShown.length > 0 && usableShown.length < usable.length;
   const label = `${scope === 'tabs' ? COPY.openTabs(photos.length)
-    : photos.length === usable.length ? COPY.all(photos.length) : COPY.these(photos.length)}${subject}${narrowed ? ` · ${COPY.shownNow(usableShown.length)}` : ''}`;
+    : photos.length === usable.length ? COPY.all(photos.length) : COPY.these(photos.length)}${subject}${narrowed ? ` · ${COPY.shownNow(usableShown.length)}` : ''}${replacesDrafts > 0 ? ` · ${COPY.replaces(replacesDrafts)}` : ''}`;
   // Words that name the project or the open photos outrank the grid's selection, so no choice here would change them.
   const fromWords = request?.scope === 'project' || request?.scope === 'tabs';
 

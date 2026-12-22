@@ -12,7 +12,7 @@ import {
   publishAskSetGrid,
   type AskSetGridPublication,
 } from './askSetGridResults';
-import { askSetGridResultsFor, askSetHiddenDrafts, inShownGridOrder } from '@/ui/projects/askSetGridBridge';
+import { askSetGridResultsFor, askSetHiddenDrafts, askSetTileWord, inShownGridOrder } from '@/ui/projects/askSetGridBridge';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -105,13 +105,36 @@ describe('askSetGridResults', () => {
     expect(askSetNeedsPanel({ ...base, engineStarted: true })).toBe(true);
   });
 
-  it('opens Ask review when any active photo needs edge checks, scene review, Retry, or a smaller-version keep', () => {
+  it('opens Ask review when any active photo needs edge checks, scene review, an engine or Keep retry, or a smaller-version keep', () => {
     const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'check-edges', checked: false })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { matteConfidence: 'low', checked: false })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'scene-photo', afterUrl: null, checked: false })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'error', afterUrl: null, checked: false, prepRetry: true })] })).toBe(true);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'error', checked: false })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { smallerVersionAvailable: true })] })).toBe(true);
+  });
+
+  it('keeps the other drafts on their tiles when this device could not draft one, and marks that tile', () => {
+    const tiles = [tile(1), tile(2, { status: 'error', afterUrl: null, checked: false, prepRetry: true }), tile(3)];
+    expect(askSetNeedsPanel({ tiles, inspection: null, engineRunning: false, engineStarted: false })).toBe(false);
+    const results = askSetGridResults(tiles, false);
+    expect(results.byRef.get('photo-2')).toMatchObject({ state: 'none', note: 'failed', tileId: 'tile-2', includable: false });
+    expect(results.drafts).toBe(2);
+    expect(ASK_SET_GRID_COPY.panelLine(2, 3, 'warmer', { failed: 1 })).toMatch(/1 photo couldn’t be drafted\. Try Again is on its tile\.$/u);
+    // Tried again after the set is drafted, the photo says so itself; while the whole set is drafted the bar's count does.
+    const again = [tile(1), tile(2, { status: 'preparing', afterUrl: null, checked: false })];
+    expect(askSetGridResults(again, false).byRef.get('photo-2')?.note).toBe('making');
+    expect(askSetGridResults(again, true).byRef.get('photo-2')?.note).toBeNull();
+  });
+
+  it('says per tile where a crop sits, and why a straighten made no draft', () => {
+    const { byRef } = askSetGridResults([tile(1, { cropPlacement: 'product' }), tile(2, { cropPlacement: 'center' }), tile(3, { noChange: true, afterUrl: null, noLine: true })]);
+    expect(askSetTileWord(byRef.get('photo-1')!, 'Ready')).toBe('Ready · #1 · on product');
+    expect(askSetTileWord(byRef.get('photo-2')!, 'Ready')).toBe('Ready · #2 · centered');
+    expect(askSetTileWord(byRef.get('photo-3')!, null)).toBe('No clear line · #3');
+    // A set of one has no number: only what its plain state word would not say is added.
+    expect(askSetTileWord({ number: null, note: null, crop: null }, 'Ready')).toBeUndefined();
+    expect(askSetTileWord({ number: null, note: null, crop: 'product' }, 'Ready')).toBe('Ready · on product');
   });
 
   it('keeps clean sets on the grid, including skipped, kept, or reference photos carrying review flags', () => {

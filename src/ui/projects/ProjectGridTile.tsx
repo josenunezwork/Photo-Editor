@@ -13,6 +13,7 @@ import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
+import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { ProjectFlagBadge } from './ProjectFlagBadge';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoHostMenu } from './ProjectPhotoContextMenu';
@@ -60,6 +61,8 @@ export interface ProjectGridTileHost {
   otherDetailsOpen: (photo: LibraryDocumentRef) => boolean;
   /** Moves a ready Look draft aside from the tile's corner control. */
   setAside?: (photo: LibraryDocumentRef) => void;
+  /** Drafts an Ask set's photo again. */
+  retryDraft?: (photo: LibraryDocumentRef) => void;
 }
 
 /**
@@ -106,6 +109,8 @@ export interface ProjectGridTileProps {
   corner?: ReactNode;
   /** Renders the run's "Not This One" corner control inside the memoized tile so ready tiles do not re-render on unrelated page updates. */
   offerSetAside?: boolean;
+  /** Ask could not draft this photo, or was stopped before it: Try Again sits on the photo, always in view. */
+  offerRetry?: boolean;
   /**
    * A small tile outside the windowed grid (the first row): its caption is one line, the insets are 2 px, and the
    * details button sits over the end of the name until the tile is pointed at or holds focus.
@@ -371,7 +376,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, offerSetAside = false, compact = false, lookStateWord, fixKind, usualChoice = false,
+  measuring = false, corner, offerSetAside = false, offerRetry = false, compact = false, lookStateWord, fixKind, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -498,6 +503,9 @@ function ProjectGridTileView({
         data-project-doc-corner={ref.id} style={selected ? { opacity: 1 } : undefined}>
         {corner ?? <NotThisOne tabIndex={tabStop ? 0 : -1} onPress={() => call(actions => actions.setAside?.(ref))} />}
       </div> : null}
+      {offerRetry ? <button type="button" className="btn focus-ring mo-press absolute left-1/2 top-2 z-10 flex h-6 -translate-x-1/2 items-center whitespace-nowrap rounded-full border border-hairline bg-elevated px-2.5 text-[11px] font-medium text-primary shadow-floating hover:bg-panel-raised"
+        aria-label={ASK_SET_GRID_COPY.tryAgainOn(ref.title)} data-ask-set-tile-retry={ref.id} tabIndex={accessoryTabIndex}
+        onClick={() => call(actions => actions.retryDraft?.(ref))}>{ASK_SET_GRID_COPY.tryAgain}</button> : null}
       {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;

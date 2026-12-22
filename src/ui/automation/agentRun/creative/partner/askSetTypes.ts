@@ -1,3 +1,5 @@
+import type { SetCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import type { AskSetTileAnalyzeOutput } from '@/ui/canvas/agent/partner/askSetWorkerOps';
 import type { AskSetReplyHandler } from './askSetReplies';
 import type { AskSetHeldFix } from './askSetHeldFix';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
@@ -73,6 +75,10 @@ export interface AskSetTileView {
   readonly subjectReview?: AskSetSubjectReview | null;
   readonly productChosen?: boolean;
   readonly noChange?: boolean;
+  /** Where the draft's crop sits, for the tile's caption; none on a draft without a crop. */
+  readonly cropPlacement?: SetCropPlacement | null;
+  /** A straighten found no line in this photo, so it has no draft. */
+  readonly noLine?: boolean;
   readonly toneOutcome?: { readonly matched: boolean; readonly noPeers: boolean; readonly matchedGroup: string | null };
   /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
   readonly pointRepairable?: boolean;
@@ -188,6 +194,10 @@ export interface InternalTileData {
   workingWidth: number;
   workingHeight: number;
   workingRgba: Uint8Array | null;
+  /** The photo's full size, which a set crop is written in; the working copy's own size when it is not known. */
+  sourceSize?: { readonly width: number; readonly height: number };
+  /** What a crop or straighten reads from the photo; measured only for a set that asks for one. */
+  geometry?: AskSetTileAnalyzeOutput['geometry'];
   statsSample: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
   statistics: PhotoStatistics | null;
   cutout: AskSetWorkingCutoutSeed | null;
@@ -371,6 +381,8 @@ export type AskSetReplanTileData = Pick<
   | 'workingWidth'
   | 'workingHeight'
   | 'workingRgba'
+  | 'sourceSize'
+  | 'geometry'
   | 'statsSample'
   | 'statistics'
   | 'cutout'

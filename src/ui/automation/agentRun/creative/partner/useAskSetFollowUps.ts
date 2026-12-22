@@ -12,15 +12,20 @@ import type {
   SetFollowUpAction,
   SetFollowUpConversationState,
   SetFollowUpLog,
+  SetFollowUpResolution,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
+import { askSetInstructionsBlockWords } from './askSetInstructions';
+import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetResolvedScope, AskSetUnskipResult } from './askSetTypes';
-import { sameWords, isEngineOnlySetIntent } from './askSetTilePure';
+import { askSetIntentReshapes, sameWords, isEngineOnlySetIntent } from './askSetTilePure';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { MutableRefObject } from 'react';
@@ -63,6 +68,18 @@ interface AskSetFollowUpsNeeds {
   readonly setBusy: (engineKeep?: boolean) => 'new-set' | 'change' | null;
   readonly refuseWhileBusy: (engineKeep?: boolean) => boolean;
   readonly captureReply: () => AskSetReplyHandler | undefined;
+}
+
+/**
+ * "Crop them all square", "4:5 for the marketplace" or "straighten these" said over live drafts, as one more change to
+ * every draft; null for anything else, and on a set whose background or match is drafted over the whole photo. Without
+ * it such words start a new set, which drops the changes already on the drafts.
+ */
+function wholeSetReshape(text: string, intent: AskSetCompiledIntent): SetFollowUpResolution | null {
+  if (!askSetIntentReshapes(intent)) return null;
+  const read = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 2 });
+  return read?.directAdjustmentWords && read.scope === 'auto' && read.subjectFilter === 'all' && !read.referenceLook && askSetIntentReshapes(read)
+    && setWordsReshapePhotos(read.directAdjustmentWords) ? { kind: 'whole-set-adjust', words: read.directAdjustmentWords } : null;
 }
 
 export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
@@ -198,7 +215,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       const undoTargets = newestKeepSeq !== null && (!newestWords || newestKeepSeq > newestWords.seq)
         ? keptNow.filter(item => item.keptSeq === newestKeepSeq).map(item => item.ordinal)
         : newestWords?.ordinals;
-      const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets });
+      const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets }) ?? wholeSetReshape(text, intent);
       // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
       if (!resolved) return;
 
@@ -236,6 +253,14 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         return;
       }
 
+      const said = resolved.kind === 'whole-set-adjust' ? resolved.words : resolved.action.type === 'adjust' ? resolved.action.words : null;
+      if (said !== null && !isEngineOnlySetIntent(intent)) {
+        const projectId = scope === 'tabs' ? null : tilesRef.current.find(tile => tile.projectId)?.projectId;
+        const blocked = projectId ? askSetInstructionsBlockWords(useLibraryStore.getState().projects.find(item => item.id === projectId)?.brief, said) : null;
+        // A new background or a match is drafted over the whole photo, so a crop said over one is refused, not lost.
+        const refusal = blocked ?? (!askSetIntentReshapes(intent) && setWordsReshapePhotos(said) ? COPY.replySetCropAlone : null);
+        if (refusal) { reply?.(refusal, false); return; }
+      }
       const activeReviewRevision = reviewRevisionRef.current;
       const log = followUpLogRef.current;
       /** A skip toggle sent after this message wins: its draft still changes, its skip state and note do not. */
@@ -468,7 +493,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if (!open || !intent || tilesRef.current.length === 0) return 'unhandled';
       if (isSetKeepConfirmation(text)) return 'run';
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
-      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current);
+      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ?? wholeSetReshape(text, intent);
       if (!resolved) return 'unhandled';
       // On an engine-only set, a standalone whole-set request ("make these brighter") still starts a new on-device set,
       // while relative steering ("a bit less") and per-tile changes stay inside the set with a plain refusal.
@@ -514,5 +539,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
     },
     [captureReply, refuseWhileBusy, setBusy, followUpSeqRef, followUpTurnRef],
   );
-  return { handleFollowUp };
+  /** Whether words change this set's drafts; false for words the host would start a new set from. */
+  const takesWords = useCallback((text: string) => classifyFollowUpRef.current(text) !== 'unhandled', []);
+  return { handleFollowUp, takesWords };
 }
