@@ -692,7 +692,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
-  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
+  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; deviceCannot?: true; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
   const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
   const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
   // The newest Keep's words on its photo, for the repeat offer under a kept project photo (askConversationNote).
@@ -2608,7 +2608,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     });
   }, [changePeek, regionReview]);
   /** Makes a hand-off: the one place each request reaches the engine's panel or its setup. */
-  const deliverHandOff = (handOff: EngineHandOff) => {
+  const deliverHandOff = (handOff: EngineHandOff, deviceCannot: boolean) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
     engineCardGoal.current = handOff.sink === 'setup' || onDevice ? null : handOff.goal;
     if (handOff.sink === 'setup') {
@@ -2618,7 +2618,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (handOff.sink === 'continue') setEngineContinueRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: handOff.goal, ...(handOff.send === false ? { send: false as const } : {}) }));
     else {
       const { sink: _sink, ...request } = handOff;
-      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request }));
+      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request, ...(deviceCannot ? { deviceCannot: true as const } : {}) }));
     }
     // An engine open that lands while Activity shows beside the open panel returns to the conversation, where the panel is.
     if (generalImageOpen) navigateBody('conversation');
@@ -2653,9 +2653,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * engine keeps failing. A held hand-off shows the one paused line with Open in engine (`openHeldHandOff`). Handing off
    * never clears the failure streak: only the person's Start in the engine's panel, a provider-served result or the
    * provider's recovery does. An on-device request in the engine's panel (a local upscale or frame) never reaches the
-   * provider, so it is never held.
+   * provider, so it is never held. `deviceCannot`: Ask opens the engine itself because it cannot do the request here, and
+   * the Send card says so; a held one that the person opens later does not.
    */
-  const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, turn: EngineHandOffTurn = 'match') => {
+  const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, turn: EngineHandOffTurn = 'match', deviceCannot = false) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
     if (how === 'person' && projectScopeId && handOff.sink !== 'setup' && !onDevice && openHubAskPhotoForEngine(projectScopeId, handOff.goal)) return;
     const ownsReply = giveEngineTurn(handOff.goal, onDevice ? 'device' : 'engine', how, turn);
@@ -2667,7 +2668,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     dropHeldHandOff();
-    deliverHandOff(handOff);
+    deliverHandOff(handOff, deviceCannot);
   };
   /**
    * Open in engine beside the paused (or available again) line: the held request opens in the engine's review with the
@@ -2716,7 +2717,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const goal = askEngineGoal(text);
     if (how === 'person') { openEngine(goal, how); return; }
     void generalImageConnection.discover();
-    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), how);
+    // Words still waiting for setup can replace this request; Ask's "can't" was not about those.
+    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), how, 'match', goal === text);
   };
   /** Where Ask's engine button press lands (a person's press, as `handOffToEngine` orders it): it names the button. */
   const askEngineOpenTargetFor = (text: string): AskEngineOpenTarget => {
@@ -2730,7 +2732,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const reviewDeclinedRemoval = (text: string) => {
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return;
     void generalImageConnection.discover();
-    handOffToEngine({ sink: 'review', goal: text }, 'automatic');
+    handOffToEngine({ sink: 'review', goal: text }, 'automatic', 'match', true);
   };
   /** Ask Again on a turn whose Send card closed unsent: the same request, always stopping at the card. */
   const reopenUnsentCard = (goal: string) => {

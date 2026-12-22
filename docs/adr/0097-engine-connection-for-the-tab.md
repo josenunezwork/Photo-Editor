@@ -57,4 +57,6 @@ remembered setup let it start at once and send the words, and the previews if th
 the line under the box could have said the request stays on this device. An express start now needs the person's own press:
 Send while the line names the engine, or an engine button. A press that leaves out an older mark, because the click
 replacing it is still being found, also stops at the Send card: without the mark the words can mean another request.
+A Send card Ask opened by itself says that Ask can't do the request on this device. That line says nothing about sending:
+with a remembered setup that shares previews, the open card already gives the photo to the engine on this computer.
 Decided under the owner's delegation by the lane that built it.

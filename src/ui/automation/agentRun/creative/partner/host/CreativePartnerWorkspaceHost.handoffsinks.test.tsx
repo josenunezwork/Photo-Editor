@@ -272,6 +272,8 @@ const pause = () => {
   engineFailFastGuard.recordFailure();
 };
 const ENGINE_OPEN_NAMES = [ASK_COPY.openInEngine, ASK_OFFER_COPY.sendToEngine, ASK_OFFER_COPY.reviewInEngine];
+const DEVICE_CANNOT = 'Ask can’t do this on this device, so it needs the image engine.';
+const cardReason = () => document.querySelector('[data-general-image-send-card] [data-general-image-send-device-cannot]')?.textContent ?? null;
 const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
 const token = 'a'.repeat(64);
 const remembered = {
@@ -444,8 +446,24 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     // The Send card is up, the setup is remembered, and still nothing was captured to send or put to the provider.
     expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
     expect(started()).toBe(false);
+    // It says why it opened, first on the card, and claims nothing about sending: the warm-up may already have run.
+    expect(cardReason()).toBe(DEVICE_CANNOT);
+    expect(document.querySelector('[data-general-image-send-body]')?.firstElementChild?.textContent).toBe(DEVICE_CANNOT);
     fireEvent.click(primary);
     await waitFor(() => expect(started()).toBe(true), { timeout: 10_000 });
+  });
+
+  it('gives the same reason for a removal the device declined, and none on a card a press or the host\'s routing opened', { timeout: 90_000 }, async () => {
+    const reasonFor = async (family: Family) => {
+      await run(family, false);
+      await waitFor(() => expect(document.querySelector('[data-general-image-send-card]')).not.toBeNull(), { timeout: 30_000 });
+      const reason = cardReason();
+      reset();
+      return reason;
+    };
+    expect(await reasonFor(FAMILIES.find(family => family.name === 'marked-area removal')!)).toBe(DEVICE_CANNOT);
+    expect(await reasonFor(FAMILIES.find(family => family.name === 'glass')!)).toBeNull();
+    expect(await reasonFor({ name: 'named engine', engine: 'remembered', words: ['Use the image engine to add a hat'] })).toBeNull();
   });
 
   it('an express send that is not held captures the photo for itself, so `started` sees a run', async () => {
@@ -761,6 +779,7 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
       fireEvent.click(again()!);
       await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
       await settle(20);
+      expect(cardReason()).toBeNull();
       expect(handOffs()).toEqual([`open:${words}`, `open:${words}`]);
       expect(started()).toBe(false);
       expect(document.querySelectorAll('[data-ask-turn-bubble]')).toHaveLength(bubbles);
