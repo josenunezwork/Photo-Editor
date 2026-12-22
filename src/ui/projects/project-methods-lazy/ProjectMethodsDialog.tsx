@@ -33,6 +33,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ChevronLeft, SwatchBook, Trash2, UserCog } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
+import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
@@ -240,6 +241,15 @@ function SampleNote({ children, warn = false }: { readonly children: ReactNode; 
     <div className="min-w-0">{children}</div>
   </li>;
 }
+
+/** A saved look row's More button, where focus returns after something it opened goes away. */
+function savedLookMenuTrigger(methodId: string): HTMLButtonElement | null {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-saved-menu="true"]'))
+    .find(trigger => trigger.closest('[data-project-method-saved]')?.getAttribute('data-project-method-saved') === methodId) ?? null;
+}
+
+/** A ref for a field that opens in place. Module-level so its identity is stable: an inline ref would take focus on every render. */
+const focusAndSelect = (input: HTMLInputElement | null) => { input?.focus(); input?.select(); };
 
 function engineLookName(request: string): string {
   return request.trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 80).trim() || COPY.engineNameFallback;
@@ -1325,17 +1335,29 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       setView('samples');
     }
   };
-  const renameForm = (lookExists: boolean) => renaming ? <div className="grid gap-2">
+  // Focus goes back to the row's More first: the field it leaves is about to unmount.
+  const cancelRename = () => {
+    if (renaming) savedLookMenuTrigger(renaming.method.methodId)?.focus();
+    setRenaming(null);
+  };
+  const renameForm = (lookExists: boolean) => renaming ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void startRename(); }}>
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
-      <input className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={80}
+      <input className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={80} ref={focusAndSelect}
+        {...{ [DRAFT_ACTIVE_ATTRIBUTE]: 'true' }}
+        onKeyDown={event => {
+          // Esc leaves the name, not the dialog: the attribute above keeps the dialog from closing on it.
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+          event.stopPropagation();
+          cancelRename();
+        }}
         onChange={event => setRenaming({ ...renaming, name: event.currentTarget.value })} value={renaming.name} /></label>
     <p className="text-[11px] text-secondary">{lookExists ? COPY.renameHelp : COPY.renameUnavailable}</p>
     <div className="flex gap-2">
       <button className={PRIMARY} disabled={!lookExists || !renaming.name.trim() || renaming.name.trim() === renaming.method.name}
-        onClick={() => void startRename()} type="button">{COPY.renameContinue}</button>
-      <button className={BUTTON} onClick={() => setRenaming(null)} type="button">{COPY.cancel}</button>
+        type="submit">{COPY.renameContinue}</button>
+      <button className={BUTTON} onClick={cancelRename} type="button">{COPY.cancel}</button>
     </div>
-  </div> : null;
+  </form> : null;
 
   const tryPendingCandidate = async () => {
     if (!pendingCandidate) return;
@@ -1598,7 +1620,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 key: 'rename',
                 label: COPY.rename,
                 dataAttribute: 'data-project-method-rename',
-                opensDialog: false,
                 onSelect: () => setRenaming({ method, name: method.name }),
               }] : []),
               ...(!latest.stale && __AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? [{
@@ -1607,9 +1628,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 disabled: Boolean(updatingStep || removingMarginMark),
                 dataAttribute: 'data-project-method-teach-step',
                 onSelect: () => {
-                  const opener = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-saved-menu="true"]'))
-                    .find(trigger => trigger.closest('[data-project-method-saved]')?.getAttribute('data-project-method-saved') === method.methodId) ?? null;
-                  openTeachFromSaved(method, opener);
+                  openTeachFromSaved(method, savedLookMenuTrigger(method.methodId));
                 },
               }] : []),
               {
