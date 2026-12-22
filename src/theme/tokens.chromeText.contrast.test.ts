@@ -7,10 +7,8 @@ import { TEXT_CONTRAST_FLOOR, contrastRatio } from '@/lib/platform/appearance';
 
 /*
  * Hover and pressed fills lift a control to the lightest neutral fill the chrome uses (`--bg-active` and
- * `--control-button-hover-on-panel`). `--text-muted` is deliberately not prose there (tokens.contrast.test.ts), so a
- * caption inside a hoverable tile switches to `--text-primary` on hover (`group-hover:text-primary`). This pins that
- * the switch actually clears AA on every fill a tile can hover to, in both themes. Measured at 1440x900 before the
- * switch: muted captions read 4.08:1 on the dark `#48484a` hover fill.
+ * `--control-button-hover-on-panel`). A caption inside a hoverable tile switches to `--text-primary` there
+ * (`group-hover:text-primary`). This pins that the switch clears AA on every fill a tile can hover to, in both themes.
  */
 
 const TOKENS_CSS = readFileSync(resolve(import.meta.dirname, './tokens.css'), 'utf8');

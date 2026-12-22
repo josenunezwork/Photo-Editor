@@ -12,8 +12,8 @@
   /* Increased contrast restores these boundaries; ordinary controls separate by fill. */
   --border-control: #96969b;
   --text-primary: #f5f5f7;
-  --text-secondary: #aeaeb2;
-  --text-muted: #adadb1;
+  --text-secondary: #c4c4c8;
+  --text-muted: #bfbfc3;
   --text-on-canvas: #adadb1;
   /* Graphite ink, not a hue: coral (--ask) is the only colour accent. Content on an accent fill uses --on-accent. */
   --accent: #d1d1d6;
@@ -91,7 +91,7 @@
   --button-fill: rgba(255, 255, 255, 0.1);
   --button-fill-hover: rgba(255, 255, 255, 0.15);
   --button-disabled-fill: rgba(255, 255, 255, 0.05);
-  --button-disabled-text: #808084;
+  --button-disabled-text: #929296;
   --ruler-ink: #8b8b90;
   --radius: 8px;
   --radius-panel: 12px;
@@ -137,6 +137,8 @@
   --field-fill: rgba(255, 255, 255, 0.06);
   --control-fill-hover: rgba(255, 255, 255, 0.09);
   --control-track: rgba(255, 255, 255, 0.14);
+  /* The outline of a control with no words inside it: an unticked box, an off switch, a colour well. 3:1 on every panel. */
+  --control-edge: rgba(255, 255, 255, 0.44);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.25);
   --radius-dialog: 14px;
@@ -156,8 +158,8 @@
   --border-strong: #adadad;
   --border-control: #707070;
   --text-primary: #1c1c1c;
-  --text-secondary: #505050;
-  --text-muted: #5e5e5e;
+  --text-secondary: #4a4a4a;
+  --text-muted: #555555;
   --text-on-canvas: #f5f5f5;
   --accent: #2c2c2e;
   --accent-hover: #48484a;
@@ -199,7 +201,7 @@
   --success-border: #3a8a6f;
   --warn: #854d0e;
   --warn-surface: #fbf3dc;
-  --warn-border: #a87f28;
+  --warn-border: #9c7522;
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
@@ -209,7 +211,7 @@
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
-  --button-disabled-text: #7c7c80;
+  --button-disabled-text: #78787c;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --material-highlight: rgba(255, 255, 255, 0.6);
@@ -224,8 +226,9 @@
   --field-fill: rgba(0, 0, 0, 0.045);
   --control-fill-hover: rgba(0, 0, 0, 0.07);
   --control-track: rgba(0, 0, 0, 0.12);
+  --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
-  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.46);
 }
 
 /* Reduced motion: no travel or scale, near-instant fades. Keyframes read these tokens, so every shared surface follows. */

@@ -541,7 +541,7 @@ function HostedCloudBackupSection({
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
             className={
               'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:opacity-100 ' +
-              (enabled ? 'bg-accent' : 'bg-control-fill')
+              (enabled ? 'bg-accent' : 'bg-[var(--control-edge)]')
             }
             data-cloud-backup-toggle="true"
             id="cloud-backup-toggle"

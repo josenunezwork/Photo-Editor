@@ -54,7 +54,7 @@ export function AutosaveProtectionIndicator() {
       <Tooltip content={meta.tooltip} side="top">
         <button
           aria-label={meta.ariaLabel}
-          className="focus-ring-danger flex shrink-0 cursor-pointer items-center gap-1 rounded border border-danger bg-danger-surface px-1.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="focus-ring flex shrink-0 cursor-pointer items-center gap-1 rounded border border-danger bg-danger-surface px-1.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           data-autosave-protection={snapshot.code}
           onClick={handleClick}
           type="button"

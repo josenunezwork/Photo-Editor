@@ -2758,7 +2758,7 @@ function TextEditorSection({
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => textPreset.openDelete(preset.id)}
                   type="button"
                 >
@@ -2843,7 +2843,7 @@ function TextEditorSection({
  *  2. **`destructive` tints at rest, not only on hover.** Colour alone would be a WCAG
  *     1.4.1 problem, so the caller also separates this button behind a rule and a plain
  *     sentence saying what rasterizing costs. The hover treatment
- *     (`hover:bg-danger-surface hover:text-danger`) is the same one
+ *     (`hover:bg-danger-surface hover:text-ai-error-raised`) is the same one
  *     ProjectPanel, ProjectDetail, and SyncControls use for a secondary destructive
  *     control. `min-h-7` (not `h-7`) means a wide font stack wraps instead of clipping.
  */
@@ -2871,7 +2871,7 @@ function TextQuickAction({
         // by which one is written last here. Dropping the danger hover while disabled
         // keeps that outcome out of Tailwind's hands.
         !disabled && (destructive
-          ? 'hover:bg-danger-surface hover:text-danger'
+          ? 'hover:bg-danger-surface hover:text-ai-error-raised'
           : 'hover:bg-control-fill-hover hover:text-primary'),
       )}
       disabled={disabled}
@@ -3619,7 +3619,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => stylePreset.openDelete(preset.id)}
                   type="button"
                 >

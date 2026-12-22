@@ -304,7 +304,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
-        className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
+        className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-[var(--control-edge)]')}
         onClick={event => void toggle(event)}>
         <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
       </button>

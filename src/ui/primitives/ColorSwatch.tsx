@@ -78,8 +78,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           className={clsx(
             fill ? 'focus-ring h-full w-full rounded-[inherit]' : 'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
             disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
-            // One ring at a time: accent while the picker is open, hairline (track on hover) otherwise.
-            fill ? ['relative', open && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_2px_var(--accent)]'] : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
+            // One ring at a time: accent while the picker is open, the control edge (stronger on hover) otherwise.
+            fill ? ['relative', open && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_2px_var(--accent)]'] : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--control-edge)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--border-control)]'),
           )}
           data-color-swatch=""
           disabled={disabled && !reason}

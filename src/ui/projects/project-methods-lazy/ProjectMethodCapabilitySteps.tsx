@@ -115,7 +115,7 @@ function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-control-track'}`}
+      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-[var(--control-edge)]'}`}
       data-project-method-switch-track={enabled ? 'on' : 'off'}
       style={track}
     >

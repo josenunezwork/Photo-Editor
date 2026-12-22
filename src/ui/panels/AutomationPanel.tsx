@@ -2649,7 +2649,7 @@ export function AutomationPanel() {
             className={[
               'numeric inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[12px] font-medium',
               bridgeHealth.status === 'offline'
-                ? 'bg-danger-surface text-danger'
+                ? 'bg-danger-surface text-ai-error-raised'
                 : 'bg-accent-surface text-primary',
             ].join(' ')}
           >

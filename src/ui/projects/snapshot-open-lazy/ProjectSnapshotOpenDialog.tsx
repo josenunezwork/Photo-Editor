@@ -77,7 +77,7 @@ function rowStatusMeta(status: SnapshotOpenRow['status']): {
     case 'refused':
       return {
         label: COPY.refusedLabel,
-        pillClass: 'bg-danger-surface text-danger',
+        pillClass: 'bg-danger-surface text-ai-error-raised',
         icon: 'warn',
       };
     case 'unconfirmed':
@@ -326,7 +326,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                     <p
                       className={
                         'mt-0.5 break-words text-[12px] leading-4 ' +
-                        (row.status === 'refused' ? 'text-danger' : 'text-warn')
+                        (row.status === 'refused' ? 'text-ai-error-raised' : 'text-warn')
                       }
                     >
                       {row.reason}

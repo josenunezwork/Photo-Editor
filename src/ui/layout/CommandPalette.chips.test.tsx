@@ -267,7 +267,7 @@ describe('CommandPalette words with a query', () => {
     const star = (id: string) => document.querySelector<HTMLElement>(`[data-command-palette-favorite-toggle="${id}"]`)!;
     const active = screen.getAllByRole('option').find((row) => row.getAttribute('data-active') === 'true')!;
     expect(active.textContent).toContain('Export As');
-    expect(star(exportCmd.id).className).toContain('opacity-55');
+    expect(star(exportCmd.id).className).toContain('opacity-70');
     expect(star(exportCmd.id).className).not.toContain(' opacity-0');
     expect(star(third.id).className).toContain(' opacity-0');
     expect(star(third.id).className).toContain('hover:opacity-100');
