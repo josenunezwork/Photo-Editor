@@ -59,7 +59,7 @@ import {
   libraryLoadErrorCanRetry,
   type HubProjectRollupKind,
 } from './projectsSectionCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -96,6 +96,8 @@ import { Spot } from '@/ui/primitives/Spot';
 // Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
 
 // ── 1. Status, sort and drop helpers ─────────────────────────────────────────
+/** Up to this many projects the page still says what a drop does, and one color label needs no filter. */
+const FEW_PROJECTS = 3;
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
 const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
 
@@ -319,7 +321,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
   const fraction = total > 0 ? Math.min(1, done / total) : 0;
   return (
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
-      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
+      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-control-track"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
         <ProgressFill percent={fraction * 100} />
       </span>
@@ -387,7 +389,7 @@ const ProjectDetailLazy = retryableSurface(async () =>
  * `ProjectsBrowser` body (card grid, filter, New project, refresh, remote-only
  * "In cloud" cards, and the on-select detail view) lifted out of its old
  * absolutely-positioned overlay: the hub shell now owns the full-bleed layout, the
- * leave affordance, and Esc, so the overlay chrome (inset/z-40 wrapper, close
+ * leave affordance, and Esc, so the overlay chrome (inset/z-cover wrapper, close
  * button, own Esc handler, `#projects-browser` region) is gone. Every
  * `data-project-*` attribute is preserved byte-identical for the e2e contract.
  *
@@ -1118,6 +1120,8 @@ export function ProjectsSection() {
     [projects, sortOrder, statusRank, colorFilter, statuses, statusFilter],
   );
   const colorFilterActive = colorFilter.size > 0;
+  // One label among a few projects is already plain on its card; a row holding a single dot only pushed the cards down.
+  const showColorFilter = usedColorTags.length > 1 || (usedColorTags.length === 1 && (projects.length > FEW_PROJECTS || colorFilterActive));
   const statusFilterActive = statusFilter.size > 0;
   const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0 || statusFilter.has(kind));
   const selectedProject = hubProjectId
@@ -1413,7 +1417,8 @@ export function ProjectsSection() {
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
   const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
   const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
-  const projectsHeaderCount = !selectedProject && showProjectActions
+  // The first import runs with no project yet: a lone 0 beside the title would say nothing.
+  const projectsHeaderCount = !selectedProject && showProjectActions && projects.length + remoteProjects.length > 0
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
     // Archived and Recently deleted count their own rows; an empty one says so in its pane.
     : !selectedProject && projectsReady && lifecycleView !== 'active' && lifecycleCount > 0
@@ -1428,9 +1433,16 @@ export function ProjectsSection() {
         lifecycleViewRef.current = view;
         setLifecycleView(view);
       }} /> : null}
+      {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
+      {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
+        <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-secondary" data-hub-drop-hint="true">
+          <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          {PROJECTS_SECTION_COPY.dropHint}
+        </p>
+      ) : null}
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
+          {projects.length + remoteProjects.length > 1 ? <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
             <span aria-hidden="true" data-project-sort-label="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
               className="w-36"
@@ -1439,7 +1451,7 @@ export function ProjectsSection() {
               options={PROJECT_SORT_OPTIONS}
               value={sortOrder}
             />
-          </div>
+          </div> : null}
           <button
             aria-busy={creation.pending}
             className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
@@ -1625,14 +1637,7 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-activity-clearance="true" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
-          {!hasNothing && !landingInFlight && projects.length <= 3 ? (
-            <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-              {PROJECTS_SECTION_COPY.dropHint}
-            </p>
-          ) : null}
-
-          {!hasNothing && (visibleRollupKinds.length > 0 || statusFilterActive || usedColorTags.length > 0) ? (
+          {!hasNothing && (visibleRollupKinds.length > 0 || statusFilterActive || showColorFilter) ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3" data-project-filter-row="true">
               {visibleRollupKinds.length > 0 || statusFilterActive ? (
                 <div
@@ -1660,16 +1665,16 @@ export function ProjectsSection() {
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
                         <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
-                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
+                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{countText(count)}</span>
                       </button>
                     );
                   })}
                 </div>
               ) : null}
-              {usedColorTags.length > 0 && (visibleRollupKinds.length > 0 || statusFilterActive) ? (
+              {showColorFilter && (visibleRollupKinds.length > 0 || statusFilterActive) ? (
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-filter-divider="true" />
               ) : null}
-              {usedColorTags.length > 0 ? (
+              {showColorFilter ? (
                 <div
                   aria-label="Filter projects by color"
                   className="flex items-center gap-1"

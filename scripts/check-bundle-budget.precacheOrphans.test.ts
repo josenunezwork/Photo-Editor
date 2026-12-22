@@ -66,6 +66,10 @@ describe('findPrecacheOrphanChunks', () => {
     )).toEqual([]);
   });
 
+  it('does not call the blocking head script an orphan: the page runs it by name, without a hash', () => {
+    expect(findPrecacheOrphanChunks({ 'theme.js': 'x' }, offline(['theme.js']), '<script src="./theme.js"></script>')).toEqual([]);
+  });
+
   it('does not count a Vite preload list as reaching a chunk', () => {
     // Precached index preloads `dep` only as a dependency of the first-use `run` chunk.
     const artifacts = {

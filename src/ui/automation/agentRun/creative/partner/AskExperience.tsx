@@ -1558,7 +1558,9 @@ export function AskExperience(props: AskExperienceProps) {
     : currentFailure ? status(sayFailure(currentFailure), currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`)
     : replacementNotice ? status(replacementNotice) : requestReply ? status(requestReply, `reply-${replyRequestKey}`)
     : hasTools ? status(onSendToEngine && !engineHeld ? ASK_COPY.engineReply : ASK_COPY.editorTools) : showProgressive ? status(ASK_COPY.progressiveShown, progressive.displayId)
-    : view.announcement ? status(ASK_ANNOUNCEMENT_COPY[view.announcement.code], view.announcement.id) : null;
+    // The view still holds "draft ready" for a draft just discarded; the discard says its own word.
+    : view.announcement && !(latestMessage?.discarded && view.announcement.code === 'draft-ready')
+      ? status(ASK_ANNOUNCEMENT_COPY[view.announcement.code], view.announcement.id) : null;
   // ASKTOUR2: a request that ended without a draft (a failure or refusal, even before the photo was admitted, or Stopped)
   // is answered under its words, where the working line stood; the band keeps it for assistive tech and the composer's reason.
   const outcomeInConversation = !setReviewOpen && !taskWorkspaceActive && hasRequests && !questionInConversation && workingLine === null && (view.source !== null || unboundRefusal !== null && hasOpenPhoto)
@@ -1760,7 +1762,7 @@ export function AskExperience(props: AskExperienceProps) {
         switcher, so the body it changes is seen. Involvement is a setting and leaves it open, as do Reviewed Areas… and
         Follow This Edit…, which open their review inside it. Escape closes it from anywhere inside. */}
     <AskOptionsCloseContext.Provider value={closeOptions}>
-    <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-30 mt-1 grid max-h-[calc(100dvh-160px)] w-80 max-w-[calc(100%-24px)] gap-2 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
+    <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-page mt-1 grid max-h-[calc(100dvh-160px)] w-80 max-w-[calc(100%-24px)] gap-2 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
       {essentials ? null : <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={body => { changeBody(body); optionsDismissal.afterViewPick(); }} onInput={input => { emit(input); }}
         bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
       <div data-ask-option-group="essentials" className="grid gap-0.5">

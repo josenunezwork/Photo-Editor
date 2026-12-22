@@ -27,13 +27,13 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
-import { imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
@@ -98,6 +98,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
 import { rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
@@ -174,12 +175,17 @@ const ClearHistoryDialog = retryableLazy(async () => ({
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
+import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
-import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
+import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -233,7 +239,7 @@ const LayeredExportDialog = retryableSurface(async () => ({ default: (await impo
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
-const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
+const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
 const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
 
@@ -775,7 +781,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
           <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
           <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
         </span>
-        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted lg:inline">
+        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-secondary lg:inline">
           {shortcutGlyphLabel(paletteLauncher.shortcut)}
         </kbd>
       </button>
@@ -880,17 +886,16 @@ export function MenuBar() {
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
   const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
-  const flipLayer = useEditorStore((state) => state.flipLayer);
   const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
   const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
-  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
+  const canReselect = useEditorStore((state) => reselectableSelection(state) !== null);
   const invertSelection = useEditorStore((state) => state.invertSelection);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
@@ -899,6 +904,7 @@ export function MenuBar() {
   const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
   const toggleGuideSnapping = useEditorStore((state) => state.toggleGuideSnapping);
   const addGuide = useEditorStore((state) => state.addGuide);
+  const addGuides = useEditorStore((state) => state.addGuides);
   const clearGuides = useEditorStore((state) => state.clearGuides);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
@@ -942,6 +948,7 @@ export function MenuBar() {
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
   const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
     loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -1023,10 +1030,6 @@ export function MenuBar() {
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
-  const [scaleWidth, setScaleWidth] = useState(1600);
-  const [scaleHeight, setScaleHeight] = useState(1000);
-  const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
-  const [scaleAspectRatio, setScaleAspectRatio] = useState(1.6);
   const [casDialogOpen, setCasDialogOpen] = useState(false);
   /**
    * The open parameterised photo action, or null (IMP32). One piece of state for all 21: the
@@ -1060,10 +1063,6 @@ export function MenuBar() {
       if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
     });
   }, [actions, photoAction, photoActionValues]);
-  const [casWidth, setCasWidth] = useState(1600);
-  const [casHeight, setCasHeight] = useState(1000);
-  const [casAspectLocked, setCasAspectLocked] = useState(false);
-  const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -1290,6 +1289,11 @@ export function MenuBar() {
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
+  // A group or several selected layers turn and flip together, about their shared frame.
+  const turnTarget = layerSetTarget(document, activeLayer?.id, selectedLayerIds);
+  const turnSet = turnTarget !== null;
+  const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
+  const hasSavedSelection = useEditorStore((state) => (state.document ? (state.savedSelections[state.document.id]?.length ?? 0) > 0 : false));
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
@@ -1320,6 +1324,8 @@ export function MenuBar() {
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
   const canRedo = history.redoStack.length > 0;
+  // An unfinished Pen path or lasso takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
+  const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
@@ -1381,58 +1387,15 @@ export function MenuBar() {
     && showPanels
     && !automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const scaleSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: scaleAspectLocked,
-        height: scaleHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: scaleWidth,
-      })
-    : undefined;
-  const casSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: casAspectLocked,
-        height: casHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: casWidth,
-      })
-    : undefined;
-
-  // Seed each visit before paint to keep the previous draft out of the reopened dialog.
-  // `withTransientRevision` replaces the document on slider ticks, so key the seeds on
-  // identity and dimensions to preserve the draft across those revisions.
-  const documentId = document?.id ?? null;
-  const documentWidth = document?.width ?? null;
-  const documentHeight = document?.height ?? null;
-
-  const seedScaleSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setScaleWidth(documentWidth);
-    setScaleHeight(documentHeight);
-    setScaleAspectLocked(true);
-    setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (scaleDialogOpen) seedScaleSize();
-  }, [scaleDialogOpen, documentId, seedScaleSize]);
-
-  const seedCasSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setCasWidth(documentWidth);
-    setCasHeight(documentHeight);
-    setCasAspectLocked(false);
-    setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (casDialogOpen) seedCasSize();
-  }, [casDialogOpen, documentId, seedCasSize]);
-
   const openNewDialog = useCallback(() => {
+    // Said before the form, not after it is filled in.
+    if (actions?.canAddDocumentTab === false) {
+      actions.showToast(documentTabLimitMessage(), 'error');
+      return;
+    }
     setMenuDialogsMounted(true);
     setNewDialogOpen(true);
-  }, []);
+  }, [actions]);
   const openNewGuideDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
 
@@ -1745,58 +1708,6 @@ export function MenuBar() {
     }
   }, [saveAsDialogOpen, saveAsVisitIsCurrent]);
 
-  const setScaleAspectLock = useCallback((locked: boolean) => {
-    if (locked && scaleHeight > 0) {
-      setScaleAspectRatio(scaleWidth / scaleHeight);
-    }
-
-    setScaleAspectLocked(locked);
-  }, [scaleHeight, scaleWidth]);
-
-  const setLinkedScaleWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setScaleWidth(nextWidth);
-
-    if (scaleAspectLocked) {
-      setScaleHeight(Math.max(1, Math.round(nextWidth / scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setLinkedScaleHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setScaleHeight(nextHeight);
-
-    if (scaleAspectLocked) {
-      setScaleWidth(Math.max(1, Math.round(nextHeight * scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setCasAspectLock = useCallback((locked: boolean) => {
-    if (locked && casHeight > 0) {
-      setCasAspectRatio(casWidth / casHeight);
-    }
-
-    setCasAspectLocked(locked);
-  }, [casHeight, casWidth]);
-
-  const setLinkedCasWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setCasWidth(nextWidth);
-
-    if (casAspectLocked) {
-      setCasHeight(Math.max(1, Math.round(nextWidth / casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
-
-  const setLinkedCasHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setCasHeight(nextHeight);
-
-    if (casAspectLocked) {
-      setCasWidth(Math.max(1, Math.round(nextHeight * casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
-
   const openColorRangeDialog = useCallback(() => {
     requestColorRangeDialogOpen();
   }, []);
@@ -1920,7 +1831,7 @@ export function MenuBar() {
     const currentDocument = useEditorStore.getState().document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying layer stack summary', 'error');
+      actions?.showToast('Open or create a document before copying layer stack summary.', 'error');
       return;
     }
 
@@ -2043,7 +1954,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying palette CSS tokens', 'error');
+      actions?.showToast('Save colors before copying palette CSS tokens.', 'error');
       return;
     }
 
@@ -2057,7 +1968,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying the saved palette', 'error');
+      actions?.showToast('Save colors before copying the saved palette.', 'error');
       return;
     }
 
@@ -2080,7 +1991,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent colors', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent colors.', 'error');
       return;
     }
 
@@ -2094,7 +2005,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens.', 'error');
       return;
     }
 
@@ -2108,7 +2019,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before saving recent colors', 'error');
+      actions?.showToast('Pick, paste, or edit colors before saving recent colors.', 'error');
       return;
     }
 
@@ -2118,7 +2029,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('No recent colors to clear', 'error');
+      actions?.showToast('No recent colors to clear.', 'error');
       return;
     }
 
@@ -2129,7 +2040,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length <= 1) {
-      actions?.showToast('Save at least 2 colors before sorting the palette', 'error');
+      actions?.showToast('Save at least 2 colors before sorting the palette.', 'error');
       return;
     }
 
@@ -2145,7 +2056,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying document status', 'error');
+      actions?.showToast('Open or create a document before copying document status.', 'error');
       return;
     }
 
@@ -2159,7 +2070,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying history summary', 'error');
+      actions?.showToast('Open or create a document before copying history summary.', 'error');
       return;
     }
 
@@ -2271,7 +2182,7 @@ export function MenuBar() {
     const layer = activeLayerOf(currentDocument);
 
     if (!currentDocument || !layer) {
-      actions?.showToast('Select a layer before copying layer status', 'error');
+      actions?.showToast('Select a layer before copying layer status.', 'error');
       return;
     }
 
@@ -2290,7 +2201,7 @@ export function MenuBar() {
     const selection = state.document?.selection ?? null;
 
     if (!selection?.bounds) {
-      actions?.showToast('Make a selection before copying selection status', 'error');
+      actions?.showToast('Make a selection before copying selection status.', 'error');
       return;
     }
 
@@ -2345,7 +2256,7 @@ export function MenuBar() {
     const currentDocument = state.document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying Navigator view summary', 'error');
+      actions?.showToast('Open or create a document before copying Navigator view summary.', 'error');
       return;
     }
 
@@ -2533,6 +2444,7 @@ export function MenuBar() {
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
     const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
+    const noSavedSelectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.noSavedSelection : noDocumentReason;
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2794,10 +2706,8 @@ export function MenuBar() {
         return {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
-          disabled: showPanels && activeEssentialPanel === panel,
-          disabledReason: showPanels && activeEssentialPanel === panel
-            ? label + ' is already open in the Focus Dock'
-            : undefined,
+          // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
+          checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
           label,
           onSelect: () => focusDockPanel(panel),
@@ -3007,6 +2917,12 @@ export function MenuBar() {
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
+    const undoRow = draftHistory
+      ? { label: draftHistory.stepLabel, disabled: false, run: () => draftHistory.step('undo') }
+      : { label: undoLabel, disabled: !canUndo, run: () => undo('press') };
+    const redoRow = draftHistory
+      ? { label: draftHistory.canRedo ? draftHistory.stepLabel : null, disabled: !draftHistory.canRedo, run: () => draftHistory.step('redo') }
+      : { label: redoLabel, disabled: !canRedo, run: () => redo('press') };
     const menus: WorkspaceMenu[] = [
       {
         label: 'File',
@@ -3143,8 +3059,8 @@ export function MenuBar() {
           // useDialogFocusRestore, so clear pendingDialogOpener right away.
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
+          { commandId: 'editor.edit.undo', label: undoRow.label ? 'Undo ' + undoRow.label : 'Undo', shortcut: SHORTCUTS.undo, disabled: undoRow.disabled, onSelect: undoRow.run },
+          { commandId: 'editor.edit.redo', label: redoRow.label ? 'Redo ' + redoRow.label : 'Redo', shortcut: SHORTCUTS.redo, disabled: redoRow.disabled, onSelect: redoRow.run },
           { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3318,8 +3234,8 @@ export function MenuBar() {
         ],
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
         paletteOnly: [
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
+          { label: 'Step Backward', disabled: undoRow.disabled, onSelect: undoRow.run },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: redoRow.disabled, onSelect: redoRow.run },
         ],
       },
       {
@@ -3608,27 +3524,27 @@ export function MenuBar() {
               },
               {
                 label: 'Flip Layer Horizontal',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'horizontal')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'horizontal')),
               },
               {
                 label: 'Flip Layer Vertical',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'vertical')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'vertical')),
               },
               {
                 label: 'Rotate Layer 90° CCW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, -90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, -90)),
               },
               {
                 label: 'Rotate Layer 90° CW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, 90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, 90)),
               },
             ],
           },
@@ -3847,12 +3763,14 @@ export function MenuBar() {
                 ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: collapseAllGroupsMeta.disabled,
                 disabledReason: collapseAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(true),
               },
               {
                 label: expandAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: expandAllGroupsMeta.disabled,
                 disabledReason: expandAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(false),
@@ -3884,7 +3802,9 @@ export function MenuBar() {
         label: 'Select',
         items: [
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
-          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
+          // Satisfied, not refused: a recipe that deselects with nothing selected still runs.
+          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingSelected, alreadySatisfied: hasDocument, onSelect: selectNone },
+          { label: 'Reselect', shortcut: SHORTCUTS.reselect, disabled: !canReselect, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingToReselect, onSelect: () => useEditorStore.getState().reselect() },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: invertSelection },
           {
             label: 'Luminosity',
@@ -3970,6 +3890,8 @@ export function MenuBar() {
             onSelect: () => actions?.openBackgroundReplacement(),
           },
           { label: '-' },
+          { label: 'Transform Selection', commandId: 'editor.select.transform-selection', sideEffect: 'reversible-edit',
+            disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: openTransformSelection },
           { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
             opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
             onSelect: () => actions?.openSelectionRefinement('edge') },
@@ -4038,8 +3960,8 @@ export function MenuBar() {
             commandId: 'editor.select.load-selection',
             sideEffect: 'reversible-edit',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
           },
           {
@@ -4047,8 +3969,8 @@ export function MenuBar() {
             commandId: 'editor.select.manage-saved-selections',
             sideEffect: 'view',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
           },
           // Deletion requires explicit review even though History can restore the stored record.
@@ -4058,8 +3980,8 @@ export function MenuBar() {
             sideEffect: 'destructive',
             tone: 'danger',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
           },
         ],
@@ -4310,13 +4232,13 @@ export function MenuBar() {
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
-    canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
+    canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canReselect, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode, draftHistory,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
@@ -4326,7 +4248,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
@@ -4338,7 +4260,7 @@ export function MenuBar() {
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform, revertRefusal,
-    rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
+    rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
@@ -4732,6 +4654,7 @@ export function MenuBar() {
         signal: controls.signal,
         scope,
         sourceExpectation,
+        outcomeShown: true,
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
@@ -4761,16 +4684,6 @@ export function MenuBar() {
     setExportFileName((current) => exportFileNameDraft(current, format));
   };
 
-  const submitScaleImage = () => {
-    actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
-    setScaleDialogOpen(false);
-  };
-
-  const submitContentAwareScale = () => {
-    actions?.contentAwareScale({ width: casWidth, height: casHeight });
-    setCasDialogOpen(false);
-  };
-
   const submitNewGuide = (position: number): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
@@ -4790,6 +4703,15 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
+    showAddedGuides();
+  };
+
+  const submitGuideLayout = (lines: readonly GuideLine[]): string | undefined => {
+    if (addGuides(lines) === 0) return NEW_GUIDE_ERROR_COPY.layoutExists;
+    showAddedGuides();
+  };
+
+  const showAddedGuides = () => {
     setNewGuideDialogOpen(false);
     // An added guide is always seen, even if guides were hidden, so it is its own confirmation.
     if (!useEditorStore.getState().showGuides) toggleGuides();
@@ -4825,6 +4747,7 @@ export function MenuBar() {
               onOpenChange={setCommandPaletteOpen}
               onReturnFocus={focusCommandPaletteLauncher}
               previousSearch={commandPaletteSearchRef.current}
+              typedAhead={paletteTypedAhead}
               onSearchSnapshotChange={rememberCommandPaletteSearch}
               open
             />
@@ -5038,38 +4961,8 @@ export function MenuBar() {
           />
           <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
-          <SizeOnlyDialog
-            actionLabel="Resize"
-            aspectLocked={scaleAspectLocked}
-            height={scaleHeight}
-            onAspectLockedChange={setScaleAspectLock}
-            onHeightChange={setLinkedScaleHeight}
-            onOpenChange={setScaleDialogOpen}
-            onReset={seedScaleSize}
-            onSubmit={submitScaleImage}
-            onWidthChange={setLinkedScaleWidth}
-            open={scaleDialogOpen}
-            sizeHint={scaleSizeHint}
-            summaryLabel="New size"
-            title="Image Size"
-            width={scaleWidth}
-          />
-          <SizeOnlyDialog
-            actionLabel="Scale"
-            aspectLocked={casAspectLocked}
-            height={casHeight}
-            onAspectLockedChange={setCasAspectLock}
-            onHeightChange={setLinkedCasHeight}
-            onOpenChange={setCasDialogOpen}
-            onReset={seedCasSize}
-            onSubmit={submitContentAwareScale}
-            onWidthChange={setLinkedCasWidth}
-            open={casDialogOpen}
-            sizeHint={casSizeHint}
-            summaryLabel="New size"
-            title="Content-Aware Scale"
-            width={casWidth}
-          />
+          <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
+          <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
           <PhotoActionDialog
             label={photoAction?.label ?? ''}
             method={photoAction?.method ?? ''}
@@ -5091,10 +4984,8 @@ export function MenuBar() {
             documentHeight={document?.height ?? null}
             documentWidth={document?.width ?? null}
             onOpenChange={setNewGuideDialogOpen}
-            onOrientationChange={(orientation) => {
-              setNewGuideOrientation(orientation);
-              setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
-            }}
+            onOrientationChange={setNewGuideOrientation}
+            onSubmitLayout={submitGuideLayout}
             onPositionChange={setNewGuidePosition}
             onSubmit={submitNewGuide}
             open={newGuideDialogOpen}

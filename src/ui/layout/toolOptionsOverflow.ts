@@ -41,7 +41,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-font',
     'text-color',
   ],
-  /** Marquee, Lasso, Magnetic Lasso and Magic Wand. */
+  /** Marquee, Lasso, Magnetic Lasso, Magic Wand and Quick Selection. */
   selection: [
     'selection-guide',
     'wand-guide',
@@ -52,8 +52,10 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-connectivity',
     'wand-contiguous',
     'wand-criterion',
+    'quick-select-sample-source',
     'selection-feather',
     'magnetic-edge-source',
+    'selection-subject',
     'marquee-size',
   ],
   /** Bucket Fill and Gradient. */

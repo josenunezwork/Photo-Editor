@@ -1,9 +1,9 @@
 import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
-import { projectItemCount } from './projectDetailCopy';
+import { projectItemCount, projectSizeText } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
@@ -32,8 +32,8 @@ export const PROJECT_CARD_COPY = {
     `${projectItemCount(count, allPhotos)} · Created ${whenFragment(time)}`,
   cardMetaOpened: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Opened ${whenFragment(time)}`,
-  cardMetaSize: (count: number, allPhotos: boolean, size: string | null) =>
-    `${projectItemCount(count, allPhotos)} · ${size ?? 'Size unknown'}`,
+  cardMetaSize: (count: number, allPhotos: boolean, size: string | null, linked: number) =>
+    `${projectItemCount(count, allPhotos)} · ${size === null ? 'Size unknown' : projectSizeText(size, linked, count)}`,
   /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
   exportedMeta: ' · Exported',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
@@ -42,16 +42,16 @@ export const PROJECT_CARD_COPY = {
   /** A Keep All Ready still running for this project: the band's own words. */
   keeping: (done: number, total: number, stopping: boolean) =>
     stopping ? CATALOGUE_BAND_COPY.stoppingKeep : CATALOGUE_BAND_COPY.keeping(done, total),
-  ready: (count: number) => `${count} ready to keep`,
-  cardReady: (count: number) => `${count} ready`,
+  ready: (count: number) => `${countText(count)} ready to keep`,
+  cardReady: (count: number) => `${countText(count)} ready`,
   held: (count: number) => `${count} held`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   stoppedResumable: (done: number, total: number) => `Stopped at ${done} of ${total} · can resume`,
   // A resumable stop or pause says where it stopped, why when known, and what is ready, so ready photos never hide it.
   stoppedAt: (done: number, total: number, ready: number, reason?: string) =>
-    `Stopped at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
+    `Stopped at ${countText(done)} of ${countText(total)}${reason ? ` · ${reason}` : ''}${ready ? ` · ${countText(ready)} ready` : ''}`,
   pausedAt: (done: number, total: number, ready: number, reason?: string) =>
-    `Paused at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
+    `Paused at ${countText(done)} of ${countText(total)}${reason ? ` · ${reason}` : ''}${ready ? ` · ${countText(ready)} ready` : ''}`,
   stoppedCompact: 'Stopped · Resume',
   pausedCompact: 'Paused · Resume',
   resumeOrReview: 'Resume or Review',
@@ -59,7 +59,7 @@ export const PROJECT_CARD_COPY = {
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
-    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} you`;
+    const scope = `${countText(count)} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} you`;
     return name ? `“${name}” · ${scope}` : scope;
   },
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,

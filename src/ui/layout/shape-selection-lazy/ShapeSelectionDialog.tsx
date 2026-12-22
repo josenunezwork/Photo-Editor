@@ -29,9 +29,9 @@ interface Props {
 }
 
 const FIELD_CLASS = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
-const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-const CARD_CLASS = 'relative [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 ';
+const CARD_CLASS = 'relative [&_input]:sr-only !flex rounded-floating px-2 py-1.5 ';
 const cardTone = choiceCardLabel;
 
 /** A 40 x 28 diagram: the shape, or how a new shape combines with the existing selection (accent = new, grey = existing). */
@@ -139,7 +139,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.mode}</legend>
           <div className="grid grid-cols-4 gap-2">
             {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode}
-              className={CARD_CLASS + 'relative min-h-8 w-full cursor-pointer items-start gap-2 text-[12px] text-primary [&_input:checked]:sr-only [&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:opacity-40 ' + cardTone(draft.mode === mode)}>
+              className={CARD_CLASS + 'relative min-h-8 w-full cursor-pointer items-start gap-2 text-[12px] text-primary [&_input]:sr-only [&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:opacity-dim ' + cardTone(draft.mode === mode)}>
               <input type="radio" name={id + '-mode'} checked={draft.mode === mode} value={mode} disabled={!editable}
                 onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />
               <span className="flex min-w-0 flex-col items-start gap-1"><ShapeDiagram kind={mode} /><span>{item.label}</span></span>

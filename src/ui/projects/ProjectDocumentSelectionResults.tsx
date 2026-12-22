@@ -4,7 +4,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
@@ -38,13 +38,13 @@ function operationLabel(operation: ProjectDocumentBatchResult['operation']): str
 
 const COMPACT_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
-function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
+function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget, above: ProjectDocumentTarget | null) => ReactNode }) {
   const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
   const pages = Math.max(1, Math.ceil(items.length / 50));
   const page = navigation?.items === items ? Math.min(navigation.page, pages - 1) : 0;
   return <>
     <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded bg-control-fill p-3 text-[11px] text-secondary">
-      {items.slice(page * 50, (page + 1) * 50).map(target => <li key={target.id}>{render(target)}</li>)}
+      {items.slice(page * 50, (page + 1) * 50).map((target, index, page) => <li key={target.id}>{render(target, page[index - 1] ?? null)}</li>)}
     </ul>
     {pages > 1 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page === 0} onClick={() => setNavigation({ items, page: page - 1 })} type="button">{COPY.previous}</button>
@@ -52,6 +52,16 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page + 1 === pages} onClick={() => setNavigation({ items, page: page + 1 })} type="button">{COPY.next}</button>
     </div> : null}
   </>;
+}
+
+/** The photo list behind a one-line result, on its own row: beside the sentence, the status band's Details is too narrow for it. */
+function ResultDetails({ summary, children }: { summary: string; children: ReactNode }) {
+  return <details className="group min-w-0 basis-full">
+    <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [&::-webkit-details-marker]:hidden">
+      <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro group-open:rotate-90" />{summary}
+    </summary>
+    <div className="mt-2">{children}</div>
+  </details>;
 }
 
 export function ProjectDocumentSelectionResults({ result, removal, removing = false, projectName, projectSync, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
@@ -131,13 +141,14 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
     : null;
   const statusLine = progress && !exportProgressShown ? COPY.progress(progress.done, progress.total)
     : result ? projection.summary : null;
-  const renderOutcome = (target: ProjectDocumentTarget) => {
+  // One full disk stops every photo with the same words; they are said once, on the first photo they hold for.
+  const renderOutcome = (target: ProjectDocumentTarget, above: ProjectDocumentTarget | null) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
       ? result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
       : COPY.unconfirmed;
     return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
-      {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
+      {outcome?.reason && outcome.reason !== (above && projection.outcomes.get(above.id)?.reason) ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
     {(progress && !exportProgressShown) || (!compact && (progress || result)) ? <ProgressStatus
@@ -153,16 +164,13 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
           </p>
         </div>
         <p className="text-secondary">{exportScope}</p>
-        <details className="min-w-0 flex-1">
-          <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
-          <div className="mt-2">
-            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
-            {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
-            <TargetPages items={projection.targets} render={renderOutcome} />
-          </div>
-        </details>
         <button className={COMPACT_ACTION_CLASS}
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
+        <ResultDetails summary={PROJECT_BATCH_EXPORT_COPY.details}>
+          <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
+          {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+          <TargetPages items={projection.targets} render={renderOutcome} />
+        </ResultDetails>
       </div>
     </section> : result && compactMark ? <section aria-label={COPY.results} className="mt-1.5 rounded bg-panel px-2.5 py-1.5 text-[12px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -172,19 +180,16 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
           <span className="text-secondary">{projection.summary}</span>
         </p>
         {onUndo ? (
-          <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
+          <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
             {COPY.undoMarks}
           </ProjectUndoButton>
         ) : null}
-        <details className="min-w-0 flex-1">
-          <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
-          <div className="mt-2">
-            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
-            <TargetPages items={projection.targets} render={renderOutcome} />
-          </div>
-        </details>
         <button className={COMPACT_ACTION_CLASS}
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
+        <ResultDetails summary={COPY.resultDetails}>
+          <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
+          <TargetPages items={projection.targets} render={renderOutcome} />
+        </ResultDetails>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
       <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
@@ -202,12 +207,12 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
       {!isExport && anyRetryable ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
-          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
+          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
         {isExport ? (retryAvailable ? (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
         ) : null) : anyRetryable ? (retryRefusal !== null ? (
           <Tooltip content={retryRefusal} side="top">
-            <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-50'} type="button">{COPY.retry}</button>
+            <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-dim'} type="button">{COPY.retry}</button>
           </Tooltip>
         ) : (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{COPY.retry}</button>
@@ -230,7 +235,7 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
         {removing && onStop ? (
           <button
             aria-disabled={stopping || undefined}
-            className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-60'}
+            className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'}
             data-selection-removal-stop="true"
             onClick={() => {
               if (stopping) return;

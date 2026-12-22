@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { TOOL_IDS, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   GRADIENT_TARGET_REQUIRED_HINT,
@@ -113,6 +112,17 @@ describe('toolHintText', () => {
     );
   });
 
+  it('describes the Quick Selection brush, before and after there is a selection', () => {
+    expect(toolHintText('quickSelect', rasterContext)).toBe('Paint over something to select it up to its edges, Esc cancels; [/] changes size.');
+    expect(toolHintText('quickSelect', { ...rasterContext, hasSelection: true }, 'Win32')).toContain('Alt subtracts');
+  });
+
+  it('gives Transform Selection the hint while its box is open, whatever the tool', () => {
+    const open = { ...rasterContext, hasSelection: true, transformingSelection: true };
+    expect(toolHintText('brush', open)).toContain('Enter applies, Esc cancels.');
+    expect(toolHintText('marquee', open)).toBe(toolHintText('brush', open));
+  });
+
   it('describes click, close, undo, and cancel keys for polygon lasso', () => {
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' })).toBe(
       'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.',
@@ -192,7 +202,7 @@ describe('toolHintText', () => {
   // `type: 'raster'` with a sidecar — so the hint promised the anchor gesture on
   // every layer in the document, while pointer-down, the arrow nudge and the
   // canvas overlay all refused in silence.
-  it('states Direct Selection’s precondition instead of promising its gesture', () => {
+  it('says how to start with Direct Selection instead of promising its gesture', () => {
     expect(toolHintText('directSelect', rasterContext)).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
     expect(toolHintText('directSelect', { ...rasterContext, activeLayer: null })).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
@@ -203,12 +213,6 @@ describe('toolHintText', () => {
     expect(hint).toContain('Option-drag');
     expect(hint).toContain('Arrows');
     expect(hint).not.toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
-  });
-
-  // The sentence belongs to the Inspector's vector gates; this pins that the
-  // copy here is the same one rather than a second wording of it.
-  it('reuses the shipped vector precondition sentence', () => {
-    expect(DIRECT_SELECT_LAYER_REQUIRED_HINT).toBe(vectorPathToSelectionDisabledReason(null) + '.');
   });
 
   it('covers navigation tools with visible viewport behavior', () => {
@@ -231,6 +235,7 @@ describe('idle hints fit the status line', () => {
     ['inverted mask', { ...rasterContext, editingMask: true, maskState: 'inverted' }],
     ['mask off', { ...rasterContext, editingMask: true, maskState: 'off' }],
     ['vector', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } }],
+    ['transform selection', { ...rasterContext, hasSelection: true, transformingSelection: true }],
     ['distort', { ...rasterContext, transformMode: 'distort' }],
     ['fixed-size marquee', { ...rasterContext, marqueeStyle: 'fixed-size' }],
     ['fixed-size marquee with selection', { ...rasterContext, marqueeStyle: 'fixed-size', hasSelection: true }],
@@ -266,6 +271,8 @@ describe('idle hints fit the status line', () => {
     expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
     expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source first, then drag to paint pixels.');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
+    // A group scales whatever the switch says: Distort works on one layer.
+    expect(toolHintText('transform', { ...rasterContext, activeLayer: { locked: false, type: 'group' }, transformMode: 'distort', transformsSet: true }, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
   });
 

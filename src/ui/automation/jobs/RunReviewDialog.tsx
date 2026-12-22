@@ -22,7 +22,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /** Fades rather than scales: the shared dialog animation restates a -50% centring transform an edge-to-edge surface lacks. */
 const FULL_WINDOW_CLASS =
-  'fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
+  'fixed inset-0 z-dialog flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 interface RunReviewDialogProps {
   readonly open: boolean;

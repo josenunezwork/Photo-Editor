@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
 export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
@@ -55,7 +55,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   recipeContinue: (left: number) => `Continue (${left} left)`,
   /** Under More after a stop: clears the results and runs every photo again. */
   recipeStartOver: 'Start Over',
-  recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
+  recipeStopped: (done: number, total: number) => `Stopped after ${countText(done)} of ${countNoun(total, 'photo')}.`,
 });
 
 /**
@@ -63,7 +63,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
  * as screen-reader text and as the tooltip, so no count, reason or promise is lost.
  */
 export const PROJECT_RUN_SHORT_COPY = Object.freeze({
-  ready: (count: number) => `${count} ready`,
+  ready: (count: number) => `${countText(count)} ready`,
   held: (count: number) => `${count} held`,
   readyTitle: 'Ready',
   heldTitle: 'Held',
@@ -93,7 +93,7 @@ export const PROJECT_RUN_RAIL_COPY = Object.freeze({
   pick: 'Pick and approve samples',
   notRun: 'Not run yet',
   running: 'Running',
-  left: (count: number) => `${count} left`,
+  left: (count: number) => `${countText(count)} left`,
   allChecked: 'All checked',
   nothingHeld: 'Nothing held',
   noneReady: 'Nothing ready yet',

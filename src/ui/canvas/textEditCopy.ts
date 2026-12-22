@@ -29,7 +29,7 @@ export function textStyleRefusalMessage(reason: TextRunFormatFailure): string {
 export const textPlacementCopy = {
   newTextDefaults: 'Placeholder text',
   placeOnCanvas: 'Place text on canvas',
-  editOnCanvas: 'Edit text on canvas',
+  editOnCanvas: 'Edit Text on Canvas',
   editLayerOnCanvas: (layerName: string) => 'Edit text on canvas for ' + layerName,
   layerContent: 'Text layer content',
   boxInLayer: 'Text box in layer',

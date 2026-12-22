@@ -1,14 +1,48 @@
 {
-  "base": "3ba88b6b32ce01c64d66463226f78472a84e392042e5f83f727c8e2db7e7a5a8",
-  "accepted": "e376e6da4653c3c63b64574759348c8416eb442cd911bfb9da164363cadfda41",
+  "base": "42abff8a5d7295f0ac6b114436d8ac7f95c2c88cf43f0b83cb705c6e0573c58e",
+  "accepted": "2d04c97cbf7b6d8f0067fd45742302c641649f905bc04a90fc18306bdd17a839",
   "declarations": [
     {
-      "lane": "hx-refine50",
+      "lane": "cx-mb-s16-b",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
       "kind": "equivalent",
-      "reason": "Every changed value is taken only when grid.hardCoverage is passed, which only Refine Edge does; no saved Look passes it. Without it the cell labels are the same coarse/255 doubles and the trust factor is exactly 1. The previous and new functions returned byte-identical mattes on 60 random and shaped inputs, with and without edgeBracket."
+      "reason": "Adds only an optional listener that hears why a photo stayed held, for a sentence on the project page. No branch, run input, receipt, stored row or count depends on it; every existing resolve test passes unchanged, and without the listener each added line is a no-op."
+    },
+    {
+      "lane": "cx-mb-s16-d",
+      "files": [
+        "src/lib/library/projectDocuments.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Wording only. projectDocuments.ts moves one refusal sentence into a shared constant; the budget checks and every write are unchanged. projectMethodFlow.ts chooses a different sentence for ProjectSampleTrial.reason after the trial has run; the trial, its receipt, its evidence and proveProjectMethod's inputs are the same objects as before, and no proof or saved Look stores that sentence."
+    },
+    {
+      "lane": "cx-mb-s17-c",
+      "files": [
+        "src/lib/automation/generalImage/methodLibrary.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Adds one exported read-only predicate, isListableProjectMethodRow, that calls the two existing row parsers. No existing function, constant or import changed, and no code that runs, saves, lists or proves a look calls it; only restoring a deleted look does. No saved look can produce different output or holds."
+    },
+    {
+      "lane": "cx-mb-s17-h",
+      "files": [
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Adds only an optional listener that hears why a photo stayed held, for a sentence in Review. No branch, run input, receipt, stored row or count depends on it; every existing resolve test passes unchanged, and without the listener each added line is a no-op."
+    },
+    {
+      "lane": "cx-mb-wave57",
+      "files": [
+        "src/lib/dimensions.ts",
+        "src/lib/shell/copyFormat.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Lanes cx/mb-s17-f and cx/mb-s15-t5. dimensions.ts only loses canvasResizeSummary, imageScaleSummary and the private text helpers they alone used: sentences of the two size dialogs, with no caller left in src; every validation function and limit is byte-identical. copyFormat.ts moves countNoun's number into countText: the same floor and clamp, and for 0 to 999 toString equals toLocaleString('en-US'), so countNoun returns the same string for every input. No proof, saved Look or pixel path reads either change."
     }
   ],
   "legacyIdentity": []

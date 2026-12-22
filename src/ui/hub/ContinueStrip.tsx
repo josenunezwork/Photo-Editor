@@ -14,6 +14,9 @@ function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+/** Longer than the Hub takes to leave once a photo opened from it has its tab. */
+export const CONTINUE_STRIP_ARRIVAL_MS = 400;
+
 export interface ContinueStripProps {
   /** The open document tabs; only `kind:'document'` entries render as cards. */
   tabs: readonly DocumentTabSummary[];
@@ -36,6 +39,19 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [hasRightOverflow, setHasRightOverflow] = useState(false);
 
+  // A photo opened from the Hub gets its tab a moment before the editor replaces the Hub. A strip that appeared at
+  // once would push the page down for those few frames, so one that arrives while the Hub is on screen waits.
+  const hasCards = cards.length > 0;
+  const [arrived, setArrived] = useState(hasCards);
+  useEffect(() => {
+    if (!hasCards) {
+      setArrived(false);
+      return;
+    }
+    const timer = setTimeout(() => setArrived(true), CONTINUE_STRIP_ARRIVAL_MS);
+    return () => clearTimeout(timer);
+  }, [hasCards]);
+
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) {
@@ -56,9 +72,9 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
       scroller.removeEventListener('scroll', updateOverflowCue);
       resizeObserver.disconnect();
     };
-  }, [tabs]);
+  }, [arrived, tabs]);
 
-  if (cards.length === 0) {
+  if (!hasCards || !arrived) {
     return null;
   }
 
@@ -76,15 +92,15 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
   return (
     <section
       aria-label="Continue editing"
-      className="animate-slide-up-fade border-b border-border bg-panel px-4 py-3"
+      className="flex shrink-0 animate-slide-up-fade items-center gap-3 px-4 pb-2 pt-1"
       data-hub-continue="true"
     >
-      <h2 className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>Continue editing</h2>
+      <h2 className={`shrink-0 ${DIALOG_SECTION_LABEL_CLASS}`}>Continue editing</h2>
       {hasRightOverflow ? <p className="sr-only" id="hub-continue-scroll-hint">{CONTINUE_STRIP_COPY.scrollHint}</p> : null}
-      <div className="relative">
+      <div className="relative min-w-0 flex-1">
         <div
           aria-describedby={hasRightOverflow ? 'hub-continue-scroll-hint' : undefined}
-          className="-mx-4 overflow-x-auto overscroll-x-contain px-4 pr-12"
+          className="overflow-x-auto overscroll-x-contain py-1 pl-1 pr-12"
           data-hub-continue-scroll
           ref={scrollerRef}
         >
@@ -96,7 +112,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                 <button
                   aria-current={card.isCurrent ? 'page' : undefined}
                   aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, cardDirty)}
-                  className="btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill px-3 py-2 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className="btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill px-2.5 py-1 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                   onClick={() => onContinue(card.tabId)}
@@ -111,7 +127,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   ) : null}
                   <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
                   {card.tabNumber === undefined ? null : <span className="numeric shrink-0 text-[11px] text-secondary">{CONTINUE_STRIP_COPY.tabNumber(card.tabNumber)}</span>}
-                  {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
+                  {card.isCurrent && cards.length > 1 ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
                 </button>
               </Tooltip>
               );
@@ -122,7 +138,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
           <>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-panel via-panel to-transparent"
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-app via-app to-transparent"
             />
             <Tooltip content={CONTINUE_STRIP_COPY.showMore} side="bottom">
               <button

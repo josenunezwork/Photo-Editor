@@ -13,7 +13,8 @@ import { ALL_PHOTOS_LEFT_ALONE, proposalRunIds, useCatalogueLookProposal } from 
 // The page's suggested look drives the authoring hook (faked here, its own test covers it) and starts the run through
 // the dialog's own Apply (`useProjectLookApply`, real here) with the dialog's whole-project scope.
 const mocks = vi.hoisted(() => ({ authoring: {} as Record<string, unknown>, host: null as ProjectLookAuthoringHost | null,
-  submission: vi.fn(), submit: vi.fn(), saved: vi.fn() }));
+  submission: vi.fn(), submit: vi.fn(), saved: vi.fn(), plain: vi.fn(async () => false) }));
+vi.mock('@/ui/projects/away/plainPhotoCheck', () => ({ everyPhotoIsPlain: mocks.plain, lookRunsWithoutObjectModel: async () => false }));
 vi.mock('./useProjectLookAuthoring', async importOriginal => ({
   ...await importOriginal<typeof import('./useProjectLookAuthoring')>(),
   useProjectLookAuthoring: (host: ProjectLookAuthoringHost) => { mocks.host = host; return mocks.authoring; },
@@ -330,4 +331,40 @@ it('takes Use This Look away when the model download fails, so a press cannot wa
   expect(result.current.canAdjust).toBe(false);
   await act(async () => { await result.current.applyToAll(); });
   expect(mocks.authoring.acceptSamples).not.toHaveBeenCalled();
+});
+
+describe('without the look model', () => {
+  const photo = (id: string) => ({ id, title: id, addedAt: 1, source: { kind: 'handle' } });
+  const shop = (...names: string[]) => ({ id: 'shop', createdAt: 1, documents: names.map(photo) }) as unknown as LibraryProject;
+  const mount = (own: LibraryProject) => renderHook(() => useCatalogueLookProposal({ project: own, onStarted: vi.fn(), modelReady: false }));
+
+  it('tries the look by itself when every photo of the project answers without the model', async () => {
+    let answer!: (plain: boolean) => void;
+    mocks.plain.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    const { result } = mount(shop('a', 'b'));
+    await waitFor(() => expect(mocks.plain).toHaveBeenCalledTimes(1));
+    expect((mocks.plain.mock.calls[0] as unknown[])[1]).toEqual(['a', 'b']);
+    // While the photos are read there is no question and no try: neither is known to be right yet.
+    expect(result.current.waitsForModel).toBe(false);
+    expect(mocks.host?.view).toBe('idle');
+    await act(async () => { answer(true); });
+    await waitFor(() => expect(mocks.host?.view).not.toBe('idle'));
+    expect(result.current.waitsForModel).toBe(false);
+    expect(mocks.host?.fetchObjectModelEarly).toBe(false);
+  });
+
+  it.each([['one photo may need it', async () => false], ['the check fails', async () => { throw new Error('worker'); }]])(
+    'waits on the page’s question when %s', async (_when, plain) => {
+      mocks.plain.mockImplementationOnce(plain);
+      const { result } = mount(shop('a', 'b'));
+      await waitFor(() => expect(result.current.waitsForModel).toBe(true));
+      expect(mocks.host?.view).toBe('idle');
+      expect(result.current.ready).toBe(false);
+    });
+
+  it('asks at once, reading nothing, in a project too large to check', async () => {
+    const { result } = mount(shop(...Array.from({ length: 25 }, (_, at) => `d${at}`)));
+    await waitFor(() => expect(result.current.waitsForModel).toBe(true));
+    expect(mocks.plain).not.toHaveBeenCalled();
+  });
 });

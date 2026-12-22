@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { PersistentPhotoWorker } from './batchSupervisor';
 
 // Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
@@ -57,6 +57,10 @@ it('keeps a result sent just before the worker disconnects, then replaces that w
   try {
     const first = await worker.request({ kind: 'send-then-disconnect', photo: 'kept' });
     expect(first.photo).toBe('kept');
+    // The result can arrive before the news that the channel closed. The replacement under test starts from that news;
+    // a photo sent in the gap is a different case, lost mid-photo.
+    const { child } = worker as unknown as { child: { connected: boolean } | undefined };
+    await vi.waitFor(() => expect(child?.connected ?? false).toBe(false), { timeout: 10_000 });
     const next = await worker.request({ kind: 'ok', photo: 'after' });
     expect(next.photo).toBe('after');
     expect(next.pid).not.toBe(first.pid);

@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { timeLeftText } from '@/lib/shell/timeFormat';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
@@ -8,10 +8,10 @@ const paceText = (pace: ExportPace | null) => pace
   ? (pace.perMinute >= 1 ? `about ${Math.round(pace.perMinute)} a minute · ` : '') + timeLeftText(pace.secondsLeft * 1000)
   : 'Working out the time left…';
 /** "1 needs you", "2 need you": one form for the band, the live split, the grid's heading and Details. */
-const needsYou = (count: number) => `${count.toString()} need${count === 1 ? 's' : ''} you`;
+const needsYou = (count: number) => `${countText(count)} need${count === 1 ? 's' : ''} you`;
 /** The results line's tail: what was set aside, then who needs you, each only when there is one. */
 const rest = (needYou: number, setAside: number) =>
-  `${setAside > 0 ? ` · ${setAside.toString()} set aside` : ''}${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`;
+  `${setAside > 0 ? ` · ${countText(setAside)} set aside` : ''}${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`;
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
 export const CATALOGUE_BAND_COPY = {
@@ -31,7 +31,7 @@ export const CATALOGUE_BAND_COPY = {
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
   /** Results the person set aside, beside the band's other counts; the results line says it the same way. */
-  setAside: (count: number) => `${count.toString()} set aside`,
+  setAside: (count: number) => `${countText(count)} set aside`,
   /** Photos kept with a look, in Details' own word for them. */
   settled: (kept: number) => `${countNoun(kept, 'photo')} kept, not exported yet`,
   exportPhotos: 'Export Photos…',
@@ -39,7 +39,7 @@ export const CATALOGUE_BAND_COPY = {
   /** One click, the remembered settings; Change… beside it opens the full export dialog. */
   exportNow: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
   exportAgainNow: 'Export Again',
-  exportChangedNow: (count: number) => `Export ${count.toString()} Changed`,
+  exportChangedNow: (count: number) => `Export ${countText(count)} Changed`,
   exportChange: 'Change…',
   exportChangeLabel: 'Change export settings',
   exportFormats: { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' },
@@ -47,7 +47,7 @@ export const CATALOGUE_BAND_COPY = {
   exportLongEdge: (px: number) => `${px.toString()} px long edge`,
   exportSquare: (px: number) => `${px.toString()} px square`,
   exportSummary: (format: string, size: string, zip: boolean) => `${format}, ${size}${zip ? ', as a ZIP' : ''}`,
-  exportPresetsSummary: (count: number) => `${count.toString()} presets, as a ZIP`,
+  exportPresetsSummary: (count: number) => `${countText(count)} presets, as a ZIP`,
   /** The export scope name when held or need-a-check photos stay out of a one-click export. */
   exportFinishedScope: 'Finished photos',
   exportNowLabel: (button: string, summary: string) => `${button}: ${summary}`,
@@ -67,12 +67,12 @@ export const CATALOGUE_BAND_COPY = {
   /** Not "every photo": rejects and photos still waiting for the person were never in it. */
   upToDate: 'No changes since',
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
-  keepReady: (count: number) => `Keep ${count.toString()}`,
+  keepReady: (count: number) => `Keep ${countText(count)}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
-  results: (ready: number, needYou: number, setAside = 0) => `${ready.toString()} ${ready === 1 ? 'draft' : 'drafts'} ready${rest(needYou, setAside)}`,
+  results: (ready: number, needYou: number, setAside = 0) => `${countText(ready)} ${ready === 1 ? 'draft' : 'drafts'} ready${rest(needYou, setAside)}`,
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
-    `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${rest(needYou, setAside)}`,
+    `${countNoun(drafts, 'draft')} · ${countText(measured)} measured at full size${rest(needYou, setAside)}`,
   /** The band's first button after a spot check was changed while ready results not yet looked at remain. */
   lookThroughRest: 'Look Through the Rest',
   spotChecksSection: 'Your spot checks',
@@ -81,29 +81,29 @@ export const CATALOGUE_BAND_COPY = {
    * Under an export button while some photos are left out of the look, so none goes out without the band saying so.
    * Details' "This run" counts them in the same words.
    */
-  leftAlone: (count: number) => `${count.toString()} left as they were`,
+  leftAlone: (count: number) => `${countText(count)} left as they were`,
   /**
    * The same, when the Export beside it sends them all: the line then adds up to the Export's count. `asOriginals`
    * only while none of them has edits of its own; otherwise they go "without the look".
    */
-  leftAloneExported: (count: number, asOriginals: boolean) => `${count.toString()} left as they were, exported ${
+  leftAloneExported: (count: number, asOriginals: boolean) => `${countText(count)} left as they were, exported ${
     asOriginals ? `as ${count === 1 ? 'the original' : 'originals'}` : 'without the look'}`,
   /**
    * What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words.
    * `asOriginals` only for a plain Export whose other photos have no edits of their own.
    */
-  exportSplit: (kept: number, other: number, asOriginals: boolean) => `${kept.toString()} kept and ${
-    asOriginals ? countNoun(other, 'original') : `${other.toString()} without the look`}`,
+  exportSplit: (kept: number, other: number, asOriginals: boolean) => `${countText(kept)} kept and ${
+    asOriginals ? countNoun(other, 'original') : `${countText(other)} without the look`}`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing kept yet',
   /** Muted beside ready / need-you counts once at least one photo has been kept. */
-  keptSoFar: (count: number) => `${count.toString()} kept so far`,
+  keptSoFar: (count: number) => `${countText(count)} kept so far`,
   /** Headline when every photo in the project is settled (kept or left as it was). */
-  allSettled: (total: number) => `All ${total.toString()} settled`,
+  allSettled: (total: number) => `All ${countText(total)} settled`,
   /** Breakdown after "All N settled · ": drops any clause whose count is 0. */
   allSettledBreakdown: (kept: number, leftAsTheyWere: number) => [
-    kept > 0 ? `${kept.toString()} kept` : null,
-    leftAsTheyWere > 0 ? `${leftAsTheyWere.toString()} left as they were` : null,
+    kept > 0 ? `${countText(kept)} kept` : null,
+    leftAsTheyWere > 0 ? `${countText(leftAsTheyWere)} left as they were` : null,
   ].filter(Boolean).join(', '),
   /** The Keep button's tooltip when the full-size pass could not load on this page: Keep measures each draft itself. */
   checkedWhenKept: 'Keep measures each one at full size',
@@ -113,12 +113,12 @@ export const CATALOGUE_BAND_COPY = {
   fullReviewSection: 'Review',
   /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
   keeping: (done: number, total: number, pace?: ExportPace | null) =>
-    pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
+    pace === undefined || done >= total ? `Keeping ${countText(done)} of ${countText(total)}…` : `Keeping ${countText(done)} of ${countText(total)} · ${paceText(pace)}`,
   /** The live run's count, with the split beside it; the grid under the band shows the photos themselves. */
-  runCount: (done: number, total: number) => `${done.toString()} of ${countNoun(total, 'photo')}`,
+  runCount: (done: number, total: number) => `${countText(done)} of ${countNoun(total, 'photo')}`,
   /** The live run's line says what the count is of, in the project card's own word for it. */
-  runLive: (done: number, total: number) => `Preparing ${done.toString()} of ${countNoun(total, 'photo')}`,
-  runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? needsYou(held) : '']
+  runLive: (done: number, total: number) => `Preparing ${countText(done)} of ${countNoun(total, 'photo')}`,
+  runSplit: (ready: number, held: number) => [ready > 0 ? `${countText(ready)} ready` : '', held > 0 ? needsYou(held) : '']
     .filter(Boolean).join(' · '),
   pauseRun: 'Pause',
   pausingRun: 'Pausing…',
@@ -129,19 +129,19 @@ export const CATALOGUE_BAND_COPY = {
   notLookedAfterSection: 'Not looked after by the app',
   stoppingKeep: 'Stopping after this photo…',
   stopKeep: 'Stop',
-  keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
+  keptSome: (kept: number, requested: number) => `Kept ${countText(kept)} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
   keptAll: (kept: number) => `Kept ${countNoun(kept, 'photo')}. Export when you are ready.`,
   /**
    * A Keep that left out drafts made with an earlier saved version of the look: changed since, or run on purpose. What
    * was kept, how many were left, and the way back (the look runs its newest version).
    */
-  keptWithEarlierLook: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${kept.toString()}.` : 'Nothing was kept.'} ${earlier === 1
+  keptWithEarlierLook: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${countText(kept)}.` : 'Nothing was kept.'} ${earlier === 1
     ? '1 was made with an earlier version of the look. Use the look on it again.'
-    : `${earlier.toString()} were made with an earlier version of the look. Use the look on them again.`}`,
+    : `${countText(earlier)} were made with an earlier version of the look. Use the look on them again.`}`,
   /** A Keep that left out drafts this editor no longer makes the same way: the look is tried on samples again first. */
-  keptWithEarlierEditor: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${kept.toString()}.` : 'Nothing was kept.'} ${earlier === 1
-    ? '1 was made with an earlier version of the editor.' : `${earlier.toString()} were made with an earlier version of the editor.`} Try the look on samples again, then use it on them.`,
-  keepStopped: (kept: number, requested: number) => `Stopped. Kept ${kept} of ${countNoun(requested, 'photo')}; the rest are still ready to keep.`,
+  keptWithEarlierEditor: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${countText(kept)}.` : 'Nothing was kept.'} ${earlier === 1
+    ? '1 was made with an earlier version of the editor.' : `${countText(earlier)} were made with an earlier version of the editor.`} Try the look on samples again, then use it on them.`,
+  keepStopped: (kept: number, requested: number) => `Stopped. Kept ${countText(kept)} of ${countNoun(requested, 'photo')}; the rest are still ready to keep.`,
   keepStoppedNone: 'Stopped. No photos were kept.',
   keepUnavailable: 'The ready photos could not be kept. Open Review to try again.',
   /** Names the need-you strip if it fails to load. */

@@ -150,7 +150,7 @@ import {
   automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -171,7 +171,7 @@ function reopenedRowControl(row: HTMLElement, label: string | null): HTMLButtonE
 const AutomationJobTargetResults = retryableSurface(async () => {
   const module = await import('@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel');
   return { default: module.AutomationJobTargetResults };
-}, AUTOMATION_JOB_TARGET_RESULTS_COPY.title, 'dialog', { frameClass: 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-elevated text-primary outline-none', rows: 12 });
+}, AUTOMATION_JOB_TARGET_RESULTS_COPY.title, 'dialog', { frameClass: 'fixed inset-0 z-dialog flex flex-col overflow-hidden bg-elevated text-primary outline-none', rows: 12 });
 
 // The recovery checkpoint journal and its deletion review load when a checkpoint review opens (ADR 0148).
 const InteractiveRunCheckpointReview = retryableSurface(async () => {
@@ -1106,7 +1106,7 @@ function JobRow({
   const progressLabel = isRunningLook
     ? `${displayedProgress.completed} of ${displayedProgress.total}`
     : isLook
-      ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
+      ? `${countText(displayedProgress.completed)} of ${countNoun(displayedProgress.total, 'photo')}`
       : batchProgress
         ? automationJobBatchProgressLabel(batchProgress)
         : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
@@ -3214,7 +3214,7 @@ export function AutomationJobsDialog({
           data-gimpshop-focus-layer="true"
           aria-busy={loading}
           aria-describedby="automation-jobs-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-[max(24px,calc(50dvh-400px))] sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:rounded-dialog"
+          className="fixed inset-0 z-dialog flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-[max(24px,calc(50dvh-400px))] sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:rounded-dialog"
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
           onClickCapture={controlOutcomes.retirePresentation}

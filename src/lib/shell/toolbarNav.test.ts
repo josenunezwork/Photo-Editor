@@ -96,26 +96,26 @@ describe('toolbarRovingKeyboardAction', () => {
 });
 
 describe('toolbarColumnCount', () => {
-  it('keeps one column while 26 tools at 36px with a 4px gap (1,036px) fit', () => {
-    expect(toolbarColumnCount(26, 36, 1036, 1440)).toBe(1);
-    expect(toolbarColumnCount(26, 36, 1100, 1440)).toBe(1);
+  it('keeps one column while 27 tools at 36px with a 4px gap (1,076px) fit', () => {
+    expect(toolbarColumnCount(27, 36, 1076, 1440)).toBe(1);
+    expect(toolbarColumnCount(27, 36, 1100, 1440)).toBe(1);
   });
 
   it('asks for two columns when one does not fit (516px at 1280x720, 696px at 1440x900)', () => {
-    expect(toolbarColumnCount(26, 36, 1035, 1440)).toBe(2);
-    expect(toolbarColumnCount(26, 36, 516, 1440)).toBe(2);
-    expect(toolbarColumnCount(26, 36, 696, 1440)).toBe(2);
+    expect(toolbarColumnCount(27, 36, 1075, 1440)).toBe(2);
+    expect(toolbarColumnCount(27, 36, 516, 1440)).toBe(2);
+    expect(toolbarColumnCount(27, 36, 696, 1440)).toBe(2);
   });
 
   it('keeps one column for an unmeasured rail', () => {
-    expect(toolbarColumnCount(26, 0, 516, 1440)).toBe(1);
-    expect(toolbarColumnCount(26, 36, 0, 1440)).toBe(1);
+    expect(toolbarColumnCount(27, 0, 516, 1440)).toBe(1);
+    expect(toolbarColumnCount(27, 36, 0, 1440)).toBe(1);
     expect(toolbarColumnCount(0, 36, 516, 1440)).toBe(1);
   });
 
   it('keeps one column at phone width even when one column does not fit, and two just above it', () => {
-    expect(toolbarColumnCount(26, 36, 516, 375)).toBe(1);
-    expect(toolbarColumnCount(26, 36, 696, PANEL_DOCK_NARROW_MAX_WIDTH)).toBe(1);
-    expect(toolbarColumnCount(26, 36, 696, PANEL_DOCK_NARROW_MAX_WIDTH + 1)).toBe(2);
+    expect(toolbarColumnCount(27, 36, 516, 375)).toBe(1);
+    expect(toolbarColumnCount(27, 36, 696, PANEL_DOCK_NARROW_MAX_WIDTH)).toBe(1);
+    expect(toolbarColumnCount(27, 36, 696, PANEL_DOCK_NARROW_MAX_WIDTH + 1)).toBe(2);
   });
 });

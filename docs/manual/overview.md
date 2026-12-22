@@ -42,7 +42,7 @@ visit. On-demand payloads are deliberately fetched only when needed rather than 
 on-device segmentation model and its device-selected LiteRT runtime (~26 MB on first use of
 **Select ▸ Subject** or Marketplace cutouts), the optional 176 MB on-device object segmentation model
 (used by Looks that separate a product from its background, only after explicit download consent),
-Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any future RAW
+Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and the camera RAW
 decoder. The worker caches each on that first load, so they keep working offline afterwards.
 
 **The network exceptions are explicit:**
@@ -64,8 +64,8 @@ decoder. The worker caches each on that first load, so they keep working offline
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere: one photo
-   opens in the editor, several become a project. **Import Folder…** makes a project from a folder.
+2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere. One photo
+   opens in the editor; several dropped together become a project, and several chosen each open in a tab. **Import Folder…** makes a project from a folder.
    To look around before using your own photos, **Try a sample** offers one sample photo and one
    sample project. **More ways to start** holds the rest: **New Project…**, **New Canvas…** (choose
    size, DPI, and fill), **Paste Photo**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent

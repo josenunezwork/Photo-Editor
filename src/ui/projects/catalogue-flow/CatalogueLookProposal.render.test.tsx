@@ -300,10 +300,12 @@ it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
 });
 
-it('waits on six house-sheen frames, not grey pulses, before any sample exists', () => {
+it('waits on the first three photos beside house-sheen frames, not black boxes or grey pulses, before any sample exists', () => {
   (mocks.proposal.authoring as { samples: string[] }).samples = [];
-  const { container } = renderPanel();
-  expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(6);
+  const { container } = renderPanel({ project: { ...project, documents: ['a', 'b', 'c', 'd'].map(id => ({ id, title: id })) } as unknown as typeof project });
+  expect(container.querySelectorAll('[data-catalogue-look-proposal-stand-in]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(3);
+  expect(container.querySelector('[data-catalogue-look-proposal-after-to-come]')).toBeNull();
   expect(container.querySelector('.animate-pulse, [class*="animate-pulse"]')).toBeNull();
 });
 
@@ -318,8 +320,10 @@ it('leaves the next step to the page’s Download while the model is not here: n
   setup();
   mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' }, chips: { ...(mocks.proposal.chips as object), adjusted: false },
     authoring: { ...(mocks.proposal.authoring as object), samples: [], version: null } };
-  const { unmount } = renderPanel({ modelReady: false });
-  // The page's line above says why and holds the filled button, whether it asks or failed.
+  mocks.proposal.waitsForModel = true;
+  const withPhotos = { ...project, documents: [{ id: 'a', title: 'A' }] } as unknown as typeof project;
+  const { unmount } = renderPanel({ project: withPhotos, modelReady: false });
+  // The page's question says why and holds the filled button, whether it asks or failed.
   expect(document.querySelector('[data-catalogue-look-proposal-use]')).toBeNull();
   expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')).toBeNull();
   expect(document.body.textContent).not.toMatch(/Download/);
@@ -328,10 +332,36 @@ it('leaves the next step to the page’s Download while the model is not here: n
   expect(document.querySelector('[data-skeleton-sheen]')).toBeNull();
   unmount();
   // Answered: the suggestion goes on with its own words.
-  renderPanel({ modelReady: true });
+  mocks.proposal.waitsForModel = false;
+  renderPanel({ project: withPhotos, modelReady: true });
   expect(document.body.textContent).toContain(COPY.choosingSamples);
   expect(document.querySelector('[data-skeleton-sheen]')).not.toBeNull();
   expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
+});
+
+it('draws an empty dashed After beside each photo, and seats the page’s question in the card, only until the model is here', () => {
+  setup();
+  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' }, chips: { ...(mocks.proposal.chips as object), adjusted: false },
+    authoring: { ...(mocks.proposal.authoring as object), samples: [], version: null } };
+  const question = <p>Page question</p>;
+  const withPhoto = { ...project, documents: [{ id: 'a', title: 'A' }] } as unknown as typeof project;
+  const toCome = () => document.querySelectorAll('[data-catalogue-look-proposal-after-to-come]');
+  mocks.proposal.waitsForModel = true;
+  const { unmount } = renderPanel({ project: withPhoto, modelReady: false, modelQuestion: question });
+  expect(document.querySelector('[data-catalogue-look-proposal-model-question]')?.textContent).toBe('Page question');
+  expect(toCome().length).toBeGreaterThan(0);
+  // The photo dimmed in the After frame read as the look itself being a dark picture.
+  for (const after of toCome()) expect(after.querySelector('img, canvas')).toBeNull();
+  unmount();
+  // No photo here can need the model, so it is not here and nothing asks for it either.
+  mocks.proposal.waitsForModel = false;
+  const plain = renderPanel({ project: withPhoto, modelReady: false, modelQuestion: question });
+  expect(document.querySelector('[data-catalogue-look-proposal-model-question]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
+  plain.unmount();
+  renderPanel({ project: withPhoto, modelReady: true, modelQuestion: question });
+  expect(document.querySelector('[data-catalogue-look-proposal-model-question]')).toBeNull();
+  expect(toCome()).toHaveLength(0);
 });
 
 it('shows a sample refused for enlarging its product as waiting while the automatic sizing fix is still to come', () => {
@@ -452,7 +482,7 @@ it('asks for the model with its own Download when a press was refused for want o
   expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
   expect(document.body.textContent).toContain('Apply works without the download. Photos that need it will wait for a check.');
   skipped.unmount();
-  Object.assign(mocks.proposal, { asksForModel: true, appliesWithoutModel: false });
+  Object.assign(mocks.proposal, { asksForModel: true, appliesWithoutModel: false, waitsForModel: true });
   renderPanel({ modelReady: false });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();

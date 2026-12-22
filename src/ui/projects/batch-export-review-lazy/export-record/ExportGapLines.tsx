@@ -10,6 +10,8 @@ import { EXPORT_RECORD_COPY as COPY, exportLeftOutText } from './exportRecordCop
 // The export sheet's own note and callout recipes (dialog-language.md), restated here because importing them from the
 // dialog would make the dialog and this file import each other.
 const NOTE_CLASS = 'grid gap-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
+/** With nothing left behind there is nothing to open: one line under the choice, not a box that looks like a field. */
+const PLAIN_CLASS = 'text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS = 'grid gap-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
 const ROW_CLASS = 'flex flex-wrap items-center gap-x-2 gap-y-1.5';
 /** A list taller than this many names scrolls in place (8 rows of 16 px with 2 px between). */
@@ -58,9 +60,9 @@ export function ExportGapLines({ gap, count, onLeaveOut }: {
   return (
     <div aria-live="polite" className="grid gap-2" data-batch-export-gap="true">
       {summary !== null ? (
-        <div className={NOTE_CLASS} data-batch-export-gap-line="not-in-export">
+        <div className={leftOut === null ? PLAIN_CLASS : NOTE_CLASS} data-batch-export-gap-line="not-in-export">
           <p className={ROW_CLASS}>
-            <span className="text-primary" id={`${id}-out`}>{summary}</span>
+            <span className={leftOut === null ? undefined : 'text-primary'} id={`${id}-out`}>{summary}</span>
             {leftOut !== null ? <button aria-controls={`${id}-out-names`} aria-describedby={`${id}-out`} aria-expanded={outShown} className={TEXT_LINK}
               onClick={() => setOutShown(shown => !shown)} ref={outToggle} type="button">
               <span className={RESERVE_LABEL} data-reserve={COPY.show}>{outShown ? COPY.hide : COPY.show}</span>

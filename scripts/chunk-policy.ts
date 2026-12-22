@@ -89,6 +89,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/agentPlaybook.ts',
   'src/lib/automation/recipe/bridge.ts',
   'src/lib/automation/recipe/briefs.ts',
+  'src/lib/automation/recipe/builtInRecipeFit.ts',
   'src/lib/automation/recipe/builtInRecipes.ts',
   'src/lib/automation/recipe/commandManifest.ts',
   'src/lib/automation/recipe/commands.ts',

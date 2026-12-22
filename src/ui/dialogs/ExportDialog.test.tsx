@@ -1309,8 +1309,8 @@ describe('ExportDialog', () => {
 
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Transparent' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'jpeg');
 
@@ -1335,7 +1335,7 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'tiff');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: '8-bit' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'pdf');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -3085,9 +3085,9 @@ describe('Export Image on a photo larger than 2048 px', () => {
     else Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
   });
 
-  function openOnPhoto(size: QuickExportPreset['size']) {
+  function openOnPhoto(size: QuickExportPreset['size'], background: QuickExportPreset['background'] = 'white') {
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
-      background: 'white', metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
+      background, metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
     const actions = createCanvasActions();
     actions.readExportPreviewPixels = vi.fn(async (request: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => request.rects
       ? { width: 1536, height: 1536, data: new Uint8Array(4) } : request.rect
@@ -3114,6 +3114,19 @@ describe('Export Image on a photo larger than 2048 px', () => {
     expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
     const hold = await holdButton(user);
     await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+  });
+
+  it('keeps a held JPEG when the format changes to PNG, though JPEG fills transparency with white', async () => {
+    const user = userEvent.setup({ delay: null });
+    openOnPhoto({ kind: 'long-edge', pixels: 2048 }, 'transparent');
+    const hold = await holdButton(user);
+    expect(document.activeElement).toBe(hold);
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+    await user.click(hold);
+    await user.click(formatCard('png'));
+    expect(chosenFormat()).toBe('png');
+    expect(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.replace })).toBeTruthy();
+    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.retired)).toBeNull();
   });
 
   it('checks the limit against an estimate, labelled as one, and says why Compare Formats is off at full size', async () => {
@@ -3417,7 +3430,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   it('turns Actual pixels off with a plain reason when no 1:1 region of a large 16-bit TIFF can be read', async () => {
     renderExportDialog({ actions: deepActions('refuses'), documentWidth: 6000, documentHeight: 4000 });
     await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
-    const actual = await screen.findByRole('button', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
+    const actual = await screen.findByRole('radio', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
     expect(actual.getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels })).toBeNull();
   });

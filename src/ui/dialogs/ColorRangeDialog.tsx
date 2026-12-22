@@ -1,8 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 
-import { Eye, EyeOff, SquareDashed, SquareMinus, SquarePlus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Eye, EyeOff, TriangleAlert } from 'lucide-react';
 import { Pipette } from '@/ui/icons/toolIcons';
-import { createIcon } from '@/ui/icons/createIcon';
 
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
@@ -34,11 +33,11 @@ const CHECKER_STYLE: CSSProperties = {
 };
 
 // What each combine mode does, shown under the segments (a Tooltip on a ToggleGroup item overwrites its data-state, which loses the selected look). The dialog has no pointer sampling, so no Shift/Alt hints.
-const COMBINE_MODE_HINT: Record<string, { Icon: LucideIcon | null; hint: string }> = {
-  replace: { Icon: SquareDashed, hint: 'Replaces the current selection with the match' },
-  add: { Icon: SquarePlus, hint: 'Adds the match to the current selection' },
-  subtract: { Icon: SquareMinus, hint: 'Takes the match away from the current selection' },
-  intersect: { Icon: null, hint: 'Keeps only where the match and the current selection overlap' },
+const COMBINE_MODE_HINT: Record<SelectionCombineMode, string> = {
+  replace: 'Replaces the current selection with the match',
+  add: 'Adds the match to the current selection',
+  subtract: 'Takes the match away from the current selection',
+  intersect: 'Keeps only where the match and the current selection overlap',
 };
 
 const WELL_CLASS = 'flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded bg-inset';
@@ -47,12 +46,6 @@ const OVERLAY_TOGGLE_CLASS =
 
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
-
-/** Two overlapping squares: the shared part is what an intersect keeps. */
-const IntersectIcon = createIcon('intersect', [
-  ['rect', { x: 2.25, y: 2.25, width: 8, height: 8, rx: 1.5 }],
-  ['rect', { x: 5.75, y: 5.75, width: 8, height: 8, rx: 1.5 }],
-]);
 
 function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
   const safeW = Math.max(1, sourceW);
@@ -583,21 +576,15 @@ export function ColorRangeDialog({
               <div className="justify-self-start">
                 <ToggleGroup
                   coarse="floor"
-                  items={COLOR_RANGE_MODE_OPTIONS.map((option) => {
-                    const meta = COMBINE_MODE_HINT[option.value];
-                    return {
-                      ariaLabel: COPY.combineItemAria(option.label),
-                      icon: meta?.Icon ? <meta.Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <IntersectIcon aria-hidden="true" className="h-3.5 w-3.5" />,
-                      label: option.label,
-                      value: option.value,
-                    };
-                  })}
+                  items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
+                    ariaLabel: COPY.combineItemAria(option.label), label: option.label, value: option.value,
+                  }))}
                   label={COPY.combineAria}
                   onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
                   value={settings.mode}
                 />
                 <p className="mt-1 text-[11px] leading-4 text-secondary" data-color-range-combine-hint="">
-                  {COMBINE_MODE_HINT[settings.mode]?.hint}
+                  {COMBINE_MODE_HINT[settings.mode]}
                 </p>
               </div>
             </div>

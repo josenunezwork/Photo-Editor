@@ -32,8 +32,7 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ChevronLeft, SwatchBook, X } from 'lucide-react';
-import { UserCog } from '@/ui/icons/moreIcons';
+import { ChevronLeft, Play, SwatchBook, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
@@ -68,6 +67,8 @@ import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
 import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
+import { readDeletedLooks } from '@/ui/projects/look-versions/lookTrash';
+import { DeletedLooks } from '@/ui/projects/look-versions/DeletedLooks';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -120,6 +121,8 @@ export interface ProjectMethodsDialogProps {
   readonly reviewSection?: ProjectMethodReviewSection;
   /** Review's Need a check opens on this photo's card. */
   readonly reviewPhotoId?: string;
+  /** Review opens its results in Storefront Grid, Most Different First. */
+  readonly reviewTogether?: boolean;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];
@@ -246,7 +249,7 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
 /** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
-    className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
+    className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track" data-project-method-step-progress="true" role="progressbar">
     <ProgressFill percent={(done / Math.max(1, total)) * 100} />
   </div>;
 }
@@ -325,7 +328,7 @@ function reviewReturnFocus(): HTMLElement | null {
   return null;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -749,6 +752,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [deletingLook, setDeletingLook] = useState<SavedProjectMethod | null>(null);
+  // The look just deleted: its line above the list offers Undo.
+  const [undoDeletion, setUndoDeletion] = useState<string | null>(null);
   // The pre-trial room warning shows only when saving a new version would really be refused for room.
   const versionSlotBlocked = useLookVersionSlotBlocked(project.id, base);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
@@ -1029,10 +1034,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setView('request');
         return;
       }
-      const otherAvailable = await hasOtherProjectMethods(project.id);
+      const [otherAvailable, deletedLooks] = await Promise.all([hasOtherProjectMethods(project.id), readDeletedLooks(project.id)]);
       if (!live.current) return;
       setHasOtherLooks(otherAvailable);
-      if (!otherAvailable) setView('samples');
+      // The list is the only place that shows Recently deleted, so it stays reachable when every look was deleted.
+      if (!otherAvailable && !deletedLooks?.length) setView('samples');
     }
   };
   useEffect(() => {
@@ -1552,7 +1558,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run()} ref={applyButton} type="button">{COPY.run(runIds.length)}</button>
   </div> : undefined;
 
-  if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={recipeAutomationId ? ROLE_COPY.recipeDescription : ROLE_COPY.description}
+  if (view === 'role') return <Dialog open icon={Play} title={ROLE_COPY.heading} description={recipeAutomationId ? ROLE_COPY.recipeDescription : ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="grid gap-3 py-3 outline-none" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
@@ -1665,6 +1671,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
         {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
+        <DeletedLooks offered={!newPhotoLimit && !fixedScope} onRestored={async () => { onLooksChanged?.(); await rereadSaved(true); }}
+          onUndoDone={() => setUndoDeletion(null)} projectId={project.id} savedLook={savedLookMenuTrigger} undoDeletion={undoDeletion}>
         <ul className="grid gap-2">
           {(savedLooks ?? []).map(method => {
             const latest = method.versions.at(-1)!;
@@ -1854,13 +1862,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     }} type="button">
                       {entry.stale ? COPY.retryStaleLook : COPY.applyVersion(entry.version.version)}
                     </button> : null}
-                    <button className={DANGER_GHOST} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
+                    {/* The only version is the look itself, so it goes to Recently deleted like any deleted look. */}
+                    <button className={DANGER_GHOST} onClick={() => { if (method.versions.length > 1) setDeleting(entry.version); else setDeletingLook(method); }} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
               </ul></div> : null}
             </li>;
           })}
         </ul>
+        </DeletedLooks>
         {savedGroupState ? <ProjectMethodUncoveredSizeGroups documentById={documentById} donorName={savedGroupState.donor.name}
           donorSize={savedGroupState.donor.size} groups={savedGroupState.uncovered}
           onStartGroup={group => startGroupFromDonor(group, savedGroupState.donor.settings)} /> : null}
@@ -2229,6 +2239,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {(view === 'review' || (view === 'teach-step' && teachStepContext?.returnTo === 'review')) && jobId ? <div hidden={view !== 'review'}>
         <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
           initialSection={focusAfterRefId ? 'checks' : jobId === reviewJobId ? reviewSection : undefined}
+          together={jobId === reviewJobId && reviewTogether === true}
           focusAfterRefId={focusAfterRefId}
           focusRefId={jobId === reviewJobId && reviewSection === 'checks' ? reviewPhotoId : undefined}
           jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onExportReviewed={onExportReviewed} onOpenInAsk={onOpenInAsk} project={project}
@@ -2327,7 +2338,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div>
     </Dialog> : null}
     {deletingLook ? <DeleteLookDialog key={deletingLook.methodId} look={deletingLook} onClose={() => setDeletingLook(null)}
-      onDeleted={() => { onLooksChanged?.(); void reload(); }} project={project}
+      onDeleted={deletionId => { setUndoDeletion(deletionId); onLooksChanged?.(); void rereadSaved(true); }} project={project}
       returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog

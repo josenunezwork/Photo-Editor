@@ -311,7 +311,8 @@
 
 /* The top-bar Ask button and the composer are lit by explicit state (`askButtonEnergy`, `askComposerEnergy`),
    never by what happens to be in the DOM. The button is still in both lit states. */
-[data-agent-run-topbar-shortcut]:is([data-ask-button-energy='working'], [data-ask-button-energy='waiting']) {
+/* The repeated class outranks the quiet button's own edge (index.css). */
+:root .btn.btn.btn[data-agent-run-topbar-shortcut]:is([data-ask-button-energy='working'], [data-ask-button-energy='waiting']) {
   border-color: var(--ask);
   box-shadow: 0 0 12px var(--ask-glow);
 }
@@ -366,7 +367,7 @@
 .energy-drain,
 .energy-landing {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-over-dialog);
   pointer-events: none;
 }
 

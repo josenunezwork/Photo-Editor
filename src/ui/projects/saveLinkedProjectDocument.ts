@@ -63,6 +63,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
   }
   const title = document.name.trim() || 'Untitled';
   const reservation = reserveProjectName(title, useLibraryStore.getState().projects.map(project => project.name));
+  recordLinkedProjectSaveAttempt(document, { state: 'saving' });
   try {
     const [{ discardFreshProjectDocumentSnapshotV1 }, linkage, { captureFittingLibraryThumbnail }] = await Promise.all([
       import('@/lib/library/projectDocuments'),
@@ -115,6 +116,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
     actions.showToast(projectLinkedFailureMessage(error, COPY.firstSaveFailed), 'error');
     return false;
   } finally {
+    recordLinkedProjectSaveAttempt(document, null);
     reservation.release();
     releaseProjectVersionWorkLease(lease);
   }

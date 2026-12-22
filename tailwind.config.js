@@ -24,6 +24,7 @@ export default {
         'control-fill': 'var(--field-fill)',
         'control-fill-hover': 'var(--control-fill-hover)',
         'control-track': 'var(--control-track)',
+        'slider-track': 'var(--slider-track)',
         'button-fill': 'var(--button-fill)',
         'button-fill-hover': 'var(--button-fill-hover)',
         hover: 'var(--bg-hover)',
@@ -65,7 +66,9 @@ export default {
         // what that idiom has to become; `scripts/check-ui-contract.ts` derives
         // its ban list from this map so the dead form cannot come back.
         'accent-surface': 'var(--accent-surface)',
+        'accent-surface-hover': 'var(--accent-surface-hover)',
         'accent-surface-strong': 'var(--accent-surface-strong)',
+        'accent-surface-strong-hover': 'var(--accent-surface-strong-hover)',
         'accent-veil': 'var(--accent-veil)',
         'danger-surface': 'var(--danger-surface)',
         'danger-surface-strong': 'var(--danger-surface-strong)',
@@ -86,6 +89,7 @@ export default {
         'ai-error': 'var(--ai-error)',
         'ai-error-raised': 'var(--ai-error-raised)',
       },
+      opacity: { dim: 'var(--dim-opacity)' },
       // Without `inset`: a ring color of that name turns `ring-inset` into a color too, and it painted over the real one
       // (every refused field drew a black or white edge instead of the danger hue).
       ringColor: { inset: undefined },
@@ -177,6 +181,18 @@ export default {
           from: { opacity: '0', transform: 'translateY(var(--motion-distance))' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+      },
+      // App-wide layers (docs/DESIGN_SYSTEM.md, Layers). A class later in the alphabet wins when both sit on one element,
+      // which is how a dialog's `z-over-…` or `z-safety` class outranks its own `z-dialog`.
+      zIndex: {
+        page: 'var(--z-page)',
+        cover: 'var(--z-cover)',
+        notice: 'var(--z-notice)',
+        dialog: 'var(--z-dialog)',
+        'over-dialog': 'var(--z-over-dialog)',
+        'over-studio': 'var(--z-over-studio)',
+        safety: 'var(--z-safety)',
+        'safety-confirm': 'var(--z-safety-confirm)',
       },
       animation: {
         'fade-in': 'fade-in var(--motion-fast) var(--ease-out)',

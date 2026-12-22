@@ -640,7 +640,7 @@ describe('Inspector text quick actions', () => {
       expect(returnToPoint.disabled).toBe(true);
 
       for (const alignName of ['Align text left', 'Center text', 'Align text right', 'Justify text']) {
-        const button = screen.getByRole('button', { name: new RegExp('^' + alignName + '\\. Unavailable:') });
+        const button = screen.getByRole('radio', { name: new RegExp('^' + alignName + '\\. Unavailable:') });
         expect(button.getAttribute('aria-disabled')).toBe('true');
         fireEvent.click(button);
       }

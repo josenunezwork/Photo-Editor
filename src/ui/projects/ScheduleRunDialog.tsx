@@ -478,7 +478,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             </span>
           </div>
           {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
-          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk /></Suspense> : null}
+          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk quiet /></Suspense> : null}
         </div>
         {entry.state === 'waiting' ? (
           <button
@@ -532,13 +532,14 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-dialog flex max-h-[min(680px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
           }}
           ref={popoverContentRef}
           sideOffset={6}
+          collisionPadding={8}
           tabIndex={-1}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>

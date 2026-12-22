@@ -1,6 +1,6 @@
 import { photoRemovalConsequence } from './projectDeleteCopy';
 import type { LibraryProject } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 const starsAndUp = (rating: number) => `${rating.toString()}★ & Up`;
 
@@ -28,14 +28,13 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
   /** Keeps the name search and drops the filters that hid its matches. */
-  showHiddenMatches: (count: number) => count === 1 ? 'Show It' : `Show All ${count.toString()}`,
+  showHiddenMatches: (count: number) => count === 1 ? 'Show It' : `Show All ${countText(count)}`,
   removeRejects: 'Remove All Rejected from Project',
   removeRejectsScope: 'Remove all rejected from project, including those hidden by filters',
   removeRejectsHelp: 'Removes everything flagged Reject from this project, including what the filters hide.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
   /** The filtered-grid buttons open the export dialog, so they carry the ellipsis; the plain forms stay as that dialog's scope line. */
   exportShownButton: 'Export Shown…', exportPicksButton: 'Export Picks…',
-  exportShownTooltip: (count: number, photosOnly = false) => `Export the ${countNoun(count, photosOnly ? 'photo' : 'document')} shown`,
 } as const;
 
 /** Under an empty result whose other filters hide photos the name search found. */
@@ -44,7 +43,7 @@ export function projectPhotoHiddenMatches(count: number, title: string, photosOn
 }
 
 export function projectPhotoShownCount(shown: number, total: number): string {
-  return shown < total ? `${shown.toString()} of ${total.toString()} shown` : '';
+  return shown < total ? `${countText(shown)} of ${countText(total)} shown` : '';
 }
 
 export function projectPhotoMinimumRating(rating: number): string {

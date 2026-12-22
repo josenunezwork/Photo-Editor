@@ -107,6 +107,19 @@ describe('local subject proposal host', () => {
     expect(host.missingProductCause()).toBe('nothing-visible');
     host.dispose();
   });
+  it('says a product that is see-through all over is faded, and does not ask for a mark', async () => {
+    const source = { identity: {}, width: 30, height: 20, revision: 0, sourceTier: 'S4' as const };
+    for (const [inside, failure] of [[128, SUBJECT_BACKGROUND_REFUSAL_COPY['faded-product']], [255, null]] as const) {
+      const rgba = new Uint8Array(2400).map((_, i) => i % 4 === 3 && (i >> 2) % 30 > 9 && (i >> 2) % 30 < 20 ? inside : 0);
+      const host = createCreativePartnerSubjectBackground({ read: () => source, capture: () => rgba, cutout: vi.fn(async () => null),
+        isLocal: () => true, createReview: () => null, cancelReview: vi.fn() });
+      const pending = host.resolveReplacementBackground(new AbortController().signal);
+      await vi.runAllTimersAsync();
+      expect((await pending) === null).toBe(failure !== null);
+      expect(host.getFailure()).toBe(failure);
+      host.dispose();
+    }
+  });
   it('names why the product matte is missing without recording a subject failure', async () => {
     const f = fixture(); f.cutout.mockRejectedValue(modelStartError('offline', 'no network'));
     const pending = f.host.prepareProductMatte(new AbortController().signal);

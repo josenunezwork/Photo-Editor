@@ -155,7 +155,7 @@ export function BatchTargetResultsGrid({
               >
                 <div className="grid grid-cols-2 gap-1.5">
                   <div
-                    className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-canvas"
+                    className="relative aspect-square overflow-hidden rounded border border-border bg-canvas"
                     style={CHECKERBOARD_STYLE}
                   >
                     {urls.beforeUrl ? (
@@ -170,13 +170,10 @@ export function BatchTargetResultsGrid({
                         {COPY.noBeforePreview}
                       </div>
                     )}
-                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary">
-                      {COPY.before}
-                    </span>
                   </div>
 
                   <div
-                    className={`relative aspect-[4/3] overflow-hidden rounded border bg-canvas ${
+                    className={`relative aspect-square overflow-hidden rounded border bg-canvas ${
                       isFailure
                         ? 'border-danger'
                         : isSkipped
@@ -202,14 +199,14 @@ export function BatchTargetResultsGrid({
                         <span className="text-[11px] text-on-canvas">{COPY.noAfterPreview}</span>
                       </div>
                     )}
-                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary">
-                      {COPY.after}
-                    </span>
                     <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
                       <Maximize2 aria-hidden="true" className="h-2.5 w-2.5" />
                       {COPY.compareHint}
                     </span>
                   </div>
+                  {/* Named under the photos: over them, the names hid the corner a headline or a logo sits in. */}
+                  <span aria-hidden="true" className="text-center text-[11px] leading-4 text-secondary">{COPY.before}</span>
+                  <span aria-hidden="true" className="text-center text-[11px] leading-4 text-secondary">{COPY.after}</span>
                 </div>
 
                 <div className="flex min-w-0 items-start justify-between gap-2">
@@ -228,9 +225,9 @@ export function BatchTargetResultsGrid({
                 </div>
 
                 {needsReview || reason !== COPY.noReason ? (
-                  <p className="line-clamp-2 break-words rounded border border-border bg-panel px-2 py-1 text-[11px] leading-4 text-primary">
-                    {reason}
-                  </p>
+                  <span className="block rounded bg-panel px-2 py-1.5">
+                    <span className="line-clamp-3 break-words text-[11px] leading-4 text-primary" title={reason}>{reason}</span>
+                  </span>
                 ) : null}
               </button>
             </article>

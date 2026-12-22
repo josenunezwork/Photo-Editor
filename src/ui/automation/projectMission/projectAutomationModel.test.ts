@@ -198,14 +198,14 @@ describe('project automation model', () => {
       {
         index: 1,
         type: 'add-text-layer',
-        label: 'Add text layer: Launch',
+        label: 'Text: Launch',
         detail: null,
       },
       {
         index: 2,
         type: 'export',
         label: 'Export social as PNG',
-        detail: 'PNG',
+        detail: null,
       },
       {
         index: 3,

@@ -168,7 +168,7 @@ Chromium; without the variable it is skipped.
 | Name | Shows |
 | --- | --- |
 | `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
-| `project-review-held` | Sample products with the look model's download question on screen, unanswered. The run and Review need the model, so it stops at the question; a `--profile` that already holds the model never shows it, and the take fails there. |
+| `project-tour` | Sample products from its suggested look to its export: Use This Look, See Them Together, Keep, Export. The drawn photos need no look model, so it runs with no download and no engine. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
 | `ask-empty` | A sample photo with Ask open on its empty state. |
 | `automation-recorded` | Two edits recorded through History's record control, then Stop with the automation sheet open. |

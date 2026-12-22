@@ -29,6 +29,7 @@ ADR 0228 stopped search boxes cutting the area a reply is pasted into. Two gaps 
   has `followedShadowOff`. It judges a region as a whole, so in trials with small detailed things placed in or beside real
   followed shadows it took text, coins, crumbs, seams and cables the reply had erased along with the shadow. Removing
   something nobody named is worse than leaving a shadow's tip.
+- What still blocks it, and how the followed pixels are made now, is in [the later record](0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md).
 - When on, the worker follows a shadow region by region (`followShadow.ts`): a changed region that touches the area is followed
   whole when light alone explains it, that is, it only got lighter, by one light in all three channels, over the same
   surface detail. A region that fails any test is left alone, and so is a picture that was relit as a whole. A rule per

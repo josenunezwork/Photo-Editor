@@ -286,6 +286,9 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
+      for (const path of ['src/lib/layer/layerSetTransform.ts', 'src/state/layerSetTransform.ts', 'src/state/textUniformScale.ts', 'src/lib/vector/rectCorners.ts']) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('editor-core');
+      }
     }
   });
 
@@ -318,8 +321,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(89);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(89);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(90);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(90);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
@@ -1750,7 +1753,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
@@ -1902,10 +1905,15 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/tools/select/quickSelect/' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/transform-selection-lazy/' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/transformSelection.ts' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/canvas/overlay/MaskViewNotice.tsx' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
+  { chunk: 'gradient-ramp', match: 'exact', path: 'src/ui/layout/GradientStopHandles.tsx' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   // Install-precache trim (u-jobhistbudget): copy modules only the export dialogs and batch review imported.
@@ -2701,6 +2709,14 @@ describe('opening Ask loads everything Keep needs', () => {
  * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
  */
 describe('the chunks Ask imports do not import Ask back', () => {
+  it('keeps the object selector off Ask\'s chunks in the agentic build, the only one that ships it', () => {
+    const local = sourceFiles(resolve(process.cwd(), 'src')).filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === 'local-segmentation');
+    expect(local).toContain('src/ui/canvas/segmentation-lazy/samSelectionClient.ts');
+    const leaks = local.flatMap(path => runtimeImports(path).filter(dependency => manualChunkForPinnedSource(`/repo/${dependency}`, 'agentic')?.startsWith('agent-'))
+      .map(dependency => `${path} -> ${dependency}`));
+    expect(leaks).toEqual([]);
+  });
+
   // No shipped module imports these two, so no build contains them; if one returns, `--whole-manifest` reports its cycle.
   const UNSHIPPED = ['src/lib/automation/provider/creativeBrowserProviderAdmission.ts', 'src/lib/automation/provider/creativeBrowserProviderTurn.ts'];
 
@@ -2719,6 +2735,19 @@ describe('the chunks Ask imports do not import Ask back', () => {
         .map(dependency => `${path} -> ${dependency}`));
       expect(backEdges, chunk).toEqual([]);
     }
+  });
+
+  // Lowest first: a chunk may statically import only the ones before it. Ask loads the last one, the image task, on
+  // demand; one hook that Ask's task entry read from it closed a cycle, and no Ask chunk could load (2026-12-22).
+  const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
+
+  it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
+    const rank = (path: string) => ASK_CHUNKS_LOWEST_FIRST.indexOf(manualChunkForPinnedSource(`/repo/${path}`, mode) ?? '');
+    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0 && !UNSHIPPED.includes(path));
+    expect(new Set(sources.map(rank)).size).toBe(ASK_CHUNKS_LOWEST_FIRST.length);
+    const upward = sources.flatMap(path => runtimeImports(path).filter(dependency => rank(dependency) > rank(path))
+      .map(dependency => `${path} (${ASK_CHUNKS_LOWEST_FIRST[rank(path)]!}) -> ${dependency} (${ASK_CHUNKS_LOWEST_FIRST[rank(dependency)]!})`));
+    expect(upward).toEqual([]);
   });
 
   it('routes the shared leaf chunk to the Agent first-use root', () => {

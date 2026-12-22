@@ -6,7 +6,9 @@ import { createRasterLayer } from '@/model/Layer';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 
+import { holdRecoveryCopy, releaseRecoveryCopy } from './recoveryHold';
 import {
+  clearRecoverySession,
   isTiledRecoverySession,
   loadRecoverySession,
   noteRecoverySavepoint,
@@ -55,6 +57,22 @@ describe('recovery checkpoints after a save', () => {
     // A Library save keeps the tab dirty, so the writer runs again at departure.
     await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'unchanged', writtenTiles: 0 });
 
+    await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+  });
+
+  it('a held tab keeps its copy through every cleanup, and is copied even while its save stands', async () => {
+    const tabId = 'tab-held';
+    noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
+    holdRecoveryCopy(tabId);
+    try {
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
+      await expect(settleRecoveryCheckpointAfterSave(tabId, live(base))).resolves.toMatchObject({ outcome: 'superseded' });
+      // Closing the tab.
+      await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'superseded' });
+      await expect(clearRecoverySession(tabId)).resolves.toBe(false);
+      await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
+    } finally { releaseRecoveryCopy(tabId); }
+    await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'cleared' });
     await expect(loadRecoverySession(tabId)).resolves.toBeNull();
   });
 

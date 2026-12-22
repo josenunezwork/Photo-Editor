@@ -103,7 +103,7 @@ export function TooltipButton({
 }) {
   const controlClassName = clsx(
     className,
-    disabled && 'cursor-not-allowed opacity-40 hover:border-border hover:text-muted',
+    disabled && 'cursor-not-allowed opacity-dim hover:border-border hover:text-muted',
   );
 
   if (disabled) {

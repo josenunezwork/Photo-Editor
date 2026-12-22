@@ -36,6 +36,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/theme/layers.contract.test.ts",
+      "reason": "Scans component sources and CSS for app-wide stacking numbers outside the layer tokens.",
+      "include": ["^src/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/askLiving.contract.test.ts",
       "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
       "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],
@@ -520,8 +527,8 @@
     },
     {
       "test": "scripts/provider-cassette-corpus-honesty.test.ts",
-      "reason": "Walks tests/cassettes and compares coverage claims against docs/AUTOMATION.md and .github/workflows/ci.yml.",
-      "include": ["^tests/cassettes/", "^docs/AUTOMATION\\.md$", "^\\.github/workflows/ci\\.yml$"],
+      "reason": "Walks tests/cassettes and compares coverage claims against docs/AUTOMATION.md and .github/workflows/static-checks.yml.",
+      "include": ["^tests/cassettes/", "^docs/AUTOMATION\\.md$", "^\\.github/workflows/static-checks\\.yml$"],
       "scopes": ["fast", "gate"]
     },
     {
@@ -535,12 +542,30 @@
       "reason": "Reads every chapter in docs/manual/ to verify menu paths, shortcuts and CLI help parity.",
       "include": ["^docs/manual/.*\\.md$"],
       "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "scripts/ci-workflow.test.ts",
+      "reason": "Lists the workflow folder so a new workflow file must be added to the checked set.",
+      "include": ["^\\.github/workflows/", "^\\.github/actions/"],
+      "exclude": [],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "scripts/ci-workflows.test.ts",
+      "reason": "Lists the workflow folder so only one workflow is named CI and each keeps its release rules.",
+      "include": ["^\\.github/workflows/", "^\\.github/actions/"],
+      "exclude": [],
+      "scopes": ["fast", "gate"]
     }
   ],
   "nonScanners": [
     {
       "test": "scripts/build-cache.test.ts",
       "reason": "Lists a temporary cache folder created inside the test."
+    },
+    {
+      "test": "scripts/vite.config.hosted-flag.test.ts",
+      "reason": "Reads the output of small temporary builds it creates inside each test."
     },
     {
       "test": "scripts/catalogue/cataloguePackage.test.ts",

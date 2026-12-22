@@ -1527,12 +1527,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -2027,6 +2029,12 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
             "disabled": true,
@@ -2091,6 +2099,13 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Refine Edge…",
@@ -2620,23 +2635,22 @@
             "children": [
               {
                 "label": "Layers",
-                "disabled": true,
-                "disabledReason": "Layers is already open in the Focus Dock",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
                 "label": "Adjust",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
                 "label": "History",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
                 "label": "Color",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -2722,12 +2736,12 @@
           {
             "label": "Collapse All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "Expand All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "-"
@@ -4618,12 +4632,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -4950,6 +4966,12 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
             "disabled": true,
@@ -5014,6 +5036,13 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Refine Edge…",
@@ -7500,12 +7529,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -7817,7 +7848,14 @@
           {
             "label": "None",
             "shortcut": "Ctrl+D",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Nothing is selected"
+          },
+          {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Reselect brings back the last selection you let go of"
           },
           {
             "label": "Invert",
@@ -7886,6 +7924,13 @@
             "label": "-"
           },
           {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
+          },
+          {
             "label": "Refine Edge…",
             "disabled": true,
             "disabledReason": "Make a selection first",
@@ -7920,7 +7965,7 @@
           {
             "label": "Smooth…",
             "disabled": true,
-            "disabledReason": "Not available right now",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
@@ -7954,24 +7999,24 @@
           },
           {
             "label": "Load Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.load-selection",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },
           {
             "label": "Manage Saved Selections…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.manage-saved-selections",
             "sideEffect": "view",
             "opensDialog": true
           },
           {
             "label": "Delete Saved Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.delete-saved-selection",
             "sideEffect": "destructive",
             "opensDialog": true

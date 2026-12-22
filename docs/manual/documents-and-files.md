@@ -160,8 +160,8 @@ open" when none is.
 - **One `.gimpshoproj`** → dispatched before any document sniffing to a Library project import, so
   it is never opened as a document and never placed.
 - **Several files** → each opens into its own tab, subject to the tab limit.
-- **Nothing supported** → `This file type is not supported. Drop an image, .gimpshop, .ora, or
-  .psd/.psb file.`
+- **Nothing supported** → one file is named with its reason and what to do. Several share
+  `None of these N files can be opened. The files are unchanged.` and the list of types that open.
 
 ### Place as Layer
 
@@ -206,6 +206,9 @@ unsaved mark, and redoing marks it unsaved again (including when older steps hav
 coalesced). A project photo saved only to a file keeps its mark until its project has the edits.
 Hovering a tab shows its full name, the project it belongs to (with the photo's name there, when it
 differs) and the file it was opened from.
+
+Drag a tab along the strip to put it where you want it; a line shows where it will land, and **Esc** puts it back.
+With a tab focused, **Shift+←** and **Shift+→** move it one place.
 
 When tabs extend beyond the available width, previous/next controls or the mouse wheel reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
@@ -253,7 +256,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
+  **Close a document before opening another.** **New Canvas…**, **Open…** and **Open Folder in Tabs…** say so before they open
+  anything, and other open paths report the same: `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.
@@ -612,9 +616,9 @@ See the Projects chapter for the full workflow.
 
 The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
 the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
-time, to fetch the decoder; the photo itself is decoded on this device. Other files the browser
-reports as `image/*` open if *your browser* can decode them. Folder scans see names only, so they
-find the types above plus the project formats.
+time, to fetch the decoder; the photo itself is decoded on this device. SVG, PDF, `.ai` and `.eps`
+files do not open: export them as PNG first. Folder scans see names only, so they find the types above
+plus the project formats.
 
 On open the app:
 
@@ -624,10 +628,27 @@ On open the app:
 - extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
   `This photo’s colors (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
-  downscaled.
+  downscaled;
+- says what was left out: `“<name>” is animated. Only its first frame was opened.` for an animated GIF,
+  PNG, WebP or AVIF, and `This CMYK image has no color profile, so its colors were converted to RGB
+  approximately.` for a CMYK JPEG or TIFF without one.
 
-Camera **RAW files do not open** in the editor, including CR2, NEF, ARW and DNG. Dropping one tells you: *“name” is a
-camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.*
+### Camera RAW
+
+The editor opens camera RAW files in three formats: **DNG**, Nikon **NEF** and Sony **ARW**. The photo is developed on
+this device: upright, with the white balance the camera recorded, white highlights and a fixed tone curve. The result
+opens as an ordinary 8-bit photo; there are no RAW development controls, and the RAW file is never changed. The first
+one needs an internet connection, to fetch the decoder.
+
+- **DNG** covers mosaic, monochrome and linear files, uncompressed or with lossless compression. Lossy, JPEG XL and
+  floating-point DNG files do not open.
+- **NEF and ARW** open from cameras the decoder knows. They have been checked with a Nikon 1 J2 and a Sony A7S II; a
+  model it does not know, and the small NEF size, are refused.
+- **CR2, CR3, ORF, RW2, RAF, PEF** and other RAW formats do not open.
+
+A RAW the editor does not read tells you: *“name” is a camera RAW file the editor can’t read yet. The file is unchanged.
+Convert it to JPEG, PNG or TIFF, then open it.* The app never opens the small preview inside a RAW as if it were the photo.
+A DNG named `.tif` is read as the RAW it is.
 
 ## Exporting flat images
 
@@ -847,10 +868,20 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 
 ## What can go wrong
 
-**"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
-contained nothing openable. Camera RAW lands here.
+**"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
+the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
 
-**"“`<name>`” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again."** — The file could not be decoded.
+**"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
+finished. Fetch the file again.
+
+**"“`<name>`” is 30000 × 30000 px, which is too large for this browser to open. …"** — Save a smaller copy
+in another application first.
+
+**"“`<name>`” holds nothing the editor recognizes as an image, whatever its name says. …"** — The name ends like an image but the
+contents are something else. A saved web page and a video are named as such.
+
+**"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
+but it could not be decoded.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 
@@ -899,6 +930,6 @@ in your download folder before treating an export as delivered.
 - `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
 - `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
-- `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
+- `docs/adr/0011-raw-ingest-wasm.md` — the original RAW decision, amended by the camera RAW records after it.
 - `docs/adr/0017-color-managed-output.md` — the color-managed output policy behind sRGB tagging and
   16-bit TIFF.

@@ -1,4 +1,4 @@
-import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
+import type { CropAspectRatioPreset, MarqueeAspectRatioPreset } from '@/model/EditorValueTypes';
 
 export const CROP_PRESETS = [
   { value: 'free', label: 'Free', title: 'Crop: Free', id: 'free' },
@@ -10,6 +10,9 @@ export const CROP_PRESETS = [
   { value: '9:16', label: '9:16', title: 'Crop: 9:16', id: '9-16' },
   { value: 'original', label: 'Original', title: 'Crop: Original Ratio', id: 'original' },
 ] as const satisfies readonly { value: CropAspectRatioPreset; label: string; title: string; id: string }[];
+
+export const MARQUEE_RATIO_PRESETS = (['free', '1:1', '4:3', '3:4', '3:2', '2:3', '4:5', '16:9', '9:16'] as const satisfies readonly MarqueeAspectRatioPreset[])
+  .map((value) => ({ value, label: value === 'free' ? 'Free' : value === '1:1' ? 'Square' : value }));
 
 export const STRAIGHTEN_TOOL_COMMAND_TITLE = 'Straighten';
 

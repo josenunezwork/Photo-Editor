@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import { BAND_LINE, GHOST, GHOST_TOGGLE, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { LEFT_ALONE_COPY as COPY } from './leftAloneCopy';
 
@@ -15,9 +17,10 @@ export interface LeftAloneLineProps {
   /**
    * `under-strip` is the 28 px row under the suggested look: `BAND_LINE`, whose height is the one `lookProposalLayout`
    * sets aside for it. `in-strip` is the same line inside the strip's action column, in place of its small line, for a
-   * window too short for the row. `compact` is the count beside the ready heading after a run.
+   * window too short for the row. `compact` is the count beside the ready heading after a run. `bar` is Leave Alone
+   * alone, on the selection bar, which already says how many are selected.
    */
-  readonly variant: 'under-strip' | 'in-strip' | 'compact';
+  readonly variant: 'under-strip' | 'in-strip' | 'compact' | 'bar';
   readonly onLeaveAlone: () => void;
   readonly onShow: () => void;
   readonly onShowAll: () => void;
@@ -75,6 +78,18 @@ const IN_STRIP_LINE = 'flex min-h-4 flex-wrap items-baseline justify-between gap
  */
 export function LeftAloneLine(props: LeftAloneLineProps) {
   const { variant, leftAlone, showing } = props;
+  const lineRef = useRef<HTMLDivElement | null>(null);
+  // Each press swaps the line's controls for the next ones (after a moment with none, while the choice is stored), and
+  // the pressed button goes with them. The line keeps the focus it was pressed with, or it falls to the page.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    const next = lineRef.current?.querySelector<HTMLElement>('button');
+    if (document.activeElement !== document.body) { if (!lineRef.current?.contains(document.activeElement)) pressed.current = false; return; }
+    if (!next) return;
+    pressed.current = false;
+    next.focus({ preventScroll: true });
+  });
   if (variant === 'compact') {
     if (leftAlone <= 0) return null;
     // One toggle: pressed while the grid is narrowed, and the same press widens it again.
@@ -86,14 +101,20 @@ export function LeftAloneLine(props: LeftAloneLineProps) {
   }
   const view = leftAloneLineView(props);
   if (!view) return null;
+  if (variant === 'bar') {
+    const leave = view.controls.find(control => control.id === 'leave-alone');
+    // The bar counts the selection; the button counts only when it acts on fewer.
+    return leave ? <button aria-label={leave.name} className={SECONDARY} data-left-alone-control={leave.id} data-left-alone-line="bar" onClick={leave.run}
+      title={props.selectedWithResult > 0 ? view.text : undefined} type="button">{props.selectedWithResult > 0 ? leave.label : COPY.leaveAloneShort}</button> : null;
+  }
   const inStrip = variant === 'in-strip';
-  return <div className={inStrip ? IN_STRIP_LINE : BAND_LINE} data-left-alone-line={variant}>
+  return <div className={inStrip ? IN_STRIP_LINE : BAND_LINE} data-left-alone-line={variant} ref={lineRef}>
     <p className="min-w-0 tabular-nums" role="status">{view.text}</p>
     {/* A text link's 4 px side padding is room for its focus ring: in the strip it is the gap between two links, and
         the last label, not its padding, meets the column's right edge. */}
     {view.controls.length ? <span className={`flex shrink-0 items-center ${inStrip ? '-mr-1' : 'gap-1'}`}>
       {view.controls.map(control => <button aria-label={control.name} className={inStrip ? TEXT_LINK : control.quiet ? GHOST : SECONDARY}
-        data-left-alone-control={control.id} key={control.id} onClick={control.run} type="button">{control.label}</button>)}
+        data-left-alone-control={control.id} key={control.id} onClick={() => { pressed.current = true; control.run(); }} type="button">{control.label}</button>)}
     </span> : null}
   </div>;
 }

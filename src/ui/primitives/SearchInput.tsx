@@ -71,8 +71,8 @@ export function SearchInput({
     ? searchInputFrameBaseClassName + ' hover:bg-control-fill-hover ' + className
     : searchInputFrameBaseClassName + ' hover:bg-control-fill-hover';
   const disabledFrameClassName = className
-    ? searchInputFrameBaseClassName + ' focus-ring cursor-not-allowed opacity-60 ' + className
-    : searchInputFrameBaseClassName + ' focus-ring cursor-not-allowed opacity-60';
+    ? searchInputFrameBaseClassName + ' focus-ring cursor-not-allowed opacity-dim ' + className
+    : searchInputFrameBaseClassName + ' focus-ring cursor-not-allowed opacity-dim';
   // The clear button exists only while there is text, so clearing unmounts the
   // focused button and focus would fall to <body>. Seat focus on the field first,
   // for every caller, before `onClear` empties it.

@@ -5,7 +5,6 @@ import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNod
 import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
-import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { ArraySliderEntryControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
 import { HueRangeRing } from './custom/HueRangeRing';
@@ -36,11 +35,9 @@ const CONFIGURATIONS = {
   },
 } satisfies Record<string, RangeConfiguration>;
 
-/** Hue/Saturation stores -1..1; people read degrees (1 = 180°) and percentages. */
+/** Hue is stored -1..1; people read degrees (1 = 180°). The other shares read as percentages like every effect row. */
 const HUE_SATURATION_DISPLAY: Readonly<Record<string, ArrayEntryDisplayScale>> = {
   hue: { scale: 180, suffix: '°', step: 1 },
-  saturation: { scale: 100, suffix: '%', step: 1 },
-  lightness: { scale: 100, suffix: '%', step: 1 },
 };
 
 interface RangeParameter {
@@ -151,11 +148,9 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
         onSet={next => setParam(spec.name, next)} spec={spec} value={value} />)}
     </div>
-    <AdjustmentDisclosure id={node.type + '-shared'} title={ADJUSTMENT_DISCLOSURE_COPY.range}>
-      <div role="group" aria-label={COPY.effectWide}>
-        <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
-        <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
-      </div>
-    </AdjustmentDisclosure>
+    <div aria-label={COPY.effectWide} className="space-y-1.5 border-t border-border pt-3" role="group">
+      <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
+      <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
+    </div>
   </div>;
 }

@@ -47,6 +47,8 @@ describe('open-path admission', () => {
     ['scan.jp2', 'image/jp2'],
     ['art.pnm', 'image/x-portable-anymap'],
     ['', 'image/x-unknown'],
+    ['shot.cr2', 'image/x-canon-cr2'],
+    ['shot.raf', 'image/x-fuji-raf'],
   ])('refuses %s (%s): a type the decoders cannot read is unsupported, never "damaged"', (name, type) => {
     expect(isSupportedImageFile(file(name, type))).toBe(false);
   });
@@ -55,7 +57,7 @@ describe('open-path admission', () => {
     ['a.png', 'image/png'], ['a.jpg', 'image/jpeg'], ['a.webp', 'image/webp'], ['a.gif', 'image/gif'],
     ['a.bmp', 'image/bmp'], ['a.avif', 'image/avif'], ['a.tif', 'image/tiff'], ['a.heic', 'image/heic'],
     ['pasted', 'image/png'], ['image', 'image/jpeg'], ['fav.ico', 'image/x-icon'], ['a.apng', 'image/apng'],
-    ['shot.dng', 'image/x-adobe-dng'], ['shot.cr2', 'image/x-canon-cr2'], ['a.heic', ''], ['A.TIFF', ''],
+    ['shot.dng', 'image/x-adobe-dng'], ['shot.nef', 'image/x-nikon-nef'], ['shot.ARW', ''], ['a.heic', ''], ['A.TIFF', ''],
   ])('admits %s (%s)', (name, type) => {
     expect(isSupportedImageFile(file(name, type))).toBe(true);
   });

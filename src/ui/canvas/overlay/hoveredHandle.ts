@@ -1,5 +1,7 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { hitCornerGrip, rectCornerGrips } from '@/lib/vector/rectCorners';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -20,18 +22,20 @@ import {
 export type HoveredHandle =
   | { readonly kind: Exclude<TransformHandleKind, 'body'>; readonly index: number }
   | { readonly kind: 'crop'; readonly grip: RectDragKind }
-  | { readonly kind: 'vector'; readonly ref: VectorAnchorRef; readonly part: VectorHandleKind };
+  | { readonly kind: 'vector'; readonly ref: VectorAnchorRef; readonly part: VectorHandleKind | 'radius' };
 
 /** Direct Selection's reach in screen px; the press uses the same one. */
 export const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /** The same hit tests the press and the cursor use, so the handle that lights up is the one that moves. */
-export function hoveredHandle({ activeTool, document, interaction, point, zoom }: {
+export function hoveredHandle({ activeTool, document, interaction, point, selectedLayerIds, zoom }: {
   readonly activeTool: ToolId;
   readonly document: EditorDocument;
   readonly interaction: CanvasInteraction | null;
   /** The pointer in document space. */
   readonly point: LocalPoint;
+  /** The Layers panel selection: several rows share one Transform frame. */
+  readonly selectedLayerIds?: readonly string[];
   readonly zoom: number;
 }): HoveredHandle | null {
   if (activeTool === 'crop') {
@@ -43,13 +47,19 @@ export function hoveredHandle({ activeTool, document, interaction, point, zoom }
   if (interaction) return null;
   if (activeTool === 'directSelect') {
     const layer = activeLayerOf(document);
+    const reach = VECTOR_GRAB_RADIUS_SCREEN_PX / zoom;
+    const grip = layer?.vector ? hitCornerGrip(rectCornerGrips(layer, layer.vector, zoom), point, reach) : null;
+    if (grip) return { kind: 'vector', ref: grip.ref, part: 'radius' };
     const hit = layer?.vector
-      ? hitTestProjectedVectorAnchors(projectVectorAnchors(layer, layer.vector), point, VECTOR_GRAB_RADIUS_SCREEN_PX / zoom)
+      ? hitTestProjectedVectorAnchors(projectVectorAnchors(layer, layer.vector), point, reach)
       : null;
     return hit && { kind: 'vector', ref: hit.ref, part: hit.kind };
   }
-  const layer = activeTool === 'transform' ? activeUnlockedRasterLayer(document) : null;
-  const hit = layer && hitTransformHandle(layerContentCorners(layer), point, zoom);
+  if (activeTool !== 'transform') return null;
+  const set = layerSetTarget(document, document.activeLayerId, selectedLayerIds);
+  const layer = set ? null : activeUnlockedRasterLayer(document);
+  const corners = set ? layerSetFrame(set) : layer && layerContentCorners(layer);
+  const hit = corners && hitTransformHandle(corners, point, zoom);
   return hit && hit.kind !== 'body' ? { kind: hit.kind, index: hit.index } : null;
 }
 

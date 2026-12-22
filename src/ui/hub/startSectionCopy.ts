@@ -1,5 +1,5 @@
 import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
-import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText } from '@/lib/shell/copyFormat';
 import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 /** Copy for the Project Hub's first-screen start path. */
@@ -13,12 +13,12 @@ export const START_SECTION_COPY = Object.freeze({
   heading: 'Start Creating',
   openingPhoto: 'Opening your photo…',
   dropProjectRegion: 'New project from dropped photos',
-  dropProjectAdding: (done: number, total: number, name: string) => `Adding ${done.toString()} of ${countNoun(total, 'photo')} to “${name}”…`,
+  dropProjectAdding: (done: number, total: number, name: string) => `Adding ${countText(done)} of ${countNoun(total, 'photo')} to “${name}”…`,
   dropProjectRailLabel: 'Adding photos',
-  dropProjectCount: (done: number, total: number) => `${done.toString()} of ${total.toString()}`,
+  dropProjectCount: (done: number, total: number) => `${countText(done)} of ${countText(total)}`,
   dropProjectGrid: (name: string) => `Photos being added to “${name}”`,
   dropProjectTileSkipped: 'Not added',
-  dropProjectMore: (count: number) => `+${count.toString()} more`,
+  dropProjectMore: (count: number) => `+${countText(count)} more`,
   dropProjectStopping: 'Stopping after the current photo…',
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
   dropProjectStop: 'Stop and Keep Photos Added',

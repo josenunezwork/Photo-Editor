@@ -699,7 +699,9 @@ async function parallelFixture(root: string) {
 // Concurrent Prepare starts one child process per slot to qualify outputs. Spawning and warming those children
 // dominates these tests under load; the pool's fallback is the in-process qualifier, which yields identical bytes,
 // so only the test that asserts the off-thread path starts real children.
-function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true) {
+// `together` holds the first calls until that many sessions work at once. How far the photos overlap otherwise depends on
+// the machine's I/O, so a peak of 4 cannot be expected without it; when fewer can ever overlap, the test times out.
+function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true, together = 0) {
   if (inProcessQualify) {
     vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
   }
@@ -710,6 +712,8 @@ function parallelSessions(reverse: boolean, failName?: string, inProcessQualify 
   let created = 0, active = 0, peak = 0;
   const settled: string[] = [];
   const waiting: { name: string; resolve: () => void }[] = [];
+  let allTogether = () => {};
+  const barrier = together > 0 ? new Promise<void>(resolve => { allTogether = resolve; }) : Promise.resolve();
   const rendezvous = async (name: string) => {
     if (!reverse || created !== 3) return;
     await new Promise<void>(resolve => {
@@ -727,7 +731,8 @@ function parallelSessions(reverse: boolean, failName?: string, inProcessQualify 
     const invoke = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
       expect(busy).toBe(false);
       busy = true; active++; peak = Math.max(peak, active);
-      try { const result = await fn(); await rendezvous(name); settled.push(name); return result; }
+      if (active === together) allTogether();
+      try { await barrier; const result = await fn(); await rendezvous(name); settled.push(name); return result; }
       finally { busy = false; active--; }
     };
     return {
@@ -857,7 +862,7 @@ it('prepare without a concurrency flag sizes its sessions from the machine and k
     vi.stubEnv(PREPARE_CONCURRENCY_ENV, '');
     vi.mocked(availableParallelism).mockReturnValue(32);
     vi.spyOn(process, 'availableMemory').mockReturnValue(64 * 1024 ** 3);
-    const sessions = parallelSessions(false);
+    const sessions = parallelSessions(false, undefined, true, 4);
     const logs: string[] = [];
     const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, line => logs.push(line));
     expect(sessions.stats()).toEqual({ created: 4, peak: 4 });

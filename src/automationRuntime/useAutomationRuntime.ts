@@ -258,6 +258,10 @@ export function useAutomationRuntime(): AutomationRuntime {
         return document ? { documentId: document.id, revision: document.revision } : null;
       },
       getDocumentName: () => useEditorStore.getState().document?.name ?? null,
+      getDocumentSize: () => {
+        const document = useEditorStore.getState().document;
+        return document ? { width: document.width, height: document.height } : null;
+      },
       hasDocument: () => useEditorStore.getState().document !== null,
       measureAdaptiveTarget: () => {
         const document = useEditorStore.getState().document;

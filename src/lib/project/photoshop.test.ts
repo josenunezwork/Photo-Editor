@@ -1377,7 +1377,7 @@ describe('Photoshop PSD common-subset export', () => {
       readLayerPixels,
       readMaskPixels,
       readMergedPixels,
-    })).toThrow(/estimated .* browser working set, above the .* limit/);
+    })).toThrow(/too large to export as PSD\. It needs about .* of memory, above the .* limit\. No download was requested\./);
     expect(readLayerPixels).not.toHaveBeenCalled();
     expect(readMaskPixels).not.toHaveBeenCalled();
     expect(readMergedPixels).not.toHaveBeenCalled();

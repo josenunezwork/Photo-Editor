@@ -206,7 +206,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
                   <RampField disabled={!enabled} label={COPY.addPosition} name="addPosition" onCommit={setAddPosition} valid={(text) => rampNumber(text) !== null} value={addPosition} />
                 </div>
                 {/* At a limit Add and Remove are aria-disabled, not disabled: a disabled button drops the caret to body. */}
-                <button aria-describedby={atMost ? limitsId : undefined} aria-disabled={atMost || undefined} className={QUIET_BUTTON + (atMost ? ' cursor-not-allowed opacity-50' : '')}
+                <button aria-describedby={atMost ? limitsId : undefined} aria-disabled={atMost || undefined} className={QUIET_BUTTON + (atMost ? ' cursor-not-allowed opacity-dim' : '')}
                   disabled={!enabled} onClick={() => {
                   if (atMost) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();
@@ -218,7 +218,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
                   publishDraft({ stops: [...next.stops, added].sort((left, right) => left.offset - right.offset) });
                   setSelectedId(added.id);
                 }} type="button">{COPY.add}</button>
-                <button aria-describedby={atLeast ? limitsId : undefined} aria-disabled={atLeast || undefined} className={QUIET_BUTTON + (atLeast ? ' cursor-not-allowed opacity-50' : '')}
+                <button aria-describedby={atLeast ? limitsId : undefined} aria-disabled={atLeast || undefined} className={QUIET_BUTTON + (atLeast ? ' cursor-not-allowed opacity-dim' : '')}
                   disabled={!enabled} onClick={() => {
                   if (atLeast) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();

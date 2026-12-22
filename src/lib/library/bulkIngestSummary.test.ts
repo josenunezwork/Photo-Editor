@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FolderLinkedReadError } from './linkedSource';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason } from './bulkIngestSummary';
 
 describe('the reason an imported file was skipped', () => {
@@ -20,7 +21,7 @@ describe('the reason an imported file was skipped', () => {
     expect(classifyError(new DOMException('missing', 'NotFoundError'))).toBe(INGEST_SKIP_REASONS.notFound);
     expect(classifyError(new DOMException('denied', 'NotAllowedError'))).toBe(INGEST_SKIP_REASONS.permissionDenied);
     expect(classifyError(new DOMException('blocked', 'SecurityError'))).toBe(INGEST_SKIP_REASONS.permissionDenied);
-    expect(classifyError(new Error('Project document snapshot exceeds the per-record storage budget.'))).toBe(
+    expect(classifyError(new Error(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE))).toBe(
       INGEST_SKIP_REASONS.tooLargeToStore,
     );
   });
@@ -68,6 +69,16 @@ describe('the reason an imported file was skipped', () => {
       expect(reason).not.toContain('0x42');
       expect(reason).not.toContain('raw string');
     }
+  });
+});
+
+describe('a camera RAW that did not import', () => {
+  it('tells an unsupported kind, an oversized one, a decoder not downloaded yet and a damaged file apart', () => {
+    const raw = (code: string, name = 'RawImageDecodeError') => classifyError(Object.assign(new Error('x'), { name, code }));
+    expect(raw('unsupported')).toBe(INGEST_SKIP_REASONS.rawConvert);
+    expect(raw('too-large')).toBe(INGEST_SKIP_REASONS.exceedsUnpackedLimit);
+    expect(raw('unavailable', 'RawDecoderUnavailableError')).toBe(INGEST_SKIP_REASONS.rawOffline);
+    expect(raw('damaged')).toBe(INGEST_SKIP_REASONS.damagedOrUnreadable);
   });
 });
 

@@ -179,9 +179,9 @@ describe('statusBarLayerMeta', () => {
     });
 
     expect(statusBarLayerMeta(layer, 4)).toEqual({
-      ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 children, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
-      label: 'Design stack · Group layer · Group · 4 children',
-      tooltip: 'Active layer Design stack · Group layer · Group · 4 children · visible · unlocked · Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 layers, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      label: 'Design stack · Group layer · Group · 4 layers',
+      tooltip: 'Active layer Design stack · Group layer · Group · 4 layers · visible · unlocked · Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
     });
   });
 });
@@ -339,7 +339,7 @@ describe('statusBarPickerMeta', () => {
       y: 17,
     }, pickerOptions)).toEqual({
       ariaLabel: 'Last picked color #AABBCC into the background swatch from the active layer using a 5 by 5 average at x 42, y 17',
-      label: '#AABBCC to BG · This layer · 5×5 · x 42, y 17',
+      label: '#AABBCC to BG · This layer · 5×5',
       swatchHex: '#AABBCC',
       tooltip: 'Last pick: #AABBCC · background swatch · active layer · 5 by 5 average · x 42, y 17',
     });

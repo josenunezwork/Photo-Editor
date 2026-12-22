@@ -1,4 +1,5 @@
-import { normalizeGuidePosition } from '@/lib/shell/guides';
+import { newGuideLines, type GuideLine } from '@/lib/shell/guideLayout';
+import { normalizeGuide, normalizeGuidePosition } from '@/lib/shell/guides';
 import { bumpRevision, type Document } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { createId } from '@/model/Layer';
@@ -9,6 +10,8 @@ export interface GuideSliceState {
 
 export interface GuideSlice {
   addGuide: (orientation: GuideOrientation, position: number) => string | null;
+  /** Adds every line that has no guide yet, as one History step. Returns how many were added. */
+  addGuides: (lines: readonly GuideLine[]) => number;
   moveGuide: (guideId: string, position: number) => void;
   deleteGuide: (guideId: string) => void;
   clearGuides: () => void;
@@ -59,6 +62,16 @@ export function createGuideSlice<State extends GuideSliceState>(ports: GuideSlic
       }));
 
       return guide.id;
+    },
+    addGuides: (lines) => {
+      const document = get().document;
+      if (!document) return 0;
+      const added = newGuideLines(lines, document.guides)
+        .map((line) => normalizeGuide({ ...line, id: createId('guide') }, document))
+        .filter((guide): guide is Guide => guide !== null);
+      if (added.length === 0) return 0;
+      commitDocumentChange('Add guide layout', (current) => bumpRevision({ ...current, guides: [...current.guides, ...added] }));
+      return added.length;
     },
     moveGuide: (guideId, position) => {
       commitDocumentChange('Move guide', (document) => {

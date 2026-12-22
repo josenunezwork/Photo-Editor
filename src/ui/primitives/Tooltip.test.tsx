@@ -41,6 +41,11 @@ describe('Tooltip hit testing and menu ownership', () => {
     await waitFor(() => expect(screen.getByRole('tooltip')).not.toBeNull());
   });
 
+  it('stays out of the way of an open select list', () => {
+    render(<TooltipProvider><Tooltip content={CONTENT} open><button aria-expanded role="combobox" type="button">Blend</button></Tooltip></TooltipProvider>);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('retires delayed hover intent when a menu opens and permits a later fresh focus', async () => {
     const view = render(<Host />);
     act(() => screen.getByRole('button').focus());
@@ -53,6 +58,22 @@ describe('Tooltip hit testing and menu ownership', () => {
     fireEvent.blur(screen.getByRole('button'));
     fireEvent.focus(screen.getByRole('button'));
     expect(screen.getByRole('tooltip')).not.toBeNull();
+  });
+
+  it('stays shut when a right-click lands before the hover delay ends, until the pointer leaves', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Host menu={false} />);
+      const trigger = screen.getByRole('button');
+      fireEvent.pointerMove(trigger, { pointerType: 'mouse' });
+      fireEvent.contextMenu(trigger);
+      act(() => { vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 50); });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.pointerLeave(trigger);
+      fireEvent.pointerMove(trigger, { pointerType: 'mouse' });
+      act(() => { vi.advanceTimersByTime(TOOLTIP_DELAY_MS + 50); });
+      expect(screen.getByRole('tooltip')).not.toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('preserves controlled caller vetoes and does not treat ordinary expanded controls as menus', () => {

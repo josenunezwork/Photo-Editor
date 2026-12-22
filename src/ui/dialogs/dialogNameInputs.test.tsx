@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { recentFilesEmptyState } from '@/lib/recent/recent';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { createDocument } from '@/model/Document';
+import { createBlankDocument, createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -26,6 +26,7 @@ import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { SavedSelectionDialog } from './SavedSelectionDialog';
+import { SAVED_SELECTION_LOAD_REVIEW_COPY } from './saved-selection-reuse-lazy/savedSelectionLoadReviewCopy';
 import { SAVED_SELECTION_LOAD_WORKFLOW_COPY } from './savedSelectionLoadWorkflowCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
@@ -155,7 +156,9 @@ describe('dialog name inputs', () => {
         const picker = await screen.findByRole('combobox', { name: 'Stored selection' });
         expect((picker as HTMLSelectElement).disabled).toBe(false);
         expect(screen.getByRole('button', { name: SAVED_SELECTION_LOAD_WORKFLOW_COPY.done })).toBe(target);
-        expect(document.activeElement).toBe(target);
+        // Once the review can load, Enter must load, not close: focus moves on to the review's own button.
+        const primary = screen.getByRole('button', { name: new RegExp(`^(${SAVED_SELECTION_LOAD_REVIEW_COPY.apply}|${SAVED_SELECTION_LOAD_REVIEW_COPY.review})$`) });
+        await waitFor(() => expect(document.activeElement).toBe(primary));
       }
     } finally {
       canvas.remove();
@@ -232,11 +235,12 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     width: 1024,
   };
 
-  it('opens Canvas Size on the width field', async () => {
+  it('opens Image Size on the width field', async () => {
     // Selection is not asserted here: `selectionStart` is specified to be null
     // on `<input type="number">`, so the select-on-open contract is pinned on the
     // text fields above, where it is observable.
-    renderDialog(<SizeOnlyDialog {...sizeProps} actionLabel="Resize" title="Canvas Size" />);
+    useEditorStore.setState({ document: createBlankDocument(1024, 768) });
+    renderDialog(<SizeOnlyDialog kind="image" onOpenChange={vi.fn()} onSubmit={vi.fn()} open />);
 
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
   });

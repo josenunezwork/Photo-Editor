@@ -552,7 +552,12 @@ describe('Project Detail reviewed selection export', () => {
     const user = userEvent.setup();
     for (const kind of ['original', 'omit'] as const) {
       const photo = await screen.findByRole('heading', { name: kind + '.png' });
-      await user.click(within(photo.closest('details')!).getByRole('button', { name: GROUP_COPY[kind](1) }));
+      const group = within(photo.closest('details')!);
+      // A photo too small for the look leads with its size fixes, so leaving it out is in the group's More menu.
+      if (kind === 'omit') {
+        await user.click(group.getByRole('button', { name: /^More: / }));
+        await user.click(await screen.findByRole('menuitem', { name: GROUP_COPY.omit(1) }));
+      } else await user.click(group.getByRole('button', { name: GROUP_COPY.original(1) }));
       const dialog = within(await screen.findByRole('alertdialog'));
       await user.click(dialog.getByRole('button', { name: GROUP_COPY[kind](1) }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -696,3 +701,24 @@ describe('Project Detail reviewed selection export', () => {
   });
 });
 
+it('refuses Add for a photo a run opened behind the page, and offers the person\'s own open photo again after', async () => {
+  const user = userEvent.setup();
+  const shown = project('borrowed', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  const own = createDocument({ name: 'My photo', width: 8, height: 8 });
+  act(() => { useEditorStore.getState().setDocument(own, { dirty: false }); });
+  const add = vi.fn();
+  useLibraryStore.setState({ addDocumentToProject: add });
+  renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  const item = () => document.querySelector<HTMLElement>('[data-project-add-current]')!;
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+  let token!: ReturnType<ReturnType<typeof useEditorStore.getState>['acquireDocumentIsolation']>;
+  act(() => { token = useEditorStore.getState().acquireDocumentIsolation(own.id, { mode: 'permissive' }); });
+  expect(item().getAttribute('aria-disabled')).toBe('true');
+  expect(item().textContent).toContain(PROJECT_BUSY_REFUSAL);
+  await user.click(item());
+  expect(add).not.toHaveBeenCalled();
+  act(() => { useEditorStore.getState().releaseDocumentIsolation(token, () => true); });
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+});

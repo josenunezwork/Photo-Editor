@@ -22,8 +22,8 @@ const TOGGLE_LABELS: Record<CanvasHudToggle, { hide: string; show: string }> = {
 };
 
 const DISABLED_TOGGLE_LABELS: Record<CanvasHudToggle, string> = {
-  'pixel-grid': 'Open a document to use pixel grid',
-  rulers: 'Open a document to use rulers',
+  'pixel-grid': 'Open or create a document to use pixel grid',
+  rulers: 'Open or create a document to use rulers',
 };
 
 function shortcutSuffix(shortcut?: string): string {

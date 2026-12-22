@@ -225,7 +225,7 @@ function MaskNumber({
           />
         ) : (
           // A row like the density bar: the glyph is the control; its own label and field are hidden because the header has both.
-          <div className="w-full rounded-floating bg-inset [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+          <div className="w-full rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--control-edge)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
             <RadiusGlyph
               createGesture={createGesture}
               defaultValue={defaultValue}
@@ -289,7 +289,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content ref={contentRef} tabIndex={-1} aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
-        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
+        className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
             <DialogIconTile icon={SlidersHorizontal} tone="tool" />
@@ -322,7 +322,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             }}>{COPY.enable}</button>}
           </div> : null}
           <div aria-describedby={lockedReason ? lockedId : undefined} role="group" aria-label={COPY.edits}
-            className={'space-y-3.5' + (lockedReason ? ' opacity-50' : '')} {...(lockedReason ? INERT : {})}>
+            className={'space-y-3.5' + (lockedReason ? ' opacity-dim' : '')} {...(lockedReason ? INERT : {})}>
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
                 onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>

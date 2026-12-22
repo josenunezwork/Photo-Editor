@@ -46,7 +46,7 @@ describe('canvas brush-cursor ring gate', () => {
       expect(family).toContain(effectBrush);
     }
 
-    const options = { brushHardness: 50, brushSize: 40, healHardness: 50, liquifySize: 60 };
+    const options = { brushHardness: 50, brushSize: 40, healHardness: 50, liquifySize: 60, quickSelectSize: 60 };
     for (const id of TOOL_IDS) {
       const hasRing = brushCursorMetrics(id, options, 1) !== null;
       expect(hasRing, `${id} ring availability matches its brush-cursor family`).toBe(

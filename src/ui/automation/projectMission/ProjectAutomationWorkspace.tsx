@@ -44,6 +44,7 @@ import {
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 
 const SPIN_WORKING = energyView('working');
 
@@ -95,7 +96,7 @@ function queuedReceiptToneClass(
   tone: ProjectAutomationQueuedReceiptPresentation['tone'],
 ): string {
   if (tone === 'neutral') return 'bg-elevated';
-  return 'bg-success-surface';
+  return 'bg-control-fill';
 }
 
 /**
@@ -186,6 +187,7 @@ export function ProjectAutomationWorkspace({
     const scope = new Set(projectAutomationSelection(storeProject, scopeIds));
     return summarizeProjectAutomationSources(storeProject.documents.filter(ref => scope.has(ref.id)));
   }, [storeProject, scopeIds]);
+  const thumbnailById = useMemo(() => new Map(storeProject?.documents.map(ref => [ref.id, ref.thumbnail])), [storeProject]);
   const usableIds = useMemo(() => sources.filter(source => source.status !== 'skipped').map(source => source.refId), [sources]);
   const [recordedOnId] = useState(() => recordedStepsSource(projectId));
   useEffect(() => clearRecordedStepsSource(), []);
@@ -212,6 +214,7 @@ export function ProjectAutomationWorkspace({
   const reviewedSteps = plan?.reviewedSteps ?? (selectedRecipe ? projectAutomationReviewedSteps(selectedRecipe) : []);
   const downloads = selectedRecipe?.steps.filter(step => step.type === 'export').length ?? 0;
   const queuedHeadingRef = useRef<HTMLHeadingElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
   const photosHeadingRef = useRef<HTMLHeadingElement>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
@@ -381,12 +384,19 @@ export function ProjectAutomationWorkspace({
           data-gimpshop-focus-layer="true"
           aria-busy={running}
           aria-describedby="project-automation-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-dialog flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-workspace-host="true"
           onEscapeKeyDown={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
           }}
           onCloseAutoFocus={onCloseAutoFocus}
+          onOpenAutoFocus={(event) => {
+            // Start on the first decision, not on the header's Close.
+            const steps = stepsRef.current?.querySelector<HTMLElement>('button');
+            if (!steps) return;
+            event.preventDefault();
+            steps.focus({ preventScroll: true });
+          }}
           onInteractOutside={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
           }}
@@ -422,7 +432,7 @@ export function ProjectAutomationWorkspace({
                   ? 'project-automation-close-blocked-status'
                   : undefined
               }
-              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
               aria-disabled={running || undefined}
               onClick={handleClose}
               type="button"
@@ -479,7 +489,7 @@ export function ProjectAutomationWorkspace({
           ) : (
             <main className="min-h-0 flex-auto overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-6">
-                <section aria-labelledby="project-automation-recipe-title">
+                <section aria-labelledby="project-automation-recipe-title" ref={stepsRef}>
                   <h2 className="text-[13px] font-semibold leading-5" id="project-automation-recipe-title">
                     {PROJECT_AUTOMATION_LOCAL_COPY.steps}
                   </h2>
@@ -506,9 +516,6 @@ export function ProjectAutomationWorkspace({
                       </li>
                     ))}
                   </ol>
-                  {choices.own.length === 0 ? (
-                    <p className="mt-2 text-[11px] leading-4 text-muted">{PROJECT_AUTOMATION_LOCAL_COPY.noOwnSteps}</p>
-                  ) : null}
                 </section>
 
                 {selectedRecipe?.parameters?.length ? (
@@ -600,7 +607,7 @@ export function ProjectAutomationWorkspace({
                     <p className="text-[12px] leading-5 text-secondary">{PROJECT_AUTOMATION_APPLY_COPY.downloads(downloads)}</p>
                   ) : null}
                   {sources.length > 0 ? (
-                    <ul className="mt-3 max-h-60 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+                    <ul className="mt-3 grid max-h-60 gap-x-4 overflow-y-auto rounded-floating bg-control-fill px-3 py-1 sm:grid-cols-2">
                       {sources.map((source) => (
                         <li className="py-1" key={source.refId}>
                           <Checkbox
@@ -608,7 +615,14 @@ export function ProjectAutomationWorkspace({
                             checked={chosen.has(source.refId)}
                             className="w-full"
                             disabled={source.status === 'skipped'}
-                            label={<span className="block truncate">{source.title}</span>}
+                            label={(
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="h-10 w-10 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
+                                  <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={thumbnailById.get(source.refId)} />
+                                </span>
+                                <span className="min-w-0 truncate" title={source.title}>{source.title}</span>
+                              </span>
+                            )}
                             onChange={(event) => pickPhotos(event.target.checked
                               ? usableIds.filter((id) => id === source.refId || chosen.has(id))
                               : usableIds.filter((id) => id !== source.refId && chosen.has(id)))}
@@ -624,6 +638,10 @@ export function ProjectAutomationWorkspace({
                     </ul>
                   ) : null}
                 </section>
+                {/* How to add steps of your own is help, so it follows the work instead of parting the steps from their words. */}
+                {choices.own.length === 0 ? (
+                  <p className="text-[11px] leading-4 text-muted">{PROJECT_AUTOMATION_LOCAL_COPY.noOwnSteps}</p>
+                ) : null}
                 {error ? (
                   <p
                     className="rounded-floating bg-danger-surface-strong p-3 text-[12px] text-primary"
@@ -668,7 +686,7 @@ export function ProjectAutomationWorkspace({
                       ? 'project-automation-disabled-reason'
                       : undefined
                   }
-                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
                   disabled={!plan || !execution.available}
                   aria-disabled={running || undefined}
                   onClick={() => void startRun()}

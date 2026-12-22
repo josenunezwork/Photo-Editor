@@ -21,6 +21,11 @@ describe('tool options overflow order', () => {
     }
   });
 
+  it('lets Subject and Background leave a selection bar whole, instead of being cut beside More', () => {
+    expect(Object.values(TOOL_OPTIONS_OVERFLOW_ORDER).flat()).toContain('selection-subject');
+    expect(toolOptionsBarCopy.moreGroupLabels['selection-subject']).toBe('Select');
+  });
+
   it('lets the rarely changed paint settings leave first and keeps size in the bar', () => {
     expect(TOOL_OPTIONS_OVERFLOW_ORDER.paint.slice(0, 6)).toEqual([
       'paint-guide',

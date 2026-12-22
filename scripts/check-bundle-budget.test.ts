@@ -597,6 +597,30 @@ describe('evaluateBundleBudget', () => {
     }
   });
 
+  it('counts the blocking head script as entry, boot and precached bytes', () => {
+    const clean = cleanReport({});
+    expect(evaluateBundleBudget(clean, budget)).toEqual([]);
+    const errors = evaluateBundleBudget({ ...clean, headScriptGzipBytes: { 'theme.js': 3_000 * KB } }, budget);
+    expect(errors.map((error) => error.split(' ')[0])).toEqual(['Entry', 'Boot-critical', 'Install-precached']);
+  });
+
+  it('reads the entry past the head script, measures that script, and still refuses any other top-level one', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-head-script-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), '<script src="./theme.js"></script><script type="module" src="./assets/index-abc.js"></script>');
+      writeFileSync(resolve(dist, 'assets/index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(dist, 'theme.js'), 'document.title = "x";');
+      writeFileSync(resolve(dist, 'stray.js'), '');
+      const report = readBundleReport(dist);
+      expect(report.entryChunk).toBe('index-abc.js');
+      expect(report.headScriptGzipBytes?.['theme.js']).toBeGreaterThan(0);
+      expect(report.unknownOnDemandRoots).toEqual(['stray.js']);
+    } finally {
+      rmSync(dist, { force: true, recursive: true });
+    }
+  });
+
   it('fails closed when a lazy output root was not explicitly reviewed', () => {
     const errors = evaluateBundleBudget(cleanReport({ unknownOnDemandRoots: ['unreviewed-lazy'] }), budget);
     expect(errors).toEqual([expect.stringContaining('Unreviewed on-demand output root(s): unreviewed-lazy')]);

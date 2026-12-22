@@ -12,7 +12,7 @@ import {
 import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBatchPlan';
 import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { durationText } from '@/lib/shell/timeFormat';
 import {
   AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
@@ -347,7 +347,7 @@ export function automationJobBatchProgress(
 export function automationJobBatchProgressLabel(
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'processed' | 'skipped' | 'total'>,
 ): string {
-  return `${progress.completed} of ${countNoun(progress.total, 'photo')} settled: ${progress.processed} processed · ${progress.skipped} skipped`;
+  return `${countText(progress.completed)} of ${countNoun(progress.total, 'photo')} settled: ${progress.processed} processed · ${progress.skipped} skipped`;
 }
 
 /**

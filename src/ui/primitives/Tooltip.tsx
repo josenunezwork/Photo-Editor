@@ -39,8 +39,10 @@ export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Pr
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
+/** A menu button, or a select, whose list is open: the bubble would lie over the list. */
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
-  return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
+  return trigger?.getAttribute('aria-expanded') === 'true'
+    && (trigger.getAttribute('aria-haspopup') === 'menu' || trigger.getAttribute('role') === 'combobox');
 }
 
 /** Long enough for a panel Escape closed to leave and hand focus back. */
@@ -78,6 +80,9 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   const triggerNow = useRef<HTMLElement | null>(null);
   const attachTrigger = useCallback((node: HTMLElement | null) => { triggerNow.current = node; setTrigger(node); }, []);
   const [internalOpen, setInternalOpen] = useState(false);
+  // A right-click soon after the pointer arrives leaves Radix's hover delay running, and the bubble would then open
+  // over the context menu. It stays shut until the pointer leaves.
+  const contextMenuOpened = useRef(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
 
   useLayoutEffect(() => {
@@ -97,14 +102,21 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
 
   const shown = !silent && !menuExpanded && (open ?? internalOpen);
   const inMenu = trigger?.closest('[role="menu"]') != null;
-  // An open tooltip is Radix's topmost dismissable layer, so a menu row's reason would take the Escape meant for the
-  // menu. Window capture runs before Radix's document listener, and flushSync has the layer gone by then.
+  const inLayer = inMenu || trigger?.closest('[role="dialog"], [role="alertdialog"]') != null;
+  const [yielded, setYielded] = useState(false);
+  // An open tooltip is Radix's topmost dismissable layer, so it would take the Escape meant for the menu or dialog its
+  // trigger is in: Tab to a dialog's Close, "Close (Esc)" opens, and Esc closes only the bubble. Window capture runs
+  // before Radix's document listener, and flushSync has the layer gone by then.
+  const tellCaller = useRef(onOpenChange);
+  useLayoutEffect(() => { tellCaller.current = onOpenChange; });
   useEffect(() => {
-    if (!shown || !inMenu) return;
-    const yieldEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') flushSync(() => setInternalOpen(false)); };
+    if (!shown || !inLayer) return;
+    const yieldEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') flushSync(() => { setInternalOpen(false); setYielded(true); tellCaller.current?.(false); });
+    };
     window.addEventListener('keydown', yieldEscape, true);
     return () => window.removeEventListener('keydown', yieldEscape, true);
-  }, [inMenu, shown]);
+  }, [inLayer, shown]);
 
   return (
     <TooltipPrimitive.Root
@@ -112,10 +124,11 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       // The bubble lets the pointer through, so Radix's grace area for reaching it would only hold back the next tooltip.
       disableHoverableContent
       onOpenChange={(next) => {
-        const allowed = next && !silent && !hasExpandedMenu(trigger) && !focusedWithoutKeys(triggerNow.current);
+        const allowed = next && !silent && !contextMenuOpened.current && !hasExpandedMenu(trigger) && !focusedWithoutKeys(triggerNow.current);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
         // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
         setInternalOpen(allowed && open !== false);
+        if (allowed) setYielded(false);
         onOpenChange?.(allowed);
       }}
       open={shown}
@@ -127,13 +140,16 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
         // The same for the focus a panel closed with Escape hands back: the browser calls that `:focus-visible` too, and
         // the bubble would cover the controls beside the button.
         onFocus={(event) => { if (event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
+        onContextMenu={() => { contextMenuOpened.current = true; setInternalOpen(false); }}
+        onPointerLeave={() => { contextMenuOpened.current = false; }}
+        onBlur={() => { contextMenuOpened.current = false; }}
         ref={attachTrigger}
       >{children}</TooltipPrimitive.Trigger>
-      {/* In a menu it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
-      {inMenu && !shown ? null : <TooltipPrimitive.Portal>
+      {/* In a menu, or on Escape, it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
+      {yielded || (inMenu && !shown) ? null : <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-dialog max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}

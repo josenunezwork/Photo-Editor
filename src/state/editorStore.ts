@@ -5,8 +5,9 @@ import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
+import { createGroupFoldHistory } from './groupFoldHistory';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { measurePointTextInkV1, planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -105,10 +106,10 @@ import {
   TEXT_SELECTION_LABELS,
   clampFiniteNumber,
   normalizeTextUpdate,
-  scaleTextContentUniformly,
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
   duplicateEffectNode,
@@ -164,6 +165,8 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
+import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
 import {
   shapePathFromRect,
   validateVectorContent,
@@ -998,6 +1001,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
+  /** The file this history was saved to now holds another document: Undo must not call it saved. */
+  forgetDocumentSave: (history: HistoryState) => void;
   markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
     expected?: { readonly document: Document; readonly savedSelections: SavedSelection[]; /** False keeps the document dirty: the save left something out. */ readonly complete?: boolean }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
@@ -1017,6 +1022,10 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   selectAll: () => void;
   selectNone: () => void;
+  /** The selection the last deselect let go of, and the document it belongs to. One is kept, for Reselect. */
+  droppedSelection: { readonly documentId: string; readonly selection: Selection } | null;
+  /** Brings back `droppedSelection` when it still fits the open document, as one History step. */
+  reselect: () => void;
   invertSelection: () => void;
   featherActiveSelection: (radius: number) => void;
   undo: (request?: HistoryRequest) => void;
@@ -1254,6 +1263,13 @@ interface CompletedDocumentCommandWitness {
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
 const verifiedUndoPublications = new WeakMap<HistoryState, { readonly command: Command; readonly preimage: Document }>();
+
+/** What Select ▸ Reselect would bring back now: nothing while a selection is active, or for another document or size. */
+export function reselectableSelection({ document, droppedSelection }: Pick<EditorState, 'document' | 'droppedSelection'>): Selection | null {
+  if (!document || document.selection?.bounds || droppedSelection?.documentId !== document.id) return null;
+  const { selection } = droppedSelection;
+  return selection.width === document.width && selection.height === document.height ? selection : null;
+}
 
 /** The current cursor must still be the one History verified after replay settled. */
 export function verifiedUndoCommandForDocument(document: Document | null, history: HistoryState): Command | null {
@@ -1643,6 +1659,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
   let pendingLayerSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
+  const groupFolds = createGroupFoldHistory();
   const createDocumentHistory = (clean: boolean): HistoryState => {
     const history = createHistoryState();
     cleanHistory.initialize(history, clean);
@@ -3187,6 +3204,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         set((state) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
+          groupFolds.record(state.history, contextualCommand);
           planRef.value = plan;
           if (plan.trimSignal) {
             buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3344,6 +3362,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
+            groupFolds.record(state.history, contextual.command);
             if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
@@ -3863,6 +3882,50 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
     if (options?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, options);
+  };
+
+  /** Publishes a document that differs only in which groups are folded: no History, no revision, not unsaved. */
+  const publishFoldedDocument = (before: Document, document: Document): void => {
+    set((state) => {
+      if (state.document !== before) return state;
+      recordIsolationDocument(state, undefined, document);
+      linkDocumentHistoryCheckpoint(before, document);
+      linkPublishedDocumentPair(before, document);
+      return { document };
+    });
+  };
+
+  const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
+    assertHistoryTransactionIdle();
+    flushPendingRasterCommit();
+    retireActiveMaskPropertiesDraftToBefore();
+    assertDocumentMutationAllowed();
+    const { document } = get();
+    if (!document) return;
+    const parentIds = new Set(document.layers.map((layer) => layer.parentId));
+    let changed = false;
+    const layers = document.layers.map((layer) => {
+      if (layer.type !== 'group' || !parentIds.has(layer.id)) return layer;
+      const collapsed = collapsedAfter(layer);
+      if (collapsed === layer.collapsed) return layer;
+      changed = true;
+      return { ...layer, collapsed };
+    });
+    if (!changed) return;
+    const folded = { ...document, layers };
+    groupFolds.fold(document, folded);
+    publishFoldedDocument(document, folded);
+  };
+
+  const keepFoldsAfterReplay = (command: Command, history: HistoryState): void => {
+    const state = get();
+    if (!state.document || state.history !== history || activeDocumentIsolation
+      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
+    const document = groupFolds.keep(command, state.document);
+    if (document === state.document) return;
+    const verified = verifiedUndoPublications.get(history);
+    if (verified?.preimage === state.document) verifiedUndoPublications.set(history, { ...verified, preimage: document });
+    publishFoldedDocument(state.document, document);
   };
 
   const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
@@ -5304,7 +5367,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
-      if (session.document) forgetFullResolutionUpgrade(session.document.id);
+      if (session.document) {
+        forgetFullResolutionUpgrade(session.document.id);
+        groupFolds.forget(session.document.id);
+      }
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
@@ -5730,6 +5796,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       cleanHistory.invalidate(get().history);
       bumpCurrentDocument();
     },
+    forgetDocumentSave: (history) => {
+      cleanHistory.forget(history);
+      // The document object stays the same, so a save of it that is still running can finish.
+      if (get().history === history) set({ dirty: true, savedProjectDestination: null });
+    },
     markDocumentSaved: (projectName, destination, expected) => {
       assertDocumentMutationAllowed();
       set((state) => {
@@ -5942,6 +6013,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), undoDocument, after);
       if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
       executeCommand(command, resolved);
+      if (selection === null && before.selection?.bounds) set({ droppedSelection: { documentId: before.id, selection: before.selection } });
+    },
+    droppedSelection: null,
+    reselect: () => {
+      const dropped = reselectableSelection(get());
+      if (dropped) get().setSelectionDirect(dropped, 'Reselect');
     },
     selectAll: () => {
       const document = get().document;
@@ -6029,6 +6106,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         documentReplacementEpochBefore,
         replay?.token,
       );
+      keepFoldsAfterReplay(result.command, result.history);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
     redo: (request) => {
@@ -6201,6 +6279,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
+      keepFoldsAfterReplay(result.command, result.history);
     },
     jumpToHistory: (entryIndex, whenLoaded) => {
       assertHistoryTransactionIdle();
@@ -7430,96 +7509,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return false;
       }
       const layer = findLayerById(sourceDocument.layers, layerId);
-      if (!layer?.text || layer.locked || layer.quad || layer.hasMask || layer.clipToBelow) {
-        return false;
-      }
-      const hasClippedDependents = pointTextHasClippedDependentsV1(layer, sourceDocument.layers);
-      if (hasClippedDependents) {
-        return false;
-      }
-      if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(nextOffset.x) || !Number.isFinite(nextOffset.y)) {
-        return false;
-      }
+      const plan = layer && planUniformTextScale(layer, sourceDocument.layers, scale, nextOffset, Boolean(source.resourceBridge));
+      if (!layer || !plan) return false;
       const sourceSize = layerSourceSize(layer);
-      if (sourceSize.w <= 0 || sourceSize.h <= 0 || layer.size.w <= 0 || layer.size.h <= 0) {
-        return false;
-      }
-      const priorScaleX = layer.size.w / sourceSize.w;
-      const priorScaleY = layer.size.h / sourceSize.h;
-      if (!Number.isFinite(priorScaleX) || !Number.isFinite(priorScaleY) || Math.abs(priorScaleX - priorScaleY) > 1e-3) {
-        return false;
-      }
-      const totalScale = scale * ((priorScaleX + priorScaleY) / 2);
-      const scaledText = scaleTextContentUniformly(layer.text, totalScale);
-      if (!scaledText) {
-        return false;
-      }
-
-      const theta = Number.isFinite(layer.rotation) ? layer.rotation : 0;
-      const ux = Math.cos(theta);
-      const uy = Math.sin(theta);
-      const vx = -uy;
-      const vy = ux;
-      const offsetFromTopLeft = (topLeft: Point, width: number, height: number): Point => ({
-        x: topLeft.x + (width * 0.5) * ux + (height * 0.5) * vx - width * 0.5,
-        y: topLeft.y + (width * 0.5) * uy + (height * 0.5) * vy - height * 0.5,
-      });
-
-      let nextW: number;
-      let nextH: number;
-      let nextText: TextContent;
-      let nextLayerOffset: Point;
-      const pointTextEligible = pointTextGrowthEligibleV1(layer, scaledText, false);
-      if (pointTextEligible) {
-        const anchorDoc = {
-          x: nextOffset.x + layer.text.x * totalScale * ux + layer.text.y * totalScale * vx,
-          y: nextOffset.y + layer.text.x * totalScale * uy + layer.text.y * totalScale * vy,
-        };
-        const ink = measurePointTextInkV1({ ...scaledText, x: 0, y: 0 });
-        if (ink && [ink.left, ink.top, ink.right, ink.bottom].every(Number.isFinite)
-          && ink.right >= ink.left && ink.bottom >= ink.top) {
-          const boxLeft = Math.min(0, Math.floor(ink.left));
-          const boxTop = Math.min(0, Math.floor(ink.top));
-          const boxRight = Math.max(1, Math.ceil(ink.right));
-          const boxBottom = Math.max(1, Math.ceil(ink.bottom));
-          nextW = boxRight - boxLeft;
-          nextH = boxBottom - boxTop;
-          nextText = { ...scaledText, x: -boxLeft, y: -boxTop };
-          const topLeft = {
-            x: anchorDoc.x + boxLeft * ux + boxTop * vx,
-            y: anchorDoc.y + boxLeft * uy + boxTop * vy,
-          };
-          nextLayerOffset = offsetFromTopLeft(topLeft, nextW, nextH);
-        } else if (source.resourceBridge) {
-          return false;
-        } else {
-          nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
-          nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
-          nextText = {
-            ...scaledText,
-            x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
-            y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
-          };
-          nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
-        }
-      } else {
-        nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
-        nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
-        nextText = {
-          ...scaledText,
-          x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
-          y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
-          ...(scaledText.boxWidth !== undefined ? { boxWidth: Math.min(nextW, Math.max(1, scaledText.boxWidth)) } : {}),
-          ...(scaledText.boxHeight !== undefined ? { boxHeight: Math.min(nextH, Math.max(1, scaledText.boxHeight)) } : {}),
-        };
-        nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
-      }
-
-      if (!Number.isSafeInteger(nextW) || !Number.isSafeInteger(nextH) || nextW < 1 || nextH < 1
-        || !Number.isSafeInteger(nextW * nextH * 8)
-        || !Number.isFinite(nextLayerOffset.x) || !Number.isFinite(nextLayerOffset.y)) {
-        return false;
-      }
+      const { w: nextW, h: nextH } = plan.sourceSize;
 
       const bridge = source.resourceBridge;
       const resizesSource = nextW !== sourceSize.w || nextH !== sourceSize.h;
@@ -7546,14 +7539,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         layerId,
         (document) => updateLayer(document, layerId, (current) => (
           current === layer
-            ? {
-                ...current,
-                quad: undefined,
-                offset: nextLayerOffset,
-                size: { w: nextW, h: nextH },
-                sourceSize: { w: nextW, h: nextH },
-                text: nextText,
-              }
+            ? { ...current, ...plan }
             : current
         )),
         { ...(undoDocument ? { undoDocument } : {}), preserveTextSourceSize: true },
@@ -7678,7 +7664,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: finalText } : current
+              current.text && !current.locked
+                ? { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, finalText.content), text: finalText } : current
             ));
             return result.after;
           },
@@ -7718,7 +7705,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      insertVectorLayer(content, 'Shape', 'Add shape layer');
+      insertVectorLayer(content, SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => {
       const content = validateVectorContent({
@@ -8419,6 +8406,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         retireActiveMaskPropertiesDraftToBefore();
       },
       runDocumentCommand,
+      setGroupsCollapsed,
       commitLayerPropertyChange: (label, before, after, property) => runOperatorDocumentCommand(
         label,
         before,
@@ -8501,6 +8489,21 @@ useEditorStore.subscribe((state) => {
 // Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
 useEditorStore.subscribe((state, previous) => {
   if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
+});
+
+// The mask kept for Reselect is a full-size buffer (about 96 MB at 24 MP), so it goes with the last tab that could use it.
+// Both stores are watched because a closing tab leaves its list and the editor in either order.
+const releaseUnreachableDroppedSelection = () => {
+  const { document, droppedSelection } = useEditorStore.getState();
+  if (!droppedSelection || document?.id === droppedSelection.documentId) return;
+  if (useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.document?.id === droppedSelection.documentId)) return;
+  useEditorStore.setState({ droppedSelection: null });
+};
+useEditorStore.subscribe((state, previous) => {
+  if (state.droppedSelection && state.document?.id !== previous.document?.id) releaseUnreachableDroppedSelection();
+});
+useDocumentTabsStore.subscribe((state, previous) => {
+  if (state.tabs !== previous.tabs) releaseUnreachableDroppedSelection();
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────
