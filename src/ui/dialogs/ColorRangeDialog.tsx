@@ -318,7 +318,7 @@ function SliderFieldRow({
       >
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 text-[11px] leading-4 tabular-nums text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)] transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/bubble:opacity-100 ${dragging || focused ? 'opacity-100' : 'opacity-0'}`}
+          className={`pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 text-[11px] leading-4 tabular-nums text-primary shadow-raised transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/bubble:opacity-100 ${dragging || focused ? 'opacity-100' : 'opacity-0'}`}
           data-color-range-bubble={label.toLowerCase()}
           style={{ left: `calc(${(fraction * 100).toFixed(2)}% + ${((0.5 - fraction) * 14).toFixed(2)}px)` }}
         >

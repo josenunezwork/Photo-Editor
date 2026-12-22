@@ -156,7 +156,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const awaitingSelection = enabled && total === 0 && !inspecting;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
-    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
+    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-floating" data-project-selection-bar="true">
       {active && awaitingSelection ? <span className="px-2 text-[12px] text-secondary" data-project-selection-hint="true">{COPY.clickToSelect}</span> : null}
       {active && !awaitingSelection ? clearButton : null}
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}

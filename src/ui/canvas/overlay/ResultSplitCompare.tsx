@@ -252,7 +252,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
       <span aria-hidden="true" data-result-split-compare-grip={dragging ? 'drag' : hovering ? 'hover' : 'idle'}
-        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
+        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-raised group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
         style={{ background: engaged ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
           transform: still ? undefined : `scale(${String(GRIP_GROW[dragging ? 'drag' : hovering ? 'hover' : 'idle'])})`,
           transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}, background-color ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>

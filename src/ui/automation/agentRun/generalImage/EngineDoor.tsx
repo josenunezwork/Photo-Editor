@@ -318,7 +318,7 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
     <Popover.Anchor virtualRef={virtualRef} />
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}
         onCloseAutoFocus={event => returnEngineDoorFocus(event, anchor)}>
         <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />

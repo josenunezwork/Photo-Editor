@@ -1302,7 +1302,7 @@ export function AskExperience(props: AskExperienceProps) {
         focusAnswer();
       }}>{explicitQuestion ? ASK_COPY.discardQuestionedDraft : ASK_COPY.setRequestAside}</button> : null}
   </div>
-  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-xs text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
+  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-[12px] leading-4 text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
   </> : null;
   // The adapter shows the draft from the same answer: no frame means the draft is already cropped.
   const draftCrop = draftOnPhoto && view.currentDraft ? creativeAssignmentDraftCropFrameV1(view.currentDraft.graph) : null;

@@ -210,7 +210,7 @@ export function AgentWorkspaceModalFrame({
   return <div
     aria-labelledby={modalActive ? 'agent-workspace-modal-title' : undefined}
     aria-modal={modalActive ? true : undefined}
-    className={modalActive ? 'focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none' : 'contents'}
+    className={modalActive ? 'focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none' : 'contents'}
     data-agent-workspace-modal-frame={modalActive ? 'open' : undefined}
     data-agent-workspace-sheet={modalActive ? 'open' : undefined}
     data-automation-workspace-host="true"

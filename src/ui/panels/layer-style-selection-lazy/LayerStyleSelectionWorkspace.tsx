@@ -68,7 +68,7 @@ export function layerStyleSwatchCss(styles: readonly SwatchStyle[]): CSSProperti
 
 function StyleSwatch({ styles }: { styles: readonly SwatchStyle[] }) {
   return <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-inset" data-style-swatch="true">
-    <span className="h-5 w-5 rounded-[5px]" style={layerStyleSwatchCss(styles)} />
+    <span className="h-5 w-5 rounded-sm" style={layerStyleSwatchCss(styles)} />
   </span>;
 }
 
@@ -133,7 +133,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
   const status = message || review.reason || (review.preset ? COPY.appends(review.preset.styles.length, review.memberIds.length) : COPY.chooseFirst);
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true"
         onKeyDownCapture={closeTooltip.wake}

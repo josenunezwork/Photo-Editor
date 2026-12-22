@@ -70,7 +70,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
   const status = message || proposal.reason || COPY.changed(proposal.changedCount);
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-alignment-dialog="true"
         onKeyDownCapture={closeTooltip.wake}

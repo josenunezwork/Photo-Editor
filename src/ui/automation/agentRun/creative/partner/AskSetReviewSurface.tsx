@@ -1914,7 +1914,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   aria-label={COPY.reviewOptions}
                   data-automation-workspace-host="true"
                   data-ask-set-options-popover="true"
-                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
                 >
                   {showScopeSelect ? (
                     <div className="grid gap-1">

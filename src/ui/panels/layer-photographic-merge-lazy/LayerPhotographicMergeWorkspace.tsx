@@ -78,7 +78,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const statusTone = phase === 'running' ? 'bg-control-fill' : phase === 'confirmed' ? 'bg-success-surface' : 'bg-warn-surface';
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-photographic-merge-dialog="true"
         onKeyDownCapture={closeTooltip.wake}

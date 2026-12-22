@@ -299,7 +299,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         <ProjectGridName name={productLabel ?? photo.title} skuOf={productLabel ? photo.id : undefined} />
       </button>
       <span aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating bg-elevated px-2 py-1 text-[11px] text-primary [box-shadow:var(--shadow-dialog)] peer-focus-visible:block">
+        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating border border-hairline bg-elevated px-2 py-1 text-[11px] text-primary shadow-floating peer-focus-visible:block">
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-nowrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
@@ -526,7 +526,7 @@ function ProjectGridTileView({
             onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}
             data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)}
             collisionPadding={8}
-            className="z-40 max-h-[min(65vh,var(--radix-popover-content-available-height))] w-72 overflow-y-auto rounded-floating bg-elevated p-3 [box-shadow:var(--shadow-dialog)]">
+            className="z-40 max-h-[min(65vh,var(--radix-popover-content-available-height))] w-72 overflow-y-auto rounded-floating border border-hairline bg-elevated p-3 shadow-floating">
             {details}
           </Popover.Content></Popover.Portal> : null}
         </Popover.Root>

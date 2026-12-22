@@ -40,6 +40,6 @@ export function AskSelectedAreaAction({ session, isCurrent, onInput }: {
     <button type="button" className={`${ASK_CONTROL_CLASS} mt-2 w-fit`} aria-disabled={pending || undefined}
       aria-describedby={message ? messageId : undefined}
       onClick={() => { void accept(); }}>{ASK_COPY.keepToSelectedArea}</button>
-    {message ? <p id={messageId} role="status" className="mt-1 text-xs">{message}</p> : null}
+    {message ? <p id={messageId} role="status" className="mt-1 text-[12px] leading-4">{message}</p> : null}
   </>;
 }

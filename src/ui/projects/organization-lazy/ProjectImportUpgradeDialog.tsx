@@ -213,7 +213,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                                 </span>
                               </span>
 
-                              <span aria-hidden="true" className="text-[14px] text-secondary">→</span>
+                              <span aria-hidden="true" className="text-[13px] text-secondary">→</span>
 
                               <span className="flex items-center gap-2.5 rounded bg-panel p-2">
                                 <LibraryThumbnailImage

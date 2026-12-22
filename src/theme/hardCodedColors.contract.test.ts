@@ -145,7 +145,7 @@ const EXCEPTIONS: readonly Exception[] = [
     why: 'A scrim. It dims whatever is behind it in both appearances (docs/design/dialog-language.md).',
     files: {
       'canvas/GeometryProgressDialog.tsx': ['bg-black/15'],
-      'layout/AppShell.tsx': ['bg-black/20', 'bg-black/45'],
+      'layout/AppShell.tsx': ['bg-black/20'],
       'panels/recorded-lazy/RecordedAutomationSheet.tsx': ['bg-black/15'],
     },
   },
@@ -160,9 +160,9 @@ const EXCEPTIONS: readonly Exception[] = [
     },
   },
   {
-    why: 'A dialog scrim, and the lit top edge of its solid action.',
+    why: 'The lit top edge of the dialog primary.',
     files: {
-      'primitives/dialogLayout.tsx': ['bg-black/55', 'rgba(255,255,255,0.18)'],
+      'primitives/dialogLayout.tsx': ['rgba(255,255,255,0.18)'],
     },
   },
   {

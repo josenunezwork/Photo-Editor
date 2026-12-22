@@ -337,7 +337,7 @@ const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex
  * on nothing.
  */
 const SKIP_LINK_CLASS =
-  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-floating transition-transform duration-150 ease-pro focus:translate-y-0';
 
 /**
  * Isolate every sibling branch around the active Agent sheet without ever
@@ -1344,7 +1344,7 @@ export function AppShell() {
               )}
               <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat}>{outsideNotice}</div>
               <main
-                className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
+                className="relative grid min-h-0 min-w-0 w-full overflow-hidden"
                 data-agent-workspace={
                   agentWorkspaceActive ? agentWorkspacePresentation : 'closed'
                 }
@@ -1401,7 +1401,7 @@ export function AppShell() {
                 {agentWorkspaceModalActive ? (
                   <div
                     aria-hidden="true"
-                    className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+                    className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
@@ -1755,7 +1755,7 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       data-agent-workspace-modal-layer="automation-isolation"
       role="status"
     >
-      <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
+      <div className="rounded-floating border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-floating">
         {isolatedImageWorkMessage}
       </div>
     </div>
@@ -2368,7 +2368,7 @@ function NarrowPanelDockSheet({
       <div
         aria-hidden={!open}
         className={
-          'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' +
+          'fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] ' +
           (open ? 'animate-fade-in' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
@@ -2379,7 +2379,7 @@ function NarrowPanelDockSheet({
         aria-labelledby="narrow-panel-dock-title"
         aria-modal={open ? 'true' : undefined}
         className={
-          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' +
+          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none ' +
           (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet={open ? 'open' : 'closed'}

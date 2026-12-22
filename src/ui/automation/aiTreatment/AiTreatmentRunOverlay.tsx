@@ -90,7 +90,7 @@ export function AiTreatmentRunOverlay({ onVisibilityChange }: AiTreatmentRunOver
       aria-atomic="true"
       aria-label="AI treatment run"
       aria-live={failed ? 'assertive' : 'polite'}
-      className={`fixed bottom-3 left-3 z-40 w-[calc(100vw-1.5rem)] border border-border bg-panel-raised p-3 text-primary shadow-xl shadow-black/30 sm:bottom-4 sm:left-auto sm:right-4 sm:w-[23rem] ${expanded ? 'sm:w-[38rem]' : ''}`}
+      className={`fixed bottom-3 left-3 z-40 w-[calc(100vw-1.5rem)] rounded-floating border border-hairline bg-panel-raised p-3 text-primary shadow-floating sm:bottom-4 sm:left-auto sm:right-4 sm:w-[23rem] ${expanded ? 'sm:w-[38rem]' : ''}`}
       data-ai-treatment-run={detail.runId}
     >
       <div className="flex items-start gap-2">
