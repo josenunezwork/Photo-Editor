@@ -93,6 +93,7 @@ import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles'
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
@@ -545,7 +546,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
-  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk } = useProjectLookApply({ project, live, setMessage });
+  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk, applyWithoutModel, appliesWithoutModel } = useProjectLookApply({ project, live, setMessage });
   const modelQuestion = useRef<HTMLDivElement | null>(null);
   const applyButton = useRef<HTMLButtonElement | null>(null);
   // Focus goes to the question, never to its Download: a second press of the key that pressed Apply must not say yes.
@@ -2189,8 +2190,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {/* In the step, away from Apply: a double click there must not land on Download. */}
           {asksForModel ? <div className="focus-ring rounded" data-project-method-model-question="true" ref={modelQuestion} tabIndex={-1}>
             <ObjectModelAsk onReady={dismissModelAsk}
-              onNotNow={() => { dismissModelAsk(); window.setTimeout(() => applyButton.current?.focus()); }} />
-          </div> : null}
+              onNotNow={() => { applyWithoutModel(); window.setTimeout(() => applyButton.current?.focus()); }} />
+          </div> : appliesWithoutModel ? <p className="text-[12px] text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)

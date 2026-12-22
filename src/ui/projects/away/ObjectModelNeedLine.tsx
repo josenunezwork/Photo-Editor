@@ -6,16 +6,19 @@ import { useObjectModelAsk } from './objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
 import type { ObjectModelNeed } from './objectModelNeed';
 
+/** What the line reads of a need: a screen's own try, or a finished run (`ObjectModelRunLine`). */
+type ShownNeed = Pick<ObjectModelNeed, 'photos' | 'skipped' | 'clear' | 'setSkipped'>;
+
 /**
  * The model question on a screen whose try stopped for it: Download or Not Now, and after Not Now a sentence saying what
  * is missing. When the download is in, `onAgain` is offered as a button and never pressed for the person; without it
  * the line goes, and the control that started the try is there to press again.
  */
-export function ObjectModelNeedLine({ need, onAgain }: { readonly need: ObjectModelNeed; readonly onAgain?: () => void }) {
+export function ObjectModelNeedLine({ need, onAgain }: { readonly need: ShownNeed; readonly onAgain?: () => void }) {
   return need.photos > 0 ? <NeedLine need={need} onAgain={onAgain} /> : null;
 }
 
-function NeedLine({ need, onAgain }: { readonly need: ObjectModelNeed; readonly onAgain?: () => void }) {
+function NeedLine({ need, onAgain }: { readonly need: ShownNeed; readonly onAgain?: () => void }) {
   const ask = useObjectModelAsk();
   const box = useRef<HTMLDivElement>(null);
   const here = ask.state === 'on-device' || ask.state === 'allowed';

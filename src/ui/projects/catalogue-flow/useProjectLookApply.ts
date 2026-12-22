@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useState, useSyncExternalStore, type RefObject } from 'react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -6,7 +6,9 @@ import { requireCurrentProjectLook } from '@/lib/automation/project/jobs/project
 import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { objectModelAllowed, subscribeObjectModelChoice } from '@/lib/segmentation/objectModelChoice';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
@@ -69,6 +71,10 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
   const [runTarget, setRunTarget] = useState<ProjectLookRunTarget | null>(null);
   // Kept with the target it was asked for, so choosing another look or leaving the step drops the question with it.
   const [modelAskedFor, setModelAskedFor] = useState<ProjectLookRunTarget | null>(null);
+  const [notNowFor, setNotNowFor] = useState<ProjectLookRunTarget | null>(null);
+  const notNow = useSyncExternalStore(subscribeObjectModelNotNow, () => objectModelNotNow(project.id), () => false);
+  // A yes given since (another line on the page, another tab) makes the next Apply use the model again.
+  const allowed = useSyncExternalStore(subscribeObjectModelChoice, objectModelAllowed, () => false);
   /**
    * Starts the run of `target` on `ids`. Resolves with the run-start outcome, or null when nothing was started
    * (the Look went stale, the retry is refused, or a start is already reading photos).
@@ -84,10 +90,12 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       return null;
     }
     if (!live.current) return null;
-    // A look that needs the on-device object model runs only once the model is here, coming, or its download is
-    // allowed: the run never starts the 176 MB download itself. The host shows the question with its Download button.
+    // A run never starts the look model's 176 MB download itself. The first run of a look that needs the model asks,
+    // and the host shows the question with its Download button. After Not Now the run goes on without the model: its
+    // worker has no yes and refuses the download, and a photo that needed the model is held for a check.
     const model = await import('@/ui/projects/away/objectModelAsk');
-    if (await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady())) {
+    const withoutModel = await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady());
+    if (withoutModel && !objectModelNotNow(project.id)) {
       if (live.current) { setMessage(null); setModelAskedFor(target); }
       return null;
     }
@@ -110,6 +118,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       signal.throwIfAborted();
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
+      if (withoutModel) noteRunWithoutObjectModel(project.id, result.job.id);
       // A run the person started here, on this device, may use their remembered choices; any other run binds none.
       await bindPersonStartedRun(project, result.job.id, browserOnly === true);
       return { jobId: result.job.id, unreadable };
@@ -120,5 +129,13 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
     /** The last Apply of this target started nothing because the look model is not here: draw `ObjectModelAsk`. */
     asksForModel: modelAskedFor !== null && modelAskedFor === runTarget,
     dismissModelAsk: () => setModelAskedFor(null),
+    /** The person's Not Now to that question: until they leave the project page, Apply runs without the model. */
+    applyWithoutModel: () => {
+      setObjectModelNotNow(project.id, true);
+      setNotNowFor(runTarget);
+      setModelAskedFor(null);
+    },
+    /** Not Now was just pressed for this target: say what Apply does now (`OBJECT_MODEL_ASK_COPY.applyWithout`). */
+    appliesWithoutModel: notNow && !allowed && notNowFor !== null && notNowFor === runTarget,
   };
 }

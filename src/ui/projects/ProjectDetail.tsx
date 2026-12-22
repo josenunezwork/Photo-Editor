@@ -161,6 +161,7 @@ import { KeptFilesLine } from './away/KeptFilesLine';
 import { keepAndSave } from './away/keptFiles';
 import { KEPT_FILES_COPY } from './away/keptFilesCopy';
 import { useObjectModelAsk } from './away/objectModelAsk';
+import { endObjectModelVisit } from './away/objectModelNotNow';
 import { ReshotQuestion } from './away/ReshotQuestion';
 import { useReshotOutcome, useReshots } from './away/reshot';
 import { RoomLine, useRoom } from './away/RoomLine';
@@ -1031,6 +1032,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const reshots = useReshots(project);
   const reshotOutcome = useReshotOutcome(project.id);
   const modelAsk = useObjectModelAsk();
+  // A Not Now to the look model's download holds for this visit only.
+  useEffect(() => () => endObjectModelVisit(project.id), [project.id]);
   // The folder does not look again by itself, so photos that waited for the look model would sit once it is here.
   const modelWasMissing = useRef(false);
   useEffect(() => {

@@ -2,21 +2,28 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
+import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
+import { endObjectModelVisit, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
 // A run of a look that needs the on-device object model never starts the 176 MB download itself: until the model is
-// here or the person said yes, Apply starts nothing and tells its host to draw the question with its Download button.
+// here or the person answered, Apply starts nothing and tells its host to draw the question with its Download button.
 
 const mocks = vi.hoisted(() => ({ needs: true, ready: false, starts: 0 }));
-vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: async () => ({ status: 'created', job: { id: 'job' } }) }) }));
 vi.mock('@/lib/automation/project/jobs/projectMethodPlan', async (original) => ({
   ...(await original<typeof import('@/lib/automation/project/jobs/projectMethodPlan')>()),
   requireCurrentProjectLook: async () => undefined,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', async (original) => ({
   ...(await original<typeof import('@/ui/projects/project-methods-lazy/projectMethodFlow')>()),
-  startProjectMethodRun: () => { mocks.starts += 1; return Promise.resolve({ status: 'started' }); },
+  projectMethodRunSubmission: async () => ({ submission: {}, unreadable: [] }),
+  startProjectMethodRun: async (_id: string, _total: number, submit: (progress: () => void, signal: AbortSignal) => Promise<object>) => {
+    mocks.starts += 1;
+    return { state: 'submitted', ...await submit(() => undefined, new AbortController().signal) };
+  },
 }));
+vi.mock('@/ui/projects/useRememberedChoices', () => ({ bindPersonStartedRun: async () => undefined }));
 vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
   ...(await original<typeof import('@/ui/projects/away/objectModelAsk')>()),
   lookNeedsObjectModel: async () => mocks.needs,
@@ -27,7 +34,7 @@ const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [] 
 const SCOPE = { fixedScope: false, applyingUncoveredPhotos: false };
 const target = { version: { definition: {}, provenance: { model: 'x' } }, proof: {} } as unknown as ProjectLookRunTarget;
 
-afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; });
+afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; endObjectModelVisit('p'); });
 
 describe('useProjectLookApply: the model question before a run', () => {
   it('starts nothing and asks when the look needs the model and it is not ready', async () => {
@@ -56,5 +63,68 @@ describe('useProjectLookApply: the model question before a run', () => {
     mocks.ready = false; mocks.needs = false;
     await result.current.applyLook(target, ['a'], SCOPE);
     expect(mocks.starts).toBe(2);
+  });
+
+  const mount = () => renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage: vi.fn() }));
+  const apply = (hook: ReturnType<typeof mount>) => act(async () => { await hook.result.current.applyLook(target, ['a'], SCOPE); });
+
+  it('after Not Now runs without asking again, and marks the run as one without the model', async () => {
+    const hook = mount();
+    act(() => hook.result.current.setRunTarget(target));
+    await apply(hook);
+    expect(hook.result.current.appliesWithoutModel).toBe(false);
+    act(() => hook.result.current.applyWithoutModel());
+    expect(hook.result.current).toMatchObject({ asksForModel: false, appliesWithoutModel: true });
+    expect(mocks.starts).toBe(0);
+    await apply(hook);
+    expect(mocks.starts).toBe(1);
+    expect(hook.result.current.asksForModel).toBe(false);
+    expect(ranWithoutObjectModel('p', 'job')).toBe(true);
+    // The Looks dialog closed and opened again on the same page: still no question.
+    hook.unmount();
+    const again = mount();
+    act(() => again.result.current.setRunTarget(target));
+    await apply(again);
+    expect(mocks.starts).toBe(2);
+    expect(again.result.current.asksForModel).toBe(false);
+  });
+
+  it.each([['Download… is pressed', () => setObjectModelNotNow('p', false)], ['the person leaves the project page', () => endObjectModelVisit('p')]])(
+    'asks again once %s', async (_when, forget) => {
+      const hook = mount();
+      act(() => hook.result.current.setRunTarget(target));
+      await apply(hook);
+      act(() => hook.result.current.applyWithoutModel());
+      act(forget);
+      expect(hook.result.current.appliesWithoutModel).toBe(false);
+      await apply(hook);
+      expect(mocks.starts).toBe(0);
+      expect(hook.result.current.asksForModel).toBe(true);
+    });
+
+  it('stops saying that Apply works without the download once another tab says yes', async () => {
+    const hook = mount();
+    act(() => hook.result.current.setRunTarget(target));
+    await apply(hook);
+    act(() => hook.result.current.applyWithoutModel());
+    expect(hook.result.current.appliesWithoutModel).toBe(true);
+    localStorage.setItem(OBJECT_MODEL_ALLOWED_KEY, '1');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: OBJECT_MODEL_ALLOWED_KEY })); });
+    expect(hook.result.current.appliesWithoutModel).toBe(false);
+    localStorage.removeItem(OBJECT_MODEL_ALLOWED_KEY);
+  });
+
+  it('a Not Now on one project is not one on another, and a run with the model is not marked', async () => {
+    setObjectModelNotNow('other', true);
+    const hook = mount();
+    act(() => hook.result.current.setRunTarget(target));
+    await apply(hook);
+    expect(mocks.starts).toBe(0);
+    endObjectModelVisit('other');
+    setObjectModelNotNow('p', true);
+    mocks.ready = true;
+    await apply(hook);
+    expect(mocks.starts).toBe(1);
+    expect(ranWithoutObjectModel('p', 'job')).toBe(false);
   });
 });
