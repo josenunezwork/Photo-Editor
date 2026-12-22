@@ -245,13 +245,9 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       <div className="space-y-4 text-[12px] text-primary">
         {selected && (hasSwatches || feedback === COPY.reading) && (
           <div
-            className="flex flex-col gap-2 rounded-floating bg-control-fill p-3"
+            className="rounded-floating bg-control-fill p-3"
             data-match-color-swatch={hasSwatches ? 'ready' : 'loading'}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className={DIALOG_SECTION_LABEL_CLASS}>Color palette</span>
-              <span className="text-[11px] font-medium tabular-nums text-secondary">{strength}% match</span>
-            </div>
             <div className="flex items-center gap-2.5">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div
