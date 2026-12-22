@@ -5,7 +5,9 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
-  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail] [--json] [-h]`;
+  [--concurrency 2] [--limit N] [--include-webp] [--resume | --fresh] [--on-error report-and-continue|fail] [--json] [-h]
+Running the same command again continues the run in --out: finished photos are kept, the others are made.
+--resume also continues with changed settings; --fresh makes every photo again and deletes nothing.`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }
@@ -34,6 +36,7 @@ export interface BatchArgs {
   readonly limit: number | null;
   readonly includeWebp?: boolean;
   readonly resume?: boolean;
+  readonly fresh?: boolean;
   readonly onError?: 'report-and-continue' | 'fail';
   readonly json?: boolean;
 }
@@ -72,7 +75,7 @@ function samGroup(values: Map<string, string>, prefix: '--sam31', label: string)
 
 export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   const values = new Map<string, string>();
-  let resume = false, includeWebp = false, json = false;
+  let resume = false, fresh = false, includeWebp = false, json = false;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
     if (flag === '--') continue;
@@ -84,6 +87,11 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     if (flag === '--resume') {
       if (resume) throw new UsageError('--resume was given twice.');
       resume = true;
+      continue;
+    }
+    if (flag === '--fresh') {
+      if (fresh) throw new UsageError('--fresh was given twice.');
+      fresh = true;
       continue;
     }
     if (flag === '--json') {
@@ -99,6 +107,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     values.set(flag, value);
     index += 1;
   }
+  if (resume && fresh) throw new UsageError('--resume keeps finished photos and --fresh makes them again; choose one.');
   const inDir = values.get('--in'); const outDir = values.get('--out'); const profileList = values.get('--profile');
   if (!inDir) throw new UsageError('--in is required.');
   if (!outDir) throw new UsageError('--out is required.');
@@ -126,6 +135,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   if (onError !== 'report-and-continue' && onError !== 'fail') throw new UsageError('Unknown --on-error policy.');
   return {
     ...(resume ? { resume } : {}),
+    ...(fresh ? { fresh } : {}),
     ...(includeWebp ? { includeWebp } : {}),
     ...(json ? { json } : {}),
     ...(values.has('--on-error') ? { onError } : {}),
