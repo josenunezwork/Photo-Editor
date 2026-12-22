@@ -101,7 +101,7 @@ it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', asyn
         const original = JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8'));
         await writeFile(specFile, JSON.stringify({ ...original, mark: null, stages: { separation: 'marketplace-cpu', tone } }));
         await cli('cli.ts', ['--listings', join(fixtures, 'listings.json'), '--assets', fixtures, '--spec', specFile,
-          '--out', out, '--local-only', '--on-error', 'report-and-continue', ...scope]);
+          '--out', out, '--local-only', '--on-error', 'report-and-continue', ...scope], 1); // 1: the corrupt fixture is a failed photo
         actual['prepare-' + name + '-' + tone] = await outputDigest(out, fixtures);
       }));
     }));

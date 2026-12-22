@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { parseReframeSpec } from '@/lib/automation/generalImage/layerProgramContract';
+import { parseGeneralImageLayerProgramReply, parseReframeSpec } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -39,9 +39,15 @@ describe('catalogue framing planner replay', () => {
       const { schema } = prepareGeneralImageModelContract(request);
       const compacted = JSON.parse(compactCodexOutputSchema(schema, JSON.stringify(schema))) as object;
       const validate = new Ajv({ allErrors: true }).compile(compacted);
-      // Saved before plans gained the optional `declined` list; the strict schema spells an absent optional as null.
       const reply = JSON.parse(response) as { proposal?: Record<string, unknown> };
-      if (reply.proposal?.kind === 'layer-program-plan' && !('declined' in reply.proposal)) reply.proposal.declined = null;
+      // The device still reads the reply exactly as it was saved, with no account of the request.
+      if (accepted) {
+        const read = parseGeneralImageLayerProgramReply(JSON.parse(response).proposal);
+        expect(read).toMatchObject({ kind: 'layer-program-plan' });
+        expect(read).not.toHaveProperty('coverage');
+      }
+      // Saved before plans gained the optional `declined` and `coverage` lists; the strict schema spells an absent optional as null.
+      if (reply.proposal?.kind === 'layer-program-plan') for (const key of ['declined', 'coverage']) if (!(key in reply.proposal)) reply.proposal[key] = null;
       // Saved before the frame reframe offered mirror and keepReadable (ag-mirrorplan); likewise spelled as null.
       const reframe = reply.proposal?.reframe as Record<string, unknown> | null | undefined;
       if (reframe?.kind === 'frame') for (const key of ['mirror', 'keepReadable']) if (!(key in reframe)) reframe[key] = null;

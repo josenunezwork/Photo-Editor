@@ -8,6 +8,7 @@ import * as marketplaceDecode from '../marketplaceBatch/decode';
 import * as marketplaceEncode from '../marketplaceBatch/exportImage';
 import * as marketplaceSegmentation from '../marketplaceBatch/segmentation';
 import { BatchJournal, batchInput, refuseHeldOutPath } from './batchJournal';
+import { PersistentPhotoWorker } from './batchSupervisor';
 import * as editorSession from './editorSession';
 import { hash, parseListings, type Listing } from './identity';
 import * as framing from './presentationFrameProgram';
@@ -1064,3 +1065,96 @@ it('parallel prepare drains an active worker after a fatal row error without pub
     expect(resumed.rows.flatMap(row => row.outputs)).toHaveLength(6);
   } finally { releaseOther(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
+
+// Real worker processes that die, around the synthetic frame: 'parallel-1' loses its first worker, 'parallel-2' every one.
+const LOSSY_WORKER = `
+  import { existsSync, writeFileSync } from 'node:fs';
+  process.on('message', ({ work }) => {
+    const seen = import.meta.dirname + '/seen';
+    if (work === 'parallel-2.png') process.exit(13);
+    if (work === 'parallel-1.png' && !existsSync(seen)) { writeFileSync(seen, ''); process.exit(14); }
+    process.send({ result: work });
+  });
+  process.on('disconnect', () => process.exit(0));
+`;
+
+it('finishes a batch around dying workers, then continues it on the same arguments with only the unfinished photos', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-lossy-'));
+  try {
+    const options = { ...await parallelFixture(root), concurrency: 2 };
+    const script = resolve(root, 'worker.mjs');
+    await writeFile(script, LOSSY_WORKER);
+    parallelSessions(false);
+    let rendered: string[] = [];
+    vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession').mockImplementation(async losses => {
+      const worker = new PersistentPhotoWorker<string, string>('editor', 30_000, script, losses);
+      let photo = '';
+      return {
+        startupMs: 0, beginPhoto: name => { photo = name; }, workerRetries: () => worker.retryCount, close: () => worker.close(),
+        analyzeSource: async input => ({ width: 320, height: 320, originalWidth: 320, originalHeight: 320,
+          colorProfile: SRGB_PROFILE, segmentationStatus: 'ok', segmentationReason: null, cutoutMethod: 'alpha-input',
+          sourceBorderContact: 0, sourceEnvelope: null, timingsMs: { decodeMs: 0, cutoutMs: 0 },
+          toneSample: { id: input.fileName, subjectLuminance: 0.3, neutralPoint: [1, 1, 1], neutralSource: 'identity',
+            p99ChannelLinear: 0.8, sampledPixels: 100 } }),
+        renderCandidate: async input => {
+          rendered.push(photo);
+          await worker.request(photo, photo);
+          return parallelFrame(input);
+        },
+      };
+    });
+    const ledger = async () => (await readFile(join(options.out, 'rows.ndjson'), 'utf8')).split('\n').filter(Boolean)
+      .map(line => JSON.parse(line) as { result: ImageRow; retries?: number });
+    const files = async () => (await readdir(join(options.out, 'candidates'), { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile()).map(entry => entry.name).sort();
+    const logs: string[] = [];
+    const first = (await runCatalogue(options, line => logs.push(line)))!;
+    const rows = await ledger();
+    expect(rows.map(row => [row.result.sourceImage, row.result.status === 'error', row.retries ?? 0])).toEqual([
+      ['parallel-0.png', false, 0], ['parallel-1.png', false, 1], ['parallel-2.png', true, 2],
+      ['parallel-3.png', false, 0], ['parallel-4.png', false, 0], ['parallel-5.png', false, 0]]);
+    expect(rows[2]!.result.exceptions.at(-1)?.reason).toContain('exited (13)');
+    expect(await files()).toEqual(first.rows.flatMap(row => row.outputs.map(output => basename(output.path))).sort());
+    expect(await files()).toHaveLength(5);
+    expect(logs.at(-1)).toMatch(/Done: 4\n {2}Retried and done: 1\n {4}parallel-1\.png\n {2}Failed: 1\n {4}parallel-2\.png: .*exited \(13\)/u);
+
+    // Power lost while parallel-5 was in flight: half a journal line, no row.json, a partial candidate. parallel-0 is then edited.
+    const last = rows.at(-1)!.result;
+    const journal = await readFile(join(options.out, 'rows.ndjson'), 'utf8');
+    await writeFile(join(options.out, 'rows.ndjson'), journal.slice(0, -40));
+    await rm(join(options.out, 'manifest.json'));
+    await rm(join(options.out, last.evidenceDirectory, 'row.json'));
+    await writeFile(join(options.out, last.outputs[0]!.path), 'partial');
+    await copyFile(join(options.assets, 'parallel-3.png'), join(options.assets, 'parallel-0.png'));
+    rendered = [];
+    const second = (await runCatalogue(options, line => logs.push(line)))!;
+    expect(rendered.sort()).toEqual(['parallel-0.png', 'parallel-2.png', 'parallel-5.png']);
+    expect(second.rows[5]!.outputs.map(output => output.sha256)).toEqual(last.outputs.map(output => output.sha256));
+    expect(logs.at(-1)).toContain('Already done, skipped: 3');
+
+    const spec = await readFile(options.spec, 'utf8');
+    await writeFile(options.spec, JSON.stringify({ ...JSON.parse(spec), background: '#eeeeee' }));
+    await expect(runCatalogue(options, () => {})).rejects.toThrow('--out holds a run with different settings');
+    await writeFile(options.spec, spec);
+    rendered = [];
+    await runCatalogue({ ...options, fresh: true }, () => {});
+    expect(rendered).toHaveLength(6);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 90_000);
+
+it('runs a photo again when the CPU cutout process dies on it', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-cpu-loss-'));
+  try {
+    const options = await parallelFixture(root);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({ ...spec, stages: { separation: 'marketplace-cpu', tone: 'none' } }));
+    const listings = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: Listing[] };
+    await writeFile(options.listings, JSON.stringify({ listings: listings.listings.slice(0, 1) }));
+    const run = vi.spyOn(builtinStages.separation.get('marketplace-cpu')!, 'run')
+      .mockRejectedValueOnce(new StageFailure('marketplace', 'marketplace cutout child exited (code null, signal SIGKILL)', null));
+    const [row] = (await runCatalogue(options, () => {}))!.rows;
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(row).toMatchObject({ workerRetries: 1, outputs: [expect.anything()] });
+    expect(row!.status).not.toBe('error');
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 60_000);

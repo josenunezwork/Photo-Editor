@@ -87,7 +87,7 @@ try {
     blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' },
   }, null, 2));
   await step('scripts/catalogue/cli.ts', ['--listings', join(work, 'listings.json'), '--assets', input, '--spec', join(work, 'spec.json'),
-    '--out', join(work, 'prepared'), '--local-only', '--on-error', 'report-and-continue', '--resume'], [0]);
+    '--out', join(work, 'prepared'), '--local-only', '--on-error', 'report-and-continue', '--resume'], [0, 1]);
   const manifest = await json<PrepareManifest>(join(work, 'prepared/manifest.json'));
   if (!manifest.rows.every(row => row.complete === true)) throw new Error('Manual Prepare did not complete.');
   const sourcePath = (row: ImageRow) => posix.normalize(row.sourceImage);
