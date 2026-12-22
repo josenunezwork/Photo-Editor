@@ -197,7 +197,8 @@ focused row:
 | --- | --- |
 | Move to the previous or next layer (and make it active) | ↑ ↓ |
 | Extend the multi-selection to the previous or next layer | Shift+↑ ↓ |
-| Add or remove this layer from the multi-selection | Cmd/Ctrl+Space |
+| Move focus without changing the selection | Cmd/Ctrl+↑ ↓ |
+| Add or remove this layer from the multi-selection | Space (or Cmd/Ctrl+Space) |
 | Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock) | → |
 | Close an open group; otherwise go to the parent group | ← |
 | Rename this layer | Enter / F2 |

@@ -104,3 +104,23 @@ describe('renaming from the row', () => {
     expect(screen.queryByRole('textbox', { name: 'Rename Base' })).toBeNull();
   });
 });
+
+describe('choosing several layers', () => {
+  it('Cmd/Ctrl+Arrow moves focus alone and Space adds the row it lands on', async () => {
+    openStack([raster('Base'), raster('Middle'), raster('Hero')], 'Hero');
+    focusRow('Hero');
+    fireEvent.keyDown(row('Hero'), { key: 'ArrowDown', metaKey: true });
+    await nextFrame();
+    expect(document.activeElement).toBe(row('Middle'));
+    fireEvent.keyDown(row('Middle'), { key: 'ArrowDown', metaKey: true });
+    await nextFrame();
+    expect(store().selectedLayerIds).toEqual(['Hero']);
+
+    expect(fireEvent.keyDown(row('Base'), { key: ' ' })).toBe(false);
+    expect(new Set(store().selectedLayerIds)).toEqual(new Set(['Hero', 'Base']));
+    fireEvent.keyDown(row('Base'), { key: ' ', repeat: true });
+    expect(store().selectedLayerIds).toHaveLength(2);
+    fireEvent.keyDown(row('Base'), { key: ' ' });
+    expect(store().selectedLayerIds).toEqual(['Hero']);
+  });
+});

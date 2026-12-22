@@ -136,7 +136,8 @@ stronger accent marker and an inset accent bar; other selected rows carry a ligh
 | **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
 | **Arrow Up / Down** with a row focused | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
 | **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
-| **Cmd/Ctrl + Space** | Toggles the focused row in or out of the selection |
+| **Cmd/Ctrl + Arrow Up / Down** | Moves focus along the list and leaves the selection alone |
+| **Space** (or **Cmd/Ctrl + Space**) | Toggles the focused row in or out of the selection |
 
 The active row always remains inside the selection. Removing the active row from a multi-selection
 promotes the nearest remaining row instead of leaving nothing active. If a filter or a collapsed

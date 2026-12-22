@@ -23,6 +23,7 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
 const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
 const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
+const LAYER_FOCUS_ONLY_SHORTCUT = displayShortcut('Cmd+Arrows');
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_VALUES,
@@ -31,6 +32,7 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   SHORTCUTS.fillBackground,
   MASK_TO_SELECTION_SHORTCUT,
   LAYER_ALPHA_TO_SELECTION_SHORTCUT,
+  LAYER_FOCUS_ONLY_SHORTCUT,
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -221,6 +223,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+      { action: 'Move through the layer list without selecting', shortcut: LAYER_FOCUS_ONLY_SHORTCUT },
+      { action: 'Add or remove the focused layer from the selection', shortcut: 'Space' },
       { action: 'Rename focused layer', shortcut: 'F2 / Enter' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },

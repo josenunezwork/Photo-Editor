@@ -1681,9 +1681,10 @@ export function LayersPanel() {
       return;
     }
 
-    if ((event.metaKey || event.ctrlKey) && event.key === ' ') {
+    // Plain Space too: macOS takes both Cmd+Space and Ctrl+Space before the page sees them.
+    if (event.key === ' ' && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      toggleLayerSelection(layerId);
+      if (!event.repeat) toggleLayerSelection(layerId);
       return;
     }
 
@@ -1760,6 +1761,11 @@ export function LayersPanel() {
     }
 
     initialRevealRef.current.pending = false;
+    // Cmd/Ctrl moves focus alone, so Space can add layers that are not next to each other.
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key !== 'ArrowLeft') {
+      focusLayerRow(nextLayerId);
+      return;
+    }
     keyboardSelectionRef.current = nextLayerId;
     if (event.shiftKey && (
       event.key === 'ArrowUp'
