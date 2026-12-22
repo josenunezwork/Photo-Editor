@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 
 import { useLabelScrub } from '@/ui/primitives/labelScrub';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { parseTextMetricEntry, type TextMetric } from './textMetricEntryModel';
 import type { useTextMetricEntry } from './useTextMetricEntry';
@@ -36,8 +37,7 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
         aria-invalid={invalid || undefined}
         aria-valuemax={max}
         aria-valuemin={min}
-        className={'focus-ring numeric min-h-8 w-full min-w-0 rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill [@media(pointer:coarse)]:min-h-11'
-          + (invalid ? ' ring-1 ring-inset ring-danger' : '')}
+        className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
         data-draft-active={drafting ? 'true' : undefined}
         defaultValue={value}
         disabled={disabled}

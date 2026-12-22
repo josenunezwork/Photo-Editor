@@ -74,6 +74,7 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentCo
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 type GateState =
   | { phase: 'booting' | 'checking' | 'signed-out' }
@@ -1118,7 +1119,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
         <input
           autoComplete="email"
           autoFocus
-          className="focus-ring mt-1.5 h-10 w-full rounded bg-control-fill px-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mt-1.5'}
           id="hosted-sign-in-email"
           onChange={(event) => setEmail(event.target.value)}
           placeholder="you@example.com"

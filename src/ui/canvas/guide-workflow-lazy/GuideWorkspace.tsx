@@ -14,6 +14,7 @@ import { DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideDeleteText, guideCountText, guidePageText, guideRowText } from './guideWorkflowCopy';
 import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
@@ -142,7 +143,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <input ref={fieldRef} id={fieldId} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
               disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
               aria-invalid={dirty && !workflow.coordinateValid || undefined} aria-describedby={descriptionId}
-              className="focus-ring numeric h-8 w-full rounded bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11"
+              className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
               onChange={(event) => workflow.setCoordinate(event.target.value)} onCompositionStart={() => { composingRef.current = true; }}
               onCompositionEnd={() => { composingRef.current = false; }} onKeyDown={(event) => {
                 event.stopPropagation();

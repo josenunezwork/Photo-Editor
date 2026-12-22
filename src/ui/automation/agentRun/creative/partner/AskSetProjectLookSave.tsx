@@ -8,6 +8,7 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
@@ -175,7 +176,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
     <div className="grid gap-3">
       <label htmlFor={nameId} className="grid w-full max-w-sm gap-1 text-[12px]">
         {COPY.name}
-        <input id={nameId} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" maxLength={80}
+        <input id={nameId} className={FIELD_CLASS.panel} maxLength={80}
           value={name} onChange={event => setName(event.currentTarget.value)} disabled={saving} />
       </label>
       {nameBlank && !saving ? <p id={nameRequiredId} className="text-[12px] text-secondary">{COPY.nameRequired}</p> : null}

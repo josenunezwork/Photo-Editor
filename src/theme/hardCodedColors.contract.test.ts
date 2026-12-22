@@ -134,11 +134,9 @@ const EXCEPTIONS: readonly Exception[] = [
   {
     why: 'A white thumb or knob, set off from its track by --thumb-shadow or a shadow of its own.',
     files: {
-      'dialogs/accounts/DesktopAccountsDialog.tsx': ['bg-white'],
       'panels/blend-if-review-lazy/BlendIfReview.tsx': ['bg-white'],
       'primitives/Slider.tsx': ['bg-white'],
-      'projects/SyncControls.tsx': ['bg-white'],
-      'projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx': ['bg-white'],
+      'primitives/Switch.tsx': ['bg-white'],
     },
   },
   {

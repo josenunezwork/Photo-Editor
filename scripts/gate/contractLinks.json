@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/ui/primitives/formControls.contract.test.ts",
+      "reason": "Scans UI sources for text fields that spell out their own look instead of the shared field recipe.",
+      "include": ["^src/ui/.*\\.tsx$", "^src/ui/primitives/textFieldClass\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/icons/iconFamily.contract.test.ts",
       "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
       "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],

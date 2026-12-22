@@ -4,6 +4,7 @@ import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import { TargetResultsTable } from './TargetResultsTable';
 import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultsPageSummary } from './targetResultsLabels';
@@ -77,7 +78,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
     <div className="flex flex-wrap items-end gap-2">
       <label className="inline-flex w-64 max-w-full flex-col gap-1">
         <span>{copy.search}</span>
-        <input aria-describedby={`${id}-scope`} className="control-field focus-ring min-h-8 w-full rounded bg-control-fill px-3 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+        <input aria-describedby={`${id}-scope`} className={TEXT_FIELD_CLASS.dialog}
           maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
           placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
       </label>
@@ -94,7 +95,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
       <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
-        <input aria-describedby={`${id}-ordinal-help`} className="control-field focus-ring min-h-8 w-28 max-w-full rounded bg-control-fill px-3 tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+        <input aria-describedby={`${id}-ordinal-help`} className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-28 max-w-full'}
           inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {

@@ -9,14 +9,13 @@ import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { TextField } from '@/ui/primitives/TextField';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TEXT_AREA_CLASS as SHARED_TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
 const DIALOG_WIDTH_CLASS = 'w-[min(460px,calc(100vw-24px))]';
 
-const TEXT_AREA_CLASS =
-  'focus-ring h-20 w-full min-w-0 resize-none rounded border-0 bg-control-fill px-2.5 py-2 text-[13px] leading-5 text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+const TEXT_AREA_CLASS = SHARED_TEXT_AREA_CLASS.dialog + ' h-20 resize-none';
 
 const DIALOG_SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';

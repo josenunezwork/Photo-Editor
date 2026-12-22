@@ -11,6 +11,7 @@ import { Checkbox, ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { parseGeometryCoordinate, type VectorGeometryDraft } from './vectorAnchorGeometryModel';
 
@@ -25,7 +26,7 @@ interface Props {
   readonly apply: (draft: VectorGeometryDraft) => VectorGeometrySnapshot | null;
 }
 
-const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
 const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 /** A 40 x 28 diagram of the point being edited: a curve with its anchor and two handles, the chosen one in accent. */

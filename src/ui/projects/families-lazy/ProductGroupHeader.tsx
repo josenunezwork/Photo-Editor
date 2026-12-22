@@ -8,6 +8,7 @@ import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCo
 import { Tooltip } from '@/ui/primitives';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, SUBMENU_PLACEMENT } from '@/ui/primitives/menuStyles';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import type { ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -79,7 +80,7 @@ export function ProductGroupName({ label, editing, refusal, onEdit, onRename, on
     return (
       <input
         aria-label={COPY.nameField}
-        className="focus-ring h-7 w-64 min-w-0 scroll-mb-32 scroll-mt-48 rounded border border-border bg-panel px-1.5 text-[13px] font-semibold text-primary"
+        className={FIELD_CLASS.panel + ' w-64 scroll-mb-32 scroll-mt-48 font-semibold'}
         data-product-group-name-field=""
         defaultValue={label}
         maxLength={Math.max(PRODUCT_NAME_MAX_CHARS, label.length)}

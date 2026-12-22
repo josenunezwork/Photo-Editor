@@ -73,6 +73,7 @@ import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -748,7 +749,7 @@ function ProjectMethodTeachStepBody({
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="control-field focus-ring mb-1.5 h-8 w-full max-w-72 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mb-1.5 max-w-72'}
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -1214,7 +1215,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1225,7 +1226,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}

@@ -185,6 +185,7 @@ function MaskNumber({
             step={1}
             unit={unit}
             value={shown}
+            flush
             variant="inline"
           />
         </div>

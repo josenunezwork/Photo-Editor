@@ -64,6 +64,7 @@ import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles'
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -991,7 +992,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-expanded={searchActive}
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               autoComplete="off"
-              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className={FIELD_CLASS.panel + ' w-[168px] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:pr-12'}
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);

@@ -9,6 +9,7 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 const DIALOG_WIDTH_CLASS = 'w-[min(520px,calc(100vw-24px))]';
 
@@ -78,7 +79,7 @@ export function EditorHandoffFallbackDialog({
         <textarea
           aria-describedby={helperId}
           aria-label="Full editor report text"
-          className="focus-ring h-64 w-full resize-none rounded-floating bg-control-fill p-3 font-mono text-[11px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_AREA_CLASS.panel + ' h-64 resize-none font-mono'}
           id={textareaId}
           onFocus={(event) => event.currentTarget.select()}
           readOnly

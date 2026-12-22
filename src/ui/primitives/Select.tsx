@@ -25,6 +25,7 @@ import {
   selectPreviewAnnouncement,
   selectPreviewDescription,
   selectPreviewFooterLabel,
+  selectWidestLabel,
   type SelectMetaOption,
   type SelectMetaOptionGroup,
 } from './selectMeta';
@@ -78,6 +79,16 @@ interface SelectProps {
   /** Marks the trigger `aria-invalid`, for a field a form refuses. */
   invalid?: boolean;
 }
+
+/** Read by `VALUE_CLASS` below; Radix's Value drops `className` and `style` but passes attributes through. */
+const WIDEST_ATTRIBUTE = 'data-widest';
+/**
+ * The shown value truncates instead of pushing the chevron out, and an unseen line under it holds the widest option, so
+ * choosing another one never changes the trigger's width and never moves the controls beside it.
+ */
+const VALUE_CLASS =
+  '[&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left '
+  + '[&>span:first-child]:after:invisible [&>span:first-child]:after:block [&>span:first-child]:after:h-0 [&>span:first-child]:after:overflow-hidden [&>span:first-child]:after:content-[attr(data-widest)]';
 
 export function Select({
   value,
@@ -256,8 +267,12 @@ export function Select({
   const triggerClassName = clsx(
     // The select-trigger of the button system (docs/DESIGN_SYSTEM.md, Buttons): the quiet button fill with no border, so
     // it lines up with the buttons beside it; hover lifts the fill, focus draws the accent ring.
-    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-button-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100 disabled:hover:bg-[var(--button-disabled-fill)] data-[placeholder]:text-secondary',
-    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100 hover:bg-[var(--button-disabled-fill)]',
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
+    VALUE_CLASS,
+    // One or the other, never both: Tailwind orders classes by name, and the enabled fill used to win over the disabled one.
+    disabled
+      ? 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]'
+      : 'bg-button-fill text-primary hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover data-[placeholder]:text-secondary aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -304,9 +319,9 @@ export function Select({
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
       title={triggerTitle}
     >
-      <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
+      <SelectPrimitive.Value {...{ [WIDEST_ATTRIBUTE]: selectWidestLabel(options, groups) }}>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180" />
+        <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );

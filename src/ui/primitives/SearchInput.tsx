@@ -37,9 +37,9 @@ interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
  * `bg-input` / `border-control` well override in `src/index.css`.
  */
 const searchInputFrameBaseClassName =
-  'control-field focus-ring-within flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
+  'control-field focus-ring-within flex h-7 items-center gap-1 rounded bg-control-fill px-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
-const searchInputCountClassName = 'numeric min-w-10 shrink-0 text-right text-[11px] text-muted';
+const searchInputCountClassName = 'numeric min-w-10 shrink-0 pl-1 text-right text-[11px] text-muted';
 
 export function SearchInput({
   'aria-activedescendant': activeDescendant,

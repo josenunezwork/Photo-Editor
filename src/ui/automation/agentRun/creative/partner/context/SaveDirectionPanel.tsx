@@ -4,9 +4,10 @@ import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePar
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
-const FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
+const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 
 export interface SaveDirectionPanelProps {
   readonly payload: Extract<ProjectContextPayloadV1, { kind: 'direction' }>;
