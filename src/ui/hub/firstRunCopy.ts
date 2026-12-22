@@ -19,5 +19,5 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
   dropTitle: 'Drop photos anywhere',
-  dropDetail: 'Several photos or a folder become one project. One photo opens in the editor.',
+  dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
 });

@@ -82,7 +82,7 @@ describe('Start has one door', () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain('Drop photos hereSeveral photos or a folder become one project. One photo opens in the editor.Choose Photos…');
+    expect(target.textContent).toContain('Drop photos hereOne photo opens in the editor. Several, or a folder, become a project.Choose Photos…');
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
