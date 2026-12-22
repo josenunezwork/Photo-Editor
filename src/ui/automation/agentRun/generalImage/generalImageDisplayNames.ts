@@ -89,8 +89,13 @@ export function imageServiceDisplayName(
   return lookupProviderDisplayName(service.provider) ?? lookupModelDisplayName(service.model);
 }
 
-/** The same name for the service a remembered setup approved, kept there as "provider / model". */
-export function approvedImageServiceDisplayName(approved: string | null | undefined): string | null {
+/**
+ * The same name for the service a remembered setup approved, kept there as "provider / model". Null once the engine has
+ * said it uses another service or none: a send then goes back to the person's choice, so the approved one is not paid.
+ */
+export function approvedImageServiceDisplayName(approved: string | null | undefined, worker: Readonly<{ imageService: Pick<GeneralImageImageServiceDescriptor, 'provider' | 'model'> | null }> | null = null): string | null {
   const [provider, model, ...rest] = approved?.split(' / ') ?? [];
-  return provider && model && rest.length === 0 ? imageServiceDisplayName({ provider, model } as Pick<GeneralImageImageServiceDescriptor, 'provider' | 'model'>) : null;
+  if (!provider || !model || rest.length > 0) return null;
+  if (worker && (worker.imageService?.provider !== provider || worker.imageService.model !== model)) return null;
+  return imageServiceDisplayName({ provider, model } as Pick<GeneralImageImageServiceDescriptor, 'provider' | 'model'>);
 }
