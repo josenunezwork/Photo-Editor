@@ -279,13 +279,14 @@ change to them is an undoable history entry.
 | Route | How |
 | --- | --- |
 | Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. Rulers must be visible; if guides are hidden, the pull shows them again. |
-| **View ▸ Guides ▸ New Guide…** | A dialog with an **Orientation** select and an **X position** / **Y position** number field, plus a live *Canvas guide* summary line reading e.g. `Vertical at x = 800 px`. Confirm with **Add Guide**. |
+| **View ▸ Guides ▸ New Guide…** | A dialog with **Vertical**, **Horizontal** and **Grid**. One guide takes an **X position** / **Y position** in pixels or as a share (`50%`), with a line reading e.g. `Vertical at x = 800 px`. **Grid** takes columns, rows, a margin and a gutter, and **Add Guides** adds them all as one History step. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
 
 - *Guide position must fall inside the canvas.*
 - *A guide already exists at that position.*
 - *The guide could not be added.*
+- *Those guides are already on the canvas.*
 
 A successful add closes the dialog and draws the guide. If guides were hidden, they are shown again so the new
 one can be seen.

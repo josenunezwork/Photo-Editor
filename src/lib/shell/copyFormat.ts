@@ -19,7 +19,7 @@
  * ratio. A helper that rounded on their behalf would quietly overrule all three, so this one only
  * ever spells the separator.
  *
- * The two sides are `number | string` because one pair is already formatted: `imageScaleSummary`
+ * The two sides are `number | string` because one pair is already formatted: `scaleText`
  * renders `'50% × 50%'` from two percent strings. Letting it through here keeps every dimension
  * pair on one function instead of leaving that one to spell the glyph inline.
  */

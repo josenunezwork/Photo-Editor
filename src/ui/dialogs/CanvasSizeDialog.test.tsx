@@ -96,8 +96,11 @@ describe('Canvas Size', () => {
 
   it('fills the new space with white, or with the color of the photo’s own edges', async () => {
     const user = open();
-    expect(screen.queryByRole('radio', { name: 'White' })).toBeNull();
+    // Drawn but out of reach until there is new space, so the dialog never changes height.
+    expect(screen.getByRole('radio', { name: 'White' }).closest('[inert]')).not.toBeNull();
+    expect(screen.getByText(CANVAS_SIZE_COPY.fillFirst)).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Make square' }));
+    expect(screen.getByRole('radio', { name: 'White' }).closest('[inert]')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'White' }));
     expect(screen.getByText(CANVAS_SIZE_COPY.fillLayer)).toBeTruthy();
     await user.click(action('Resize Canvas'));
@@ -118,10 +121,21 @@ describe('Canvas Size', () => {
     expect(await screen.findByRole('button', { name: `Edge color. Unavailable: ${CANVAS_SIZE_COPY.edgeSeeThrough}` })).toBeTruthy();
   });
 
+  it('follows a width as it is typed, and puts the photo’s size back on Escape', async () => {
+    const user = open();
+    await user.clear(field('Width in pixels'));
+    await user.type(field('Width in pixels'), '2000');
+    expect(document.activeElement).toBe(field('Width in pixels'));
+    expect(action('Resize Canvas').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'White' }).closest('[inert]')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(field('Width in pixels').value).toBe('1600');
+    expect(action('Resize Canvas').getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('reads inches and typed units, and shows the file and print size of the new canvas', async () => {
     const user = open();
     const dpi = useEditorStore.getState().document!.dpi;
-    expect(screen.queryByText('Print size')).toBeNull();
     await type(user, 'Width in pixels', '150%');
     expect(field('Width in pixels').value).toBe('2400');
     expect(screen.getByText('Uncompressed')).toBeTruthy();

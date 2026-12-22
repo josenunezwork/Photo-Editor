@@ -232,7 +232,7 @@ describe('MenuBar lazy dialog group', () => {
     await user.clear(width);
     await user.type(width, '12');
     await user.tab();
-    expect(sized.getByText('New size')).toBeTruthy();
+    expect(sized.getByRole('group', { name: 'New size' })).toBeTruthy();
     expect(sized.queryByText('Scale output')).toBeNull();
   });
 
