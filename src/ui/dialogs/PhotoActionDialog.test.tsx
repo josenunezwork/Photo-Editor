@@ -165,13 +165,16 @@ describe('PhotoActionDialog', () => {
     expect(screen.queryByText('Changes only the selected part of this layer', { exact: false })).toBeNull();
   });
 
-  it('adds the selection sentence only when a clippable filter has a selection', () => {
+  it('says whether an active selection limits the filter', () => {
     const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
     const selection = { id: 's', width: 10, height: 10, data: new Float32Array(100).fill(1), bounds: { x: 0, y: 0, w: 10, h: 10 } } as Selection;
     useEditorStore.setState({ document: { ...createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), selection } });
     renderDialog('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults);
     expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.')).toBeTruthy();
     expect(screen.queryByText("Changes this layer's pixels", { exact: false })).toBeNull();
+    cleanup();
+    renderDialog('quantizeColors', WHOLE_LAYER_FILTER_PARAMS.quantizeColors.defaults);
+    expect(screen.getByText('Changes the whole layer, not just the selection. Undo once to put it back.')).toBeTruthy();
   });
 
   it('renders the dialog icon tile, subtitle and content-sized toggle rows', () => {
@@ -242,6 +245,16 @@ describe('PhotoActionDialog', () => {
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
     fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('resets a number row from its name, as the radius row does, and still opens on the first control', () => {
+    const onValuesChange = renderDialog('cannyEdges', { sigma: 3, highPercentile: 0.9, lowRatio: 0.4 });
+    expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Blur' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Edge threshold' }));
+    expect(onValuesChange).toHaveBeenLastCalledWith({ sigma: 3, highPercentile: 0.7, lowRatio: 0.4 });
+    cleanup();
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
   });
 
   it('draws a radius with the shared radius glyph and a seed with the seed control', () => {

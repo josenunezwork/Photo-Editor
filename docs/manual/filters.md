@@ -14,7 +14,7 @@ differently enough that it is worth getting the distinction straight before you 
   active raster layer and bake one undoable pixel change. **Content-Aware Fill** instead writes only
   inside a required selection, while **Extract palette from image** reads the composite and changes
   no pixels. Twenty-one parameterized actions open a dialog titled with that action's name; it shows
-  the adjustable values and the History-entry label, not a pixel or on-canvas preview. Twenty-three
+  the adjustable values and a live preview of the layer in the dialog, not on the canvas. Twenty-three
   actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
   image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill
@@ -274,7 +274,7 @@ Practical consequences:
   whole layer but change only the selected pixels, blended by the selection's soft edge, in the dialog
   preview too. The others work from the whole photo (a histogram, a palette, haze or dot density
   measured across it, or whole rows for **Pixel Sort**), so they process the whole active layer and
-  their dialog says **Runs on full layer**. Recipes, project batches and automation always run a
+  their dialog says so whenever something is selected. Recipes, project batches and automation always run a
   photo action on the whole layer. **Content-Aware Fill** goes further: it *requires* a selection and
   operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
   commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
@@ -287,8 +287,8 @@ Practical consequences:
   requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
-  own controls, seeded with the shipped defaults, a **Reset to Defaults** button, and a live
-  preview of the History entry it will create. Applying at the defaults produces exactly the result
+  own controls, seeded with the shipped defaults (or what you last applied this session), a
+  **Reset** button, and a live preview you can hold to see the original. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
@@ -556,7 +556,7 @@ Stated plainly, so you are not surprised:
   Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
   to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
   still no on-canvas *preview* of a photo action before you
-  apply it — the dialog previews the History entry, not the pixels — so to dial a result back,
+  apply it — the preview is a smaller copy inside the dialog — so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
 - **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the

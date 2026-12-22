@@ -5,7 +5,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
   DialogDetails,
@@ -226,6 +226,8 @@ interface SizeOnlyDialogProps {
   onAspectLockedChange?: (locked: boolean) => void;
   onHeightChange: (height: number) => void;
   onOpenChange: (open: boolean) => void;
+  /** Puts the fields back to the document's own size. Absent, no Reset is drawn. */
+  onReset?: () => void;
   onSubmit: () => void;
   onWidthChange: (width: number) => void;
   open: boolean;
@@ -248,6 +250,7 @@ export function SizeOnlyDialog({
   onAspectLockedChange,
   onHeightChange,
   onOpenChange,
+  onReset,
   onSubmit,
   onWidthChange,
   open,
@@ -277,8 +280,26 @@ export function SizeOnlyDialog({
         : 'Scale image dimensions';
   const summaryFacts = sizeHint ? buildSizeSummaryFacts(sizeHint) : [];
 
+  const atStart = unchanged && (anchor === undefined || anchor === 'center');
+  // Remounts the size fields on Reset, so a clamp reason about the discarded size goes with it.
+  const [resetCount, setResetCount] = useState(0);
+
   const footer = (
     <>
+      {onReset ? (
+        <button
+          aria-disabled={atStart || undefined}
+          className={DIALOG_RESET_BUTTON_CLASS}
+          onClick={() => {
+            if (atStart) return;
+            setResetCount((count) => count + 1);
+            onReset();
+          }}
+          type="button"
+        >
+          Reset
+        </button>
+      ) : null}
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => onOpenChange(false)}
@@ -341,6 +362,7 @@ export function SizeOnlyDialog({
                 : undefined
             }
             height={height}
+            key={resetCount}
             onHeightChange={onHeightChange}
             onWidthChange={onWidthChange}
             width={width}

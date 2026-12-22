@@ -19,4 +19,5 @@ export const MATCH_COLOR_COPY = {
   keepZeroStrength: 'Strength is 0%, so there is nothing to keep.',
   keep: 'Keep',
   cancel: 'Cancel',
+  reset: 'Reset',
 };

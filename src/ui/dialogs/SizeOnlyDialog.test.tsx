@@ -6,6 +6,7 @@
 // (`ring-focus` is not a class: Tailwind emits no rule for it, and an earlier
 // row shipped with no focus indication because of it).
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -448,5 +449,45 @@ describe('SizeOnlyDialog keeps a linked size inside the 16,384 px limit', () => 
     await user.tab();
     expect(screen.queryByRole('status')).toBeNull();
     expect((screen.getByRole('spinbutton', { name: 'Width in pixels' }) as HTMLInputElement).value).toBe('8000');
+  });
+});
+
+describe('SizeOnlyDialog Reset', () => {
+  function Host() {
+    const [size, setSize] = useState({ height: 1000, width: 1600 });
+    const changed = size.width !== 1600 || size.height !== 1000;
+    return (
+      <TooltipProvider>
+        <SizeOnlyDialog
+          actionLabel="Resize"
+          height={size.height}
+          onHeightChange={(height) => setSize((current) => ({ ...current, height }))}
+          onOpenChange={vi.fn()}
+          onReset={() => setSize({ height: 1000, width: 1600 })}
+          onSubmit={vi.fn()}
+          onWidthChange={(width) => setSize((current) => ({ ...current, width }))}
+          open
+          sizeHint={changed ? '1600 × 1000 px → other' : null}
+          title="Image Size"
+          width={size.width}
+        />
+      </TooltipProvider>
+    );
+  }
+
+  it('puts the size back, drops the clamp reason and keeps focus', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    const width = () => screen.getByRole('spinbutton', { name: 'Width in pixels' }) as HTMLInputElement;
+    await user.clear(width());
+    await user.type(width(), '99999{Enter}');
+    expect(screen.getByText('Width set to the 16,384 px maximum.')).toBeTruthy();
+    await user.click(reset);
+    expect(width().value).toBe('1600');
+    expect(screen.queryByText('Width set to the 16,384 px maximum.')).toBeNull();
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(reset);
   });
 });

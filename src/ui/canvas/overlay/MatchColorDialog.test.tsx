@@ -143,6 +143,36 @@ describe('MatchColorDialog header, preselection, swatches, and disabled Keep rea
     expect(keepBtn.hasAttribute('aria-describedby')).toBe(false);
   });
 
+  it('takes a typed strength, and says so when it is out of range', async () => {
+    const { keepBtn } = setup(singleRefReview);
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    const user = userEvent.setup();
+    const field = screen.getByRole('spinbutton', { name: 'Strength value' }) as HTMLInputElement;
+    await user.clear(field);
+    await user.type(field, '40{Enter}');
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('40');
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    await user.clear(field);
+    await user.type(field, '140{Enter}');
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('100');
+    expect(screen.getByText('Strength set to the 100 % maximum.')).toBeTruthy();
+  });
+
+  it('puts Strength back to 100% with Reset, and leaves the reference chosen', async () => {
+    const { keepBtn, sample } = setup(singleRefReview);
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    const user = userEvent.setup();
+    const reset = screen.getByRole('button', { name: COPY.reset });
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    screen.getByRole('slider').focus();
+    await user.keyboard('{PageDown}');
+    expect(reset.getAttribute('aria-disabled')).toBeNull();
+    await user.click(reset);
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('100');
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    expect(sample).toHaveBeenCalledTimes(1);
+  });
+
   it('requests viewport-resolution draft preview and replaces in place without clear flicker or new node ids across strength drags', async () => {
     const requests: TransientDocumentPreviewRequest[] = [];
     let leaseSeq = 0;

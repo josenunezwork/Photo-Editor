@@ -135,4 +135,22 @@ describe('Photo action number field', () => {
     await user.keyboard('{Enter}');
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tiles: 16 }));
   });
+
+  it('drops the reason once Reset or the slider moves the value on', async () => {
+    const user = userEvent.setup();
+    render(<Host onSubmit={vi.fn()} />);
+    const field = screen.getByRole('spinbutton', { name: 'Tiles value' });
+    const slider = screen.getByRole('slider', { name: 'Tiles' });
+    await user.clear(field);
+    await user.type(field, '99{Enter}');
+    expect(status()).toBe('Tiles set to the 16 maximum.');
+    slider.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.queryByText('Tiles set to the 16 maximum.')).toBeNull();
+    await user.clear(field);
+    await user.type(field, '99{Enter}');
+    expect(status()).toBe('Tiles set to the 16 maximum.');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.queryByText('Tiles set to the 16 maximum.')).toBeNull();
+  });
 });

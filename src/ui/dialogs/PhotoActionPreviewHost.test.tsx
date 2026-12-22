@@ -199,6 +199,34 @@ describe('PhotoActionPreviewHost', () => {
     unmount();
     expect(disposed).toBe(1);
   });
+  it('says it is updating only when the frame lags the settings, and stops once it lands', async () => {
+    canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(64, 48) };
+    const resolvers: Array<() => void> = [];
+    const host = {
+      generation: 0,
+      busy: false,
+      nextIdentity: (d: string, l: string, r: number) => ({ requestId: 1, generation: 0, documentId: d, layerId: l, revision: r }),
+      run: (input: WholeLayerFilterWorkerRunInput) => new Promise((resolve) => {
+        resolvers.push(() => resolve({ kind: 'ok', width: input.width, height: input.height, data: new Uint8ClampedArray(input.width * input.height * 4) }));
+      }),
+      cancel() { /* unused */ },
+      dispose() { /* unused */ },
+    } as unknown as WholeLayerFilterWorkerHost;
+    const { container } = render(
+      <PhotoActionPreviewHost createWorkerHost={() => Promise.resolve(host)} label="Denoise" method="denoiseImage" values={{ patchRadius: 2, searchRadius: 5, h: 32 }} />,
+    );
+    const busy = () => container.querySelector('[data-photo-action-preview-busy]');
+    await act(async () => { await Promise.resolve(); });
+    expect(busy()).toBeNull();
+    act(() => { vi.advanceTimersByTime(399); });
+    expect(busy()).toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(busy()?.textContent).toBe('Updating…');
+    await act(async () => { resolvers.shift()?.(); await Promise.resolve(); });
+    expect(busy()).toBeNull();
+    expect(container.querySelector('[aria-busy]')).toBeNull();
+  });
+
   describe('first frame paint', () => {
     const painted: Array<{ width: number; height: number; first: number }> = [];
 
@@ -298,7 +326,7 @@ describe('PhotoActionPreviewHost', () => {
       );
 
       // Compare control stays hidden until the first filtered frame arrives.
-      expect(screen.queryByRole('button', { name: 'Hold to compare original' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Hold for original' })).toBeNull();
 
       // Resolve initial draft worker frame (pixel value 7).
       await act(async () => { await Promise.resolve(); });
@@ -307,7 +335,7 @@ describe('PhotoActionPreviewHost', () => {
         await Promise.resolve();
       });
 
-      const compare = screen.getByRole('button', { name: 'Hold to compare original' });
+      const compare = screen.getByRole('button', { name: 'Hold for original' });
       expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
       expect(painted[painted.length - 1]?.first).toBe(7);
 
