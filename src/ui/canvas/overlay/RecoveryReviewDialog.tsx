@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
-import { FileImage, History, Trash2 } from 'lucide-react';
+import { FileImage, History, Trash2, TriangleAlert } from 'lucide-react';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -150,7 +150,10 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                       {docTile}
                       <span className="min-w-0">
                         <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                        <span className={'mt-0.5 block text-[11px] tabular-nums ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                        <span className={'mt-0.5 flex items-center gap-1 text-[11px] tabular-nums ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-primary' : 'text-muted')}>
+                          {row.mayMissLatestEdits || row.newerThanSave ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
+                          <span className="min-w-0">{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                        </span>
                       </span>
                     </>
                   );
