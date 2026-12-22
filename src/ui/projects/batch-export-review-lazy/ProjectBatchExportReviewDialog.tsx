@@ -98,7 +98,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
-import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
+import { EXPORT_RECORD_COPY, exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -468,11 +468,15 @@ export interface ConfirmedBatchExportReview {
   readonly look?: string;
   /** Two or more ticked presets: the export runs once per preset, each into its own folder. */
   readonly presetRuns?: readonly PresetExportRun[];
+  /** What the sheet said stays behind ("4 left out: still need you"), repeated on the export's receipt. */
+  readonly leftOut?: string;
 }
 
 export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly namingUniverse?: readonly LibraryDocumentRef[];
+  /** Project photos whose file is on another device: never exportable or named, only counted as left out. */
+  readonly elsewhere?: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly lookStatus?: ProjectPhotoLookStatus;
@@ -511,6 +515,7 @@ export function ProjectBatchExportReviewDialog({
   projectId,
   documents,
   namingUniverse,
+  elsewhere,
   scope,
   lookStates,
   lookStatus: suppliedLookStatus,
@@ -659,11 +664,14 @@ export function ProjectBatchExportReviewDialog({
     const strays = activeDocuments.filter(photo => !listed.has(photo.id));
     // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
     const settled = fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds;
+    // An export of only what changed leaves the rest because the last export has it.
+    const changedOnly = activeScope?.id === 'changed' ? new Set(scopeDocuments.map(photo => photo.id)) : null;
     return exportGap({
+      elsewhere, ...(changedOnly ? { unchangedIds: new Set(project.filter(photo => !changedOnly.has(photo.id)).map(photo => photo.id)) } : {}),
       universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settled,
       lookStatusReady: lookStatus === 'ready',
     });
-  }, [activeDocuments, documents, fixKinds, fixedPhotoIds, lookStates, lookStatus, namingUniverse, scopeOptions]);
+  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, fixedPhotoIds, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions]);
   // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
   // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
   // narrowed list), and linked originals go out without any look.
@@ -688,9 +696,12 @@ export function ProjectBatchExportReviewDialog({
       setLeftOutChoice({ scopeId: activeScope?.id, ids: new Set([...(leftOutIds ?? []), ...ids]) });
     }
   };
+  // With a scope menu the line under it says the whole export; otherwise the count is already beside the scope's name.
+  const summaryCount = scopeOptions?.length && lookStatus === 'ready' ? count : 0;
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
-      : appearance.kept + appearance.needsCheck > 0 ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
+      // "38 photos with a kept look" beside "38 photos" would only repeat the count.
+      : appearance.kept + appearance.needsCheck > 0 && !(summaryCount > 0 && appearance.kept === count) ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
   const showScopeNotice = checkingLookStatus || (noFinishedPhotos && count === 0);
@@ -962,12 +973,14 @@ export function ProjectBatchExportReviewDialog({
       writeRememberedSeveralPresetIds(projectId, presetRuns ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
+    const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
     onConfirm({
       settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
       ...(presetRuns ? { presetRuns } : {}),
+      ...(leftOut ? { leftOut } : {}),
     });
   };
 
@@ -1149,7 +1162,7 @@ export function ProjectBatchExportReviewDialog({
       icon={Download}
       subtitle={savedLine || undefined}
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
-      title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
+      title={lookOnlyMode ? COPY.lookTitle : scope === PROJECT_BATCH_EXPORT_COPY.photoScopes.selected && !scopeOptions?.length ? COPY.title : COPY.projectTitle}
       tone="tool"
     >
       <div className="mt-1 grid gap-4 text-[12px] text-primary">
@@ -1181,7 +1194,7 @@ export function ProjectBatchExportReviewDialog({
             {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
           </p>
         </div>
-        <ExportGapLines gap={shownGap} onLeaveOut={leaveOut} />
+        <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}

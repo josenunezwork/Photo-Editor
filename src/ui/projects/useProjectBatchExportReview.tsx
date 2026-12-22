@@ -15,7 +15,7 @@ import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog');
   return { default: module.ProjectBatchExportReviewDialog };
-}, 'Export Selected Photos');
+}, 'Export Photos');
 
 function refreshedScopeOptions(
   options: BatchExportReviewRequest['scopeOptions'],

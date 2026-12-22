@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
+import { EXPORT_GAP_ORDER, type ExportGapPhoto, type ExportGapWhy } from './exportGap';
+import { EXPORT_RECORD_COPY as COPY, exportLeftOutText } from './exportRecordCopy';
+
+const photos = (why: ExportGapWhy, count: number): ExportGapPhoto[] =>
+  Array.from({ length: count }, (_, index) => ({ id: `${why}-${index}`, title: `${why}-${index}.jpg`, why }));
 
 /** Every string the copy can produce, with sample values in each function. */
 function everyString(): string[] {
@@ -8,7 +12,8 @@ function everyString(): string[] {
   const now = new Date(2026, 11, 20, 9, 0).getTime();
   return [
     COPY.show, COPY.hide,
-    COPY.notInExport(1), COPY.notInExport(36),
+    COPY.exportSummary(1, null), COPY.exportSummary(38, COPY.leftOut(4, 'still need you')),
+    ...EXPORT_GAP_ORDER.flatMap(why => [COPY.leftOutReasons[why](1), COPY.leftOutReasons[why](4)]),
     ...Object.values(COPY.groups),
     ...Object.values(COPY.groups).map(group => COPY.groupHeading(group, 3)),
     COPY.unfinished(1), COPY.unfinished(3),
@@ -28,10 +33,17 @@ const BANNED = ['kind', 'rule', 'taught', 'learned', 'proof', 'proven', 'held', 
 
 describe('export record copy', () => {
   it('says each sentence exactly as designed', () => {
-    expect(COPY.notInExport(36)).toBe('36 photos are not in this export.');
-    expect(COPY.notInExport(1)).toBe('1 photo is not in this export.');
+    expect(COPY.exportSummary(38, exportLeftOutText(photos('need-you', 4)))).toBe('38 photos · 4 left out: still need you');
+    expect(COPY.exportSummary(42, exportLeftOutText([]))).toBe('42 photos · every photo in this project');
+    expect(exportLeftOutText(photos('need-you', 1))).toBe('1 left out: still needs you');
+    // Reasons read in the order the groups are listed, whatever order the photos came in.
+    expect(exportLeftOutText([...photos('on-another-device', 1), ...photos('rejected', 2), ...photos('need-you', 4)]))
+      .toBe('7 left out: 4 still need you, 2 rejected, 1 on another device');
+    expect(exportLeftOutText(photos('unchanged', 37))).toBe('37 left out: unchanged since the last export');
+    expect(exportLeftOutText(photos('not-chosen', 39))).toBe('39 left out');
     expect(Object.values(COPY.groups).map(group => COPY.groupHeading(group, 3)))
-      .toEqual(['Need you · 3', 'Ready, not kept · 3', 'No look · 3', 'Not chosen · 3']);
+      .toEqual(['Need you · 3', 'Ready, not kept · 3', 'No look · 3', 'Rejected · 3', 'On another device · 3',
+        'Unchanged since the last export · 3', 'Not chosen · 3']);
     expect(COPY.unfinished(3)).toBe('3 photos in this export are not finished. They go out as they are now.');
     expect(COPY.unfinished(1)).toBe('1 photo in this export is not finished. It goes out as it is now.');
     expect([COPY.exportAnyway, COPY.leaveOut(3), COPY.leaveOut(1)]).toEqual(['Export Anyway', 'Leave Those 3 Out', 'Leave It Out']);
@@ -73,7 +85,7 @@ describe('export record copy', () => {
   });
 
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
-    const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'exportAnyway', 'leaveOut', 'when', 'title',
+    const called = new Set(['show', 'hide', 'exportSummary', 'leftOut', 'leftOutReasons', 'groups', 'groupHeading', 'unfinished', 'exportAnyway', 'leaveOut', 'when', 'title',
       'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'noFiles', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
       'deviceOnly', 'done']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);
