@@ -8,6 +8,7 @@ import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor } from '@/engine/Compositor';
+import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
@@ -294,7 +295,9 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
     layers: compiledDocument.layers.map((layer, index) => (
       index === 0 && layer.id === baseLayer.id
-        ? { ...layer, id: previewLayerId, sourceSize: { w: sample.width, h: sample.height } }
+        // The photo's own filters are measured in its pixels; this copy has fewer of them.
+        ? { ...layer, id: previewLayerId, sourceSize: { w: sample.width, h: sample.height },
+            effects: scaleAdjustmentEffectsForPreview(layer.effects, sample.width / width) }
         : layer
     )),
   };
@@ -614,9 +617,13 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   if (!rendered || signal.aborted) return null;
 
   const previewLayerId = createId('cp-subject-frame-preview');
+  const compiledLayer = compiledDocument.layers[0];
+  // Filter sizes follow the smaller copy, as in the noise draft, which may already have shrunk this layer once.
+  const effectScale = previewScale * (baseLayer.sourceSize.w / Math.max(1, compiledLayer?.sourceSize.w ?? baseLayer.sourceSize.w));
   const framedLayer = {
     ...baseLayer,
-    ...compiledDocument.layers[0],
+    ...compiledLayer,
+    effects: scaleAdjustmentEffectsForPreview(compiledLayer?.effects ?? baseLayer.effects, effectScale),
     id: previewLayerId,
     size: { w: targetDocWidth, h: targetDocHeight },
     sourceSize: { w: rendered.width, h: rendered.height },

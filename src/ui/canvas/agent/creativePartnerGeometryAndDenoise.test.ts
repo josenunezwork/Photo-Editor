@@ -5,7 +5,7 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { createSessionDenoiseRunnerV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+import { createSessionDenoiseRunnerV1, prepareDenoisePreviewDocumentV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
 import { commitFullSizeSubjectFrameOrShadowKeepV1, computeFullSizeDenoiseV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 const filterRuns = vi.hoisted(() => [] as { method: string; params: object; width: number; height: number }[]);
@@ -30,6 +30,23 @@ describe('Ask noise reduction', () => {
     const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32 } };
     expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
     expect(kept).toEqual(source.data);
+  });
+
+  it('sizes the photo\'s own filters to the smaller noise draft', async () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 4000, height: 3000 });
+    photo.effects = [{ id: 'blur', type: 'gaussian-blur', enabled: true, params: { stdDevX: 20, stdDevY: 10 } }];
+    const document = createDocument({ name: 'Photo', width: 4000, height: 3000, layers: [photo] });
+    const renderer = {
+      invalidate: vi.fn(), uploadPixelsToLayer: vi.fn(),
+      captureCompositeSample: () => ({ width: 1000, height: 750, data: new Uint8Array(1000 * 750 * 4) }),
+    } as unknown as Compositor;
+    const draft = await prepareDenoisePreviewDocumentV1({
+      compiledDocument: document, sourceDocument: document, renderer, denoisePermille: 500,
+      signal: new AbortController().signal, runDenoise: pixels => Promise.resolve(pixels),
+    });
+    expect(draft?.document.layers[0]?.sourceSize).toEqual({ w: 1000, h: 750 });
+    expect(draft?.document.layers[0]?.effects[0]?.params).toEqual({ stdDevX: 5, stdDevY: 2.5 });
+    expect(photo.effects[0]!.params.stdDevX).toBe(20);
   });
 });
 
