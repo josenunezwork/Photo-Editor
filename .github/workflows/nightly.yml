@@ -11,7 +11,7 @@ on:
         description: Which job to run (all, or one job id)
         type: choice
         default: all
-        options: [all, unit-coverage, artifacts]
+        options: [all, unit-coverage, artifacts, agentic-artifact]
 
 permissions:
   contents: read
@@ -118,6 +118,25 @@ jobs:
       - name: Bundle-size budget
         run: npx vite-node scripts/check-bundle-budget.ts
 
+  # Its own job: a red standalone check must not skip these (it did in every nightly from 2026-12-06 to 2026-12-22,
+  # while an import cycle kept Ask from loading in this artifact).
+  agentic-artifact:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'agentic-artifact'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Build the agentic artifact
         env:
           VITE_HOSTED_ACCESS_ENABLED: ''
@@ -133,9 +152,9 @@ jobs:
           VITE_AGENTIC_BUILD: 'true'
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: |
-          npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
-          npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
           npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
+          npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
+          npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
 
       # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
       # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook
