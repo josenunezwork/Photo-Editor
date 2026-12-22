@@ -169,6 +169,8 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   readonly orderedImageProviders?: true;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
+  warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
@@ -960,7 +962,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     const status = await options.backend.status(signal);
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, generalImageEngineProblemForStatus(status, true));
     if (!policy || status.provider !== policy.plannerProvider || status.model !== policy.routine.model) return null;
     const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
     if (status.imageService !== null && imageService === null) return null;
@@ -3335,7 +3337,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         closing = true;
         for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
       }
-      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
+      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { if (error.problem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(error.problem)); send(response, 503, { code: error.reason }, origin); return; }
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {

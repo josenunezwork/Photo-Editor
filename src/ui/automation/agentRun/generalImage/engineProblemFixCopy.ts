@@ -44,6 +44,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   interrupted: 'The connection to the image engine was lost before it finished.',
   signedOut: 'The image engine isn’t signed in to its model.',
   missing: 'The image engine’s model tool isn’t installed.',
+  updated: 'The image engine’s model tool was updated. Restart the image engine to use it.',
   key: 'The image engine’s model key is missing or wasn’t accepted.',
   sandbox: 'The image engine’s cut-out helper isn’t running.',
   pageAddress: 'The image engine isn’t at the address this page knows.',

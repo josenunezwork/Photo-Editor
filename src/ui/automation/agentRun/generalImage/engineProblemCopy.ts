@@ -60,6 +60,8 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
       return desktop
         ? `The ${name ?? 'engine’s'} command-line tool isn’t installed on this Mac. Install it and sign in under ${ACCOUNTS}, then send again.`
         : `The ${name ?? 'engine’s'} command-line tool isn’t installed on this computer. Install it and sign in, then send again.`;
+    case 'cli-updated':
+      return `${name ?? 'The engine’s command-line tool'} was updated. ${desktop ? 'Choose Restart Image Engine' : 'Restart the engine'}, then send again.`;
     case 'usage-limit': {
       const who = name ?? 'The model';
       const until = generalImageEngineProblemResetAt(problem, now);

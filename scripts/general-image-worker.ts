@@ -137,6 +137,8 @@ catch {
 workerStartup.dockerReadiness = runner.available();
 // Harnesses (engine-eval run.ts, interleavedAbArms.ts) pair on this line under their own timeouts, so it is not delayed.
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
+// Not awaited: starts a command-line planner now so the first request need not wait for it. Sends no prompt, photo or text.
+void backend.warmup?.();
 let stopping = false;
 const stop = () => {
   if (stopping) return;

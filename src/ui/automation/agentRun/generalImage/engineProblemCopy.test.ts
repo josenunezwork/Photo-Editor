@@ -16,6 +16,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
     expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'agy-cli' }, web)).toBe('The Antigravity command-line tool isn’t signed in. Run agy in Terminal and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out' }, web)).toBe('The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t installed on this computer. Install it and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-updated', tool: 'agy-cli' }, web)).toBe('Antigravity was updated. Restart the engine, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, web)).toBe('Codex has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 90 * 60_000 }, { ...web, locale: 'en-US' }))
       .toBe(`Claude Code has reached its usage limit until ${new Date(NOW + 90 * 60_000).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}. Try again then, or restart the engine with a different model.`);
@@ -33,6 +34,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
     expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude Code command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign In… for Claude Code, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign In… for it, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences → Accounts…, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-updated', tool: 'agy-cli' }, desktop)).toBe('Antigravity was updated. Choose Restart Image Engine, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences → Accounts… and choose Restart Image Engine.');
     expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences → Accounts…, then choose Restart Image Engine.');
     expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, desktop)).toBe('OpenAI didn’t accept the engine’s key. Check it in Preferences → Accounts…, then choose Restart Image Engine.');

@@ -28,6 +28,14 @@ export class PlannerExecutableProfileError extends Error {
   }
 }
 
+/** The verified file is no longer the one at its path (updated, reinstalled or removed); nothing was sent. Only a full verification may accept it again. */
+export class PlannerExecutableChangedError extends Error {
+  constructor() {
+    super('The planner executable changed before dispatch.');
+    this.name = 'PlannerExecutableChangedError';
+  }
+}
+
 /** Pathname revalidation detects ordinary replacement; it cannot defeat a malicious same-account race. */
 export async function verifyClaudeExecutable(path: string, signal: AbortSignal, deadline: number, profile: ClaudeCliExecutableProfile = CLAUDE_CLI_PROFILE): Promise<VerifiedClaudeExecutable> {
   if (!isAbsolute(path)) throw new Error('The planner executable path must be absolute.');
@@ -57,7 +65,10 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
 }
 export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
   active(signal, deadline);
-  if (await realpath(value.requestedPath) !== value.path || identity(await stat(value.path)) !== value.identity) throw new Error('The planner executable changed before dispatch.');
+  let same = false;
+  try { same = await realpath(value.requestedPath) === value.path && identity(await stat(value.path)) === value.identity; }
+  catch (error) { if (!isRecord(error) || error.code !== 'ENOENT') throw error; }
+  if (!same) throw new PlannerExecutableChangedError();
   active(signal, deadline);
 }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }

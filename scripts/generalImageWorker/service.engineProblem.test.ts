@@ -52,6 +52,8 @@ it('says before Send that the planner’s CLI was signed out, unchecked, as an e
 it('marks as checked only what this status read checked: a missing command and a stopped sandbox', async () => {
   expect(header(await statusWith({ claude: true, providerReady: false, engineProblem: { kind: 'cli-missing' } }))).toBe('cli-missing;tool=claude-cli;checked');
   await service?.close();
+  expect(header(await statusWith({ claude: true, providerReady: false, engineProblem: { kind: 'cli-updated' } }))).toBe('cli-updated;tool=claude-cli;checked');
+  await service?.close();
   expect(header(await statusWith({}, false))).toBe('sandbox-down;checked');
 });
 

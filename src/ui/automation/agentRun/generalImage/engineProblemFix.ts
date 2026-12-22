@@ -42,6 +42,8 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
     case 'key-missing':
     case 'key-refused':
       return desktop ? [OPEN_ACCOUNTS, RESTART] : [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart }];
+    case 'cli-updated':
+      return [desktop ? RESTART : { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart }];
     case 'usage-limit': {
       const until = generalImageEngineProblemResetAt(problem, now);
       const wait: EngineProblemFixAction[] = until === null ? [] : [{ kind: 'wait-until', until }];
