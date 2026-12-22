@@ -112,7 +112,8 @@ describe('Project page: the suggested look and the selection bar', () => {
     const fill = screen.getByRole('button', { name: 'Fill More' });
     fill.focus();
     expect(document.activeElement).toBe(fill);
-    act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-project-photo-target="ref-1"]')!, { metaKey: true }); });
+    // Cmd+A selects without moving focus; a clicked photo takes focus itself.
+    act(() => { fireEvent.keyDown(fill, { key: 'a', metaKey: true }); });
     await waitFor(() => expect(isHidden(stub()!)).toBe(true));
     expect(document.activeElement).toBe(showLook());
   });
