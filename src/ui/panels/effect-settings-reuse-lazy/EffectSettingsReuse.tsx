@@ -222,7 +222,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                     'flex w-full rounded-floating px-3 ' + choiceCardLabel(chosen)
                   }
                   key={JSON.stringify([source.layerId, source.nodeId])}
-                  label={<span className="min-w-0 text-[12px] font-medium [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>}
+                  label={<span className="min-w-0 text-[12px] font-medium [overflow-wrap:anywhere]">{COPY.source(opDisplayLabel(definition.type), source.name, source.position, source.layerPosition)}</span>}
                   name={owner.token + '-sources'} onChange={() => choose(source)} rowClassName="min-h-9 w-full py-1.5 [@media(pointer:coarse)]:min-h-11" type="radio" />;
               })}
             </fieldset> : <DialogEmptyState spot="looks" message={draft.original ? COPY.empty : COPY.unsupported} />}
@@ -239,7 +239,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
           {draft.source && draft.values && draft.original ? <section aria-label={COPY.comparison} className="space-y-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.comparison}</h3>
-              <span className="truncate text-[11px] text-muted [overflow-wrap:anywhere]">{COPY.source(definition.label, draft.source.name, draft.source.position, draft.source.layerPosition)}</span>
+              <span className="truncate text-[11px] text-muted [overflow-wrap:anywhere]">{COPY.source(opDisplayLabel(definition.type), draft.source.name, draft.source.position, draft.source.layerPosition)}</span>
             </div>
             <div className="divide-y divide-hairline overflow-hidden rounded-floating bg-control-fill">
               {definition.params.map((spec) => {

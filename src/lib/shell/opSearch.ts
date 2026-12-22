@@ -1,5 +1,5 @@
 import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
-import type { OpCategory, OpDefinition } from '@/engine/ops/registry';
+import { opDisplayLabel, type OpCategory, type OpDefinition } from '@/engine/ops/registry';
 
 export interface OpCategoryGroup {
   category: OpCategory;
@@ -275,7 +275,7 @@ function opSearchMetadata(op: OpDefinition): OpSearchMetadata {
 function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
   const metadata = opSearchMetadata(op);
 
-  if (op.label.toLowerCase().includes(normalizedQuery)) {
+  if (op.label.toLowerCase().includes(normalizedQuery) || opDisplayLabel(op.type).toLowerCase().includes(normalizedQuery)) {
     return true;
   }
 

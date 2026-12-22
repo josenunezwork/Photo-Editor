@@ -32,6 +32,10 @@ describe('effect parameter display labels', () => {
   it('shows CRT Scanlines while the registered label, which ids and the Ask policy use, stays', () => {
     expect(opDisplayLabel('scanlines')).toBe('CRT Scanlines');
     expect(getOpDefinition('scanlines').label).toBe('Scanlines (CRT)');
+    const node = { id: 'n', type: 'scanlines', params: {} } as unknown as AdjustmentNode;
+    for (const query of ['', 'crt scanlines', 'scanlines (crt)']) expect(effectStackResults([node], query)[0]?.label, query).toBe('CRT Scanlines');
+    const group = [{ category: 'Stylize' as const, ops: [getOpDefinition('scanlines')] }];
+    expect(filterOpCategories(group, 'crt scanlines')[0]?.ops).toHaveLength(1);
     for (const op of OP_DEFINITIONS) if (op.type !== 'scanlines') expect(opDisplayLabel(op.type)).toBe(op.label);
   });
 
