@@ -1,15 +1,15 @@
 {
-  "base": "7e10d7c9d7723e21fff43498d051cf9b865b86f21640b3057110e83bdec2a1aa",
-  "accepted": "1bf749e7dd5eb91d42c153da970a57b53c687d77db0973a54985838459bc97d2",
+  "base": "1bf749e7dd5eb91d42c153da970a57b53c687d77db0973a54985838459bc97d2",
+  "accepted": "d9632981dbc118ed6cb5e61a983435575d53b184d31def5a191131677f2b0af7",
   "declarations": [
     {
-      "lane": "cx-mb-unreadable",
+      "lane": "mb-testcull-all",
       "files": [
-        "src/lib/automation/generalImage/methodLibrary.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only which saves are refused, and how an unreadable stored row is reported, changes. Every saved-look row passes the same checks as before (definition digest, sample proof, capability proofs, evidence digest, reference witness); a row that fails is still never loaded or run, it is named instead of failing the whole list. Saving another look no longer waits for it; saving the same look still refuses. No runner, matte, tone or hold code changes, so what a look does to a photo is the same. Evidence: methodLibrary.test.ts, methodLibrary.sampleProof.test.ts and projectMethodFlow.test.ts."
+      "reason": "Comment text only: citations of deleted test files were removed. No statement changed, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []
