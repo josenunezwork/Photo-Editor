@@ -391,13 +391,17 @@ field, not while you are still typing, and the committed value is clamped into t
 minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
-- **W** and **H** fields, minimum 1, maximum 16384.
+- **Width** and **Height** fields, from 1 px to 16,384 px, or this device's own limit when that is
+  lower. A larger figure is set to the limit, and the dialog says so.
+- **px**, **%** and **in** show the same size in pixels, percent of the current size, or inches at the
+  document's resolution. The dialog always opens in pixels. In any unit a field also takes arithmetic
+  (`+200`, `/2`) and a figure with its own unit (`50%`, `1200px`, `8 in`).
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
-  frame.
-- A **New size** summary line, for example
-  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
-  would change the size; while W and H still match the document, no line is shown.
+  frame. The pad is one Tab stop; the arrow keys move the choice. The preview beside it says what each
+  edge gains or loses, for example `Adds 160 px left and right`.
+- **New size** lists the size before and after, the uncompressed size in megabytes, and the print size
+  at the document's resolution. It appears only when the values would change the size.
 
 On apply (history label **Canvas size**), a toast reads `Canvas resized to <W> x <H>px`. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
@@ -418,12 +422,15 @@ raster layer's source texture and mask** to match. Shrinking averages every sour
 filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
 cut-out's edge takes no colour from the hidden pixels beside it.
 
-- **W** and **H** fields, minimum 1, maximum 16384.
-- **Constrain proportions** — on by default. With it on, editing one field updates the other from the
+To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **Enter**. Height follows.
+
+- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
-- A **New size** summary line, for example
-  `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`, shown only once the target size
-  differs from the document's.
+- **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
+  print size, shown only once the target size differs from the document's. The resolution itself does
+  not change. A line below says what happens to detail when shrinking or enlarging; there is one
+  method for each, so there is nothing to choose.
 
 On apply (history label **Scale image**) a toast reads `Image scaled to <W> x <H>px`. Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
@@ -442,11 +449,11 @@ This is seam carving — a dual-gradient energy map plus a dynamic program that 
 inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
 its shape and flat regions absorb the change. Either axis can grow or shrink.
 
-- **W** and **H** fields.
-- **Constrain proportions** — **off** by default here, since the point of the command is usually to
+- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- A **New size** summary line in the same format as Image Size, likewise shown only when the
-  size changes.
+- **New size**, as in Image Size, likewise shown only when the size changes. With more than one layer
+  it is followed by *Combines all layers into one.*
 
 Three things about this command are important and easy to be surprised by:
 
