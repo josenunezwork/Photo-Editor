@@ -34,7 +34,7 @@ import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { requestProjectMethodReview, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
+import { requestProjectMethodReview, subscribeProjectInstructionsRequest, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectInstructionsRequest, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -1616,6 +1616,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       flushProjectNotesDraft(project.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
+  }, [project.id]);
+  // After the seeding above, which folds the row the request unfolds.
+  useEffect(() => {
+    const openRequestedInstructions = () => {
+      if (!takeProjectInstructionsRequest(project.id)) return;
+      setBriefOpen(true);
+      // A frame on, so the page has settled where a return to the hub puts it.
+      requestAnimationFrame(() => {
+        briefFoldRef.current?.scrollIntoView({ block: 'start' });
+        briefFoldRef.current?.querySelector('button')?.focus({ preventScroll: true });
+      });
+    };
+    openRequestedInstructions();
+    return subscribeProjectInstructionsRequest(openRequestedInstructions);
   }, [project.id]);
 
   // A project card or creation dialog can disappear before the lazy detail mounts.
