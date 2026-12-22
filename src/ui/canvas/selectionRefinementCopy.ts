@@ -1,5 +1,3 @@
-import { dimensionText } from '@/lib/shell/copyFormat';
-import type { SelectionBounds } from '@/model/Selection';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 
 export const SELECTION_REFINEMENT_COPY = {
@@ -49,21 +47,9 @@ export const SELECTION_REFINEMENT_COPY = {
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
 } as const;
 
-/** Radius-driven adjustments change nothing at 0 px (Border would clear the selection); Refine Edge has no edge band to refine. */
-export function refinementApplyBlockedReason(kind: RefinementKind, radius: number): string | null {
-  if (radius > 0) return null;
-  return kind === 'edge' ? SELECTION_REFINEMENT_COPY.edgeZeroRadius : SELECTION_REFINEMENT_COPY.zeroRadius;
-}
-
 export function refinementApplyOutcomeText(kind: RefinementKind, radius: number,
   outcome: 'published' | 'publishedWithError' | 'retired' | 'unchanged' | 'uncertain'): string {
   const change = `${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px`;
   return outcome === 'published' ? `${change} applied.` : `${change}: ${SELECTION_REFINEMENT_COPY[outcome]}`;
 }
 
-export function refinementSelectionText(bounds: SelectionBounds | null, feather: number, hasSelection: boolean): string {
-  if (!hasSelection) return SELECTION_REFINEMENT_COPY.absent;
-  return bounds
-    ? `${dimensionText(bounds.w, bounds.h)} at x ${bounds.x}, y ${bounds.y} · Feather ${feather} px`
-    : SELECTION_REFINEMENT_COPY.empty;
-}

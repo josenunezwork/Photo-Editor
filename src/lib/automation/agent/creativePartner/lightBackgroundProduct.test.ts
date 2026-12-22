@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyseLightBackground, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
+import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
+import { lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1 } from './lightBackgroundProduct';
 
 const W = 360, H = 240;
 type Pixel = readonly [number, number, number, number];

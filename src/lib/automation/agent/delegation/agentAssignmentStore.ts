@@ -44,6 +44,7 @@
  * `'conflict'` on mismatch), never a lease — the Assignment is not a Jobs
  * record and imports nothing from the Jobs coordinator.
  */
+import { clearCreativeAssignmentDataV1, deleteCreativeAssignmentDataV1 } from '@/lib/library/libraryDb';
 import {
   createAgentAssignmentRecordV1,
   parseAgentAssignmentRecordV1,
@@ -274,7 +275,6 @@ export async function deleteAgentAssignmentV1(
   const loaded = await loadAssignments(target);
   if (loaded.status !== 'ready') return loaded;
   try {
-    const { deleteCreativeAssignmentDataV1 } = await import('@/lib/library/libraryDb');
     await deleteCreativeAssignmentDataV1(id);
   } catch {
     return freeze({ status: 'write-failed' as const });
@@ -298,7 +298,6 @@ export async function clearAllAgentAssignmentsV1(storage?: Storage | null): Prom
   const target = resolveStorage(storage);
   if (!target) return freeze({ ok: false as const, code: 'storage-unavailable' as const });
   try {
-    const { clearCreativeAssignmentDataV1 } = await import('@/lib/library/libraryDb');
     await clearCreativeAssignmentDataV1();
     target.removeItem(AGENT_ASSIGNMENT_STORAGE_KEY);
   } catch {

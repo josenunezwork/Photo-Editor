@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
+import type { MutableRefObject, RefObject } from 'react';
 
 /**
  * Lets the project page's ⋯ menu open a header popover (Watch Folder…, Schedule…). With one, the popover's own
@@ -20,24 +20,5 @@ export function openFromProjectMenu(openRef: ProjectMenuOpener['openRef']): void
   else waiting.add(openRef);
 }
 
-export function useProjectMenuOpener(opener: ProjectMenuOpener | undefined, setOpen: (open: boolean) => void) {
-  const fromMenu = useRef(false);
-  const openRef = opener?.openRef;
-  useEffect(() => {
-    if (!openRef) return;
-    openRef.current = () => { fromMenu.current = true; setOpen(true); };
-    if (waiting.delete(openRef)) openRef.current();
-    return () => { openRef.current = null; };
-  }, [openRef, setOpen]);
-  return {
-    /** The header button opened it: its focus returns there as before. */
-    onOpenChange: (next: boolean) => { if (next) fromMenu.current = false; setOpen(next); },
-    onCloseAutoFocus: (event: Event, headerShown: boolean) => {
-      const toMenu = opener !== undefined && (fromMenu.current || !headerShown);
-      fromMenu.current = false;
-      if (!toMenu) return;
-      event.preventDefault();
-      opener.menuTriggerRef.current?.focus();
-    },
-  };
-}
+/** True once when a menu pick was waiting for this popover, which has now loaded. */
+export const takeWaitingMenuPick = (openRef: ProjectMenuOpener['openRef']): boolean => waiting.delete(openRef);

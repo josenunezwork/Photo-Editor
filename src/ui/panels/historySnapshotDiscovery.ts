@@ -5,11 +5,8 @@
  * to historyBookmarks.ts, and this projection grants no authority to a stored index hint.
  */
 import type { ResolvedHistoryBookmark } from '@/lib/history/historyBookmarks';
-import {
-  filterHistoryTimelineEntries,
-  type HistoryIcon,
-  type HistoryTimelineEntry,
-} from '@/state/history';
+import type { HistoryIcon, HistoryTimelineEntry } from '@/state/history';
+import { filterHistoryTimelineEntries } from '@/lib/history/historyPanelView';
 
 export function historySnapshotDiscovery(
   entries: readonly HistoryTimelineEntry[],

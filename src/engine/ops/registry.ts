@@ -96,6 +96,12 @@ export const SELECTIVE_COLOR_CHANNEL_BOUND_PARAM = 'channelBound';
  */
 export const SMOOTH_RGB_SHIFT_PARAM = 'smoothShift';
 
+/**
+ * Hidden versioned setting of Film Grain: `1` draws grain with no repeat; absent is the older hash, whose pattern
+ * repeats every few pixels and shows as a lattice, kept so stored grain does not change.
+ */
+export const EVEN_GRAIN_PARAM = 'evenGrain';
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
@@ -722,6 +728,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'size', label: 'Size', kind: 'slider', min: 0.5, max: 5, step: 0.1, defaultValue: 1 },
       { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: true },
     ],
+    versionedParams: { [EVEN_GRAIN_PARAM]: 1 },
   },
   'kaleidoscope': {
     label: 'Kaleidoscope',
@@ -851,6 +858,14 @@ export function hasOp(type: string): type is AdjustmentOpType {
   return opMap.has(type as AdjustmentOpType);
 }
 
+/**
+ * The name people read for an effect. `label` stays as registered: command ids are made from it and the Ask policy
+ * matches a goal against it, so a clearer name on screen must not change either.
+ */
+export function opDisplayLabel(type: AdjustmentOpType): string {
+  return type === 'scanlines' ? 'CRT Scanlines' : getOpDefinition(type).label;
+}
+
 export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
   const definition = opMap.get(type);
 
@@ -943,6 +958,11 @@ export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, u
 /** True when a Glitch or Scanlines node uses smooth, coverage-aware RGB shifts (`SMOOTH_RGB_SHIFT_PARAM`). */
 export function usesSmoothRgbShift(type: string, params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule(type, params, SMOOTH_RGB_SHIFT_PARAM);
+}
+
+/** True when a Film Grain node draws grain with no repeat (`EVEN_GRAIN_PARAM`). */
+export function usesEvenGrain(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('film-grain', params, EVEN_GRAIN_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */

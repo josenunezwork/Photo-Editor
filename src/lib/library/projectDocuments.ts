@@ -307,7 +307,8 @@ function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
 }
 
 /** Restores fields added after snapshot v1 before any document reaches a caller. */
-function migrateStoredProjectSnapshotDocument(document: StoredProjectSnapshotDocument): Document {
+function migrateStoredProjectSnapshotDocument({ bitDepth: _bitDepth, ...document }: StoredProjectSnapshotDocument): Document {
+  // A project version stores its pixels in 8 bits, so what comes back is an 8-bit document.
   return {
     ...document,
     annotations: document.annotations ?? [],

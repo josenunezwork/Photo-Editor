@@ -28,6 +28,7 @@ vi.mock('@/lib/platform/archiveLimits', async (importOriginal) => {
 });
 
 const { createGimpshopArchive, parseGimpshopProject } = await import('./gimpshop');
+const { createDeepRasterCollector } = await import('./deepRasterArchive');
 
 function docWith(layers: Array<{ id: string; w: number; h: number }>) {
   const raster = layers.map(({ id, w, h }) => createRasterLayer({ id, name: id, width: w, height: h }));
@@ -71,6 +72,46 @@ describe('V8 deep raster assets stay inside the reader archive limits (review F1
     expect([...kept, ...skipped].sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(parsed.manifest.version).toBe(8);
     for (const layer of parsed.manifest.layers) expect(layer.rasterAsset).toBe(`layers/${layer.id}.png`);
+  });
+
+  it('never reads a layer over the entry limit, and saves in 8 bits a layer there is no memory for', async () => {
+    const reads: string[] = [];
+    const skipped: string[][] = [];
+    const archive = await createGimpshopArchive({
+      document: docWith([{ id: 'huge', w: 96, h: 96 }, { id: 'starved', w: 32, h: 32 }, { id: 'kept', w: 32, h: 32 }]),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: (layer) => ({ width: layer.size.w, height: layer.size.h, data: new Uint8Array(layer.size.w * layer.size.h * 4).fill(90) }),
+      readLayerDeepPixels: (layer) => {
+        reads.push(layer.id);
+        if (layer.id === 'starved') throw new RangeError('Array buffer allocation failed');
+        return { format: 'rgba16f-half', width: 32, height: 32, data: new Uint16Array(32 * 32 * 4) };
+      },
+      readMaskPixels: () => null,
+      onDeepRasterSkipped: (ids) => { skipped.push([...ids]); },
+    });
+    expect(reads).toEqual(['starved', 'kept']);
+    expect(skipped).toEqual([['huge', 'starved']]);
+    expect((await open(archive)).manifest.layers.map((layer) => layer.deepRasterAsset)).toEqual([undefined, undefined, 'layers/kept.deep.bin']);
+  });
+
+  it('holds no more than one file of 16-bit values while it reads a photo with many layers', () => {
+    const limits = { ...SMALL, maxCompressedBytes: 100_000 };
+    const layers = [40, 72, 32, 72, 40, 40, 32, 72].map((size, index) => createRasterLayer({ id: `l${index}`, name: 'L', width: size, height: size }));
+    const collect = () => {
+      const skipped: string[] = [];
+      const collector = createDeepRasterCollector(({ size }) => ({ format: 'rgba16f-half', width: size.w, height: size.h, data: new Uint16Array(size.w * size.h * 4) }),
+        limits, (ids) => { skipped.push(...ids); });
+      layers.forEach((layer, index) => {
+        collector.add(layer, index);
+        expect(collector.candidates.reduce((sum, { pixels }) => sum + pixels.data.byteLength, 0)).toBeLessThanOrEqual(limits.maxCompressedBytes);
+      });
+      collector.report();
+      return { skipped, kept: collector.candidates.map(({ layerId }) => layerId) };
+    };
+    const first = collect();
+    // The largest give way, the same ones each time, and every layer is accounted for once.
+    expect(first).toEqual({ skipped: ['l1', 'l3'], kept: ['l0', 'l2', 'l4', 'l5', 'l6', 'l7'] });
+    expect(collect()).toEqual(first);
   });
 
   it('a deep layer inside the limits is kept', async () => {

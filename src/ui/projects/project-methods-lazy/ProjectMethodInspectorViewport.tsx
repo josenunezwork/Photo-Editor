@@ -4,7 +4,7 @@ import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type Inspe
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ToggleGroup } from '@/ui/primitives';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { COMPARE_LINE_CLASS, CompareGrip } from '@/ui/primitives/compareSplit';
+import { COMPARE_LINE_CLASS, CompareGrip } from '@/ui/primitives/compareSplitControls';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';

@@ -5,7 +5,7 @@ import { ChevronRight, CircleHelp, Columns2, Minus, Plus, SplitSquareHorizontal 
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
-import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplitControls';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';

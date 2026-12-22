@@ -1,10 +1,10 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedDbEnvelope } from '@/lib/platform/indexedDb';
-import { openCreativeExampleDatabaseV1, runImageCollectionTransaction, saveProject } from './libraryDb';
+import { openCreativeExampleDatabaseV1, saveProject } from './libraryDb';
 import { collectionHeaderKey, collectionItemKey, collectionSourceKey, collectionSpoolKey, IMAGE_COLLECTION_STORES, IMAGE_COLLECTION_STORE_NAMES, imageCollectionUsage, type ImageCollectionRows } from './imageCollectionSchema';
-import { purgeRetiredImageSets } from './imageCollectionTransactions';
-import { purgeRetiredImageSetRows, sharedImageQuotaUsage, SHARED_IMAGE_QUOTA_ID, SHARED_IMAGE_QUOTA_STORE } from './sharedImageQuota';
+import { purgeRetiredImageSets, runImageCollectionTransaction, purgeRetiredImageSetRows } from './imageCollectionAccess';
+import { sharedImageQuotaUsage, SHARED_IMAGE_QUOTA_ID, SHARED_IMAGE_QUOTA_STORE } from './sharedImageQuota';
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());

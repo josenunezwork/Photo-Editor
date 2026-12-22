@@ -714,10 +714,10 @@ describe('document-relative on-device nodes', () => {
   it('keeps the same normalized radii and grain size from 1500 to 6000 pixels', () => {
     const small = compile(large(1500, 'local')), big = compile(large(6000, 'local'));
     expect(small.document.layers[0]!.effects.map(node => node.params)).toEqual([
-      { stdDevX: 8, stdDevY: 8 }, { intensity: 0.08, size: 1, monochrome: true },
+      { stdDevX: 8, stdDevY: 8 }, { evenGrain: 1, intensity: 0.08, size: 1, monochrome: true },
     ]);
     expect(big.document.layers[0]!.effects.map(node => node.params)).toEqual([
-      { stdDevX: 32, stdDevY: 32 }, { intensity: 0.08, size: 4, monochrome: true },
+      { stdDevX: 32, stdDevY: 32 }, { evenGrain: 1, intensity: 0.08, size: 4, monochrome: true },
     ]);
   });
   it('retains a model node’s pixel units while a local slider steers it', () => {

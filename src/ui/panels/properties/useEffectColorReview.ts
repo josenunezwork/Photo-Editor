@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, typ
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectColorReviewProps } from '@/ui/panels/effect-color-review-lazy/EffectColorReview';
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { findLayerById } from '@/model/Layer';
 import { captureEffectStackDrag } from './effectStackDragModel';
 import { captureEffectColorSources, storedEffectColor, effectColorOwnsState, type EffectColorApplyResult, type EffectColorReviewOwner, type EffectColorSource } from './effectColorReviewOwner';
@@ -68,7 +68,7 @@ function settleEffectColorAdmission(context: EffectColorReviewContext, opener: W
   const spec = definition?.params.find((entry) => entry.name === parameter && entry.kind === 'color');
   const original = node?.params[parameter];
   const owner = base && node && spec && definition && typeof original === 'string' && storedEffectColor(original)
-    ? { ...base, node: new WeakRef(node), parameter, label: spec.label, effectLabel: definition.label, original } : null;
+    ? { ...base, node: new WeakRef(node), parameter, label: spec.label, effectLabel: opDisplayLabel(definition.type), original } : null;
   if (!owner || !effectColorOwnsState(owner, useEditorStore.getState())) return null;
   return { owner, original: owner.original, sources: captureEffectColorSources(state), panel: new WeakRef(panel), opener,
     retired: false, applying: false, consumed: false, presented: false };
