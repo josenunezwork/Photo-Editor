@@ -955,7 +955,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
 
     act(() => useEditorStore.getState().clearSavedColors());
     await user.click(screen.getByRole('button', {
-      name: 'Save current foreground color #112233 to saved colors',
+      name: /^Save active color #112233/,
     }));
     expect(useEditorStore.getState().savedColors).toEqual(['#112233']);
   });

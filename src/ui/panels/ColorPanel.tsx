@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, MoreHorizontal, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -31,14 +31,14 @@ import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones'
 import type { ColorSamplerDocumentContext, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, RECENT_COLORS_EMPTY, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
   generatedPaletteSaveMeta,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
-  savedPaletteEmptyState,
+  SAVED_PALETTE_EMPTY,
   SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
   SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
@@ -521,7 +521,6 @@ function ColorPanelBody() {
         onRename={renamePinnedColorSampler}
         onReviewSample={reviewSampleColor}
         records={pinnedColorSamplers}
-        compactEmpty={essentials}
       />
     </>
   );
@@ -557,7 +556,6 @@ function ColorPanelBody() {
         onSelect={setActiveColor}
         onSort={sortSavedPalette}
         onUndo={undoSavedPalette}
-        compactEmpty={essentials}
         target={activeColorTarget}
         undoAvailable={savedPaletteUndo !== null}
       />
@@ -585,11 +583,9 @@ function ColorPanelBody() {
       <RecentColorGrid
         activeColor={activeColor}
         colors={recentColors}
-        compactEmpty={essentials}
         onClear={() => clearRecentPalette()}
         onCopy={() => void copyRecentPalette()}
         onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveActive={saveActiveColor}
         onSaveAll={saveRecentPalette}
         onSelect={setActiveColor}
         target={activeColorTarget}
@@ -835,7 +831,6 @@ function pickerSourceLabel(source: PickedColorReadout['source']): string {
 }
 
 function PinnedColorReadouts({
-  compactEmpty = false,
   lastPickedColor,
   lastPickedColorContext,
   onClear,
@@ -846,8 +841,6 @@ function PinnedColorReadouts({
   onReviewSample,
   records,
 }: {
-  /** Essentials: an empty section is one line, with no explanatory paragraph or empty-state box. */
-  compactEmpty?: boolean;
   lastPickedColor: PickedColorReadout | null;
   lastPickedColorContext: ColorSamplerDocumentContext | null;
   onClear: () => void;
@@ -939,7 +932,7 @@ function PinnedColorReadouts({
         </div>
       </div>
 
-      {compactEmpty && !lastPickedColor && records.length === 0 ? (
+      {!lastPickedColor && records.length === 0 ? (
         <p className="mt-1 text-[11px] leading-4 text-muted">{COLOR_PANEL_MORE_COPY.pinnedEmpty}</p>
       ) : <>
         <p className="mt-1 text-[11px] leading-4 text-muted">
@@ -962,11 +955,7 @@ function PinnedColorReadouts({
               </div>
             </div>
           </div>
-        ) : (
-          <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
-            {COLOR_PANEL_MORE_COPY.pinnedEmpty}
-          </div>
-        )}
+        ) : null}
       </>}
 
       {lastPickedColor ? <div className="mt-2 rounded bg-panel px-2 py-2">
@@ -1570,28 +1559,22 @@ function ColorSwatchGrid({
 function RecentColorGrid({
   activeColor,
   colors,
-  compactEmpty = false,
   onClear,
   onCopy,
   onCopyCssTokens,
-  onSaveActive,
   onSaveAll,
   onSelect,
   target,
 }: {
   activeColor: string;
   colors: string[];
-  /** Essentials: an empty history is one line; the header keeps its actions. */
-  compactEmpty?: boolean;
   onClear: () => void;
   onCopy: () => void;
   onCopyCssTokens: () => void;
-  onSaveActive: () => void;
   onSaveAll: () => void;
   onSelect: (color: string) => void;
   target: ColorTarget;
 }) {
-  const emptyState = recentColorsEmptyState(activeColor, target);
   const canUseRecentColors = colors.length > 0;
   const copyMeta = recentColorsActionMeta('copy', colors.length);
   const copyCssTokensMeta = recentColorsActionMeta('css', colors.length);
@@ -1649,25 +1632,8 @@ function RecentColorGrid({
             );
           })}
         </div>
-      ) : compactEmpty ? (
-        <p className="text-[11px] leading-4 text-muted">{emptyState.title}</p>
       ) : (
-        <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
-          <History aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
-          <Tooltip content={emptyState.saveTooltip} side="bottom">
-            <button
-              aria-label={emptyState.saveTooltip}
-              className="btn btn-quiet focus-ring mo-press mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              onClick={onSaveActive}
-              type="button"
-            >
-              <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
-              {emptyState.saveLabel}
-            </button>
-          </Tooltip>
-        </div>
+        <p className="text-[11px] leading-4 text-muted">{RECENT_COLORS_EMPTY}</p>
       )}
     </div>
   );
@@ -1677,7 +1643,6 @@ function SavedColorGrid({
   activeColor,
   canExtract,
   colors,
-  compactEmpty = false,
   onAdd,
   onClear,
   onCopy,
@@ -1694,8 +1659,6 @@ function SavedColorGrid({
   activeColor: string;
   canExtract: boolean;
   colors: string[];
-  /** Essentials: an empty palette is one line, and Undo shows only while it can act. */
-  compactEmpty?: boolean;
   onAdd: () => void;
   onClear: () => void;
   onCopy: () => void;
@@ -1710,6 +1673,7 @@ function SavedColorGrid({
   undoAvailable: boolean;
 }) {
   const undoButtonRef = useRef<HTMLButtonElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const roving = useSwatchGridRoving(colors, activeColor, 8);
   const pendingRemovalFocus = useRef<{
@@ -1735,18 +1699,13 @@ function SavedColorGrid({
     target?.focus();
   }, [colors, roving.refs]);
 
-  // The empty state's Save unmounts with the click that fills the palette; hand focus to the
-  // colour it just saved (or Undo) so a keyboard user is not dropped on the page body.
-  const pendingAddFocus = useRef<HTMLButtonElement | null>(null);
+  // Undo that empties the palette unmounts its own row; hand a focused Undo to the menu beside it.
+  const undoHadFocus = useRef(false);
   useLayoutEffect(() => {
-    const source = pendingAddFocus.current;
-    pendingAddFocus.current = null;
-    if (!source || colors.length === 0) return;
-    const activeElement = source.ownerDocument.activeElement;
-    if (activeElement !== source && activeElement !== source.ownerDocument.body) return;
-    const saved = colors.includes(activeColor) ? activeColor : colors[0];
-    (roving.refs.current.get(saved) ?? undoButtonRef.current)?.focus();
-  }, [activeColor, colors, roving.refs]);
+    const hadFocus = undoHadFocus.current;
+    undoHadFocus.current = false;
+    if (hadFocus && !undoButtonRef.current) moreTriggerRef.current?.focus();
+  }, [colors, undoAvailable]);
 
   const deleteSavedColor = (
     color: string,
@@ -1788,7 +1747,6 @@ function SavedColorGrid({
   const canClear = colors.length > 0;
   const canCopy = colors.length > 0;
   const canSort = colors.length > 1;
-  const emptyState = savedPaletteEmptyState(activeColor);
   const capacityMeta = savedPaletteCapacityMeta(colors.length);
   const pasteMeta = savedPaletteActionMeta('paste', colors.length, activeColor, activeSaved);
   const clearMeta = savedPaletteActionMeta('clear', colors.length, activeColor, activeSaved);
@@ -1796,8 +1754,6 @@ function SavedColorGrid({
   const copyCssTokensMeta = savedPaletteCssTokensMeta(colors.length);
   const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
   const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
-  const compactEmptyPalette = compactEmpty && colors.length === 0;
-  const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const moreTrigger = useMemo(() => (
     <IconButton label="More palette actions" ref={moreTriggerRef} size="sm">
       <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
@@ -1859,12 +1815,16 @@ function SavedColorGrid({
           />
         </div>
       </div>
-      {compactEmptyPalette && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
+      {colors.length === 0 && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
         <button
           aria-disabled={!undoAvailable || undefined}
           aria-label={SAVED_PALETTE_UNDO_COPY.label}
           className={clsx('btn btn-ghost focus-ring mo-press mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11')}
-          onClick={() => { if (undoAvailable) onUndo(); }}
+          onClick={(event) => {
+            if (!undoAvailable) return;
+            undoHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
+            onUndo();
+          }}
           ref={undoButtonRef}
           type="button"
         >
@@ -1937,35 +1897,8 @@ function SavedColorGrid({
             );
           })}
         </div>
-      ) : compactEmptyPalette ? (
-        <p className="text-[11px] leading-4 text-muted">{emptyState.title}</p>
       ) : (
-        <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
-          <Palette aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              onClick={(event) => {
-                pendingAddFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget ? event.currentTarget : null;
-                onAdd();
-              }}
-              type="button"
-            >
-              <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
-              {emptyState.saveLabel}
-            </button>
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              onClick={onPaste}
-              type="button"
-            >
-              <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
-              {emptyState.pasteLabel}
-            </button>
-          </div>
-        </div>
+        <p className="text-[11px] leading-4 text-muted">{SAVED_PALETTE_EMPTY}</p>
       )}
     </div>
   );

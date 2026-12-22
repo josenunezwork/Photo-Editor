@@ -1,30 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from './recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColors';
 
-describe('recentColorsEmptyState', () => {
-  it('builds recent-color empty-state copy around the active color', () => {
-    expect(recentColorsEmptyState('#ABC')).toEqual({
-      body: 'Pick, paste, or edit colors to build a quick-return history for this session.',
-      previewColor: '#aabbcc',
-      saveLabel: 'Save foreground #AABBCC',
-      saveTooltip: 'Save current foreground color #AABBCC to saved colors',
-      title: 'No recent colors yet',
-    });
-  });
-
-  it('builds recent-color empty-state copy for the active target', () => {
-    expect(recentColorsEmptyState('123456', 'background')).toMatchObject({
-      previewColor: '#123456',
-      saveLabel: 'Save background #123456',
-      saveTooltip: 'Save current background color #123456 to saved colors',
-    });
-  });
-
-  it('falls back to black for invalid active colors', () => {
-    expect(recentColorsEmptyState('not-a-color').previewColor).toBe('#000000');
-  });
-
+describe('recentColorsCountMeta', () => {
   it('summarizes the recent-color count for the panel header', () => {
     expect(recentColorsCountMeta(3)).toEqual({
       label: '3/12',

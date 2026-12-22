@@ -163,7 +163,7 @@ source immediately.
 The Color panel's **Saved picks** section keeps static measurement points (in
 Essentials it is inside **More**). The panel states the contract itself:
 *"Saved picks stay as picked, even if the image changes."* They are references,
-not live samplers. In Essentials, with nothing picked or saved yet, the section
+not live samplers. With nothing picked or saved yet, the section
 is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
 - Sample with the Color Picker, then press **Save the last pick** (the pin

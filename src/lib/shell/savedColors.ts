@@ -11,13 +11,7 @@ export const SAVED_PALETTE_UNDO_COPY = {
 } as const;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';
 
-export interface SavedPaletteEmptyState {
-  body: string;
-  pasteLabel: string;
-  previewColor: string;
-  saveLabel: string;
-  title: string;
-}
+export const SAVED_PALETTE_EMPTY = 'No saved colors yet';
 
 export type SavedPaletteAction = 'clear' | 'copy' | 'paste' | 'save' | 'sort';
 export type GeneratedPaletteKind = 'harmony' | 'tones';
@@ -75,18 +69,6 @@ function generatedPaletteName(kind: GeneratedPaletteKind): string {
 
 function activeColorLabel(activeColor: string): string | null {
   return normalizeHexColor(activeColor)?.toUpperCase() ?? null;
-}
-
-export function savedPaletteEmptyState(activeColor: string): SavedPaletteEmptyState {
-  const previewColor = normalizeHexColor(activeColor) ?? '#000000';
-
-  return {
-    body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to ' + MAX_SAVED_COLORS.toString() + ' colors.',
-    pasteLabel: 'Paste HEX/CSS palette',
-    previewColor,
-    saveLabel: 'Save ' + previewColor.toUpperCase(),
-    title: 'No saved colors yet',
-  };
 }
 
 export function savedPaletteCapacityMeta(savedColorCount: number): SavedPaletteCapacityMeta {

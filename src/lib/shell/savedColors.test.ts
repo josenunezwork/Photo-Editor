@@ -7,7 +7,6 @@ import {
   normalizeSavedColors,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
-  savedPaletteEmptyState,
   savedColorsWith,
   savedColorsWithMany,
   savedColorsWithout,
@@ -17,20 +16,6 @@ import {
 } from './savedColors';
 
 describe('saved colors', () => {
-  it('builds actionable empty-palette copy around the active color', () => {
-    expect(savedPaletteEmptyState('#ABC')).toEqual({
-      body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to 24 colors.',
-      pasteLabel: 'Paste HEX/CSS palette',
-      previewColor: '#aabbcc',
-      saveLabel: 'Save #AABBCC',
-      title: 'No saved colors yet',
-    });
-  });
-
-  it('falls back to black for invalid empty-palette previews', () => {
-    expect(savedPaletteEmptyState('not-a-color').previewColor).toBe('#000000');
-  });
-
   it('builds saved-palette clipboard action copy from the color count', () => {
     expect(savedPaletteActionMeta('paste', 0, '#abc', false)).toEqual({
       label: 'Paste HEX/CSS palette from clipboard',
