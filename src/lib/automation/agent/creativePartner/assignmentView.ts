@@ -36,6 +36,8 @@ export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }>
 export interface CreativeAssignmentViewV1 {
   /** A failed local follow-up returned to the earlier checked, unkept draft. */
   readonly retainedDraftAfterRefusal?: true;
+  /** The photo under the current draft has layers, or an edge beyond the canvas, that centring and a floor shadow cannot use. */
+  readonly photoNeedsFlattening?: boolean;
   readonly sessionId: string;
   readonly assignmentId: string;
   readonly viewRevision: number;

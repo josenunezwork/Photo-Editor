@@ -1,7 +1,7 @@
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
-import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
+import { checkCreativePartnerProductDraftV1, productOnAskedWhiteV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
@@ -714,11 +714,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
   const productEditNextStep = (request: PhotoStepRequest, besideNoise = false) => besideNoise ? PRODUCT_DRAFT_COPY.besideNoise : hasUnkeptDraftOperationsV1(request.graph, keptGraph()?.draft.graph ?? null)
     ? PRODUCT_DRAFT_COPY.besideDraft : PRODUCT_DRAFT_COPY.layered;
+  const photoBlocks = (graph: CreativeAssignmentGraphV1, operation: ProductEditValue): boolean => native?.productEditBlock?.({ ...graph, regions: [], protection: null,
+    operations: [{ ...operation, scope: { kind: 'whole-photo' }, instanceId: 'product-edit' }] }) === 'photo';
   /** Centring and a floor shadow on a photo that is not one flat layer: said before a subject is looked for. */
   const photoBlocksProductEdit = (request: PhotoStepRequest, operation: ProductEditValue): boolean => {
-    const graph = { ...request.graph, regions: [], protection: null,
-      operations: [{ ...operation, scope: { kind: 'whole-photo' as const }, instanceId: 'product-edit' }] };
-    if (native?.productEditBlock?.(graph) !== 'photo') return false;
+    if (!photoBlocks(request.graph, operation)) return false;
     productDraftFailure = productEditNextStep(request); blockedProductEdit = operation;
     return true;
   };
@@ -949,7 +949,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (hasMarkedAskArea) refusalCause = 'marked-area';
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
         if (photoBlocksProductEdit(request, shopOperation)) return refused('unsupported');
-        const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
+        const local = productOnAskedWhiteV1(request.text, shopOperation, interpretCreativeAssignmentLocallyV1({ ...request, stepOffset }));
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
         if (!edits) return local;
         const adapter = native;
@@ -1821,7 +1821,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       interpreted = leaveOutBlockedProductEdits(request, interpreted);
       if (interpreted.code !== 'interpreted') return interpreted;
-      refusalCause = null;
+      // A part that was left out is named beside the draft; the request itself did not fail.
+      refusalCause = null; productDraftFailure = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
         ? {
@@ -1926,6 +1927,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
+    photoNeedsFlattening: graph => photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },

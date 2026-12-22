@@ -1192,6 +1192,18 @@ describe('subject and background limitations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Flatten Image' }));
     expect(run).toHaveBeenCalledOnce();
   });
+  it('keeps saying to flatten the photo once the reply is recorded, on a photo with no earlier request', () => {
+    const commands = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() }], onReply = vi.fn();
+    const given = props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), subjectBackgroundFailure: PRODUCT_DRAFT_COPY.layered,
+      messages: [{ id: 'request', role: 'user', text: 'center the product' }], editorCommands: commands, getEditorCommands: () => commands, onReply });
+    const mounted = render(<AskExperience {...given} />);
+    const recorded = onReply.mock.lastCall?.[0] as string | undefined;
+    expect(recorded).toBe(PRODUCT_DRAFT_COPY.layered);
+    // What is recorded comes back as the turn's reply.
+    mounted.rerender(<AskExperience {...given} messages={[{ id: 'request', role: 'user', text: 'center the product', reply: recorded!, replyDrafted: false }]} />);
+    expect(screen.getAllByText(PRODUCT_DRAFT_COPY.layered).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_COPY.editorTools)).toBeNull();
+  });
   it.each([PRODUCT_DRAFT_COPY.besideDraft, PRODUCT_DRAFT_COPY.besideNoise, PRODUCT_DRAFT_COPY.besideProduct])('offers no selection tool for "%s"', reason => {
     const lasso = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() }];
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), subjectBackgroundFailure: reason,
@@ -1383,6 +1395,12 @@ it('lists every part left out beside a draft when one of them is unclear, and na
   expect(reply).toContain(brighter.wording);
   expect(reply).not.toContain(blurred.wording);
   expect(document.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('Blurred the background');
+  // Beside noise reduction the photo stays flat, unless it was not flat to begin with.
+  const denoised = { ...view.currentDraft!, graph: { ...view.currentDraft!.graph, operations: [{ kind: 'denoise' as const, denoisePermille: 500, instanceId: 'noise', scope: { kind: 'whole-photo' as const } }] } };
+  for (const photoNeedsFlattening of [false, true]) {
+    mounted.rerender(<AskExperience {...input} view={{ ...view, currentDraft: denoised, photoNeedsFlattening }} messages={[{ id: 'one', role: 'user', text, reply, replyDrafted }]} />);
+    expect(open.getAllByRole('listitem')[0]!.textContent).toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(photoNeedsFlattening));
+  }
   workspace.remove();
 });
 

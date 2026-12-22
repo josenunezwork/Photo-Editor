@@ -140,7 +140,7 @@ function createRealSessionHarness(options: {
    * its mask. A fill draws its color or clears what is under it; any other effect
    * makes the photo lighter or darker (or warmer or cooler) by the sum of its settings.
    */
-  const composite = (doc: Document) => {
+  const composite = (doc: Document): { width: number; height: number; data: Uint8Array } => {
     const { width, height } = doc, data = new Uint8Array(width * height * 4);
     const shift = (effect: AdjustmentNode) => {
       const by = Math.round(12 * Math.max(-1, Math.min(1, Object.values(effect.params).reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0))));
@@ -2119,6 +2119,11 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     for (const [step, text] of requests.entries()) {
       const document = useEditorStore.getState().document!, said = `step ${step + 1}, "${text}"`;
       const answer = await answered(ask, text);
+      if (text === 'crop to square' && requests.slice(0, step).join() === 'remove the background,make it warmer') {
+        // A crop cannot yet carry a cleared background and a look over the whole photo. It changes nothing.
+        expect([answer, useEditorStore.getState().document, ask.h.shownPreview()]).toEqual(['no reason given (unsupported)', document, null]);
+        return;
+      }
       if (answer !== 'drafted') {
         // A request that has to wait for a flat photo says so, and works once that is done.
         expect(answer, said).toBe(PRODUCT_DRAFT_COPY.layered);
@@ -2163,6 +2168,32 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(farApart(draft, kept)).toBeLessThan(0.002);
   });
 
+  it.each([
+    [['center the product on pure white at 150 x 150 with 6% margin', 'remove the background'], [0, 0, 0, 0], 'Made the background transparent.'],
+    [['remove the background and frame as a 150 x 150 product photo with 6% margin'], [0, 0, 0, 0], 'Made the background transparent. Centered at 150 × 150 px with a 6% margin.'],
+    [['make the background green', 'frame as a 150 x 150 product photo with 6% margin'], [0, 128, 0, 255], 'Centered at 150 × 150 px with a 6% margin.'],
+    [['make the background green', 'center the product on white at 150 x 150 with 6% margin'], [255, 255, 255, 255], 'Centered on white at 150 × 150 px with a 6% margin.'],
+  ] as const)('gives %j the background asked for last, and says so', async (requests, corner, said) => {
+    const ask = await largeProduct();
+    for (const text of requests) expect(await answered(ask, text)).toBe('drafted');
+    expect(ask.view().reply!.text).toBe(said);
+    const draft = shownDraft(ask);
+    await keepDraft(ask);
+    for (const picture of [draft, ask.h.composite(useEditorStore.getState().document!)]) {
+      for (const [r, g, b, alpha] of cornerPixels(picture)) expect(alpha === 0 ? [0, 0, 0, 0] : [r, g, b, alpha]).toEqual(corner);
+    }
+  });
+
+  it.each(['add a contact shadow', 'reduce noise and make it warmer'])('after keeping "%s", which leaves a layer over the photo, centring says to flatten first', async kept => {
+    const ask = await largeProduct();
+    expect(await answered(ask, kept)).toBe('drafted');
+    await keepDraft(ask);
+    const { layers } = useEditorStore.getState().document!, answer = await answered(ask, 'centre the product');
+    if (layers.length > 1) expect(answer).toBe(PRODUCT_DRAFT_COPY.layered);
+    else expect(answer).toBe('drafted');
+    if (answer !== 'drafted') { await flatten(ask); expect(await answered(ask, 'centre the product')).toBe('drafted'); }
+  });
+
   it.each(['make it warmer and centre the product', 'centre the product and make it warmer', 'add a contact shadow and make it warmer'])('after a kept crop, the draft of "%s" is not reported as a failure', async text => {
     const ask = await largeProduct();
     await ask.say('crop to square');
@@ -2194,6 +2225,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       advice = answer === 'drafted' ? ask.view().reply!.text : answer;
     }
     if (!/Keep (?:this|that)|Flatten/u.test(advice)) return;
+    // The list of parts not done yet gives its advice from this.
+    if (ask.view().refusal === null) expect(ask.view().photoNeedsFlattening).toBe((kept as readonly string[]).some(earlier => earlier !== 'remove the background'));
     if (ask.view().currentDraft && /Keep (?:this|that)/u.test(advice)) await keepDraft(ask);
     if (advice.includes('Flatten Image')) await flatten(ask);
     expect(await answered(ask, again), advice).toBe('drafted');

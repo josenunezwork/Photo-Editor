@@ -123,7 +123,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropQuality: 'framing',
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
-  squareProductFrame: (side: number, margin: number) => `Centered on white at ${dimensionText(side, side)} with a ${margin}% margin.`,
+  squareProductFrame: (side: number, margin: number, onWhite = true) => `Centered ${onWhite ? 'on white ' : ''}at ${dimensionText(side, side)} with a ${margin}% margin.`,
   contactShadowAdded: 'Added a soft contact shadow.',
   contactShadowSofter: 'Softened the contact shadow.',
   contactShadowSharper: 'Sharpened the contact shadow.',
@@ -296,8 +296,8 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
 }
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Noise reduction keeps the photo one flat layer. Any other edit beside a centring or floor shadow leaves layers or a larger photo. */
-export function productEditNeedsFlatPhotoV1(draft: Pick<CreativeAssignmentGraphV1, 'operations'>): boolean {
-  return draft.operations.some(operation => operation.kind !== 'denoise');
+export function productEditNeedsFlatPhotoV1(draft: Pick<CreativeAssignmentGraphV1, 'operations'>, photoNeedsFlattening = false): boolean {
+  return photoNeedsFlattening || draft.operations.some(operation => operation.kind !== 'denoise');
 }
 
 /** Rough amount in the slider's own terms: per-cent of its range, words for exposure (never EV), or pixels. */
@@ -355,6 +355,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   skipped?: readonly string[];
   /** Those of `skipped` that are centring or a floor shadow which could be drafted, only not with the rest. */
   skippedProductEdits?: readonly Readonly<{ wording: string; kind: 'frame-subject' | 'floor-shadow' }>[];
+  /** The photo itself has to be flattened first, whatever this draft leaves behind. */
+  photoNeedsFlattening?: boolean;
   overflow?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
@@ -422,7 +424,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const notes: string[] = [];
     if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
     if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
-    if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow'), productEditNeedsFlatPhotoV1(after)));
+    if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow'), productEditNeedsFlatPhotoV1(after, input.photoNeedsFlattening)));
     const change = `${text.replace(/[.]+$/u, '')}.`;
     return Object.freeze({ kind: 'draft' as const, text: `${change} ${notes.join(' ')}`, change, parts: replyParts, skipped });
   };
@@ -523,7 +525,12 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     ? `${copy.backgroundReplaced(describeRequestedFillV1(input.text, newFill.redByte, newFill.greenByte, newFill.blueByte, newFill.transparentPermille))} ${sentence}` : sentence;
   const frameOp = after.operations.find(op => op.kind === 'frame-subject');
   if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
-    if (frameOp.squarePixels !== undefined) return reply(copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10), false);
+    if (frameOp.squarePixels !== undefined) {
+      const plate = findSubjectBackdropV1(after);
+      const onWhite = !plate || plate.transparentPermille === 0 && plate.redByte === 255 && plate.greenByte === 255 && plate.blueByte === 255;
+      const sentence = copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10, onWhite);
+      return reply(onWhite ? sentence : onNewBackground(sentence), false);
+    }
     return reply(onNewBackground(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin), false);
   }
   const shadowOp = after.operations.find(op => op.kind === 'floor-shadow');

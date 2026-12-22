@@ -1,5 +1,6 @@
 import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
   isSizedProductFrameV1, PRODUCT_FRAME_MAX_ENLARGEMENT_V1, type SizedProductFrameV1,
@@ -15,7 +16,7 @@ import { decontaminateSubjectForeground, upsampleAlpha8Bilinear, wholeProductBou
 import type { Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
-import type { SubjectFrameRenderContextV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { fullSizeSubjectAlphaV1, type SubjectFrameRenderContextV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import type { CreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepGuard';
 
@@ -46,6 +47,21 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   const fill = findSubjectBackdropV1(graph), transparent = fill?.transparentPermille === 1000;
   const backdrop = fill && !transparent ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
   return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop, transparent };
+}
+
+/**
+ * “Centre it on pure white at 1000 × 1000” after the background was removed or given a color: the later words ask for
+ * white, so the background becomes white. A size asked for without naming white leaves the background as it was.
+ */
+export function productOnAskedWhiteV1<T extends ReturnType<typeof interpretCreativeAssignmentLocallyV1>>(text: string,
+  frame: CreativeAssignmentOperationValueV1, interpreted: T): T {
+  const fill = interpreted.code === 'interpreted' && isSizedProductFrameV1(frame) && /\bwhite\b/iu.test(text) ? findSubjectBackdropV1(interpreted.graph) : null;
+  if (!fill || interpreted.code !== 'interpreted') return interpreted;
+  const white = { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 };
+  return { ...interpreted,
+    graph: { ...interpreted.graph, operations: interpreted.graph.operations.map(operation => operation.instanceId === fill.instanceId ? { ...operation, ...white } : operation) },
+    brief: { ...interpreted.brief, clauses: interpreted.brief.clauses.map(clause => clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region'
+      && clause.scope.regionId === fill.scope.regionId ? { ...clause, operation: { ...clause.operation, ...white } } : clause) } };
 }
 
 function productRaster(document: Document): Layer | null {
@@ -286,7 +302,7 @@ function buildProductDraft(
   const canvas = frame?.square === 1 ? { width: side, height: side } : { width: document.width, height: document.height };
   const layout = frame ? frameLayout(bounds, pixels, canvas, frame)
     : { scale: canvas.width / pixels.width, translateX: 0, translateY: 0 };
-  const backdrop = sizedFrame ? WHITE : edits.backdrop ?? source.backdrop;
+  const backdrop = edits.backdrop ?? (sizedFrame ? WHITE : source.backdrop);
   const cutout = decontaminateSubjectForeground({
     width: pixels.width, height: pixels.height, rgba: pixels.data, subjectAlpha: productAlpha,
     background: source.backdrop, sweep: source.sweep, sourceAlphaCutout: source.sourceAlphaCutout,
@@ -381,16 +397,14 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
   if (!base || !source) return refused('publication-refused');
 
   const separate = Boolean(edits.frame || edits.backdrop || edits.transparent);
-  const alphaFromMatte = source.sourceAlphaCutout ? null : await context.getFullAlpha(signal);
+  // A cut-out may fall back to the draft's own outline; an opaque photo's product must be found at full size.
+  const alpha = source.sourceAlphaCutout ? await fullSizeSubjectAlphaV1(context, matte, sourceDocument, signal) : await context.getFullAlpha(signal);
   if (signal.aborted) return refused('cancelled');
   if (!guard.current()) return refused('stale-source');
-  const full = separate || source.sourceAlphaCutout ? renderer.readLayerPixelsSrgb(base) : {
+  const full = separate ? renderer.readLayerPixelsSrgb(base) : {
     width: sourceDocument.width, height: sourceDocument.height, data: new Uint8Array(0),
   };
   if (!full || full.width !== sourceDocument.width || full.height !== sourceDocument.height) return refused('publication-refused');
-  const alpha = source.sourceAlphaCutout
-    ? Uint8Array.from({ length: full.width * full.height }, (_, i) => full.data[i * 4 + 3]!)
-    : alphaFromMatte;
   if (signal.aborted) return refused('cancelled');
   if (!guard.current()) return refused('stale-source');
   if (!alpha || alpha.length !== full.width * full.height) return refused('publication-refused');

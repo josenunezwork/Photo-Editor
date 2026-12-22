@@ -595,6 +595,18 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   }
 }
 
+/**
+ * The product's outline at full size, for Keep. It comes from the same place as the draft's: the photo as it is shown.
+ * After a kept background removal the photo layer itself is still opaque, so its own alpha is not the outline.
+ */
+export async function fullSizeSubjectAlphaV1(context: SubjectFrameRenderContextV1,
+  working: NonNullable<Awaited<ReturnType<SubjectFrameRenderContextV1['getWorking']>>>,
+  size: Readonly<{ width: number; height: number }>, signal: AbortSignal): Promise<Uint8Array> {
+  const full = await context.getFullAlpha(signal);
+  return full?.length === size.width * size.height ? full
+    : upsampleAlpha8Bilinear(working.alpha, working.width, working.height, size.width, size.height);
+}
+
 export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readonly<{
   compiledDocument: Document;
   sourceDocument: Document;

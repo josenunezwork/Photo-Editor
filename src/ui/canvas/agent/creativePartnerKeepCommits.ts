@@ -23,6 +23,7 @@ import {
   wholeLayerPixelOpPublicationIsExact,
 } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 import {
+  fullSizeSubjectAlphaV1,
   denoiseFilterStrengthHV1,
   renderSubjectFrameOrShadowPixels,
   resolveBackdropRgbForSubjectFrame,
@@ -286,16 +287,8 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   if (!working) return { code: 'refused', reason: 'publication-refused' };
   const sourceAlphaCutout = working.sourceAlphaCutout === true;
 
-  let fullAlpha: Uint8Array | null = null;
-  if (sourceAlphaCutout) {
-    fullAlpha = Uint8Array.from({ length: sourcePixels.width * sourcePixels.height }, (_, i) => sourcePixels.data[i * 4 + 3]!);
-  } else {
-    fullAlpha = await context.getFullAlpha(signal);
-    if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-    if (!fullAlpha || fullAlpha.length !== sourcePixels.width * sourcePixels.height) {
-      fullAlpha = upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sourcePixels.width, sourcePixels.height);
-    }
-  }
+  const fullAlpha = await fullSizeSubjectAlphaV1(context, working, sourcePixels, signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
 
   let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
   if (!sourceAlphaCutout) {

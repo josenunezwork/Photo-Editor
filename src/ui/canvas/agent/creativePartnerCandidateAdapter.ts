@@ -526,7 +526,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   const productEditBlock = (split: SplitCreativeAssignmentGraphV1): 'photo' | 'beside' | null =>
     split.frameSubject === null && split.floorShadow === null ? null
-      : admittedTier === 'S4' || !photoFillsCanvas() ? 'photo'
+      : admittedTier === 'S4' || tier === 'S4' || !photoFillsCanvas() ? 'photo'
         : split.crop !== null || split.straighten !== null || split.denoise !== null || split.mappedGraph.regions.length > 0 ? 'beside' : null;
   /**
    * A turn on a photo with a see-through background: the compositor draws that background in place wherever its layer

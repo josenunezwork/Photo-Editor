@@ -726,7 +726,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: clause.support === 'guided' && view.currentDraft && (clause.operation?.kind === 'frame-subject' || clause.operation?.kind === 'floor-shadow')
-        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(productEditNeedsFlatPhotoV1(view.currentDraft.graph)) : ASK_SUPPORT_COPY[clause.support],
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(productEditNeedsFlatPhotoV1(view.currentDraft.graph, view.photoNeedsFlattening)) : ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {waiting ? null : followUps}
     {/* Here before its words are, so they are heard: focus goes to the box, past the button they name. */}

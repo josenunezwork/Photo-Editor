@@ -91,6 +91,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
+  /** Whether centring or a floor shadow would have to wait for a flat photo, before anything is drafted on it. */
+  readonly photoNeedsFlattening?: (graph: CreativeAssignmentGraphV1) => boolean;
   /**
    * `graph` with the looks a Keep left inside the photo that `like` changes, at the values they were kept with. Those
    * looks are in no graph until they are asked for again, so going back from there means going back to them.
@@ -898,6 +900,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
               && (operation?.kind === 'frame-subject' || operation?.kind === 'floor-shadow') ? [{ wording, kind: operation.kind }] : []);
             reply = describeCreativeAssignmentDraftReplyV1({
               text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
+              photoNeedsFlattening: options.photoNeedsFlattening?.(settledGraph) === true,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
               backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
@@ -992,7 +995,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         retain(nativeCandidate); keptResources = true;
         const nativeCompleteness = projectCreativeAssignmentCompletenessV1(brief, projectCreativeAssignmentEvidenceV1({
           ...nativeCandidate, currentAttempt: attempt, contextManifestDigest: brief.context?.manifestDigest ?? null }));
-        finishShown = presentationDismissed ? null : () => write({ reply: recordDraft(draft), strength: strengthView() });
+        finishShown = presentationDismissed ? null : () => write({ reply: recordDraft(draft), strength: strengthView(), photoNeedsFlattening: options.photoNeedsFlattening?.(draft.graph) === true });
         update({ execution: 'evaluating', currentDraft: draft, displayedFrame: frame,
           retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)),
           presentation: presentationDismissed ? 'live-document' : 'exact-draft',
@@ -1175,7 +1178,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
         inputContext: Object.freeze({ ...context(), parentBranchId: selected.draft.branchId, decisionId: decision?.decisionId ?? null }),
         announcement: announce(decision?.kind === 'partial' || settledRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready'),
-        reply, strength: strengthView() }, { graph: selected.draft.graph });
+        reply, strength: strengthView(), photoNeedsFlattening: options.photoNeedsFlattening?.(selected.draft.graph) === true }, { graph: selected.draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
 
     } catch {
