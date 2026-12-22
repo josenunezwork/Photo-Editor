@@ -127,7 +127,7 @@ describe.each(FORMATS)('$name: what is saved opens again', ({ save, open }) => {
       LIMITS[key] = exact[key] - 1;
       await expect(open(bytes), key).rejects.toThrow();
       const refused = await refusalOf(() => save(document));
-      expect(refused?.message, key).toMatch(/^This document is too large to (save as a project|export as an OpenRaster) file that opens again\. .*above the .*(limit|limit of [\d,]+)\. (Nothing was saved|No download was requested)\. /);
+      expect(refused?.message, key).toMatch(/^This (document|picture) is too large to (save as a project|export as an OpenRaster) file that opens again\. .*above the .*(limit|limit of [\d,]+)\. (Nothing was saved|No download was requested)\. /);
     }
   });
 
@@ -142,6 +142,17 @@ describe.each(FORMATS)('$name: what is saved opens again', ({ save, open }) => {
       outcomes.add(refused ? 'refused' : 'opened');
     }
     expect(outcomes).toContain('opened');
+  });
+});
+
+describe('the way out a size refusal names', () => {
+  it('names Image Size when merging could not help: one layer, or an already flattened file', async () => {
+    LIMITS.maxCompressedBytes = 500;
+    const [project, layered, flattened] = await Promise.all(FORMATS.map(({ save }) => refusalOf(() => save(documentWith(1)))));
+    expect(project?.message).toMatch(/Make the document smaller with Image Size, or merge or delete some layers, then save again\.$/);
+    expect(layered?.message).toMatch(/Make the document smaller with Image Size, or merge or delete some layers, then try again\.$/);
+    expect(flattened?.message).toMatch(/Make the document smaller with Image Size, then try again\.$/);
+    expect(flattened?.message).not.toMatch(/layer/);
   });
 });
 

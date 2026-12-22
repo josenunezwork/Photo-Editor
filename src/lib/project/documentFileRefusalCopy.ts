@@ -23,9 +23,16 @@ function whatIsTooLarge({ code, actual, limit }: ArchiveLimitFacts): string {
   return `The file would be ${size}, above the ${sizeLimit} limit.`;
 }
 
-const remedy = ({ code }: ArchiveLimitFacts): string => (
-  code === 'entry-expanded-limit' ? 'Make the canvas smaller' : 'Merge or delete some layers'
-);
+/**
+ * What makes the file smaller. Image Size, not Canvas Size: a smaller canvas keeps every layer's hidden pixels. Merging
+ * cannot shrink a document that is already one layer, so a size limit always names Image Size too.
+ */
+const remedy = ({ code }: ArchiveLimitFacts): string => {
+  if (code === 'entry-count-limit') return 'Merge or delete some layers';
+  return code === 'entry-expanded-limit'
+    ? 'Make the document smaller with Image Size'
+    : 'Make the document smaller with Image Size, or merge or delete some layers';
+};
 
 export const documentFileRefusalCopy = {
   projectTooLarge: (facts: ArchiveLimitFacts) =>
@@ -33,6 +40,11 @@ export const documentFileRefusalCopy = {
   projectUnreadable: 'This document has details a project file could not be opened with again, so nothing was saved. Your edits are still open. Export an image to keep the picture.',
   openRasterTooLarge: (facts: ArchiveLimitFacts) =>
     `This document is too large to export as an OpenRaster file that opens again. ${whatIsTooLarge(facts)} No download was requested. ${remedy(facts)}, then try again.`,
+  /** A flattened file holds only the finished picture, so merging layers would change nothing. */
+  flattenedOpenRasterTooLarge: ({ actual, limit }: ArchiveLimitFacts) => {
+    const [size, sizeLimit] = byteSizeAndLimit(actual, limit);
+    return `This picture is too large to export as an OpenRaster file that opens again. It needs ${size}, above the ${sizeLimit} limit. No download was requested. Make the document smaller with Image Size, then try again.`;
+  },
   openRasterTooManyLayers: (limit: number) =>
     `This document has too many layers and groups to export as OpenRaster. The limit is ${limit.toLocaleString('en-US')}. No download was requested. Merge or delete some layers, then try again.`,
   groupsTooDeep: (format: 'PSD' | 'OpenRaster') =>

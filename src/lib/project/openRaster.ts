@@ -350,7 +350,7 @@ export async function createOpenRasterArchive({
   files[THUMBNAIL_PATH] = [thumbnailPng, { level: 0 }];
 
   return {
-    archive: packReadableOpenRaster(files),
+    archive: packReadableOpenRaster(files, documentFileRefusalCopy.openRasterTooLarge),
     baselineCompatible: true,
     fidelity: fidelityFromWarnings(warnings),
     stackXml,
@@ -448,7 +448,7 @@ export async function createFlattenedOpenRasterArchive(
   };
 
   return {
-    archive: packReadableOpenRaster(files),
+    archive: packReadableOpenRaster(files, documentFileRefusalCopy.flattenedOpenRasterTooLarge),
     baselineCompatible: true,
     capabilities: FLATTENED_OPEN_RASTER_CAPABILITY_REPORT,
     fidelity: 'lossy',
@@ -464,7 +464,7 @@ export async function createFlattenedOpenRasterArchive(
  * Packs the entries after running the reader on them and its size limits on their sizes, so a file that could not be
  * opened again is refused before anything is offered for download.
  */
-function packReadableOpenRaster(files: Zippable): Uint8Array {
+function packReadableOpenRaster(files: Zippable, tooLarge: (error: ArchiveLimitError) => string): Uint8Array {
   try {
     assertPlannedArchiveReadable(plannedEntries(files), ARCHIVE_LABEL);
     readOpenRasterFiles(zippableBytes(files), {}, []);
@@ -472,7 +472,7 @@ function packReadableOpenRaster(files: Zippable): Uint8Array {
     assertArchiveReadable(archive, ARCHIVE_LABEL);
     return archive;
   } catch (error) {
-    if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', documentFileRefusalCopy.openRasterTooLarge(error));
+    if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', tooLarge(error));
     throw error;
   }
 }
