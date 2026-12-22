@@ -21,6 +21,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost, WandSelectWorkerOutcome } from '@/tools/select/wandSelectWorkerHost';
+import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { toolPressBlock } from './toolPressBlock';
 import {
   useCanvasInteraction,
@@ -1954,14 +1955,15 @@ describe('how a stroke feels under the hand', () => {
     });
     vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
     const target = createElementTarget(SIZE, SIZE);
-    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target, realStraight: true }));
+    const showToast = vi.fn();
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target, realStraight: true, showToast }));
     const at = (type: Parameters<typeof pointerEvent>[0], x: number, y: number, extra: Parameters<typeof pointerEvent>[3] = {}) =>
       pointerEvent(type, x, y, { target, ...extra });
     const click = (x: number, y: number, extra: Parameters<typeof pointerEvent>[3] = {}) => act(() => {
       hook.result.current.interaction.onPointerDown(at('pointerdown', x, y, extra));
       hook.result.current.interaction.endPointer(at('pointerup', x, y, extra));
     });
-    return { env, layer, hook, at, click };
+    return { env, layer, hook, at, click, showToast };
   }
   const labels = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
   /** A dark speck the size of a dust mark. */
@@ -1979,7 +1981,8 @@ describe('how a stroke feels under the hand', () => {
     useEditorStore.getState().setDocument(null);
   });
 
-  it.each([['dodgeBurn', 'Dodge stroke'], ['sponge', 'Sponge stroke'], ['clone', 'Clone stamp'], ['heal', 'Healing brush']] as const)(
+  it.each([['dodgeBurn', 'Dodge stroke'], ['sponge', 'Sponge stroke'], ['clone', 'Clone stamp'], ['heal', 'Healing brush'],
+    ['blurSharpen', 'Blur stroke'], ['smudge', 'Smudge stroke']] as const)(
     'Shift-click with %s connects from the last stroke, as one Undo step', async (tool, label) => {
       const { env, hook, click, at } = setup(tool);
       if (tool === 'clone') {
@@ -1988,13 +1991,21 @@ describe('how a stroke feels under the hand', () => {
         useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } });
         hook.rerender();
       }
-      // Healing clean skin changes nothing, so give its first click something to repair.
-      if (tool === 'heal') speck(env, 50, 120);
+      // On even color these change nothing, so give the first stroke something to work on.
+      if (tool === 'heal' || tool === 'blurSharpen' || tool === 'smudge') speck(env, 50, 120);
       speck(env, 100, 120);
-      const before = env.pixelOf('layer', 'photo', 100, 120);
-      click(50, 120);
+      // The speck's edge: blurring its even middle would change nothing.
+      const before = env.pixelOf('layer', 'photo', 101, 120);
+      // A Smudge click only picks color up; the drag is what smears it.
+      if (tool === 'smudge') {
+        act(() => {
+          hook.result.current.interaction.onPointerDown(at('pointerdown', 46, 120));
+          hook.result.current.interaction.onPointerMove(at('pointermove', 50, 120));
+          hook.result.current.interaction.endPointer(at('pointerup', 50, 120));
+        });
+      } else click(50, 120);
       await vi.waitFor(() => expect(labels()).toEqual([label]));
-      expect(env.pixelOf('layer', 'photo', 100, 120)).toEqual(before);
+      expect(env.pixelOf('layer', 'photo', 101, 120)).toEqual(before);
 
       act(() => {
         hook.result.current.interaction.onPointerDown(at('pointerdown', 150, 120, { shiftKey: true }));
@@ -2003,15 +2014,53 @@ describe('how a stroke feels under the hand', () => {
         hook.result.current.interaction.endPointer(at('pointerup', 150, 170, { shiftKey: true }));
       });
       await vi.waitFor(() => expect(labels()).toEqual([label, label]));
-      if (tool !== 'sponge') expect(env.pixelOf('layer', 'photo', 100, 120)).not.toEqual(before);
-      if (tool === 'clone') expect(env.pixelOf('layer', 'photo', 100, 120).slice(0, 3)).toEqual([10, 200, 10]);
+      if (tool !== 'sponge') expect(env.pixelOf('layer', 'photo', 101, 120)).not.toEqual(before);
+      if (tool === 'clone') expect(env.pixelOf('layer', 'photo', 101, 120).slice(0, 3)).toEqual([10, 200, 10]);
       expect(env.pixelOf('layer', 'photo', 150, 165)).toEqual(GRAY);
 
       act(() => useEditorStore.getState().undo());
       expect(labels()).toEqual([label]);
-      expect(env.pixelOf('layer', 'photo', 100, 120)).toEqual(before);
+      expect(env.pixelOf('layer', 'photo', 101, 120)).toEqual(before);
       hook.unmount();
     });
+
+  it('says why a Clone stroke at 0% opacity painted nothing', () => {
+    const { hook, click, showToast } = setup('clone', { brushOpacity: 0 });
+    act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } }));
+    click(100, 120);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(paintStrokeCopy.zeroOpacityNoPaint, 'info');
+    expect(labels()).toEqual([]);
+    hook.unmount();
+  });
+
+  it('offers All layers once when This layer has nothing to copy, and Clone works after taking it', () => {
+    const { env, hook, click, showToast } = setup('clone');
+    act(() => useEditorStore.getState().addLayer({ name: 'Retouch' }));
+    const top = useEditorStore.getState().document!.activeLayerId!;
+    env.fillLayer(top, [0, 0, 0, 0]);
+    act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } }));
+    click(100, 120);
+    click(110, 120);
+    const offers = showToast.mock.calls.filter(([message]) => message === paintStrokeCopy.sourceEmpty);
+    expect(offers).toHaveLength(1);
+    act(() => { (offers[0]![2] as { run: () => void }).run(); });
+    expect(useEditorStore.getState().toolOptions.cloneSampleMerged).toBe(true);
+    expect(env.pixelOf('layer', 'photo', 100, 120)).toEqual(GRAY);
+    hook.unmount();
+  });
+
+  it('Spot Healing on an empty layer offers All layers beside its own refusal', () => {
+    const { env, hook, click, showToast } = setup('heal');
+    act(() => useEditorStore.getState().addLayer({ name: 'Retouch' }));
+    env.fillLayer(useEditorStore.getState().document!.activeLayerId!, [0, 0, 0, 0]);
+    click(100, 120);
+    const [message, , action] = showToast.mock.calls.at(-1)!;
+    expect(message).toBe(paintStrokeCopy.healBoundedSourceRefusal);
+    expect((action as { label: string }).label).toBe(paintStrokeCopy.sampleAllLayers);
+    act(() => { (action as { run: () => void }).run(); });
+    expect(useEditorStore.getState().toolOptions.cloneSampleMerged).toBe(true);
+    hook.unmount();
+  });
 
   it('heals along every point the browser reported, not just the last one of each frame', async () => {
     const { env, hook, at } = setup('heal');

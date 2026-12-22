@@ -175,6 +175,8 @@ export interface RasterFrameFlush {
 export interface ConvolveSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -219,6 +221,8 @@ export interface ConvolveSession {
 export interface SmudgeSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;

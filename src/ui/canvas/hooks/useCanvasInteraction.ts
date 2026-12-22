@@ -381,11 +381,23 @@ export function pickerSampleLayer(document: EditorDocument | null): Layer | null
   return layer?.type === 'raster' ? layer : null;
 }
 
-function showCloneSourceToast(showToast: ShowNotification, documentId: string, message: string, tone: 'info' | 'success') {
-  showToast(message, tone, undefined, undefined, {
-    ...operationNotificationPolicy(documentId, tone),
+function showCloneSourceToast(showToast: ShowNotification, documentId: string, message: string, action?: ToastAction) {
+  showToast(message, 'info', action, undefined, {
+    ...operationNotificationPolicy(documentId, 'info'),
     replaceKey: 'clone-source',
   });
+}
+
+/** Offers All layers where This layer has nothing to copy, as on a new empty layer over the photo. */
+function sampleAllLayersAction(document: EditorDocument): ToastAction | undefined {
+  if (document.layers.length < 2) return undefined;
+  return {
+    label: paintStrokeCopy.sampleAllLayers,
+    run: () => {
+      const live = useEditorStore.getState();
+      if (live.document?.id === document.id) live.updateToolOptions({ cloneSampleMerged: true });
+    },
+  };
 }
 
 function healDabGeometry(
@@ -1674,7 +1686,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const sourcePoint = cloneSourcePoint(cloneSource, currentDocument.id);
     if (!sourcePoint) {
-      showCloneSourceToast(ports.showToast, currentDocument.id, cloneSourceRefusalCopy, 'info');
+      showCloneSourceToast(ports.showToast, currentDocument.id, cloneSourceRefusalCopy);
       return null;
     }
 
@@ -1683,7 +1695,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     const sampleMerged = ports.toolOptions.cloneSampleMerged;
     const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
     if (!sourceBufferPoint) {
-      showCloneSourceToast(ports.showToast, currentDocument.id, paintStrokeCopy.cloneSourceOutside(sampleMerged), 'info');
+      showCloneSourceToast(ports.showToast, currentDocument.id, paintStrokeCopy.cloneSourceOutside(sampleMerged));
       return null;
     }
     const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
@@ -3831,14 +3843,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // whenever the edit target leaves the layer, so a render-time read is current
   // wherever it matters (a Healing press on a mask).
   const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
-  const cloneSourceSet = useEditorStore((state) => activeTool === 'clone' && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
+  const healSampled = activeTool === 'heal' && toolOptions.healAutomatic === false;
+  const readsSource = activeTool === 'clone' || healSampled;
+  const cloneSourceSet = useEditorStore((state) => readsSource && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const pressBlock = useMemo(() => toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
     pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
-    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined, selectedLayerIds,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: readsSource ? cloneSourceSet : undefined, healSampled, selectedLayerIds,
+  }), [activeEditTarget, activeTool, cloneSourceSet, document, healSampled, modifierKeys.altKey, moveAutoSelect, readsSource, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
@@ -3951,7 +3965,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : session.pixels.read(searchRect);
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius: plan.maxSearchRadius }) : null;
       if (!found || !searchPixels) {
-        queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal);
+        const layerOnly = !sampleMerged && searchPixels && !spotHealSourceRegionIsOpaque(searchPixels);
+        queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, layerOnly ? sampleAllLayersAction(currentDocument) : undefined);
         return false;
       }
       cachedSearch = { rect: searchRect, pixels: searchPixels };
@@ -3987,7 +4002,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     if (!spotHealSourceRegionIsOpaque(source)) {
-      queueHealRefusal(paintStrokeCopy.healOpaqueSourceRefusal);
+      queueHealRefusal(paintStrokeCopy.healOpaqueSourceRefusal, sampleMerged ? undefined : sampleAllLayersAction(currentDocument));
       return false;
     }
     const mergedTargetRect: PixelRegionRect = {
@@ -4105,6 +4120,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, queueHealRefusal, showToast]);
 
+  const emptySourceCheckRef = useRef<{ source: object; layerId: string } | null>(null);
+  /** Says once per source and layer that This layer is see-through where the brush would copy from. */
+  const noteEmptySource = () => {
+    const { cloneSource, document: live, toolOptions: options } = useEditorStore.getState();
+    const target = getDrawableTarget();
+    if (!cloneSource || !live || cloneSource.documentId !== live.id || target?.kind !== 'layer' || options.cloneSampleMerged) return;
+    if (emptySourceCheckRef.current?.source === cloneSource && emptySourceCheckRef.current.layerId === target.layer.id) return;
+    const point = cloneSourceBufferPoint(cloneSource.point, live, target.layer, false);
+    const pixel = point && compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, { x: Math.floor(point.x), y: Math.floor(point.y), w: 1, h: 1 });
+    if (!pixel) return;
+    emptySourceCheckRef.current = { source: cloneSource, layerId: target.layer.id };
+    if (pixel.data[3] === 0) showCloneSourceToast(showToast, live.id, paintStrokeCopy.sourceEmpty, sampleAllLayersAction(live));
+  };
+
+  /** Finishes a retouching stroke with its commits also moving the next Shift-click line's start. */
+  const finishTrackingLine = useCallback((
+    pointerId: number,
+    session: Parameters<typeof trackLineStart>[2],
+    finish: (commits: Pick<ConvolveFinishPorts, 'commitRegionTileCommand' | 'commitCompletedResourceCommand'>) => boolean,
+  ) => {
+    const line = trackLineStart(straightPaintGesture, pointerId, session, getDrawableTarget()?.layer);
+    const handled = finish({
+      commitRegionTileCommand: line.commits(commitRegionTileCommand),
+      commitCompletedResourceCommand: line.commits(commitCompletedResourceCommand),
+    });
+    line.finished(pendingAsyncCommitRef.current !== null);
+    return handled;
+  }, [commitCompletedResourceCommand, commitRegionTileCommand, getDrawableTarget, straightPaintGesture]);
+
   const beginClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
       if (mode === 'heal') {
@@ -4163,15 +4207,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const finishClone = useCallback(
     (pointerId: number) => {
-      const line = trackLineStart(straightPaintGesture, pointerId, cloneRef.current, getDrawableTarget()?.layer);
-      const handled = cloneSessionMachine.finish(cloneRef, getDrawableTarget, {
-        applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget, planTileHistory,
-        commitRegionTileCommand: line.commits(commitRegionTileCommand), commitCompletedResourceCommand: line.commits(commitCompletedResourceCommand),
-      }, pointerId);
-      line.finished(pendingAsyncCommitRef.current !== null);
+      const ending = cloneRef.current?.pointerId === pointerId;
+      const handled = finishTrackingLine(pointerId, cloneRef.current, (commits) => cloneSessionMachine.finish(
+        cloneRef, getDrawableTarget,
+        { applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget, planTileHistory, ...commits },
+        pointerId,
+      ));
+      if (ending && toolOptions.brushOpacity <= 0) showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
       return handled;
     },
-    [applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, toolOptions],
+    [applyImage, applyImageRegion, cloneRef, copyTarget, document, finishTrackingLine, getDrawableTarget, planTileHistory, restoreTarget, showToast, toolOptions],
   );
 
   const brushOptionsForEffect = useCallback((): BrushOptions => brushOptionsForRasterEffect(toolOptions), [toolOptions]);
@@ -4228,14 +4273,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     event, docPoint,
   ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.brushSmoothing]);
 
-  const finishConvolve = useCallback((pointerId: number) => convolveSessionMachine.finish(
+  const finishConvolve = useCallback((pointerId: number) => finishTrackingLine(pointerId, convolveRef.current, (commits) => convolveSessionMachine.finish(
     convolveRef, getDrawableTarget,
-    {
-      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget,
-      commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory, showToast,
-    },
+    { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget, document, planTileHistory, showToast, ...commits },
     pointerId,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, showToast]);
+  )), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, copyTarget, document, finishTrackingLine, getDrawableTarget, planTileHistory, restoreTarget, showToast]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget,
@@ -4249,14 +4291,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     event, docPoint,
   ), [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]);
 
-  const finishSmudge = useCallback((pointerId: number) => smudgeSessionMachine.finish(
+  const finishSmudge = useCallback((pointerId: number) => finishTrackingLine(pointerId, smudgeRef.current, (commits) => smudgeSessionMachine.finish(
     smudgeRef, getDrawableTarget,
-    {
-      applyImageReplaceScoped, copyTarget, restoreTarget,
-      commitRegionTileCommand, commitCompletedResourceCommand, options: smudgeOptions, planTileHistory,
-    },
+    { applyImageReplaceScoped, copyTarget, restoreTarget, options: smudgeOptions, planTileHistory, ...commits },
     pointerId,
-  ), [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
+  )), [applyImageReplaceScoped, copyTarget, finishTrackingLine, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
 
   const applyLiquifyPath = useCallback(
     (session: LiquifySession, from: LocalPoint, to: LocalPoint) => {
@@ -7204,19 +7243,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (activeTool === 'blurSharpen') {
-      if (beginConvolve(event, docPoint)) {
+    if (activeTool === 'blurSharpen' || activeTool === 'smudge') {
+      const participates = event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
+      const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? null : null;
+      const start = segmentStart ?? docPoint;
+      if (activeTool === 'blurSharpen' ? beginConvolve(event, start) : beginSmudge(event, start)) {
+        const session = convolveRef.current ?? smudgeRef.current;
+        if (segmentStart && session) {
+          session.straightSegment = true;
+          if (!continueConvolve(event, docPoint)) continueSmudge(event, docPoint);
+        }
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
-      }
-      return;
-    }
-
-    if (activeTool === 'smudge') {
-      if (beginSmudge(event, docPoint)) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      }
+      } else straightPaintGesture?.retire();
       return;
     }
 
@@ -7250,20 +7289,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         const sampleMerged = snapshotState.toolOptions.cloneSampleMerged;
         const target = getDrawableTarget();
-        if (activeTool === 'heal') {
-          showToast(paintStrokeCopy.healSourceSet, 'success');
-        } else if (target?.kind === 'layer'
+        // The mark on the photo and the options bar's "Source set" confirm a good source; only a bad one needs a message.
+        if (activeTool === 'clone' && target?.kind === 'layer'
           && !cloneSourceBufferPoint(docPoint, document, target.layer, sampleMerged)) {
-          showCloneSourceToast(showToast, document.id, paintStrokeCopy.cloneSourceOutside(sampleMerged), 'info');
-        } else {
-          showCloneSourceToast(showToast, document.id, paintStrokeCopy.cloneSourceSet, 'success');
-        }
+          showCloneSourceToast(showToast, document.id, paintStrokeCopy.cloneSourceOutside(sampleMerged));
+        } else noteEmptySource();
         event.preventDefault();
         return;
       }
 
       const participates = event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
       const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? null : null;
+      if (activeTool === 'clone') noteEmptySource();
       if (beginClone(event, segmentStart ?? docPoint, activeTool === 'heal' ? 'heal' : 'clone')) {
         const healing = healStrokeRef.current;
         if (segmentStart && cloneRef.current) {
@@ -7754,8 +7791,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const smoothedStroke = (): SmoothedStroke | null => {
     const mask = quickMaskStrokeRef.current;
     if (mask) return { pointerId: mask.pointerId, at: { x: mask.smoother.x, y: mask.smoother.y }, pointer: mask.lastRaw };
-    const line = strokeRef.current?.straightSegment || cloneRef.current?.straightSegment;
     const session = strokeRef.current ?? cloneRef.current ?? convolveRef.current ?? smudgeRef.current;
+    const line = session?.straightSegment;
     const target = session && !line ? getDrawableTarget() : null;
     return session && target ? {
       pointerId: session.pointerId,
@@ -7992,7 +8029,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (continueConvolve(event, docPoint)) {
+    const effectLine = convolveRef.current ?? smudgeRef.current;
+    if ((effectLine?.straightSegment && effectLine.pointerId === event.pointerId) || continueConvolve(event, docPoint)) {
       trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
