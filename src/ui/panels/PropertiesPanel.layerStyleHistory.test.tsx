@@ -537,6 +537,22 @@ describe('Inspector layer-style slider history', () => {
     expect(distance()).toBe(8);
   });
 
+  it('collapses a held arrow key on the Distance slider into a single undoable entry', () => {
+    renderInspectorWithDropShadow();
+    const start = distance();
+    const slider = screen.getByRole('slider', { name: /Distance/ });
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyDown(slider, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+
+    expect(distance()).toBe(start + 3);
+    expect(styleHistoryLabels()).toHaveLength(1);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(start);
+  });
+
   it('keeps two consecutive drags of the same parameter as two entries', () => {
     renderInspectorWithDropShadow();
 

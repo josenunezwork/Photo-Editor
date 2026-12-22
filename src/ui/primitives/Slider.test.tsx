@@ -265,4 +265,42 @@ describe('Slider', () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenLastCalledWith(20);
   });
+
+  describe('one commit per keyboard gesture', () => {
+    function Host({ onCommit, ...rest }: { onCommit: (value: number) => void; max?: number; min?: number; trackSpan?: readonly [number, number] }) {
+      const [value, setValue] = useState(4);
+      return <Slider label="Hue" max={10} min={0} {...rest} onChange={setValue} onCommit={onCommit} value={value} />;
+    }
+
+    it('commits a held arrow, and a page key, once on release', () => {
+      const onCommit = vi.fn();
+      render(<Host max={100} onCommit={onCommit} />);
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+      for (let repeat = 0; repeat < 3; repeat += 1) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+      expect(onCommit).not.toHaveBeenCalled();
+      fireEvent.keyUp(thumb, { key: 'ArrowRight' });
+      expect(onCommit.mock.calls).toEqual([[7]]);
+      fireEvent.keyDown(thumb, { key: 'PageUp' });
+      fireEvent.keyUp(thumb, { key: 'PageUp' });
+      expect(onCommit.mock.calls).toEqual([[7], [17]]);
+    });
+
+    it('commits when focus leaves with the key still down', () => {
+      const onCommit = vi.fn();
+      render(<Host onCommit={onCommit} />);
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+      fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+      fireEvent.blur(thumb);
+      expect(onCommit.mock.calls).toEqual([[5]]);
+    });
+
+    it('steps past the soft track to the legal range, ten at a time with Shift', () => {
+      render(<Host max={20} onCommit={() => {}} trackSpan={[0, 4]} />);
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+      fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+      expect(thumb.getAttribute('aria-valuenow')).toBe('5');
+      fireEvent.keyDown(thumb, { key: 'ArrowRight', shiftKey: true });
+      expect(thumb.getAttribute('aria-valuenow')).toBe('15');
+    });
+  });
 });
