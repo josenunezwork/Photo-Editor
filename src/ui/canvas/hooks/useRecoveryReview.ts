@@ -149,7 +149,7 @@ function rowsFor(
 }
 
 /** Owns recovery presentation; native restore retains its existing Canvas transaction order. */
-export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], controls: RecoveryRestoreBatchControls) => Promise<RecoveryRestoreReviewResult>, announce?: RecoveryStartupAnnounce) {
+export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], controls: RecoveryRestoreBatchControls) => Promise<RecoveryRestoreReviewResult>, announce?: RecoveryStartupAnnounce, onDeleted?: () => void) {
   const [state, setState] = useState<ReviewState>(CLOSED_REVIEW);
   const [startupNotice, setStartupNoticeState] = useState<StartupNotice | null>(null);
   const controllerRef = useRef({
@@ -171,9 +171,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     noticeRestore: () => {},
     restoreSessions,
     announce,
+    onDeleted,
   });
   controllerRef.current.restoreSessions = restoreSessions;
   controllerRef.current.announce = announce;
+  controllerRef.current.onDeleted = onDeleted;
   // The one way the Library watch ends: replaced, notice cleared or changed visit, close(), any restore, unmount.
   // Only a direct restore that keeps the copy (and the notice) restarts it.
   const stopNewerWatch = useCallback(() => {
@@ -431,6 +433,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     setState((current) => current.visit === visit ? { ...current, phase: 'deleting', notice: null } : current);
     try {
       const rows = await deleteSelectedRecoveryCheckpoints(deletion.rows);
+      // Before the visit check: the copies are gone, and their room is free, even if the review was closed meanwhile.
+      // A retry's rows carry earlier `cleared` outcomes, which made their room last time.
+      if (rows.some((row, index) => row.outcome === 'cleared' && deletion.rows[index]!.outcome !== 'cleared')) controller.onDeleted?.();
       if (controller.lifetime !== lifetime || controller.request !== visit || controller.deletion?.identity !== deletionId) return;
       const cleared = new Set(rows.filter((row) => row.outcome === 'cleared').map((row) => row.key));
       forgetRecoveryDeparture(controller.offered.filter((session) => cleared.has(checkpointKey(session))).map((session) => identity(session).recordKey));

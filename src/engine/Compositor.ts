@@ -390,6 +390,7 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly pixelBounds = new WeakMap<Texture, { revision: number; generation: number; box: RegionRect | null }>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
@@ -3376,9 +3377,11 @@ export class Compositor {
    * for background autosaves. Incremental: a texture unchanged since the last
    * call is not read again, and one changed only by region edits has just that
    * region read. The result shares its pixel arrays with the next call, which
-   * rewrites them in place, so drop an earlier result before calling again.
+   * rewrites them in place: `onRewritePrevious` runs just before it does, and
+   * must drop the earlier result. Until then, and when the call throws, the
+   * earlier result is untouched and still restorable.
    */
-  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
+  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal, onRewritePrevious?: () => void): Promise<ResourceManagerSnapshot> {
     return this.trackTransientGpuOp(async () => {
       this.materializeAllLazyBackups();
       const { snapshot, stats } = await this.residentCheckpoint.capture(
@@ -3387,6 +3390,7 @@ export class Compositor {
         (id) => this.getSourceRevision(id),
         maxBytes,
         signal,
+        onRewritePrevious,
       );
       this.lastResidentCheckpointStats = stats;
       return snapshot;
@@ -5662,6 +5666,28 @@ export class Compositor {
         disposed = true;
       },
     };
+  }
+
+  /**
+   * The box of a raster layer's pixels with any opacity, in top-left source pixels, or null when it is empty or its
+   * pixels are not resident. Measured on first ask and kept until the layer's pixels change.
+   */
+  readLayerPixelBounds(layer: Layer): RegionRect | null {
+    if (this.disposed || layer.type !== 'raster') return null;
+    const texture = this.resources.getTexture(layer.id);
+    const { w, h } = layerSourceSize(layer);
+    if (!texture || texture.width !== w || texture.height !== h) return null;
+    const revision = this.getSourceRevision(layer.id);
+    const known = this.pixelBounds.get(texture);
+    if (known?.revision === revision && known.generation === texture.storageMutationGeneration) return known.box;
+    if (this.isContextLost()) return null;
+    const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
+    if (!glBatchClean(this.gl)) return null;
+    // Texture rows run bottom up.
+    const box = read && read[2] <= w && read[3] <= h
+      ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
+    this.pixelBounds.set(texture, { revision, generation: texture.storageMutationGeneration, box });
+    return box;
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {
