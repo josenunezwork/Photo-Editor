@@ -378,9 +378,9 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       className="cq-inline relative mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
       data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
       <div className="flex min-w-0 items-center gap-2">
-        <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
+        <h2 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
           {entry ? COPY.progress(index + 1, total) : ended ? COPY.allChecked : COPY.loading}
-        </h3>
+        </h2>
         {entry ? <CheckPager index={index} total={total} /> : null}
         {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
           : <span className="flex-1" />}

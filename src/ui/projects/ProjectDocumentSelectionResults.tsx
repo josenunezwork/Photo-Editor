@@ -149,7 +149,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
           <div className="mt-2">
-            <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
             {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
@@ -172,7 +172,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
           <div className="mt-2">
-            <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
         </details>
@@ -180,7 +180,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
-      <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+      <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
       <p className="mt-1 text-[11px] text-secondary">{operationLabel(result.operation)}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {zipReceipt}

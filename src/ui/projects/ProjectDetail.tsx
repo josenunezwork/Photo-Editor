@@ -561,7 +561,7 @@ async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
  */
 function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: () => ReactNode }) {
   return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
-    <h3 className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
+    <h2 className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h2>
     <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned()}</div>
   </section>;
 }
@@ -4398,6 +4398,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       ) : grid.scope.groupByProduct ? (<>
         {renderNeedYouBlock()}
+        <h2 className="sr-only">{PROJECT_DETAIL_COPY.photoGridName(photosOnly)}</h2>
         <Suspense fallback={<ProjectGridWait size={grid.size} />}>
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
@@ -4444,6 +4445,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </Suspense>
       </>) : (<>
         {renderNeedYouBlock()}
+        <h2 className="sr-only">{PROJECT_DETAIL_COPY.photoGridName(photosOnly)}</h2>
         <div
           aria-label={PROJECT_DETAIL_COPY.photoGridName(photosOnly)}
           aria-colcount={grid.window.columns}

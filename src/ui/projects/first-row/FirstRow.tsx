@@ -32,16 +32,16 @@ export function FirstRow<T extends { readonly id: string }>({ view, renderTile, 
   if (view.mode === 'button') {
     return <section aria-label={COPY.region} className="mt-2" data-first-row="button">
       {/* The button names only the spot checks; the heading says how many are ready, as the row's own heading does. */}
-      <h3 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">{COPY.heading(view.ready).count}</h3>
+      <h2 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">{COPY.heading(view.ready).count}</h2>
       <button type="button" className={SECONDARY} data-first-row-look-through="true"
         onClick={event => { onLookThrough(event.currentTarget); }}>{COPY.lookThrough(view.spotChecks)}</button>
     </section>;
   }
   const heading = COPY.heading(view.ready);
   return <section aria-label={COPY.region} className="mt-2" data-first-row="row">
-    <h3 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">
+    <h2 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">
       <span>{heading.count}</span>{heading.rest}
-    </h3>
+    </h2>
     {/* The 2 px of padding (taken back by the margin) is room for a selected tile's ring inside the scrolling box. */}
     <div className="-m-0.5 grid items-start gap-2 overflow-x-auto overflow-y-hidden p-0.5" data-first-row-tiles="true"
       style={{ gridTemplateColumns: `repeat(${view.row.length}, minmax(${FIRST_ROW_TILE_MIN_WIDTH}px, ${FIRST_ROW_TILE_WIDTH}px))` }}>

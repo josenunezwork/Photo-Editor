@@ -33,7 +33,7 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
   const done = Math.min(view.done, total);
   const button = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
   return <section className="mt-3 space-y-2 rounded border border-accent bg-panel p-3" aria-label={COPY.title} data-project-triage={view.phase}>
-    <h3 className="text-[13px] font-semibold text-primary">{COPY.title}</h3>
+    <h2 className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
     <ProgressStatus className="text-[12px] leading-5 text-secondary" phase={view.phase === 'measuring' ? 'measuring' : null} done={view.done} total={view.total}
       text={(view.phase === 'measuring' ? COPY.running(view.done, view.total) : result?.summary ?? view.message) ?? ''} />
     {view.phase === 'measuring' ? <div role="progressbar" aria-label={COPY.title} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
