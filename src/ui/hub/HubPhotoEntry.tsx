@@ -5,7 +5,7 @@ import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/p
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_GHOST, BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';

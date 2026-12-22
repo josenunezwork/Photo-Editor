@@ -6,7 +6,6 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_SHORTCUTS,
   adjacentLayerId,
@@ -17,6 +16,7 @@ import {
   useGlobalKeymap,
   type GlobalKeymapActions,
 } from './keymap';
+import { KEYBOARD_SHORTCUT_SECTIONS } from './shortcutHelp';
 
 function makeActions(): GlobalKeymapActions {
   return {

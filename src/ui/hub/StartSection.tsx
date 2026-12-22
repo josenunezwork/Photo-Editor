@@ -15,7 +15,7 @@ import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';

@@ -1,4 +1,4 @@
-import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
+import type { StrokeCoverageReader } from '@/engine/gl/rasterTileRects';
 import type { StrokeDirtyRect } from '@/tools/paint/brush';
 
 export type ConvolveMode = 'blur' | 'sharpen';

@@ -3,17 +3,14 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Search } from 'lucide-react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { currentPlatformLabel, shortcutDisplayLabel, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 import {
   countShortcutRows,
-  currentPlatformLabel,
   filterShortcutSections,
-  shortcutDisplayLabel,
-  shortcutGlyphLabel,
-  shortcutPlatform,
   shortcutSearchEmptyState,
   shortcutSectionsForContext,
   type ShortcutHelpSection,
-} from '@/lib/shell/keymap';
+} from '@/lib/shell/shortcutHelp';
 import { shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { SHORTCUT_CONTEXT_LABELS, detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { useEditorStore } from '@/state/editorStore';

@@ -147,7 +147,10 @@ import {
 } from '@/ui/dialogs/colorRangeDialogStore';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
-import { ConfirmDialog, Dropdown, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';

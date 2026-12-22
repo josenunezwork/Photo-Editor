@@ -1,7 +1,7 @@
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 
 import type { LayerResourceBridge, useEditorStore } from './editorStore';
 

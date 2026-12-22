@@ -6,15 +6,10 @@ import {
   unpackHalfPackedRows,
   withHalfPackStripPass,
 } from './halfPacker';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './rawTextureLimits';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
-/**
- * CPU recovery snapshots are deliberately capped independently of the GPU.
- * Plain snapshots read RGBA16F as four Float32 values per pixel, so a seemingly
- * modest texture can otherwise trigger a multi-GB allocation during an autosave
- * checkpoint. Context checkpoints keep the native half bits instead (8 B/px).
- */
-export const MAX_RAW_TEXTURE_SNAPSHOT_BYTES = 512 * 1024 * 1024;
+export { MAX_RAW_TEXTURE_SNAPSHOT_BYTES };
 export const RAW_TEXTURE_SNAPSHOT_VERSION = 1 as const;
 export const RAW_TEXTURE_SNAPSHOT_ORIGIN = 'webgl-lower-left' as const;
 

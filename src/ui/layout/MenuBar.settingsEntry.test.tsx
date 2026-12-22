@@ -49,9 +49,12 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
   return <div>{trigger}{renderItems(items)}</div>;
 }
 
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/Dropdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: TestDropdown,
+}));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 const platformHostMock = vi.hoisted(() => ({ desktop: true }));

@@ -5,7 +5,7 @@ import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { ESSENTIAL_PANEL_DOCK_PANEL_IDS, essentialPanelDockPanelLabel } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 

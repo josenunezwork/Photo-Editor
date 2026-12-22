@@ -132,7 +132,7 @@ export function cullActionAdvances(action: CullAction, comparing = false): boole
 /**
  * Human-readable legend for the cull key model above, the single source of truth
  * for the keyboard-shortcuts cheat-sheet's "Cull" section (see
- * `KEYBOARD_SHORTCUT_SECTIONS` in `keymap.ts`) and the wave-2 in-overlay legend.
+ * `KEYBOARD_SHORTCUT_SECTIONS` in `shortcutHelp.ts`) and the wave-2 in-overlay legend.
  * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
  * the overlay actually honors can never drift.
  */

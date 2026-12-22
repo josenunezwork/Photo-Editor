@@ -20,7 +20,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolStatus';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -35,9 +35,10 @@ import {
 } from './shortcutBoundaries';
 
 // The global editor keymap: one window listener and its ordered dispatch, plus the tool, layer
-// and brush key helpers it calls. The strings it publishes live in `shortcutLabels.ts`, the
-// shortcuts sheet in `shortcutHelp.ts` and the focus and scope rules in `shortcutBoundaries.ts`;
-// their public names are re-exported here so `@/lib/shell/keymap` stays the one import path.
+// and brush key helpers it calls. The strings it publishes live in `shortcutLabels.ts`, a
+// chord's accessible spelling in `shortcutAria.ts` and the focus and scope rules in
+// `shortcutBoundaries.ts`; their public names are re-exported here. The shortcuts sheet
+// (`shortcutHelp.ts`) is not: it loads only when opened, and an edge from here makes it start-up code.
 // Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
 export {
   SHORTCUTS,
@@ -48,18 +49,7 @@ export {
   shortcutPlatform,
   type ShortcutPlatform,
 } from './shortcutLabels';
-export {
-  KEYBOARD_SHORTCUT_SECTIONS,
-  ariaKeyShortcut,
-  countShortcutRows,
-  filterShortcutSections,
-  shortcutAccessibleLabel,
-  shortcutSearchEmptyState,
-  shortcutSectionsForContext,
-  type ShortcutHelpRow,
-  type ShortcutHelpSection,
-  type ShortcutSearchEmptyState,
-} from './shortcutHelp';
+export { ariaKeyShortcut, shortcutAccessibleLabel } from './shortcutAria';
 export {
   AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE,
   CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE,
