@@ -673,6 +673,26 @@ describe('hub search notes-only projects and kind-only recents', () => {
     expect(useLibraryStore.getState().hubProjectId).toBe('holder');
   });
 
+  it('gives notes their own chip, so every chip counts the rows of its own group', async () => {
+    const user = userEvent.setup();
+    renderHub([
+      ...Array.from({ length: 21 }, (_, index) => ({ ...sunsets(1)[0]!, id: `notes-${index.toString()}`, name: `Client ${index.toString()}`, notes: 'harbor reshoot' })),
+      { ...sunsets(1)[0]!, id: 'named', name: 'Harbor' },
+    ]);
+    typeQuery('harbor');
+    const chips = () => [...document.querySelectorAll('[data-hub-search-kind]')].map((chip) => chip.textContent);
+    expect(chips()).toEqual(['All 22', 'Projects 1', 'Notes 21']);
+
+    await user.click(screen.getByRole('button', { name: 'Projects 1' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Harbor']);
+    expect(screen.queryByRole('group', { name: 'In project notes' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Notes 21' }));
+    await user.click(screen.getByRole('button', { name: 'Show 1 more' }));
+    expect(within(screen.getByRole('group', { name: 'In project notes' })).getAllByRole('option')).toHaveLength(21);
+    expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('notes', 'x')).toBe('No project notes match “x”.');
+  });
+
   it('bolds the kind word on a recent listed for its kind alone, and lists none on a prefix', () => {
     useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'projects', hubProjectId: null });
     const recentEntry: RecentFileEntry = { id: 'export:final.webp', name: 'final.webp', kind: 'export', timestamp: 1 };

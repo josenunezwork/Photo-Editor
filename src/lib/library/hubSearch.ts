@@ -1,4 +1,4 @@
-import { fuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
+import { fuzzyMatch, type FuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { LibraryProject } from './types';
 
@@ -8,8 +8,7 @@ import type { LibraryProject } from './types';
  * The whole project corpus lives in-memory (Zustand `libraryStore`, capped at
  * 4 MiB/project), so this module deliberately builds no index and does no
  * debouncing — it re-scans the passed-in projects on every keystroke. It reuses
- * the command-palette fuzzy matcher for consistent highlighting and has no React
- * or store dependencies; it is unit-tested in isolation.
+ * the command-palette fuzzy matcher for names and has no React or store dependencies; it is unit-tested in isolation.
  */
 
 interface HubSearchResultBase {
@@ -49,14 +48,19 @@ export interface HubSearchRecentResult extends HubSearchResultBase {
   recentEntry: RecentFileEntry;
   /** Recent file kind, rendered as context for same-name entries. */
   recentKind: RecentFileEntry['kind'];
-  /** Listed only because the query is its whole kind word ("export"), so the kind word is the highlight. */
+  /** Listed only because the query is a word for its kind ("export", "photo"), so the kind word is the highlight. */
   kindOnly?: true;
 }
 
 export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
 
-/** A searchable result family exposed by the Hub's result-kind filter. */
-export type HubSearchKind = HubSearchResult['kind'];
+/** One heading in the results list and the chip that narrows to it. Every row belongs to exactly one. */
+export type HubSearchKind = HubSearchResult['kind'] | 'notes';
+
+/** The heading a row sits under. Chip totals, the kind filter and the rendered groups all read this. */
+export function hubSearchResultGroup(result: HubSearchResult): HubSearchKind {
+  return result.kind === 'project' && result.notesOnly ? 'notes' : result.kind;
+}
 
 /** Stable row identity, including distinct same-named file contexts in Recents. */
 export function hubSearchResultId(result: HubSearchResult): string {
@@ -69,14 +73,27 @@ export function hubSearchResultId(result: HubSearchResult): string {
 }
 
 /**
- * Tier bases. Each exceeds any realistic fuzzy score, so the tier strictly
- * dominates ranking (project names, document titles, notes, then recents) exactly
- * like `rankPaletteCommands`'s priority tiers.
+ * Tier bases, in the order the hub lists its groups: a page cut in any other order would show a later
+ * group while hiding rows of an earlier one. The gaps exceed the score of any query a person can type.
  */
-const TIER_PROJECT_NAME = 3_000;
-const TIER_DOCUMENT_TITLE = 2_000;
-const TIER_PROJECT_NOTES = 1_000;
-const TIER_RECENT = 500;
+const TIER_PROJECT_NAME = 4_000_000;
+const TIER_DOCUMENT_TITLE = 3_000_000;
+const TIER_RECENT = 2_000_000;
+const TIER_PROJECT_NOTES = 1_000_000;
+
+/** Added to a row found with a kind word set aside ("harbor photo"), below every row matching all the words. */
+const KIND_WORD_PENALTY = -10_000;
+/** Larger than the matcher's length bonus: of two equal matches, the project still in use comes first. */
+const ARCHIVED_PENALTY = -1.5;
+
+/** What people call each kind. Only whole words count: a prefix ("e", "exp") would list every export. */
+const PHOTO_WORDS = ['photo', 'photos', 'image', 'images'];
+const PROJECT_WORDS = ['project', 'projects'];
+const RECENT_WORDS: Readonly<Record<RecentFileEntry['kind'], readonly string[]>> = {
+  image: PHOTO_WORDS,
+  project: PROJECT_WORDS,
+  export: ['export', 'exports'],
+};
 
 /** Characters of context to keep on either side of the first notes match. */
 const NOTES_SNIPPET_RADIUS = 40;
@@ -90,6 +107,108 @@ interface ScoredResult {
   updatedAt: number;
   /** Preserves discovery order for a fully-stable final sort. */
   index: number;
+}
+
+interface Folded {
+  text: string;
+  /** Original index of each folded character; null when folding moved nothing. */
+  starts: readonly number[] | null;
+}
+
+/**
+ * Lower case without accents, every kind of space as a plain space. macOS stores file names with separate
+ * accent characters and puts narrow no-break spaces in screenshot names, neither of which a person types.
+ */
+function fold(text: string): Folded {
+  if (/^[ -~]*$/.test(text)) return { text: text.toLowerCase(), starts: null };
+  let out = '';
+  const starts: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const folded = char.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s/g, ' ');
+    out += folded;
+    for (let unit = 0; unit < folded.length; unit += 1) starts.push(index);
+    index += char.length;
+  }
+  return { text: out, starts };
+}
+
+/** Sort and join folded ranges, then move them onto the original text, keeping an accent with its letter. */
+function originalRanges(ranges: readonly MatchRange[], { starts }: Folded, length: number): MatchRange[] {
+  const out: Array<[number, number]> = [];
+  for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    let next = to;
+    while (starts && next < starts.length && starts[next] === starts[to - 1]) next += 1;
+    const start = starts ? starts[from]! : from;
+    const end = starts ? starts[next] ?? length : to;
+    const last = out[out.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+/** Where `word` begins a word of `text`, else -1. */
+function wordStart(text: string, word: string): number {
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    if (at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]!) || !/[\p{L}\p{N}]/u.test(word[0]!)) return at;
+  }
+  return -1;
+}
+
+/** Every word typed begins some word of `text`, in any order. Scores below the same words typed in order. */
+function matchWords(words: readonly string[], text: string): FuzzyMatch | null {
+  const ranges: MatchRange[] = [];
+  let score = 0;
+  for (const word of words) {
+    const at = wordStart(text, word);
+    if (at === -1) return null;
+    ranges.push([at, at + word.length]);
+    score += word.length * 2;
+  }
+  return { score, ranges };
+}
+
+/** Match a short name: the palette's matcher, or the words in any order. A whole name typed out ranks first. */
+function matchName(words: readonly string[], name: string): FuzzyMatch | null {
+  const folded = fold(name);
+  const phrase = words.join(' ');
+  const match = fuzzyMatch(phrase, folded.text) ?? (words.length > 1 ? matchWords(words, folded.text) : null);
+  if (!match) return null;
+  const whole = folded.text.trim();
+  const bonus = whole === phrase ? 20 : whole.replace(/\.[a-z0-9]{1,5}$/, '') === phrase ? 10 : 0;
+  return { score: match.score + bonus, ranges: originalRanges(match.ranges, folded, name.length) };
+}
+
+/**
+ * Match notes. Prose holds a word starting with nearly every letter, so the palette's initials rule
+ * ("nl" for New Layer) would find almost any short query in it: here the typed text itself must appear.
+ */
+function matchNotes(words: readonly string[], notes: string): FuzzyMatch | null {
+  const folded = fold(notes);
+  const phrase = words.join(' ');
+  const start = wordStart(folded.text, phrase);
+  const at = start === -1 ? folded.text.indexOf(phrase) : start;
+  const match = at === -1
+    ? matchWords(words, folded.text)
+    : { score: phrase.length * 4 + (start === -1 ? 0 : 4), ranges: [[at, at + phrase.length] as const] };
+  return match && { score: match.score, ranges: originalRanges(match.ranges, folded, notes.length) };
+}
+
+/** The words left once those for a kind are set aside; empty when none was, or when nothing else was typed. */
+function wordsBesideKind(words: readonly string[], kindWords: readonly string[]): readonly string[] {
+  const rest = words.filter((word) => !kindWords.includes(word));
+  return rest.length === words.length ? [] : rest;
+}
+
+/** Match a name on every word, or on the rest once a word for the row's own kind is set aside ("harbor photo"). */
+function matchNamed(words: readonly string[], name: string, kindWords: readonly string[]): FuzzyMatch | null {
+  const full = matchName(words, name);
+  if (full) return full;
+  const rest = wordsBesideKind(words, kindWords);
+  if (rest.length === 0) return null;
+  const match = matchName(rest, name);
+  return match && { score: match.score + KIND_WORD_PENALTY, ranges: match.ranges };
 }
 
 /**
@@ -124,7 +243,7 @@ export interface HubSearchPage {
   results: HubSearchResult[];
   /** Every match the scan found, before the cap. `results.length` when nothing was cut. */
   total: number;
-  /** Match totals before a kind filter or page cap, keyed by result family. */
+  /** Match totals before a kind filter or page cap: the rows each group holds. */
   kindTotals: Readonly<Record<HubSearchKind, number>>;
 }
 
@@ -146,11 +265,11 @@ export function searchLibraryPage(
   limit = HUB_SEARCH_PAGE_SIZE,
 ): HubSearchPage {
   const scored = scoreLibrary(projects, query, recentEntries);
-  const kindTotals: Record<HubSearchKind, number> = { project: 0, document: 0, recent: 0 };
+  const kindTotals: Record<HubSearchKind, number> = { project: 0, document: 0, recent: 0, notes: 0 };
   for (const { result } of scored) {
-    kindTotals[result.kind] += 1;
+    kindTotals[hubSearchResultGroup(result)] += 1;
   }
-  const eligible = kind === 'all' ? scored : scored.filter(({ result }) => result.kind === kind);
+  const eligible = kind === 'all' ? scored : scored.filter(({ result }) => hubSearchResultGroup(result) === kind);
 
   return {
     results: eligible.slice(0, Math.max(HUB_SEARCH_PAGE_SIZE, limit)).map(({ result }) => result),
@@ -161,7 +280,7 @@ export function searchLibraryPage(
 
 /**
  * Search project names, notes, and document titles. Empty/whitespace queries
- * return `[]`. Results are ranked project-name > document-title > notes, tied
+ * return `[]`. Results are ranked project-name > document-title > recent > notes, ties
  * broken by owning `updatedAt` descending, and capped at 20.
  */
 export function searchLibrary(
@@ -183,36 +302,41 @@ function scoreLibrary(
   query: string,
   recentEntries: readonly RecentFileEntry[],
 ): ScoredResult[] {
-  const trimmed = query.trim();
+  const words = fold(query).text.split(' ').filter(Boolean);
 
-  if (trimmed.length === 0) {
+  if (words.length === 0) {
     return [];
   }
 
-  const scored: ScoredResult[] = [];
+  const onlyKindWord = words.length === 1 ? words[0]! : null;
+
+  let scored: ScoredResult[] = [];
   let index = 0;
+  let named = false;
+  const photoWords = wordsBesideKind(words, PHOTO_WORDS);
 
   for (const project of projects) {
     if (project.deletedAt !== undefined) continue;
     const archived = project.archivedAt !== undefined;
     // One project-level row: prefer a name hit, else fall back to a notes hit.
-    const nameMatch = fuzzyMatch(trimmed, project.name);
+    const nameMatch = matchNamed(words, project.name, PROJECT_WORDS);
 
     if (nameMatch) {
+      named = true;
       scored.push({
         result: {
           kind: 'project',
           projectId: project.id,
           title: project.name,
           titleRanges: nameMatch.ranges,
-          score: TIER_PROJECT_NAME + nameMatch.score,
+          score: TIER_PROJECT_NAME + nameMatch.score + (archived ? ARCHIVED_PENALTY : 0),
           ...(archived ? { archived: true as const } : {}),
         },
         updatedAt: project.updatedAt,
         index: index++,
       });
     } else if (project.notes && project.notes.trim().length > 0) {
-      const notesMatch = fuzzyMatch(trimmed, project.notes);
+      const notesMatch = matchNotes(words, project.notes);
 
       if (notesMatch) {
         const { snippet, snippetRanges } = notesSnippet(project.notes, notesMatch.ranges);
@@ -224,7 +348,7 @@ function scoreLibrary(
             titleRanges: [],
             snippet,
             snippetRanges,
-            score: TIER_PROJECT_NOTES + notesMatch.score,
+            score: TIER_PROJECT_NOTES + notesMatch.score + (archived ? ARCHIVED_PENALTY : 0),
             notesOnly: true,
             ...(archived ? { archived: true as const } : {}),
           },
@@ -236,11 +360,15 @@ function scoreLibrary(
 
     // An archived project can be found as a whole through its Archive row.
     if (archived) continue;
+    // "harbor photos" also means the photos in the project called Harbor.
+    const inNamedProject = photoWords.length > 0 && matchName(photoWords, project.name) !== null;
     // One row per matching document title or matched shop SKU / product metadata.
     for (const document of project.documents) {
-      const titleMatch = fuzzyMatch(trimmed, document.title);
+      const titleMatch = matchNamed(words, document.title, PHOTO_WORDS)
+        ?? (inNamedProject ? { score: KIND_WORD_PENALTY * 2, ranges: [] } : null);
 
       if (titleMatch) {
+        named = true;
         scored.push({
           result: {
             kind: 'document',
@@ -258,8 +386,9 @@ function scoreLibrary(
         const productText = [document.product.sku, document.product.title, document.product.handle]
           .filter((part): part is string => Boolean(part && part.trim().length > 0))
           .join(' · ');
-        const productMatch = productText ? fuzzyMatch(trimmed, productText) : null;
+        const productMatch = productText ? matchNamed(words, productText, PHOTO_WORDS) : null;
         if (productMatch) {
+          named = true;
           const { snippet, snippetRanges } = notesSnippet(productText, productMatch.ranges);
           scored.push({
             result: {
@@ -285,17 +414,12 @@ function scoreLibrary(
   // intentionally not deduped against project/document rows: a local recent and
   // a Library document with the same name have different opening destinations.
   for (const entry of recentEntries) {
-    const nameMatch = fuzzyMatch(trimmed, entry.name);
-    // The kind word is hidden from the row's title, so only the whole word counts:
-    // a prefix ("e", "exp") listed every recent export with nothing highlighted.
-    const kindMatch = entry.kind.toLowerCase() === trimmed.toLowerCase()
-      ? fuzzyMatch(trimmed, entry.kind)
-      : null;
-    const match = nameMatch && kindMatch
-      ? nameMatch.score >= kindMatch.score ? nameMatch : kindMatch
-      : nameMatch ?? kindMatch;
+    const kindWords = RECENT_WORDS[entry.kind];
+    const nameMatch = matchNamed(words, entry.name, kindWords);
+    const kindOnly = !nameMatch && onlyKindWord !== null && kindWords.includes(onlyKindWord);
+    if (nameMatch) named = true;
 
-    if (match) {
+    if (nameMatch || kindOnly) {
       scored.push({
         result: {
           kind: 'recent',
@@ -303,12 +427,56 @@ function scoreLibrary(
           titleRanges: nameMatch ? nameMatch.ranges : [],
           recentEntry: entry,
           recentKind: entry.kind,
-          score: TIER_RECENT + match.score,
-          ...(nameMatch ? {} : { kindOnly: true as const }),
+          score: TIER_RECENT + (nameMatch ? nameMatch.score : KIND_WORD_PENALTY),
+          ...(kindOnly ? { kindOnly: true as const } : {}),
         },
         updatedAt: entry.timestamp,
         index: index++,
       });
+    }
+  }
+
+  // "photos" or "projects" alone, with nothing so named, asks for that kind. When something is so named the
+  // whole kind stays out, or it would bury the hit the person typed.
+  if (!named && onlyKindWord !== null) {
+    const wantsProjects = PROJECT_WORDS.includes(onlyKindWord);
+    // Every project is about to be listed by name, so a notes row would be its second.
+    if (wantsProjects) scored = scored.filter(({ result }) => hubSearchResultGroup(result) !== 'notes');
+    if (wantsProjects || PHOTO_WORDS.includes(onlyKindWord)) {
+      for (const project of projects) {
+        if (project.deletedAt !== undefined) continue;
+        const archived = project.archivedAt !== undefined;
+        if (wantsProjects) {
+          scored.push({
+            result: {
+              kind: 'project',
+              projectId: project.id,
+              title: project.name,
+              titleRanges: [],
+              score: TIER_PROJECT_NAME + (archived ? ARCHIVED_PENALTY : 0),
+              ...(archived ? { archived: true as const } : {}),
+            },
+            updatedAt: project.updatedAt,
+            index: index++,
+          });
+        } else if (!archived) {
+          for (const document of project.documents) {
+            scored.push({
+              result: {
+                kind: 'document',
+                projectId: project.id,
+                refId: document.id,
+                title: document.title,
+                titleRanges: [],
+                projectName: project.name,
+                score: TIER_DOCUMENT_TITLE,
+              },
+              updatedAt: project.updatedAt,
+              index: index++,
+            });
+          }
+        }
+      }
     }
   }
 
