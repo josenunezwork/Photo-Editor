@@ -280,7 +280,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery is unavailable in this browser — save the project to keep your work',
       label: 'Not protected',
-      tooltip: 'This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work',
+      tooltip: 'This browser gives the app no storage, so no crash-recovery copy can be saved — save the project to keep your work',
     };
   }
 
@@ -288,7 +288,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery is out of storage in ' + scope + ' — free space or save the project to keep your work',
       label: 'Storage full',
-      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry',
+      tooltip: 'This browser is out of storage, so the crash-recovery copy could not be saved — check the storage meter, export projects you need to keep, then free space and edit again to retry',
     };
   }
 
@@ -305,7 +305,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
   return {
     ariaLabel: 'Crash recovery failed in ' + scope + ' — save the project to keep your work',
     label: 'Autosave failed',
-    tooltip: 'The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work',
+    tooltip: 'The crash-recovery copy could not be saved, so unsaved work may not survive a crash — save the project to keep your work',
   };
 }
 

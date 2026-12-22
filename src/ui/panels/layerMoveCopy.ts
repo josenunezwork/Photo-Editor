@@ -25,7 +25,7 @@ export const LAYER_MOVE_COPY = {
   retired: 'The layers changed. Check the stack, then choose again.',
   noChange: 'Already in that position. Nothing moved.',
   applied: 'Moved. You can undo it.',
-  appliedWithFailure: 'Moved, but another update failed. Check Layers and History before continuing.',
+  appliedWithFailure: 'Moved, but something went wrong afterward. Check Layers and History before continuing.',
   notApplied: 'Nothing moved. Layers and History are unchanged.',
   uncertain: 'Could not confirm the move. Check Layers and History before trying again.',
 } as const;

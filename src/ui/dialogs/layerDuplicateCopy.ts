@@ -4,7 +4,7 @@ export const LAYER_DUPLICATE_HOST_COPY = {
   title: 'Duplicate Layer',
   close: 'Close',
   loading: 'Loading layer review…',
-  loadFailed: 'Layer review could not load. Close this dialog and save your work before reloading the app.',
+  loadFailed: 'Duplicate Layer could not load. Save your work, then reload the app.',
 };
 
 export const LAYER_DUPLICATE_COPY = {
@@ -24,11 +24,11 @@ export const LAYER_DUPLICATE_COPY = {
   selected: 'Copies the selected layers and any layers inside them.',
   placement: 'The copy goes above the source’s clipping group. Its clipping relationships may change.',
   backingLimit: 'The layer copy was confirmed. Check the canvas to verify its appearance and masks.',
-  retired: 'The document or editing state changed. Your proposed name is kept. Choose Review Current Layer to review what will be copied.',
-  unavailable: 'The opening source is no longer available for inspection.',
-  refused: 'The layer structure and History are unchanged. The name is retained. Review the current layer before trying again.',
-  uncertain: 'The result could not be confirmed. Inspect Layers and History before opening another duplication review.',
-  publishedFailure: 'A copy was created, but the operation did not finish cleanly. Check Layers and History before continuing.',
+  retired: 'Something changed while this was open. Your name is kept. Choose Review Current Layer to see what will be copied.',
+  unavailable: 'That layer is no longer available to inspect.',
+  refused: 'Nothing was copied. Your name is kept. Review the current layer before trying again.',
+  uncertain: 'Could not confirm the copy. Check Layers and History before trying again.',
+  publishedFailure: 'The copy was made, but something went wrong afterward. Check Layers and History before continuing.',
   pending: 'Duplicating the reviewed layers…',
 };
 

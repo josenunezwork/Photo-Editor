@@ -18,11 +18,11 @@ export const navigatorViewMemoryCopy = {
   noMemoryTooltip: 'Remember a view to return to it',
   canvasUnavailableTooltip: 'Wait for the canvas to load, then return',
   noMemory: 'Remember a view before returning to it.',
-  unavailable: 'The canvas view is unavailable. Remember a view when the canvas is ready in Navigator.',
+  unavailable: 'The canvas is not ready yet. Try remembering the view again in a moment.',
   canvasUnavailable: 'The canvas is not ready yet. Try Return to View again in a moment.',
   retired: 'The remembered view was cleared because the document changed or Navigator was closed.',
   returned: 'Returned to the remembered view.',
-  unconfirmed: 'Return could not be confirmed. Inspect the current view before returning again.',
+  unconfirmed: 'Could not confirm the view changed. Check the canvas before trying again.',
   superseded: 'Navigation changed during Return to View. Inspect the current view before returning again.',
   forgotten: 'Forgot the remembered view.',
 } as const;

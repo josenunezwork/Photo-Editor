@@ -45,7 +45,7 @@ describe('clipboard text helpers', () => {
       new Error("Failed to execute 'writeText' on 'Clipboard': Document is not focused."),
       'Could not copy contrast summary.',
     )).toBe('Could not copy contrast summary. Click inside the editor and try again.');
-    expect(clipboardErrorMessage(new Error('Color is not a valid HEX value.'), 'Could not copy color.')).toBe('Color is not a valid HEX value.');
+    expect(clipboardErrorMessage(new Error('That isn’t a HEX color. Use one like #1a2b3c.'), 'Could not copy color.')).toBe('That isn’t a HEX color. Use one like #1a2b3c.');
     expect(clipboardErrorMessage(new Error('private clipboard response 409'), 'Could not copy color.'))
       .not.toContain('private clipboard response');
     expect(clipboardErrorMessage('nope', 'Could not copy color.')).toBe('Could not copy color.');
@@ -104,7 +104,7 @@ describe('clipboard text helpers', () => {
   it('rejects invalid colors before touching the clipboard', async () => {
     const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
 
-    await expect(copyHexColorToClipboard('not-a-color', clipboard)).rejects.toThrow('valid HEX');
+    await expect(copyHexColorToClipboard('not-a-color', clipboard)).rejects.toThrow('HEX color');
     expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 

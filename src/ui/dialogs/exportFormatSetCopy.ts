@@ -11,7 +11,7 @@ export const EXPORT_FORMAT_SET_COPY = {
   details: 'The preview and file size show the main format only. Extra formats reset when you reopen.',
   tooMany: 'Select sizes and formats that produce at most ' + countNoun(8, 'file') + ' before exporting. No files are dropped automatically.',
   noneSelected: 'Select at least one queued size before exporting.',
-  collision: 'Every file in the full size and format plan must resolve to a unique file name.',
+  collision: 'Two files would have the same name. Give each size a different suffix.',
   metadata: 'Metadata goes only into formats that carry it; entries are kept for the rest.',
   quality: 'One quality value applies to every selected lossy format.',
   noMetadata: 'No metadata included',

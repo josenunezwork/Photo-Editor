@@ -20,11 +20,11 @@ export const STYLE_PRESET_COPY = {
 export const STYLE_PRESET_REASON_COPY = {
   'storage-unavailable': 'Browser storage is unavailable. Try again.',
   'storage-write-failed': 'The browser would not save it. Try again.',
-  'invalid-candidate': 'The captured settings are missing. Refresh to try again.',
-  'identity-conflict': 'Another preset already uses this ID. Refresh to save it as new.',
+  'invalid-candidate': 'The settings to save are missing. Refresh to try again.',
+  'identity-conflict': 'This clashes with another saved preset. Refresh to save it as new.',
   'publication-changed': 'The preset list changed while saving. It may already be saved.',
   'save-unconfirmed': 'Could not confirm the save. It may already be saved.',
-  unavailable: 'This preset is no longer in the list. Nothing was confirmed deleted.',
+  unavailable: 'This preset is no longer in the list. Could not confirm it was deleted.',
 } as const;
 export function savedStylePresetText(label: string): string { return 'Saved “' + label + '”.'; }
 export function deleteStylePresetText(label: string): string { return 'Delete “' + label + '”? Applied document settings stay.'; }
