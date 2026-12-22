@@ -309,6 +309,6 @@ function isPersistedRecentFileEntry(value: unknown): value is PersistedRecentFil
   return (
     typeof record.name === 'string' &&
     (record.kind === 'image' || record.kind === 'project' || record.kind === 'export') &&
-    typeof record.timestamp === 'number'
+    typeof record.timestamp === 'number' && Number.isFinite(record.timestamp)
   );
 }
