@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
-import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
@@ -76,16 +76,16 @@ describe('Start has one door', () => {
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
-    // The shared recipe: 28 px with a 12 px label, the same size as the folder import beside it.
-    expect(choose.className).toBe(BUTTON_PRIMARY);
-    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(`${BUTTON_GHOST} gap-2`);
+    // The view's one main action takes the large recipe (32 px, 13 px label), and the folder import beside it matches.
+    expect(choose.className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(BUTTON_GHOST_LARGE);
     await userEvent.setup().click(choose);
     expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
   });
 
   it('draws a not-prominent Choose… in the secondary fill', () => {
     renderEntry({ prominent: false });
-    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY);
+    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY_LARGE);
   });
 
   it('keeps the folder import beside Choose… as a quiet control, and leaves it out with no folder picker', async () => {

@@ -6,7 +6,7 @@ import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/empt
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
-import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST, BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
@@ -163,12 +163,12 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <h2 className="text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
-            <button className={prominent ? BUTTON_PRIMARY : BUTTON_SECONDARY} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={prominent ? BUTTON_PRIMARY_LARGE : BUTTON_SECONDARY_LARGE} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>
           {onImportFolderAsProject ? (
-            <button className={HUB_QUIET_BUTTON} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
+            <button className={BUTTON_GHOST_LARGE} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
             </button>
           ) : null}
