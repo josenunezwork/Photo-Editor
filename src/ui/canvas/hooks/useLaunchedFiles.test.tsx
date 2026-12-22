@@ -2,6 +2,7 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { LaunchedFileActions } from './launchedFiles';
 import { useLaunchedFiles } from './useLaunchedFiles';
 
 const loaded = vi.hoisted(() => vi.fn());
@@ -22,8 +23,9 @@ describe('useLaunchedFiles', () => {
   it('takes launches once and always calls the latest open functions', async () => {
     const queue = { setConsumer: vi.fn() };
     setQueue(queue);
-    const later = vi.fn();
-    const { rerender } = renderHook(({ open }) => { useLaunchedFiles(open, vi.fn(), vi.fn()); }, { initialProps: { open: vi.fn() } });
+    const first = vi.fn<LaunchedFileActions['openFileByMode']>();
+    const later = vi.fn<LaunchedFileActions['openFileByMode']>();
+    const { rerender } = renderHook(({ open }: { open: LaunchedFileActions['openFileByMode'] }) => { useLaunchedFiles(open, vi.fn(), vi.fn()); }, { initialProps: { open: first } });
     await vi.waitFor(() => { expect(receiveLaunchedFiles).toHaveBeenCalledTimes(1); });
     rerender({ open: later });
     const [passed, readActions] = receiveLaunchedFiles.mock.calls[0] as [unknown, () => { openFileByMode: unknown }];
