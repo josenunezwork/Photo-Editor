@@ -48,7 +48,7 @@ import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
-import { noteLibraryHydrated } from './hubFirstRun';
+import { deviceNeverHadLibrary, noteLibraryHydrated } from './hubFirstRun';
 import { HubProjectsCountContext } from './hubProjectsCountContext';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -259,8 +259,12 @@ export function ProjectHub(props: ProjectHubProps) {
   useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
   useEffect(() => { void loadFolderPicker().catch(() => undefined); }, []);
   const hubSection = useLibraryStore((state) => state.hubSection);
-  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
+  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
+  // Before the library has been read, a new device is shown the page it will land on, not Projects for a moment first.
+  const [newDevice] = useState(deviceNeverHadLibrary);
+  const shownSection: HubSection = newDevice && hubAdaptiveLandingPending && !hydrated && hydrationStatus !== 'error' && hubProjectId === null
+    ? 'start' : hubSection;
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
   const setHubOpen = useEditorStore.getState().setHubOpen;
@@ -269,7 +273,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const openProjectName = hubSection === 'projects' ? projects.find(project => project.id === hubProjectId)?.name : undefined;
   const inProjectDetail = openProjectName !== undefined;
   const [reportedProjectsCount, setReportedProjectsCount] = useState<string | null | undefined>(undefined);
-  const showProjectsHeaderTitle = hubSection === 'projects' && !inProjectDetail;
+  const showProjectsHeaderTitle = shownSection === 'projects' && !inProjectDetail;
   const fallbackProjectsCount = !hubAdaptiveLandingPending
     && !(hydrationStatus === 'loading' && !hydrated)
     && hydrationStatus !== 'error'
@@ -805,7 +809,7 @@ export function ProjectHub(props: ProjectHubProps) {
     event: ReactKeyboardEvent<HTMLElement>,
     refs: typeof mobileRailRefs,
   ) => {
-    const next = nextHubSection(hubSection, event.key);
+    const next = nextHubSection(shownSection, event.key);
     if (!next) {
       return;
     }
@@ -820,7 +824,7 @@ export function ProjectHub(props: ProjectHubProps) {
   ) =>
     HUB_SECTION_METAS.map((meta, index) => {
       const Icon = sectionIcons[index]!;
-      const active = meta.section === hubSection;
+      const active = meta.section === shownSection;
       return (
         <button
           aria-current={active ? 'page' : undefined}
@@ -866,7 +870,7 @@ export function ProjectHub(props: ProjectHubProps) {
   };
 
   const activeMeta =
-    HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
+    HUB_SECTION_METAS.find((meta) => meta.section === shownSection) ??
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const groupEngineSending = useGroupEngineSending();
@@ -1260,13 +1264,13 @@ export function ProjectHub(props: ProjectHubProps) {
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />
 
-          {hubSection === 'projects' ? (
+          {shownSection === 'projects' ? (
             <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
               <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section={hubSection}>
                 {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
               </div>
             </HubProjectsCountContext.Provider>
-          ) : hubSection === 'recents' ? (
+          ) : shownSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
