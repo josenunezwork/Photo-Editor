@@ -4737,6 +4737,7 @@ export function MenuBar() {
         signal: controls.signal,
         scope,
         sourceExpectation,
+        outcomeShown: true,
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
