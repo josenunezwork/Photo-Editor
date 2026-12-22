@@ -115,7 +115,7 @@ describe('Canvas Size', () => {
     canvas.readExportPreviewPixels.mockImplementation(photoPixels([0, 0, 0, 0]));
     const user = open();
     await user.click(screen.getByRole('radio', { name: 'Make square' }));
-    expect(await screen.findByRole('button', { name: `Edge color. Unavailable: ${CANVAS_SIZE_COPY.edgeSeeThrough}` })).toBeTruthy();
+    expect(await screen.findByRole('radio', { name: `Edge color. Unavailable: ${CANVAS_SIZE_COPY.edgeSeeThrough}` })).toBeTruthy();
   });
 
   it('reads inches and typed units, and shows the file and print size of the new canvas', async () => {
