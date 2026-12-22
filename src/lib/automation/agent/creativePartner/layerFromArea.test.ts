@@ -3,7 +3,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentGraphV1, CreativeAs
 import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { interpretCreativeAssignmentLocallyV1, readCreativeAssignmentLayerFromAreaV1 } from './intentCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 // The real on-device interpreter, reply and capability readers on a 1500 × 1000 photo with a drawn area; nothing stubbed.
 const WIDTH = 1500, HEIGHT = 1000, DIGEST = 'b'.repeat(64);
@@ -83,5 +83,19 @@ describe('a marked area onto its own layer', () => {
     const hint = describeCreativeAssignmentHintV1({ conversation: null, requestText: text,
       unserved: read.clauses.map(clause => ({ wording: clause.wording, support: clause.support, operation: clause.operation, scope: clause.scope })) });
     expect(hint?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestMoveResize);
+  });
+
+  it('with nothing marked, “make it bigger” names Image Size instead of moving a part', () => {
+    const read = interpret('make it bigger', false);
+    expect(describeCreativeAssignmentFallbackHintV1(read.clauses).text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestSize);
+  });
+
+  it.each(['sharpen the label', 'more contrast on the label', 'brighten the logo'])('“%s” asks for the area', text => {
+    const read = interpret(text, false);
+    expect(read.clauses.map(clause => clause.support)).toEqual(['needs-target']);
+  });
+
+  it.each(['remove the logo', 'add my logo in the corner'])('“%s” is not a look on a marked part', text => {
+    expect(interpret(text, false).clauses.map(clause => clause.support)).not.toContain('needs-target');
   });
 });
