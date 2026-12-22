@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { LOOK_CHANGE_COPY } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), use: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), use: vi.fn(), kept: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -19,13 +20,15 @@ vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCover
 vi.mock('@/ui/projects/look-versions/lookVersionUse', async importOriginal => ({
   ...await importOriginal<typeof import('@/ui/projects/look-versions/lookVersionUse')>(),
   readLookVersionUse: ports.use,
+  readLookKeptPhotos: ports.kept,
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
 
-async function openLooks(use: ReadonlyMap<string, LookVersionUse> | null) {
+async function openLooks(use: ReadonlyMap<string, LookVersionUse> | null,
+  kept: ReadonlyMap<string, string> | null = null, selectedIds: readonly string[] = []) {
   const version = await sampleTestVersion();
   const { proof, sources } = await sampleTestProof(version, 5);
   const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: sources.map(source => ({
@@ -39,10 +42,11 @@ async function openLooks(use: ReadonlyMap<string, LookVersionUse> | null) {
   ports.saved.mockResolvedValue({ methods: [method] });
   ports.coverage.mockReturnValue(new Map());
   ports.use.mockResolvedValue(use);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  ports.kept.mockResolvedValue(kept);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={selectedIds} /></TooltipProvider>);
   await screen.findByText(method.name);
   const row = document.querySelector<HTMLElement>(`[data-project-method-saved="${method.methodId}"]`)!;
-  return { project, row };
+  return { project, row, version, newer };
 }
 
 it('says under the look how many kept photos the newest version would redo, counted from the same runs as Delete', async () => {
@@ -79,4 +83,43 @@ it('draws no line when the runs could not be read', async () => {
   await waitFor(() => expect(ports.use).toHaveBeenCalled());
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(row.querySelector('[data-look-change-line]')).toBeNull();
+});
+
+async function openApply(keptBy: (ids: readonly string[], older: string, newer: string) => ReadonlyMap<string, string>, select = 0) {
+  const version = await sampleTestVersion();
+  const { sources } = await sampleTestProof(version, 5);
+  const ids = sources.map(source => source.identity);
+  const newerDigest = `${version.contentDigest.slice(0, -1)}${version.contentDigest.endsWith('0') ? '1' : '0'}`;
+  const opened = await openLooks(new Map(), keptBy(ids, version.contentDigest, newerDigest), ids.slice(0, select));
+  fireEvent.click(within(opened.row).getByRole('button', { name: COPY.apply }));
+  const step = await waitFor(() => {
+    const section = document.querySelector<HTMLElement>('section[aria-labelledby="project-methods-run"]');
+    expect(section).not.toBeNull();
+    return section!;
+  });
+  return { ...opened, ids, step };
+}
+
+it('says on Apply how many kept photos in the whole project the applied version would redo', async () => {
+  const { project, step, version } = await openApply((ids, older, newer) => new Map([[ids[0]!, older], [ids[1]!, older], [ids[2]!, newer]]));
+  await waitFor(() => expect(step.querySelector('[data-look-change-line]')).not.toBeNull());
+  expect(ports.kept).toHaveBeenCalledWith(project.id, version.methodId);
+  const line = step.querySelector<HTMLElement>('[data-look-change-line]')!;
+  // The same sentence as the saved look's row, unchanged, and nothing to press.
+  expect(within(line).getByRole('status').textContent).toBe(LOOK_CHANGE_COPY.line(2));
+  expect(within(line).queryByRole('button')).toBeNull();
+});
+
+it('counts only kept photos inside the chosen scope', async () => {
+  const { step } = await openApply((ids, older) => new Map([[ids[0]!, older], [ids[3]!, older], [ids[4]!, older]]), 2);
+  await waitFor(() => expect(step.querySelector('[data-look-change-line]')).not.toBeNull());
+  // Two photos are selected and one of them was kept with the older version; the other two kept photos are outside.
+  expect(within(step.querySelector<HTMLElement>('[data-look-change-line]')!).getByRole('status').textContent).toBe(LOOK_CHANGE_COPY.line(1));
+});
+
+it('draws no line on Apply when every kept photo was made with the version being applied', async () => {
+  const { step } = await openApply((ids, _older, newer) => new Map([[ids[0]!, newer], [ids[1]!, newer]]));
+  await waitFor(() => expect(ports.kept).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(step.querySelector('[data-look-change-line]')).toBeNull();
 });

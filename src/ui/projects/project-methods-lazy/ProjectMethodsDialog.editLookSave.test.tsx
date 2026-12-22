@@ -28,7 +28,7 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
   acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save, deleteProjectMethodVersion: mocks.deleteVersion,
   projectMethodRunSubmission: mocks.runSubmission,
 }));
-vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: mocks.readVersionUse }));
+vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: mocks.readVersionUse, readLookKeptPhotos: async () => null }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodCoverage')>(),
   readReferencedProjectMethodDigests: mocks.readReferenced,
