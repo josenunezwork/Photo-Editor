@@ -261,7 +261,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   privacyLine: 'Location and camera details are always removed from exported photos.',
   whereOptions: {
     downloads: 'Downloads',
-    zip: 'One ZIP file',
+    zip: 'One ZIP file in Downloads',
     folder: 'Folder…',
   },
   whereDownloadsRefused: (limit: number) => `Downloads (only for ${countNoun(limit, 'photo')} or fewer)`,
