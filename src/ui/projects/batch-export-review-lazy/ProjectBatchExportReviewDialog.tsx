@@ -250,15 +250,13 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
 // ── 3. Saved Presets ─────────────────────────────────────────────────────────────────────────────
 
 /** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
-function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSlotRef, disabled = false }: {
+function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabled = false }: {
   readonly draft: BatchExportSettings;
   /** Whether this row ends in the "Save as preset…" link, which opens the name field below. */
   readonly showSaveLink: boolean;
   /** True while a folder is being picked. */
   readonly disabled?: boolean;
   readonly onApply: (preset: BatchExportPreset) => void;
-  /** The element at the row's right end where the several-presets link is drawn. */
-  readonly linkSlotRef?: (element: HTMLElement | null) => void;
   /** Every save, update and delete, after storage is written, so the dialog's ticked presets follow the list. */
   readonly onPresetsChange: (next: readonly BatchExportPreset[]) => void;
 }) {
@@ -307,53 +305,60 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
   const noneValue = presetNoneValue(presets.map(preset => preset.id));
   return (
     <div className="grid gap-1.5" data-batch-export-presets="true">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {/* Choosing and saving share the first row; what acts on the chosen preset sits under the picker, so Delete is never beside Save. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
         <span className={META_CLASS}>{COPY.presets.label}</span>
-        <Select
-          className="min-w-36 max-w-56"
-          label={COPY.presets.label}
-          onChange={(value) => {
-            const next = presets.find(preset => preset.id === value);
-            setChosenId(next?.id ?? ''); setConfirmingId(null); setStatus(null);
-            if (next) onApply(next);
-          }}
-          options={[
-            { value: noneValue, label: COPY.presets.none },
-            ...presets.map(preset => ({ value: preset.id, label: preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name })),
-          ]}
-          triggerRef={selectRef}
-          value={chosen ? chosen.id : noneValue}
-        />
-        {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
-        {chosen && canSave && changed ? (
-          <button
-            aria-label={COPY.presets.updateLabel(chosen.name)}
-            className={SECONDARY}
-            onClick={() => { commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null); }}
-            type="button"
-          >
-            {COPY.presets.update}
-          </button>
-        ) : null}
-        {chosen && !confirmingDelete ? (
-          <button
-            aria-label={COPY.presets.deleteLabel(chosen.name)}
-            className={DANGER_GHOST}
-            onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
-            ref={deleteRef}
-            type="button"
-          >
-            {COPY.presets.delete}
-          </button>
-        ) : null}
-        {showSaveLink && canSave ? (
-          <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
-            onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
-            {COPY.presets.save}
-          </button>
-        ) : null}
-        {/* The several-presets link is drawn here by ExportSeveralPresets; with no Save link it takes the right end itself. */}
-        <span className={showSaveLink && canSave ? 'flex items-center' : 'ml-auto flex items-center'} ref={linkSlotRef} />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+          <Select
+            className="min-w-36 max-w-56"
+            label={COPY.presets.label}
+            onChange={(value) => {
+              const next = presets.find(preset => preset.id === value);
+              setChosenId(next?.id ?? ''); setConfirmingId(null); setStatus(null);
+              if (next) onApply(next);
+            }}
+            options={[
+              { value: noneValue, label: COPY.presets.none },
+              ...presets.map(preset => ({ value: preset.id, label: preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name })),
+            ]}
+            triggerRef={selectRef}
+            value={chosen ? chosen.id : noneValue}
+          />
+          {showSaveLink && canSave ? (
+            <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
+              onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
+              {COPY.presets.save}
+            </button>
+          ) : null}
+        </div>
+        {chosen && ((canSave && changed) || !confirmingDelete) ? <div className="col-start-2 flex items-center gap-2" data-batch-export-preset-actions="true">
+          {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
+          {canSave && changed ? (
+            <button
+              aria-label={COPY.presets.updateLabel(chosen.name)}
+              className={SECONDARY}
+              onClick={() => {
+                commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null);
+                // Updating removes this button; the picker beside it keeps the focus.
+                selectRef.current?.focus();
+              }}
+              type="button"
+            >
+              {COPY.presets.update}
+            </button>
+          ) : null}
+          {!confirmingDelete ? (
+            <button
+              aria-label={COPY.presets.deleteLabel(chosen.name)}
+              className={DANGER_GHOST}
+              onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
+              ref={deleteRef}
+              type="button"
+            >
+              {COPY.presets.delete}
+            </button>
+          ) : null}
+        </div> : null}
       </div>
       {chosen && confirmingDelete ? (
         <div
@@ -758,8 +763,6 @@ export function ProjectBatchExportReviewDialog({
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
   const [editPresetOpen, setEditPresetOpen] = useState(false);
-  // The element on the preset row where the several-presets link is drawn; state, so the link follows it once mounted.
-  const [presetLinkSlot, setPresetLinkSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!open || !severalActive) setEditPresetOpen(false);
   }, [open, severalActive]);
@@ -1231,7 +1234,6 @@ export function ProjectBatchExportReviewDialog({
         {lookOnlyMode || resume ? null : (
           <ExportPresetRow
             draft={draft}
-            linkSlotRef={setPresetLinkSlot}
             onApply={(preset) => {
               setDraft(current => applyPresetToDraft(current, preset));
               if (severalActive) setEditPresetOpen(true);
@@ -1248,7 +1250,7 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
         {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
           <ExportSeveralPresets
-            downloadsChosen={whereChoice === 'downloads'} linkClassName={GHOST} linkSlot={presetLinkSlot}
+            downloadsChosen={whereChoice === 'downloads'}
             onChange={setSeveralIds} tickedIds={severalIds}
           />
         )}
