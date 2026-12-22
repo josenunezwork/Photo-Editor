@@ -105,7 +105,6 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
             <DialogDetails summary={COPY.moreDetails}>
               <p className="text-[12px] leading-5 text-secondary">{COPY.activation}</p>
             </DialogDetails>
-            {selected ? <p className="break-words text-[12px] text-primary">{COPY.destination}: {selected.path}</p> : null}
           </div>
         ) : complete ? (
           <DialogChecklist facts={[{ label: COPY.selectionMade, tone: 'success' }, { label: COPY.maskAdded, tone: 'success' }]} label={COPY.title} />

@@ -33,7 +33,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const saveReasonId = useId();
   const currentRadius = view.radii[view.kind];
   const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, currentRadius);
-  // aria-disabled, not disabled: a pressed Preview Again turns itself off (busy) and must keep focus.
+  // aria-disabled, not disabled: a pressed Repeat turns itself off (busy) and must keep focus.
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
@@ -58,8 +58,9 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
     workflow.apply(view.token, view.decision);
   };
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
-  // A ready preview speaks for itself; an unready visit is explained by view.message.
-  const previewStatus = !view.ready ? null : view.previewBusy ? COPY.previewBusy : view.preview ? null : COPY.previewFailed;
+  const previewFailed = !view.previewBusy && !view.preview && view.ready;
+  // The workflow reports a failed preview as its message too; the line below already says it.
+  const message = view.message === COPY.previewFailed && previewFailed ? null : view.message;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SelectionRefinementPreview workflow={workflow} view={view} />
@@ -92,16 +93,19 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         </div>
         {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
         <div className="flex items-center justify-between gap-2">
-          <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.view}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.view}</span>
+            {/* Beside the label, so the panel keeps its height while a radius is dragged. */}
+            {view.previewBusy && view.ready ? <span id={previewStatusId} className="truncate text-[11px] text-secondary">{COPY.previewBusy}</span> : null}
+          </span>
           <Select className="w-40" label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
             options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
         </div>
-        {/* Always one line tall, so "Updating preview…" never moves the controls while a radius is dragged. */}
-        <div className="min-h-4 text-[11px] leading-4 text-secondary">
-          {view.ready && blocked ? <p id={reasonId}>{blocked}</p> : previewStatus ? <p id={previewStatusId}>{previewStatus}</p> : null}
-        </div>
-        {saveReason ? <p id={saveReasonId} className="text-[11px] text-secondary">{saveReason}</p> : null}
-        {view.message ? <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary">{view.message}</p> : null}
+        {previewFailed ? <p id={previewStatusId} className="text-[11px] text-secondary">{COPY.previewFailed}</p> : null}
+        {view.ready && blocked ? <p id={reasonId} className="text-[11px] text-secondary">{blocked}</p> : null}
+        {/* An interrupted review already says to review again; Save's own reason is then for its description only. */}
+        {saveReason ? <p id={saveReasonId} className={message ? 'sr-only' : 'text-[11px] text-secondary'}>{saveReason}</p> : null}
+        <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary empty:hidden">{message ?? ''}</p>
       </div>
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-dialog-footer px-3.5 py-2.5">
         <button
@@ -114,10 +118,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             if (!saveReason) workflow.save(view.token, view.decision);
           }}
         >{COPY.save}</button>
-        {view.ready ? (
+        {view.ready ? (<div className="flex shrink-0 items-center gap-1.5">
+          {/* One element for Apply and Repeat, so focus stays put while the panel moves between them. */}
           <button
             type="button"
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_ARIA_DISABLED} whitespace-nowrap`}
+            className={`${view.applied ? DIALOG_CANCEL_BUTTON_CLASS : `${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_ARIA_DISABLED}`} whitespace-nowrap`}
+            title={view.applied ? COPY.repeatHint : undefined}
             aria-disabled={applyReasonId ? 'true' : undefined}
             aria-describedby={applyReasonId ?? undefined}
             onClick={() => {
@@ -125,8 +131,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
               if (view.applied) { radiusInputRef.current?.blur(); workflow.change(view.token, view.kind); }
               else submit();
             }}
-          >{view.applied ? COPY.previewAgain : COPY.apply}</button>
-        ) : (
+          >{view.applied ? COPY.repeat : COPY.apply}</button>
+          {view.applied ? (
+            <button type="button" className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
+              onClick={() => workflow.close(view.token)}>{COPY.done}</button>
+          ) : null}
+        </div>) : (
           <button
             type="button"
             className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}

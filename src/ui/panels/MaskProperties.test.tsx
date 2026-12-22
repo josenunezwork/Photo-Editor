@@ -5,7 +5,8 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MaskProperties } from './MaskProperties';
-import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
+import { MASK_PROPERTIES_COPY as COPY, maskThumbnailGestures } from './maskPropertiesCopy';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 
 afterEach(cleanup);
 it('commits a numeric property once on Enter, cancels Escape, and names the paint target', () => {
@@ -152,4 +153,60 @@ it('renders single-value slider rows with label left, inline value and unit righ
   fireEvent.doubleClick(screen.getByText('Mask feather'));
   expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(0);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+});
+
+it('offers the photo, the mask alone and the overlay as one view choice', () => {
+  const document = freshMask();
+  const layer = document.layers[0]!;
+  useMaskViewStore.getState().clear();
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+  const checked = () => screen.getAllByRole('radio').filter(node => node.getAttribute('aria-checked') === 'true').map(node => node.textContent);
+  expect(checked()).toEqual([COPY.photo]);
+  pick(COPY.alone);
+  expect(useMaskViewStore.getState()).toMatchObject({ documentId: document.id, layerId: layer.id, mode: 'alone' });
+  pick(COPY.overlay);
+  expect(useMaskViewStore.getState().mode).toBe('overlay');
+  expect(checked()).toEqual([COPY.overlay]);
+  pick(COPY.photo);
+  expect(useMaskViewStore.getState().mode).toBeNull();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('spells the thumbnail gestures for the platform', () => {
+  const mac = maskThumbnailGestures('MacIntel').map(([gesture]) => gesture);
+  const windows = maskThumbnailGestures('Win32').map(([gesture]) => gesture);
+  expect(mac).toContain('⌘-click');
+  expect(windows).toContain('Ctrl-click');
+  expect(windows).toContain('Alt-drag');
+});
+
+it('says the mask is off and turns it on in place', () => {
+  const document = freshMask();
+  const layer = { ...document.layers[0]!, maskEnabled: false };
+  const off = { ...document, layers: [layer] };
+  useEditorStore.getState().setDocument(off);
+  const view = render(<MaskProperties layer={layer} documentId={off.id} maskActive />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.off);
+  fireEvent.click(screen.getByText(COPY.properties));
+  fireEvent.click(screen.getByRole('button', { name: COPY.enable }));
+  const next = useEditorStore.getState().document!.layers[0]!;
+  expect(next.maskEnabled).toBe(true);
+  view.rerender(<MaskProperties layer={next} documentId={off.id} maskActive />);
+  expect(screen.queryByRole('button', { name: COPY.enable })).toBeNull();
+  expect(screen.getByRole('dialog').contains(globalThis.document.activeElement)).toBe(true);
+});
+
+it('turns the mask settings off on a locked layer and says why, while the view stays available', () => {
+  const document = freshMask();
+  const layer = { ...document.layers[0]!, locked: true };
+  useEditorStore.getState().setDocument({ ...document, layers: [layer] });
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const reason = screen.getByText('Unlock the layer first');
+  const settings = globalThis.document.querySelector('[aria-label="' + COPY.edits + '"]')!;
+  expect(settings.hasAttribute('inert')).toBe(true);
+  expect(settings.getAttribute('aria-describedby')).toBe(reason.id);
+  expect(settings.contains(screen.getByRole('radio', { name: COPY.overlay }))).toBe(false);
 });

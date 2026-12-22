@@ -247,8 +247,8 @@ adjustment that changes nothing reads `Unchanged`.
 
 Defaults are 12 px for Feather, 8 px for Grow, 8 px for Shrink, and 6 px for Border. Press **Apply to Selection**
 to commit as one History step (`Feather selection`, `Grow selection`, `Shrink selection`,
-`Border selection`). The panel stays open so you can inspect the result and apply another adjustment.
-**Done** keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
+`Border selection`). The panel stays open so you can inspect the result and apply another adjustment;
+**Repeat** previews the same one again. **Done** closes the panel and keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
 review for the current result. An empty selection cannot be saved.
 
 If another edit, preview, document change or History operation interrupts the review, its settings

@@ -1132,6 +1132,44 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
   });
 
+  it('keeps the painting ring on a mask that is off, and marks the mask shown on the canvas', () => {
+    const { hero } = installStandardDocument();
+    act(() => {
+      if (layerById(hero.id).maskEnabled) useEditorStore.getState().toggleLayerMaskEnabled(hero.id);
+      useEditorStore.getState().setActiveLayer(hero.id);
+      useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: hero.id });
+    });
+    renderPanel();
+    const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Layer mask selected for Hero Glow\./ });
+    expect(maskButton.className).toContain('ring-accent');
+    expect(maskButton.className).not.toContain('ring-danger');
+    expect(maskButton.querySelector('.text-danger')).not.toBeNull();
+    expect(maskButton.querySelector('[data-mask-viewed]')).toBeNull();
+    try {
+      act(() => useMaskViewStore.getState().toggle(useEditorStore.getState().document!.id, hero.id, 'alone'));
+      expect(maskButton.querySelector('[data-mask-viewed]')).not.toBeNull();
+    } finally {
+      act(() => useMaskViewStore.getState().clear());
+    }
+  });
+
+  it('leaves another layer’s mask view when painting moves to this mask, and keeps this mask’s own view', () => {
+    const { base, hero } = installStandardDocument();
+    const documentId = useEditorStore.getState().document!.id;
+    renderPanel();
+    const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Select layer mask for Hero Glow\./ });
+    try {
+      act(() => useMaskViewStore.getState().toggle(documentId, base.id, 'alone'));
+      fireEvent.click(maskButton);
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      act(() => useMaskViewStore.getState().toggle(documentId, hero.id, 'overlay'));
+      fireEvent.click(maskButton);
+      expect(useMaskViewStore.getState()).toMatchObject({ layerId: hero.id, mode: 'overlay' });
+    } finally {
+      act(() => useMaskViewStore.getState().clear());
+    }
+  });
+
   it('Cmd/Ctrl+Click on an inactive mask thumbnail loads that mask without switching layers and reports empty/unavailable outcomes', async () => {
     const { base, hero } = installStandardDocument();
     const originalSelectMask = useEditorStore.getState().selectFromActiveLayerMask;
@@ -1715,6 +1753,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const count = state().history.undoStack.length;
     await user.click(copyRow.getByRole('button', { name: 'Select pixels for layer Copy' }));
     expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(screen.queryByText(backdrop)).toBeNull();
     await user.click(copyRow.getByRole('button', { name: /^Select layer mask for Copy/ }));
     expect(copyRow.getByText(editingMask)).toBeTruthy();
     expect(state().history.undoStack).toHaveLength(count);

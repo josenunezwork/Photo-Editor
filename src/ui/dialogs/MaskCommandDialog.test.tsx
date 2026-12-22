@@ -108,13 +108,22 @@ describe('mask property dialog', () => {
     open('feather');
     const preview = document.querySelector('[data-mask-command-preview="feather"]');
     expect(preview?.querySelector('[data-mask-command-preview-thumb="layer"]')).not.toBeNull();
-    expect(preview?.textContent).toContain('Sharp mask edge');
+    expect(preview?.textContent).toContain('Sharp edge');
     type(COPY.featherLabel, '16');
     expect(preview?.textContent).toContain('16 px soft edge');
     expect(preview?.textContent).toContain('0 px → 16 px');
     fireEvent.doubleClick(screen.getByText('Mask feather'));
     expect((screen.getByRole('spinbutton', { name: COPY.featherLabel }) as HTMLInputElement).value).toBe('0');
-    expect(preview?.textContent).toContain('Sharp mask edge');
+    expect(preview?.textContent).toContain('Sharp edge');
+  });
+  it('says what 0% density means, and that nothing has changed yet', () => {
+    open('density');
+    const preview = document.querySelector('[data-mask-command-preview="density"]');
+    expect(preview?.textContent).toContain('Full strength');
+    expect(preview?.textContent).toContain('No change yet');
+    type(COPY.densityLabel, '0');
+    expect(preview?.textContent).toContain('Hides nothing');
+    expect(preview?.textContent).toContain('100 % → 0 %');
   });
   it('focuses the inline number field on open (never close) and pins actions in the dialog footer', () => {
     open('feather');
