@@ -183,7 +183,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
         <div className="grid grid-cols-2 gap-5">
           <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
-            kind="photo" label={FIRST_RUN_COPY.samplePhoto}
+            hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto}
             button={{
               onClick: (event) => void openSamplePhoto(event.currentTarget),
               onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),

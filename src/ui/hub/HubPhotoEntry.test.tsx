@@ -121,6 +121,16 @@ describe('Start has one door', () => {
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 
+  it('says what each sample opens, on hover', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+    renderEntry();
+    const user = userEvent.setup();
+    await user.hover(tile('photo'));
+    expect((await screen.findAllByText('Opens a still life in the editor')).length).toBeGreaterThan(0);
+    await user.hover(tile('project'));
+    expect((await screen.findAllByText('Makes a project from six product photos drawn on this device')).length).toBeGreaterThan(0);
+  });
+
   it('pictures the six sample products at their own places and sizes', () => {
     renderEntry();
     const products = [...tile('project').querySelectorAll<HTMLElement>('[data-sample-product]')];
