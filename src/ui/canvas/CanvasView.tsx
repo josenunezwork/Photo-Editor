@@ -269,7 +269,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -5417,6 +5417,19 @@ export function CanvasView() {
           context.beginPath();
           context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
           context.stroke();
+          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
+          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
+            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
+            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
+            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
+              for (const [grow, style] of [[0, activeTool === 'eraser' ? 'rgba(239,68,68,0.55)' : 'rgba(236,236,240,0.55)'], [1, 'rgba(0,0,0,0.4)']] as const) {
+                context.strokeStyle = style;
+                context.beginPath();
+                context.arc(copy.x, copy.y, metrics.outerRadius + grow, 0, Math.PI * 2);
+                context.stroke();
+              }
+            }
+          }
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }

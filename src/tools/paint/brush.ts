@@ -295,7 +295,10 @@ export interface BrushOptions {
   kind: PaintToolKind;
   pressureMode?: BrushPressureMode;
   tip?: BrushTip | null;
+  /** Degrees on the canvas, or from the drag direction with `tipFollowDirection`. */
   tipAngle?: number;
+  /** Paint the tip turned over (top to bottom, before `tipAngle`), for a reflected symmetry copy. */
+  tipFlip?: boolean;
   tipFollowDirection?: boolean;
   deferCpuRaster?: boolean;
 }
@@ -375,7 +378,8 @@ export function beginBrushStroke(
     pendingBounds: null,
   };
   attachStrokeCoverageBacking(stroke, backing);
-  stampDab(stroke, sample, options, selection, 0);
+  // No direction yet: a tip that follows the drag starts level on the canvas.
+  stampDab(stroke, sample, options, selection, -stroke.rotation);
   return stroke;
 }
 
@@ -409,7 +413,7 @@ export function forkBrushStroke(
   if (sourceBacking) {
     attachStrokeCoverageBacking(stroke, sourceBacking);
   }
-  stampDab(stroke, sample, options, selection, 0);
+  stampDab(stroke, sample, options, selection, -stroke.rotation);
   return stroke;
 }
 
@@ -1433,7 +1437,9 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
     backing.subtileBoundsAuthoritative = false;
   }
 
-  const tipAngle = ((options.tipAngle ?? 0) * Math.PI / 180) + (options.tipFollowDirection ? directionAngle : 0);
+  // The dab is stamped in layer pixels: `directionAngle` is already measured there, a fixed angle is
+  // the canvas's, so a rotated layer takes its own turn off.
+  const tipAngle = ((options.tipAngle ?? 0) * Math.PI / 180) + (options.tipFollowDirection ? directionAngle : -stroke.rotation);
   const tipCosine = Math.cos(-tipAngle);
   const tipSine = Math.sin(-tipAngle);
   const extentX = tip ? Math.abs(tipCosine) * radiusX + Math.abs(tipSine) * radiusY : radiusX;
@@ -1469,6 +1475,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
   const tipMaxY = Math.max(0, tipH - 1);
   const uScale = 1 / (radiusX * 2);
   const vScale = 1 / (radiusY * 2);
+  const tipSpanY = options.tipFlip ? -radiusY * 2 : radiusY * 2;
   let pendingX0 = Infinity;
   let pendingY0 = Infinity;
   let pendingX1 = -1;
@@ -1536,7 +1543,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
         const localX = dx * tipCosine - dyRow * tipSine;
         const localY = dx * tipSine + dyRow * tipCosine;
         const u = 0.5 + localX / (radiusX * 2);
-        const v = 0.5 + localY / (radiusY * 2);
+        const v = 0.5 + localY / tipSpanY;
         if (u < 0 || u > 1 || v < 0 || v > 1 || !Number.isFinite(u) || !Number.isFinite(v)) continue;
         const tx0 = u * tipMaxX;
         const ty0 = v * tipMaxY;

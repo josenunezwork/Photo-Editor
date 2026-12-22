@@ -330,6 +330,9 @@ While one of these tools is active the canvas draws dashed blue guides for the c
 for Vertical or Horizontal, a cross for Both Axes, and a fan of spokes for Radial (twice as many
 spokes when Mirrored is on, with the reflected spokes drawn fainter and with a tighter dash).
 
+A fainter brush ring shows where each copy will paint. An image tip is reflected or turned with its
+copy, so a slanted or lopsided tip mirrors too.
+
 Every mirrored copy shares the primary stroke's coverage buffer, so a symmetric drag is still **one**
 History step and the mirrors keep the primary stroke's dab spacing exactly. Symmetry is not applied by
 Dodge / Burn or Sponge even though they share the brush machinery, and it is not applied to Quick Mask

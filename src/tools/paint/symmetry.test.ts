@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
 
-import type { BrushSample } from './brush';
+import { beginBrushStroke, extendBrushStroke, forkBrushStroke, type BrushOptions, type BrushSample } from './brush';
+import type { BrushTip } from './brushTip';
 import {
   MAX_RADIAL_SYMMETRY_SEGMENTS,
+  mirrorBrushOptions,
   mirrorPoints,
   mirrorSourceSamples,
   normalizeRadialSymmetrySegments,
@@ -250,5 +252,60 @@ describe('mirrorSourceSamples', () => {
     expect(images).toHaveLength(1);
     expectPointClose(images[0], { x: 15, y: 10 });
     expect(images[0]?.pressure).toBe(0.6);
+  });
+});
+
+describe('mirrorBrushOptions', () => {
+  // An L: lopsided on both axes, so a turned copy cannot pass for a mirrored one.
+  const tip: BrushTip = { id: 'l', name: 'L', width: 5, height: 5, mask: Float32Array.from({ length: 25 }, (_, i) => (i % 5 === 0 || i >= 20 ? 1 : 0)) };
+  const base: BrushOptions = { size: 15, hardness: 100, opacity: 100, flow: 100, spacing: 100, kind: 'brush', tip, tipAngle: 30 };
+  const angles = (...args: Parameters<typeof mirrorBrushOptions>) => mirrorBrushOptions(...args).map(({ tipAngle, tipFlip }) => [tipAngle, tipFlip]);
+
+  it('turns with radial copies and reflects across the axes, in mirrorPoints order', () => {
+    expect(angles(base, 'vertical')).toEqual([[150, true]]);
+    expect(angles(base, 'horizontal')).toEqual([[330, true]]);
+    expect(angles(base, 'both')).toEqual([[150, true], [330, true], [210, false]]);
+    expect(angles(base, 'radial', { mirror: false, segments: 4 })).toEqual([[120, false], [210, false], [300, false]]);
+    expect(angles(base, 'radial', { mirror: true, segments: 2 })).toEqual([[210, false], [150, true], [330, true]]);
+    for (const mode of ['off', 'vertical', 'horizontal', 'both', 'radial'] as const) {
+      expect(mirrorBrushOptions(base, mode)).toHaveLength(mirrorPoints({ x: 1, y: 2 }, mode, { cx: 5, cy: 5 }).length);
+    }
+  });
+
+  it('leaves a brush without an image tip alone', () => {
+    const round = { ...base, tip: null };
+    expect(mirrorBrushOptions(round, 'vertical')).toEqual([round]);
+    expect(mirrorBrushOptions(round, 'vertical')[0]).toBe(round);
+  });
+
+  it.each([false, true])('paints an exact mirror image of a lopsided tip (follow direction: %s)', (tipFollowDirection) => {
+    const SIZE = 64;
+    const layer = identityLayer(SIZE, SIZE);
+    const options = { ...base, tipFollowDirection };
+    const reflect = {
+      vertical: (x: number, y: number) => [SIZE - 1 - x, y] as const,
+      horizontal: (x: number, y: number) => [x, SIZE - 1 - y] as const,
+    };
+    for (const mode of ['vertical', 'horizontal'] as const) {
+      const from: BrushSample = { x: 14.3, y: 13.6, pressure: 1 };
+      const to: BrushSample = { x: 20.1, y: 21.9, pressure: 1 };
+      const alone = beginBrushStroke(SIZE, SIZE, { x: 0, y: 0 }, from, options, null, layer);
+      const stroke = beginBrushStroke(SIZE, SIZE, { x: 0, y: 0 }, from, options, null, layer);
+      const sibling = forkBrushStroke(stroke, mirrorSourceSamples(layer, SIZE, SIZE, from, mode)[0]!, mirrorBrushOptions(options, mode, undefined, true)[0]!, null);
+      extendBrushStroke(alone, to, options, null);
+      extendBrushStroke(stroke, to, options, null);
+      extendBrushStroke(sibling, mirrorSourceSamples(layer, SIZE, SIZE, to, mode)[0]!, mirrorBrushOptions(options, mode)[0]!, null);
+      let painted = 0;
+      for (let y = 0; y < SIZE; y += 1) {
+        for (let x = 0; x < SIZE; x += 1) {
+          const own = alone.coverage[y * SIZE + x]!;
+          if (own <= 0) continue;
+          painted += 1;
+          const [mx, my] = reflect[mode](x, y);
+          expect(stroke.coverage[my * SIZE + mx]!).toBeCloseTo(own, 4);
+        }
+      }
+      expect(painted).toBeGreaterThan(60);
+    }
   });
 });

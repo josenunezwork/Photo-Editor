@@ -288,6 +288,22 @@ describe('beginBrushStroke', () => {
     expect(at(stroke, 10, 10)).toBe(first);
   });
 
+  it('keeps an image tip at its canvas angle on a rotated layer, and follows the drag there too', () => {
+    const tip: BrushTip = { id: 'bar', name: 'Bar', width: 3, height: 1, mask: new Float32Array([1, 1, 1]) };
+    const turned = { offset: { x: 0, y: 0 }, rotation: Math.PI / 2, size: { w: 31, h: 31 }, sourceSize: { w: 31, h: 31 } };
+    const centre = { x: 15, y: 15, pressure: 1 };
+    // A bar level on the canvas runs down the source of a layer turned a quarter.
+    for (const tipFollowDirection of [false, true]) {
+      const dab = beginBrushStroke(31, 31, { x: 0, y: 0 }, centre, options({ size: 16, tip, tipFollowDirection }), null, turned);
+      expect([at(dab, 15, 20) > 0, at(dab, 20, 15) > 0]).toEqual([true, false]);
+    }
+    // Following a drag down the source, the bar runs along the drag; the rotation must not be taken off twice.
+    const follow = options({ size: 16, spacing: 100, tip, tipFollowDirection: true });
+    const stroke = beginBrushStroke(31, 31, { x: 0, y: 0 }, { x: 4, y: 15, pressure: 1 }, follow, null, turned);
+    extendBrushStroke(stroke, { x: 20, y: 15, pressure: 1 }, follow, null);
+    expect([at(stroke, 26, 15) > 0, at(stroke, 20, 20) > 0]).toEqual([true, false]);
+  });
+
   it('rotates image tips and can follow the stroke direction', () => {
     const tip: BrushTip = { id: 'bar', name: 'Bar', width: 3, height: 1, mask: new Float32Array([1, 1, 1]) };
     const fixed = beginBrushStroke(31, 31, { x: 0, y: 0 }, { x: 15, y: 15, pressure: 1 }, options({ size: 16, tip }), null);

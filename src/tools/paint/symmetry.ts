@@ -7,7 +7,7 @@ import {
 import type { SymmetryMode } from '@/model/EditorValueTypes';
 import type { Point } from '@/model/types';
 
-import type { BrushSample } from './brush';
+import type { BrushOptions, BrushSample } from './brush';
 
 export type { SymmetryMode } from '@/model/EditorValueTypes';
 
@@ -130,6 +130,62 @@ export function mirrorPoints(
       return exhaustive;
     }
   }
+}
+
+/** One slot of `mirrorPoints`: reflect left to right if `reflected`, then turn by `turn` degrees. */
+interface SymmetrySlot {
+  readonly reflected: boolean;
+  readonly turn: number;
+}
+
+function symmetrySlots(mode: SymmetryMode, radial: RadialSymmetryOptions): SymmetrySlot[] {
+  switch (mode) {
+    case 'off':
+      return [];
+    case 'vertical':
+      return [{ reflected: true, turn: 0 }];
+    case 'horizontal':
+      return [{ reflected: true, turn: 180 }];
+    case 'both':
+      return [{ reflected: true, turn: 0 }, { reflected: true, turn: 180 }, { reflected: false, turn: 180 }];
+    case 'radial': {
+      const segments = normalizeRadialSymmetrySegments(radial.segments);
+      if (segments <= 1) return [];
+      const turns = Array.from({ length: segments }, (_, index) => 360 * index / segments);
+      return [
+        ...turns.slice(1).map((turn) => ({ reflected: false, turn })),
+        ...(radial.mirror ? turns.map((turn) => ({ reflected: true, turn })) : []),
+      ];
+    }
+    default: {
+      const exhaustive: never = mode;
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * The brush each symmetry copy paints with, in `mirrorPoints` order: an image tip turns with a
+ * radial copy and is turned over in a reflected one. While the tip follows the drag, the copy's
+ * own direction already carries its turn. `firstDab` is for the press, which has no direction yet.
+ */
+export function mirrorBrushOptions(
+  options: BrushOptions,
+  mode: SymmetryMode,
+  radial: RadialSymmetryOptions = DEFAULT_RADIAL_OPTIONS,
+  firstDab = false,
+): BrushOptions[] {
+  return symmetrySlots(mode, radial).map(({ reflected, turn }) => {
+    if (!options.tip) return options;
+    const angle = options.tipAngle ?? 0;
+    const follows = options.tipFollowDirection === true && !firstDab;
+    return {
+      ...options,
+      tipFollowDirection: follows,
+      tipFlip: reflected,
+      tipAngle: follows ? (reflected ? 0 - angle : angle) : turn + (reflected ? 180 - angle : angle),
+    };
+  });
 }
 
 /**

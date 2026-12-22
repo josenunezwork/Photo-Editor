@@ -152,7 +152,7 @@ import {
   smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
-import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorBrushOptions, mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
@@ -3106,6 +3106,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         mirror: toolOptions.symmetryMirror,
         segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
       };
+      const mirrorOptions = mirrorBrushOptions(paintOptions, symmetryMode, radialSymmetry, true);
       const mirrorStrokes = mirrorSourceSamples(
         target.layer,
         document?.width ?? target.width,
@@ -3113,7 +3114,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         initialSample,
         symmetryMode,
         radialSymmetry,
-      ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
+      ).map((mirrorSample, index) => forkBrushStroke(stroke, mirrorSample, mirrorOptions[index] ?? paintOptions, document?.selection ?? null));
       strokeRef.current = {
         straightSegment: segmentStart !== undefined,
         straightPaintPointer: straightPaintGesture !== undefined
@@ -3171,6 +3172,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ...brushStampOptions(activeTool, toolOptions),
         deferCpuRaster: Boolean(session.gpuStrokeKey),
       };
+      const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
       const selection = document?.selection ?? null;
       const appendSample = (rawSample: BrushSample) => {
         session.lastRaw = rawSample;
@@ -3192,7 +3194,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+            extendBrushStroke(mirrorStroke, mirrorSample, mirrorOptions[index] ?? paintOptions, selection);
           }
         }
       };
@@ -3292,6 +3294,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ...brushStampOptions(activeTool, toolOptions),
           deferCpuRaster: Boolean(session.gpuStrokeKey),
         };
+        const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
         const selection = document?.selection ?? null;
         extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
 
@@ -3308,7 +3311,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+            extendBrushStroke(mirrorStroke, mirrorSample, mirrorOptions[index] ?? paintOptions, selection);
           }
         }
 
