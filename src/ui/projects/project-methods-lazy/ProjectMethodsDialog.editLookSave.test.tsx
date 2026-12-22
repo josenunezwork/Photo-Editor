@@ -224,6 +224,21 @@ it('renames an engine Look directly to sample trial and updates both definition 
   expect(await savedLookOnlyRenamed(engineVersion, renamedVersion)).toBe(true);
 });
 
+it('says what a file save did above the saved looks, where a long list cannot push it out of sight', async () => {
+  await savedLook();
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.saveLookFile }));
+  const message = await waitFor(() => {
+    const found = document.querySelector('[data-project-methods-message]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  const list = screen.getByRole('heading', { name: COPY.savedTitle });
+  expect(message.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it('routes Look rename to Samples when fewer than 3 original sample photos remain', async () => {
   const settings = { ...HAND_BUILT_DEFAULTS, name: 'Saved look', request: 'Saved look' };
   const version = await handBuiltMethodVersion(settings);

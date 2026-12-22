@@ -1567,6 +1567,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       <span className="flex-1" />
       </div> : null}
 
+      {/* Over the step, not under it: below a long list or a sample grid nobody would see it. Check says it in its footer. */}
+      {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
+
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-saved" tabIndex={-1}>{COPY.savedTitle}</h3>
@@ -2216,7 +2219,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </Suspense>
       ) : null}
 
-      {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>
     {deleting ? <Dialog description={deleteNote?.text ?? ''} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
