@@ -417,12 +417,13 @@ Gradient (`G`) is a drag: press where the ramp should start, release where it sh
 ### The custom ramp editor
 
 Choose **Custom ramp** and a swatch button appears showing the ramp and its stop count (`3 stops`).
-Clicking it opens the **Custom gradient** editor (*Color, opacity, and exact stop position*):
+Clicking it opens the **Custom gradient** editor:
 
 - Four presets — **Sunset**, **Ocean**, **Spectrum**, **Soft fade** — replace the whole ramp.
 - Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
   delete button. **A ramp always keeps at least two stops**, so the delete buttons disable at two.
-- **Add stop** inserts a white, fully opaque stop in the middle of the widest gap.
+- **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
+  shows there, so nothing changes until you edit it.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default
   three-stop ramp.
 

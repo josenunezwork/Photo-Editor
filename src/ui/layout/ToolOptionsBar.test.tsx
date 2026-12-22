@@ -1524,6 +1524,13 @@ describe('preset and specialist controls', () => {
     await clickEnabled(user, 'Add stop');
     expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(4);
     expect(useEditorStore.getState().toolOptions.gradientStops.map((stop) => stop.offset)).toEqual([0, 0.26, 0.52, 1]);
+    // The new stop takes the color already there, so adding one changes nothing until it is edited.
+    const [start, added, middle] = useEditorStore.getState().toolOptions.gradientStops;
+    const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
+    for (const at of [1, 3, 5]) {
+      expect(Math.abs(channel(added.color, at) - (channel(start.color, at) + channel(middle.color, at)) / 2)).toBeLessThanOrEqual(1);
+    }
+    expect(added.opacity).toBeCloseTo((start.opacity + middle.opacity) / 2);
     expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(4);
 
     await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(2) }));
@@ -1577,6 +1584,7 @@ describe('preset and specialist controls', () => {
 
     const [editedStop, deletedStop] = addedStops;
     if (!editedStop || !deletedStop) throw new Error('Expected two distinct added gradient stops.');
+    const deletedColor = deletedStop.color;
     const ordinalFor = (id: string) => useEditorStore.getState().toolOptions.gradientStops.findIndex((stop) => stop.id === id) + 1;
 
     // The stop swatch opens the in-app picker; type the hex there.
@@ -1585,7 +1593,7 @@ describe('preset and specialist controls', () => {
     fireEvent.change(stopHex, { target: { value: '#123456' } });
     fireEvent.keyDown(stopHex, { key: 'Enter' });
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
-    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe('#ffffff');
+    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe(deletedColor);
 
     // The stop position is the shared Slider now: End moves the thumb to the top of the track.
     screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) }).focus();

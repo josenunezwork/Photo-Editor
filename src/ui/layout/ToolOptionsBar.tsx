@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -13,11 +13,12 @@ import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } f
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
+import { linearToSrgbChannel, rgbaToHex } from '@/lib/color/color';
 import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, type TextContent } from '@/model/Layer';
-import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
@@ -912,6 +913,7 @@ export function ToolOptionsBar() {
           </div>
           {options.gradientColorMode === 'custom' ? (
             <GradientRampEditor
+              blendSpace={options.gradientBlendSpace}
               onChange={(gradientStops) => updateToolOptions({ gradientStops })}
               stops={options.gradientStops}
             />
@@ -1465,10 +1467,30 @@ function gradientPreviewStops(stops: readonly GradientStop[]): string {
     .join(', ');
 }
 
+/** A ramp over the checkerboard, so transparent parts read as transparent. */
+function GradientStrip({ className, stops }: { className: string; stops: string }) {
+  return (
+    <span aria-hidden="true" className={'checkerboard block overflow-hidden border border-border ' + className} data-gradient-strip="">
+      <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(90deg, ${stops})` }} />
+    </span>
+  );
+}
+
+/**
+ * The color a new stop takes: the one the ramp already shows there, so adding a stop never changes the
+ * gradient until the person edits it.
+ */
+function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpace: GradientBlendSpace): Pick<GradientStop, 'color' | 'opacity'> {
+  const { a, b, g, r } = sampleGradientStops(stops, offset, blendSpace);
+  return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
+}
+
 function GradientRampEditor({
+  blendSpace,
   onChange,
   stops,
 }: {
+  blendSpace: GradientBlendSpace;
   onChange: (stops: GradientStop[]) => void;
   stops: readonly GradientStop[];
 }) {
@@ -1506,14 +1528,10 @@ function GradientRampEditor({
       }
     }
 
+    const offset = (widestStart + widestEnd) / 2;
     onChange(normalizeGradientStops([
       ...normalized,
-      {
-        id: nextGradientStopId(normalized),
-        offset: (widestStart + widestEnd) / 2,
-        color: '#ffffff',
-        opacity: 1,
-      },
+      { id: nextGradientStopId(normalized), offset, ...gradientStopAt(normalized, offset, blendSpace) },
     ]));
   };
 
@@ -1525,7 +1543,7 @@ function GradientRampEditor({
           className="btn btn-quiet focus-ring mo-press numeric flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           type="button"
         >
-          <span className="h-3 flex-1 rounded-sm border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
+          <GradientStrip className="h-3 flex-1 rounded-sm" stops={cssGradient} />
           {normalized.length.toString()} stops
         </button>
       </Popover.Trigger>
@@ -1542,10 +1560,7 @@ function GradientRampEditor({
           sideOffset={6}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <div>
-              <div className={DIALOG_SECTION_LABEL_CLASS}>Custom gradient</div>
-              <div className="text-[11px] text-muted">Color, opacity, and exact stop position</div>
-            </div>
+            <div className={DIALOG_SECTION_LABEL_CLASS}>Custom gradient</div>
             <TooltipIconButton
               label="Reset custom gradient"
               onClick={() => onChange(DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })))}
@@ -1556,7 +1571,7 @@ function GradientRampEditor({
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           </div>
-          <div className="mb-2 h-8 rounded border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
+          <GradientStrip className="mb-2 h-8 rounded" stops={cssGradient} />
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
@@ -1568,9 +1583,7 @@ function GradientRampEditor({
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
                 >
-                  <span aria-hidden="true" className="checkerboard h-3 w-7 shrink-0 overflow-hidden rounded-sm border border-border">
-                    <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(90deg, ${gradientPreviewStops(presetStops)})` }} />
-                  </span>
+                  <GradientStrip className="h-3 w-7 shrink-0 rounded-sm" stops={gradientPreviewStops(presetStops)} />
                   {preset.label}
                 </button>
               );
@@ -1579,8 +1592,7 @@ function GradientRampEditor({
           <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
-              <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2">
-                <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+              <div className="grid grid-cols-[22px_1fr_66px_28px] items-center gap-2">
                 <ColorSwatch
                   hideLabel
                   label={toolOptionsBarCopy.gradientStopColor(index + 1)}
