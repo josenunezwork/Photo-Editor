@@ -45,7 +45,12 @@ export function measureBestCpuMs(fn: () => unknown, options: CpuMeasureOptions =
   return best;
 }
 
-/** Returns the local CPU budget or a scaled ceiling on slower hosted CI runners. */
+/**
+ * Returns the local CPU budget or a scaled ceiling on slower hosted CI runners. The nightly coverage run sets
+ * TEST_CPU_BUDGET_SCALE, because V8's block counters make tight pixel loops two to three times slower there; the
+ * budgets themselves are held by CI's uninstrumented shards. Do not raise a budget to make the coverage run pass.
+ */
 export function cpuBudgetMs(localMs: number, ciScale = 1.6): number {
-  return process.env.CI ? localMs * ciScale : localMs;
+  const instrumented = Number(process.env.TEST_CPU_BUDGET_SCALE) || 1;
+  return (process.env.CI ? localMs * ciScale : localMs) * Math.max(1, instrumented);
 }

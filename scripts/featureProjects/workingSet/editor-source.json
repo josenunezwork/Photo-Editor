@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9ef0c05534dd06a630459884c1db5f6475666db0",
-  "editorRevision": "9ef0c05534dd06a630459884c1db5f6475666db0",
+  "qualifiedBase": "a97eb17cb7ed1baadfbbe9f756d3d18ee8827537",
+  "editorRevision": "a97eb17cb7ed1baadfbbe9f756d3d18ee8827537",
   "files": [
     {
       "path": "index.html",
@@ -721,8 +721,8 @@
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
-      "sha256": "948108b8cc202bd6b7e737dff2ad335c4d45a3cc9ff1b337dda60d20275106ae",
-      "bytes": 20016
+      "sha256": "cd3c117a611bdc7fc788f5e174894a68cb1fdd548701608d022d90d8ecc9c871",
+      "bytes": 20539
     },
     {
       "path": "scripts/check-isolation-headers.ts",
@@ -756,8 +756,8 @@
     },
     {
       "path": "scripts/ci-unit-gate.ts",
-      "sha256": "897e75a4508b6efdd61420d886ee5883781188b4dd3af17a0bee32095769adae",
-      "bytes": 24142
+      "sha256": "dc08cb3edf56379f5663c78dd0f189838b23411409f13d08c42c10cac22311d9",
+      "bytes": 24485
     },
     {
       "path": "scripts/clean.mjs",
@@ -911,8 +911,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "5d49a33c0c81eb515825f1054d4e30efd12f19fa70d02e6386d9170103b498f9",
-      "bytes": 80459
+      "sha256": "b06ac50a5fd3e684de8c25b52185b0e94f419aeac6b4ee0e644fa550881e3e2e",
+      "bytes": 80541
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
