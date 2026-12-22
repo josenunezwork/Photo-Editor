@@ -572,6 +572,7 @@ describe('filterLayerTreeTopDown', () => {
     const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [background, outer, hero, inner, badge] });
 
     expect(filterLayerTreeTopDown(doc, '2 children').matchingLayerIds).toEqual(new Set([outer.id]));
+    expect(filterLayerTreeTopDown(doc, '2 layers').matchingLayerIds).toEqual(new Set([outer.id]));
     expect(filterLayerTreeTopDown(doc, '1 child').matchingLayerIds).toEqual(new Set([inner.id]));
   });
 });

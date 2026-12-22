@@ -78,6 +78,9 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   const triggerNow = useRef<HTMLElement | null>(null);
   const attachTrigger = useCallback((node: HTMLElement | null) => { triggerNow.current = node; setTrigger(node); }, []);
   const [internalOpen, setInternalOpen] = useState(false);
+  // A right-click soon after the pointer arrives leaves Radix's hover delay running, and the bubble would then open
+  // over the context menu. It stays shut until the pointer leaves.
+  const contextMenuOpened = useRef(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
 
   useLayoutEffect(() => {
@@ -112,7 +115,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       // The bubble lets the pointer through, so Radix's grace area for reaching it would only hold back the next tooltip.
       disableHoverableContent
       onOpenChange={(next) => {
-        const allowed = next && !silent && !hasExpandedMenu(trigger) && !focusedWithoutKeys(triggerNow.current);
+        const allowed = next && !silent && !contextMenuOpened.current && !hasExpandedMenu(trigger) && !focusedWithoutKeys(triggerNow.current);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
         // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
         setInternalOpen(allowed && open !== false);
@@ -127,6 +130,9 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
         // The same for the focus a panel closed with Escape hands back: the browser calls that `:focus-visible` too, and
         // the bubble would cover the controls beside the button.
         onFocus={(event) => { if (event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
+        onContextMenu={() => { contextMenuOpened.current = true; setInternalOpen(false); }}
+        onPointerLeave={() => { contextMenuOpened.current = false; }}
+        onBlur={() => { contextMenuOpened.current = false; }}
         ref={attachTrigger}
       >{children}</TooltipPrimitive.Trigger>
       {/* In a menu it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
