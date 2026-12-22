@@ -36,7 +36,7 @@ describe('canvas brush-cursor ring gate', () => {
       "if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify') && brushCursorRef.current && document) {",
     );
     // The ring body must be reached by the family test, not by a nested id check.
-    const body = CANVAS_VIEW.slice(gateIndex, CANVAS_VIEW.indexOf('metrics.outerRadius + 1', gateIndex));
+    const body = CANVAS_VIEW.slice(gateIndex, CANVAS_VIEW.indexOf('drawBrushRing(', gateIndex));
     expect(body).toContain('const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);');
   });
 

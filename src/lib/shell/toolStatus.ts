@@ -10,7 +10,7 @@ import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelS
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
-import { SHORTCUTS } from './shortcutLabels';
+import { altKeyName, SHORTCUTS } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';
 
 export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
@@ -271,7 +271,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Brush width in pixels (' + SHORTCUTS.brushSizeDown + ' and ' + SHORTCUTS.brushSizeUp + ')',
+    tooltip: 'Brush width in pixels (' + SHORTCUTS.brushSizeDown + ' and ' + SHORTCUTS.brushSizeUp + ', or Ctrl+' + altKeyName() + '-drag on the photo)',
   },
   'brush-smoothing': {
     ariaLabel: 'Brush smoothing',

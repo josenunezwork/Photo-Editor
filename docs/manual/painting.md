@@ -36,7 +36,7 @@ that layer's mask when a mask edit target is active. The rules are:
 
 ### Connecting straight strokes
 
-With Brush, Pencil or Eraser, finish a normal mouse or pen stroke to establish an endpoint.
+With Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn or Sponge, finish a normal mouse or pen stroke to establish an endpoint.
 Hold **Shift** and point inside the drawable to preview a connection, then **Shift-click** to paint
 the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
 spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
@@ -223,7 +223,7 @@ one History step — **Brush stroke** or **Pencil stroke**.
 
 **The controls, and what each one actually does:**
 
-- **Size** — dab diameter in pixels. Tooltip: *Brush width in pixels ([ and ]).*
+- **Size** — dab diameter in pixels. Tooltip: *Brush width in pixels ([ and ], or Ctrl+Alt-drag on the photo).*
 - **Hardness** — edge falloff for the procedural round tip. Tooltip: *How crisp the edge is (Shift+[ and
   Shift+]).* At 100% the dab is a near-step edge; lower values widen the
   falloff bell. Pencil ignores this entirely and binarizes its dab mask, which is why the Pencil shows
@@ -241,6 +241,7 @@ one History step — **Brush stroke** or **Pencil stroke**.
   trail further behind the pointer.* At 0 the stroke follows your raw pointer path exactly. Above 0
   a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
+  Hold the pointer still and the paint catches up with it; a thin line shows how far behind it is.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
   **Multiply**, and **Screen**. (This is a *tool* blend mode; the far larger set of layer blend modes
   lives in the Layers panel and is a separate feature.)
@@ -266,7 +267,8 @@ at the same 192 px diameter.
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
 the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
-by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush tips** and, once you import one, shows how
+by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
+through the list and Enter picks. The popover is headed **Brush tips** and, once you import one, shows how
 many slots are used, for example `3 of 24 imported`.
 
 The list is:
@@ -662,8 +664,8 @@ is active temporarily previews the Eyedropper cursor and colour loupe; clicking 
 foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their sample source.)
 
-`[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
-clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
+`[` and `]` step by 1 px below 32 px, by 5 px from 32 px, by 10 px from 96 px, by 20 px from 200 px and by 50 px from 500 px,
+clamped to 1–1000 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
 

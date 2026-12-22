@@ -192,9 +192,9 @@ export function askAreaHintText(
 function effectBrushAction(tool: ToolId): string {
   switch (tool) {
     case 'blurSharpen': return 'Drag to blur or sharpen';
-    case 'dodgeBurn': return 'Drag to lighten or darken';
+    case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
     case 'smudge': return 'Drag to smear color along the stroke';
-    case 'sponge': return 'Drag to add or remove color';
+    case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
     default: return 'Drag to apply the effect';
   }
 }

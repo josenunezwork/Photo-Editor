@@ -18,6 +18,12 @@ describe('toolCursorClass', () => {
     }
   });
 
+  it('swaps the system crosshair for the open-centred one when the brush is tiny, and nothing else', () => {
+    expect(toolCursorClass({ ...base, tinyBrush: true })).toBe('cursor-brush-precise');
+    expect(toolCursorClass({ ...base, altKey: true, tinyBrush: true })).toBe('cursor-picker-tool');
+    expect(toolCursorClass({ ...base, pressBlocked: true, tinyBrush: true })).toBe('cursor-not-allowed');
+  });
+
   it('turns the zoom cursor to zoom-out with Alt', () => {
     expect(toolCursorClass({ ...base, activeTool: 'zoom', altKey: true })).toBe('cursor-zoom-tool-out');
   });

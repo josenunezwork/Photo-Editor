@@ -1257,6 +1257,28 @@ describe('paint controls', () => {
     }
   });
 
+  it('opens Brush tips on the tip in use and moves through them with the arrow keys', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const tips = getStarterBrushTips();
+    try {
+      renderReadyBar('brush');
+      act(() => useEditorStore.getState().updateToolOptions({ brushTipId: tips[1]!.id }));
+      await clickEnabled(user, brushTipTriggerName(tips[1]!.name));
+      const row = (name: string) => screen.getByRole('button', { name });
+      expect(document.activeElement).toBe(row(tips[1]!.name));
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(row(tips[2]!.name));
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
+      await user.keyboard('{Enter}');
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      await user.keyboard('{Home}{ArrowUp}');
+      expect(document.activeElement).toBe(row('Round'));
+    } finally {
+      restoreCanvas();
+    }
+  });
+
   it('keeps the latest custom brush-tip choice when decodes finish out of order', async () => {
     const restoreCanvas = stubCanvas2D();
     const user = userEvent.setup();

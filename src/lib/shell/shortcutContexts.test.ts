@@ -137,7 +137,7 @@ describe('Searching the sheet', () => {
   });
 
   it('takes the words in any order when nothing reads exactly like the query', () => {
-    expect(found('size brush')).toEqual(['Brush size down', 'Brush size up']);
+    expect(found('size brush')).toEqual(['Brush size down', 'Brush size up', 'Resize the brush on the photo; drag up or down for hardness']);
     expect(found('layer rename')).toEqual(['Rename focused layer']);
     expect(found('rename zebra')).toEqual([]);
   });
