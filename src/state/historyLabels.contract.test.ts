@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { OP_DEFINITIONS, createAdjustmentNode } from '@/engine/ops/registry';
+import { OP_DEFINITIONS, createAdjustmentNode, opDisplayLabel } from '@/engine/ops/registry';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1, type CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -62,7 +62,7 @@ describe('Registered History label sources', () => {
       const node = createAdjustmentNode(op.type);
       for (const verb of ['Show', 'Hide', 'Delete'] as const) {
         const actionLabel = effectActionHistoryLabel(verb, node);
-        expect(actionLabel).toBe(`${verb} ${op.label}`);
+        expect(actionLabel).toBe(`${verb} ${opDisplayLabel(op.type)}`);
         expect(historyIconForCommand({ label: actionLabel, do: () => {}, undo: () => {} })).not.toBe('generic');
       }
       const paramNames = op.params.map((p) => p.name);

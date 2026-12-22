@@ -9,7 +9,7 @@ import { geometryEditProgressMessage, geometryEditRestoringMessage } from './geo
 import { busyWorkAnnouncement } from './busyOverlayCopy';
 
 const label = geometryEditProgressMessage({ kind: 'flip-horizontal' }, 65);
-const cancelName = 'Cancel Flip Horizontal';
+const cancelName = 'Cancel Flip horizontal';
 const initialDocument = useEditorStore.getState().document;
 
 afterEach(() => {
@@ -108,14 +108,14 @@ describe('geometry progress outside isolated editor chrome', () => {
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
     expect(screen.getByRole('heading', { name: geometryEditProgressTitle })).toBeTruthy();
     expect(dialog.textContent).toContain('studio-vase-blue · 960 × 720');
-    expect(dialog.textContent).toContain('Flip Horizontal…');
+    expect(dialog.textContent).toContain('Flip horizontal…');
     expect(dialog.textContent).toContain('65%');
     expect(dialog.textContent).toContain('Esc cancels');
 
     const status = screen.getByRole('status');
     expect(status.textContent).toBe(busyWorkAnnouncement(label));
 
-    const progress = screen.getByRole('progressbar', { name: 'Flip Horizontal' });
+    const progress = screen.getByRole('progressbar', { name: 'Flip horizontal' });
     expect(progress.getAttribute('aria-valuemin')).toBe('0');
     expect(progress.getAttribute('aria-valuemax')).toBe('100');
     expect(progress.getAttribute('aria-valuenow')).toBe('65');
