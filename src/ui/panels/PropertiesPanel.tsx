@@ -150,7 +150,7 @@ import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
@@ -183,7 +183,7 @@ import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMe
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
@@ -2039,6 +2039,8 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
     const next = { id: createId('layout'), name: document.layoutFrames.length === 0 ? 'Primary digital layout' : 'Digital layout ' + (document.layoutFrames.length + 1).toString(), x: 0, y: 0, width: document.width, height: document.height, columns: 12, gutter: 24, margin: { top: 64, right: 64, bottom: 64, left: 64 }, safeArea: { top: 96, right: 96, bottom: 96, left: 96 }, visible: true };
     setSelectedFrameId(next.id); onChange([...document.layoutFrames, next]);
   };
+  const [clamped, setClamped] = useState(null as HeldClampNotice | null);
+  const noteClamp = (field: string, unit?: string) => (typed: number, committed: number) => setClamped(heldClampNotice(field, typed, committed, unit));
   const update = (patch: Partial<NonNullable<typeof frame>>) => frame && onChange(document.layoutFrames.map((candidate) => candidate.id === frame.id ? { ...candidate, ...patch } : candidate));
   return (
     <div className="border-t border-border px-3 py-0.5" data-layout-frame-controls>
@@ -2049,10 +2051,11 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
       </div>
       {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-2 grid grid-cols-3 gap-1.5">
-        <NumberInput label="Columns" max={24} min={1} onChange={(event) => update({ columns: event.currentTarget.valueAsNumber })} step={1} value={frame.columns} />
-        <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
-        <NumberInput label="Margin" max={Math.floor(frame.width / 2)} min={0} onChange={(event) => { const next = event.currentTarget.valueAsNumber; update({ margin: { top: next, right: next, bottom: next, left: next } }); }} step={1} value={frame.margin.left} />
+        <DraftNumberInput label="Columns" max={24} min={1} onClamp={noteClamp('Columns')} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} step={1} value={frame.columns} />
+        <DraftNumberInput label="Gutter" max={frame.width} min={0} onClamp={noteClamp('Gutter', 'px')} onCommit={(gutter) => update({ gutter })} step={1} value={frame.gutter} />
+        <DraftNumberInput label="Margin" max={Math.floor(frame.width / 2)} min={0} onClamp={noteClamp('Margin', 'px')} onCommit={(next) => { update({ margin: { top: next, right: next, bottom: next, left: next } }); }} step={1} value={frame.margin.left} />
       </div> : null}
+      {frame ? <ClampNotice text={heldClampText(clamped, { Columns: frame.columns, Gutter: frame.gutter, Margin: frame.margin.left })} /> : null}
       {frame ? <p className="mt-1.5 pb-1.5 text-[11px] leading-4 text-secondary">Canvas guides show its margins, safe area, and columns. This never crops or moves artwork.</p> : null}
     </div>
   );

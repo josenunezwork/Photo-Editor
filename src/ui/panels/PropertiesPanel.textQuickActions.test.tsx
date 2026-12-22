@@ -230,7 +230,9 @@ describe('Inspector text quick actions', () => {
     expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Digital layout 2' }));
     fireEvent.change(screen.getByLabelText('Columns'), { target: { value: '6' } });
+    fireEvent.blur(screen.getByLabelText('Columns'));
     fireEvent.change(screen.getByLabelText('Gutter'), { target: { value: '12' } });
+    fireEvent.blur(screen.getByLabelText('Gutter'));
     expect(useEditorStore.getState().document?.layoutFrames).toMatchObject([
       expect.objectContaining({ name: 'Primary digital layout', columns: 12 }),
       expect.objectContaining({ name: 'Digital layout 2', columns: 6, gutter: 0 }),
