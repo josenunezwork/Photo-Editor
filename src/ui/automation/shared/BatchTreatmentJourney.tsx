@@ -80,7 +80,7 @@ export function BatchTreatmentJourney({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-[11px] font-medium text-primary">Batch Treatment</p>
         {targetCount !== null ? (
-          <p className="text-[10px] text-secondary">
+          <p className="text-[11px] text-secondary">
             {targetCount.toLocaleString()}{' '}
             {targetCount === 1 ? 'target' : 'targets'}
           </p>
@@ -93,7 +93,7 @@ export function BatchTreatmentJourney({
             className={`min-w-0 rounded border px-2 py-2 ${stepClass(item.state)}`}
             key={item.id}
           >
-            <span aria-hidden="true" className="mr-1 text-[10px]">
+            <span aria-hidden="true" className="mr-1 text-[11px]">
               {item.state === 'complete' ? '✓' : index + 1}
             </span>
             <span className="font-medium">{item.label}</span>

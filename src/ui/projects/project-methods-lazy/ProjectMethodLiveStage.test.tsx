@@ -101,6 +101,8 @@ it('shows the held reason for a sample without a result and renders nothing whil
   await flush(DEBOUNCE);
   expect(screen.getByText('Photo could not be read.', { selector: 'p' })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('Photo could not be read.');
+  // The thumbnail's mark is a warning shape, so it does not rely on colour alone.
+  expect(document.querySelector('[data-project-method-live-sample-state="held"] svg.lucide-triangle-alert')).toBeTruthy();
   expect(screen.queryByRole('button', { name: INSPECT.inspect })).toBeNull();
 });
 

@@ -125,7 +125,7 @@ export function serializeAutomationJobTargetResultsSnapshotCsv(
       quoteCsvText(row.evidence),
     ].join(','));
   }
-  const headers = [copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason, copy.evidence];
+  const headers = [copy.ordinal, copy.exportedName, copy.status, copy.downloads, copy.reason, copy.evidence];
   return { csv: [headers.map(quoteCsvText).join(','), ...rows].join('\r\n') + '\r\n', rowCount: rows.length };
 }
 

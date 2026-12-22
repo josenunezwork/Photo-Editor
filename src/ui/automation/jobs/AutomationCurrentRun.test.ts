@@ -138,7 +138,7 @@ describe('automationCurrentRunPresentation', () => {
       jobName: 'Treatment',
       status: 'running',
       statusLabel: 'Running',
-      liveStatus: 'Running. 2 of 3 targets settled: 1 processed target · 1 skipped target. Active target 3.',
+      liveStatus: 'Running. 2 of 3 photos settled: 1 processed · 1 skipped. Working on photo 3.',
       selected: 3,
       completed: 2,
       total: 3,

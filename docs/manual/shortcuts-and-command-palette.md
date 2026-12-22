@@ -193,7 +193,7 @@ broaden the search explicitly, or type a new query.
 A slip in a longer word is read as the nearest command word: `gausian blur` lists Gaussian Blur, with
 *Showing results for “gaussian blur”* under the search field.
 
-Otherwise the list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
+Otherwise the list is replaced by **No commands match “<query>”.**, the line *Try a shorter word, such as “blur” or
 “export”.* (the same in both workspaces) and a **Clear Search** button.
 
 ### Requests in Search Commands

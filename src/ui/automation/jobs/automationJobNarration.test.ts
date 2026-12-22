@@ -270,7 +270,7 @@ describe('CR8 — the aggregate pixel-check sentence', () => {
     ...overrides,
   });
   const running = Object.freeze({ announcedAtMs: 0, progressBp: 2_500, status: 'running' as const });
-  const summary = 'Pixel-check summary: 1 of 4 processed targets lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.';
+  const summary = 'Pixel-check summary: 1 of 4 processed photos lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.';
 
   it('appends the summary to a terminal status transition, once', () => {
     const spoken = nextAutomationJobNarrationV1(running, snapshot({ criticSummary: summary }));

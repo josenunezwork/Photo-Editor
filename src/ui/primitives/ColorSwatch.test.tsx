@@ -83,7 +83,7 @@ describe('ColorSwatch (app picker, the default)', () => {
     render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
     const swatch = screen.getByRole('button', { name: 'Fill colour' });
     const ids = swatch.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain('Current colour #abcdef');
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain('Current color #abcdef');
     expect(screen.queryByText('Fill colour')).toBeNull();
   });
 

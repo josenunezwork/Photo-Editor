@@ -753,7 +753,7 @@ History is longer than a few rows; Escape clears it, and a second Escape closes 
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Results CSV** | Project-batch jobs | One line per photo; reads **Preparing Results…** while it builds |
-| **Review Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
+| **Review Results** | Ordinary project-batch jobs, including those with no processed photos | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
 Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert retain their latest result in the dialog when a job changes section,
@@ -815,10 +815,10 @@ status remain separate facts. Stop remains available while Resume is pending. **
 
 ### Review each photo
 
-**Review Results** reads one consistent snapshot of the local job and its target records.
+**Review Results** reads one consistent snapshot of the local job and its photo records.
 Choose **All** or **Needs Review** and page through up to fifty rows at a time. Missing, unreadable
 or mismatched evidence stays visibly unavailable; it is never treated as a successful or skipped
-target. The review remains open when the job moves between sections.
+photo. The review remains open when the job moves between sections.
 
 If the job changes, the review explains that its snapshot is older. **Refresh** replaces it only
 when you choose. Downloading CSV from the review uses exactly that captured snapshot. Download
@@ -826,13 +826,13 @@ counts describe browser requests, not files confirmed on disk. Reviewing results
 resume or edit authority.
 
 **Find and Filter** adds search over captured names and reasons, literal outcome filters, and a
-separate **original target number** locator. Captured names/reasons may be shortened; this does not
-search full source filenames or the current Library. Original target order and fifty-row pages
+separate **Photo #** locator. Captured names/reasons may be shortened; this does not
+search full source filenames or the current Library. Original photo order and fifty-row pages
 remain. The matching count includes every page. Download the matching CSV to use those captured
 criteria, or keep using the whole-snapshot CSV.
 
 An explicit same-job refresh preserves search/filter choices and anchors to the first visible
-original target where possible. If it no longer matches, the review announces the neighboring page
+original photo where possible. If it no longer matches, the review announces the neighboring page
 or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
 job clears the investigation. If the optional tools cannot load, basic review remains available.
 

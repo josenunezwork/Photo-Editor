@@ -662,7 +662,7 @@ export function automationJobCancelCopy(
         body: hasQueuedBatchCheckpoint
           ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
-            ? `This queued run will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
+            ? `This queued run will not start. No photos have been worked on and no browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
           ? 'Keep Running'
@@ -673,9 +673,9 @@ export function automationJobCancelCopy(
       };
     case 'running':
       return {
-        title: 'Cancel Running Run?',
+        title: 'Cancel This Run?',
         body: isProjectBatch
-          ? `The run will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
+          ? `The run will stop at a safe point between photos. Any photo interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
           : `The run will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this run. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Running',
         confirmLabel: 'Cancel Run',
@@ -857,7 +857,7 @@ function MissionScopeDetails({
   return (
     <DetailsPanel summary={<>
       Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
-      frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
+      frozen {presentation.targetCount === 1 ? 'photo' : 'photos'}
     </>}>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
         <p>Loaded Library revalidation: current as of this Activity opening.</p>
@@ -867,7 +867,7 @@ function MissionScopeDetails({
           ))}
         </ul>
         <p>
-          Representative: frozen target {presentation.representativeOrdinal} of{' '}
+          Representative: frozen photo {presentation.representativeOrdinal} of{' '}
           {presentation.targetCount}.
         </p>
         <p className="text-muted">
@@ -1263,7 +1263,7 @@ function JobRow({
             <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
-            : `shrink-0 rounded border px-2 py-1 text-[10px] font-medium ${automationJobHasSkippedPhotos(job)
+            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)
               ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)}`}>
             {automationJobOutcomeLabel(job)}
           </span>
@@ -1914,7 +1914,7 @@ function JobRowMoreDetails({
             ) : null}
             {selectedTargetCount !== null ? (
               <>
-                <dt className="text-muted">Selected Targets</dt>
+                <dt className="text-muted">Selected Photos</dt>
                 <dd>{selectedTargetCount}</dd>
               </>
             ) : null}

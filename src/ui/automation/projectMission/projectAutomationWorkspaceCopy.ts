@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_AUTOMATION_SCOPE_COPY = {
-  retained: 'Each processed photo is saved as an editable version in this project. Existing versions and original files stay available. A photo with no free version slots cannot be saved.',
+  retained: 'Each photo the steps change is saved as an editable version in this project. A photo that stays the same or needs a check gets no new version. Existing versions and original files stay available. A photo with no free version slots cannot be saved.',
   scope: (selected: number, total: number) => selected > 0 ? `Selected photos only: ${countNoun(total, 'photo')}.` : `Entire project: ${countNoun(total, 'photo')}.`,
 };
 

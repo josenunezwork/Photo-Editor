@@ -583,7 +583,7 @@ export function commandPaletteEmptyState(
 
   // One title and one body in both workspaces; the title carries the query, so the body does not repeat it.
   const body = 'Try a shorter word, such as “blur” or “export”.';
-  const title = 'No commands match “' + trimmed + '”';
+  const title = 'No commands match “' + trimmed + '”.';
 
   return { actionLabel: 'Clear Search', body, title };
 }
