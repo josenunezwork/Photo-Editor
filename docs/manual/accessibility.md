@@ -206,6 +206,9 @@ focused row:
 | Commit a rename | Enter |
 | Cancel a rename | Esc |
 
+From **Search layers**, **↓** goes to the first match and **Enter** also makes it the active layer. A row's
+description says when the layer is hidden or locked, then what its gray line shows.
+
 The list is one Tab stop, on the active layer's row. Among a row's controls, **←** and **→** move
 along the row, **↑** and **↓** go to the same control on the next row, and **Esc** returns to the row.
 None of these change which layer is active. After **Cmd/Ctrl+[** or **]** a screen reader hears where the

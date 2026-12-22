@@ -176,3 +176,24 @@ it('says where a layer went after an arrange key, and shows its row', () => {
   act(() => store().moveActiveLayerToBoundary(-1));
   expect(screen.getByText(/^Hero moved to 3 of 3\./)).toBeTruthy();
 });
+
+it('describes what the eye, padlock and gray line show, and says nothing for an ordinary layer', () => {
+  openStack([raster('Base'), raster('Hero', { visible: false, locked: true, opacity: 0.5 }), group('Set')], 'Base');
+  expect(row('Base').getAttribute('aria-description')).toBeNull();
+  expect(row('Hero').getAttribute('aria-description')).toBe('Hidden · Locked · 50%');
+  expect(row('Set').getAttribute('aria-description')).toMatch(/^Group · 0 children/);
+});
+
+it('goes from the search box to the first match: Down moves there, Enter picks it', () => {
+  openStack([raster('Base'), raster('Hero')], 'Hero');
+  fireEvent.click(screen.getByRole('button', { name: 'Find layers' }));
+  const search = screen.getByRole('searchbox', { name: 'Search layers' });
+  fireEvent.change(search, { target: { value: 'bas' } });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(row('Base'));
+  expect(store().activeLayerId).toBe('Hero');
+  act(() => search.focus());
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(document.activeElement).toBe(row('Base'));
+  expect(store().activeLayerId).toBe('Base');
+});

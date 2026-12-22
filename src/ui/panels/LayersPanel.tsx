@@ -1903,6 +1903,22 @@ export function LayersPanel() {
     setFindLayersRevealed(false);
   };
 
+  // Down goes from the search box to the list; Enter also picks the first match.
+  const handleLayerSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const firstMatch = layerSearchResult.query ? visibleLayerIds.find((id) => layerSearchResult.matchingLayerIds.has(id)) : undefined;
+    const target = event.key === 'Enter' ? firstMatch : firstMatch ?? focusableLayerId;
+    if (!target) return;
+    event.preventDefault();
+    if (event.key === 'Enter') {
+      selectionAnchorRef.current = target;
+      setActiveLayer(target);
+    }
+    [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+      .find((candidate) => candidate.dataset.layerId === target)?.focus();
+  };
+
   const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer)) {
       if (!(event.target instanceof Element) || !event.target.closest('[data-layer-id]')) clearLayerDragHover();
@@ -2532,7 +2548,7 @@ export function LayersPanel() {
         <SearchInput clearLabel="Clear layer search" countLabel={layerFilterCount?.label} countTooltip={layerFilterCount?.tooltip}
           disabled={!document} disabledLabel={layerSearchMeta.ariaLabel} disabledTooltip={layerSearchMeta.tooltip}
           inputRef={layerSearchInputRef} label={layerSearchMeta.ariaLabel} onChange={changeLayerSearch}
-          onClear={() => changeLayerSearch('')} placeholder="Search layers" value={layerSearch} />
+          onClear={() => changeLayerSearch('')} onKeyDown={handleLayerSearchKeyDown} placeholder="Search layers" value={layerSearch} />
       </div>
       {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded bg-control-fill px-1">
         {layerStackStatus ? (
@@ -3521,6 +3537,12 @@ const LayerRow = memo(function LayerRow({
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockedByGroup = layer.visible && blockingGroupName !== null;
   const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true });
+  // The name stays the row's name; what the eye, padlock and gray line show is its description.
+  const rowDescription = [
+    layer.visible ? '' : 'Hidden',
+    layer.locked ? 'Locked' : '',
+    layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitIconWords: false }),
+  ].filter(Boolean).join(' · ');
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = batchVisibilityCount > 1
@@ -3541,6 +3563,7 @@ const LayerRow = memo(function LayerRow({
       <ContextMenu.Trigger asChild>
         <div
           aria-label={layer.name}
+          aria-description={rowDescription || undefined}
           aria-expanded={layer.type === 'group' && groupHasChildren ? groupVisuallyExpanded : undefined}
           aria-level={depth + 1}
           aria-selected={selected}
