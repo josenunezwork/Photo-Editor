@@ -458,7 +458,9 @@ export function StatusBar() {
       ) : null}
       {paintStatusText ? (
         <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center ' + FACT_DOT}>
-          <span className="truncate text-secondary" title={paintStatusLabel ?? 'Brush'}>{paintStatusText}</span>
+          <Tooltip content={paintStatusLabel ?? 'Brush'} side="top">
+            <span className="truncate text-secondary">{paintStatusText}</span>
+          </Tooltip>
         </span>
       ) : null}
       {hasSelection ? (
