@@ -13,7 +13,7 @@ export const PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS = [
 
 const PROJECT_BATCH_FORBIDDEN_PHOTO_ACTIONS = new Set<string>(PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS);
 
-export const PROJECT_BATCH_ACTION_POLICY_ERROR = 'Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract Palette without durable per-target selection, layer-topology, and workspace evidence. Use the reviewed local region treatment for spatial edits, or choose a context-free photo action.';
+export const PROJECT_BATCH_ACTION_POLICY_ERROR = 'Content-Aware Fill, Match Color To Below and Extract Palette need a choice made on each photo, so steps with them can’t run on many photos. Choose other steps.';
 
 /** Returns one stable, actionable error without silently changing the recipe. */
 export function projectBatchActionPolicyErrors(recipe: Pick<AutomationRecipe, 'steps'>): string[] {

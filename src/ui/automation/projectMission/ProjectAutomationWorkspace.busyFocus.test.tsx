@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 
 import { ProjectAutomationWorkspace } from './ProjectAutomationWorkspace';
 import type { ProjectAutomationJobReceipt, ProjectAutomationSubmission } from './projectAutomationModel';
-import { PROJECT_AUTOMATION_LOCAL_COPY as COPY } from './projectAutomationWorkspaceCopy';
+import { PROJECT_AUTOMATION_APPLY_COPY as APPLY, PROJECT_AUTOMATION_LOCAL_COPY as COPY } from './projectAutomationWorkspaceCopy';
 
 vi.mock('@/lib/automation/recipe/executionGate', () => ({
   automationExecutionGate: { assertAvailable: vi.fn(), getCapability: () => ({ available: true, mode: 'test-fifo' }) },
@@ -28,7 +28,7 @@ it('keeps Queue and both Close buttons focusable but inert while queueing, and a
   const onSubmit = vi.fn<(submission: ProjectAutomationSubmission) => Promise<ProjectAutomationJobReceipt>>(() => new Promise((resolve) => { settle = resolve; }));
   const onClose = vi.fn();
   render(<ProjectAutomationWorkspace onClose={onClose} onSubmit={onSubmit} projectId={project.id} />);
-  const queue = screen.getByRole('button', { name: COPY.queue }) as HTMLButtonElement;
+  const queue = screen.getByRole('button', { name: APPLY.action(2) }) as HTMLButtonElement;
   queue.focus();
   fireEvent.click(queue);
   const busy = screen.getByRole('button', { name: COPY.queueing }) as HTMLButtonElement;

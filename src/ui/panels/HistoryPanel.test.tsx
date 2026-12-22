@@ -674,7 +674,7 @@ describe('H9-3 — the timeline does not re-render on a revision bump', () => {
 });
 
 describe('h1 — the recipe refusal stays reachable', () => {
-  const RECIPE_NAME = /Save These Steps as a Recipe/;
+  const RECIPE_NAME = /Save These Steps/;
 
   function renderPanel() {
     return render(
@@ -716,8 +716,8 @@ describe('h1 — the recipe refusal stays reachable', () => {
     expect(item.getAttribute('aria-disabled')).toBe('true');
     // Radix's own `disabled` would mark it data-disabled and skip it in keyboard navigation.
     expect(item.hasAttribute('data-disabled')).toBe(false);
-    expect(item.getAttribute('aria-label')).toContain('Make an edit before saving a recipe');
-    expect(within(item).getByText('Make an edit before saving a recipe')).toBeTruthy();
+    expect(item.getAttribute('aria-label')).toContain('Make an edit before saving steps');
+    expect(within(item).getByText('Make an edit before saving steps')).toBeTruthy();
     item.focus();
     expect(globalThis.document.activeElement).toBe(item);
   });

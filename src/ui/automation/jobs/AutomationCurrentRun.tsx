@@ -8,14 +8,12 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 import {
   automationJobBatchProgress,
-  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobLateCancelNotice,
-  automationJobLiveStatus,
   automationJobSelectedTargetCount,
 } from './automationJobsViewModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
-import { AUTOMATION_CURRENT_RUN_STALE_COPY, AUTOMATION_CURRENT_RUN_TITLE } from './automationCurrentRunCopy';
+import { AUTOMATION_CURRENT_RUN_COPY, AUTOMATION_CURRENT_RUN_STALE_COPY, AUTOMATION_CURRENT_RUN_TITLE } from './automationCurrentRunCopy';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 
 export interface AutomationCurrentRunProps {
@@ -82,7 +80,10 @@ export function automationCurrentRunPresentation(
     jobName: automationJobDisplayName(job),
     journeyComplete: job.status === 'succeeded',
     lateCancelNotice: automationJobLateCancelNotice(job),
-    liveStatus: automationJobLiveStatus(job),
+    // A finished run's outcome already carries its photo counts.
+    liveStatus: progress && job.status !== 'succeeded'
+      ? `${automationJobOutcomeLabel(job)}. ${AUTOMATION_CURRENT_RUN_COPY.progress(progress)}.`
+      : automationJobOutcomeLabel(job),
     selected: automationJobSelectedTargetCount(job),
     skipped: progress?.skipped ?? null,
     status: job.status,
@@ -108,10 +109,6 @@ function categoryClass(
   return 'border-border bg-panel-raised text-secondary';
 }
 
-function count(value: number | null): string {
-  return value === null ? '—' : value.toLocaleString();
-}
-
 /** Recipe runs cannot imply a canary review merely by reaching the Run step. */
 export function automationCurrentRunWorkflow(job: AutomationJobRecord | null): 'reviewed' | 'recipe' {
   return job?.plan.plannerProvenance || job?.plan.attachments.some(attachment => attachment.kind === 'project-document' && attachment.approvedCanary)
@@ -132,7 +129,6 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'loading') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded-floating bg-control-fill p-4"
           aria-labelledby="automation-current-run-title"
@@ -147,7 +143,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-secondary"
             role="status"
           >
-            Loading the saved run record…
+            {AUTOMATION_CURRENT_RUN_COPY.loading}
           </p>
         </section>
       </div>
@@ -157,7 +153,6 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'missing') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
@@ -172,8 +167,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
-            This run is not in the current Activity list. Open Activity to
-            refresh and check the saved record.
+            {AUTOMATION_CURRENT_RUN_COPY.missing}
           </p>
         </section>
       </div>
@@ -183,7 +177,6 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'error') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
@@ -198,8 +191,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
-            Activity could not load its saved local records. Open Activity and
-            refresh to check the run status.
+            {AUTOMATION_CURRENT_RUN_COPY.error}
           </p>
         </section>
       </div>
@@ -208,12 +200,14 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
 
   return (
     <div className="grid gap-5">
-      <BatchTreatmentJourney
-        workflow={automationCurrentRunWorkflow(job)}
-        complete={presentation.journeyComplete}
-        current="run"
-        targetCount={presentation.selected}
-      />
+      {automationCurrentRunWorkflow(job) === 'reviewed' ? (
+        <BatchTreatmentJourney
+          workflow="reviewed"
+          complete={presentation.journeyComplete}
+          current="run"
+          targetCount={presentation.selected}
+        />
+      ) : null}
       <section
         className={'rounded border p-4 ' + categoryClass(presentation.category)}
         aria-labelledby="automation-current-run-title"
@@ -256,72 +250,16 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
               total={presentation.total}
             />
           </div>
-          {/*
-            An opacity modifier reaches `currentColor` no more than it reaches a
-            bare `var(--token)`: the class emits no CSS (`check-ui-contract`
-            rule 5) and the badge falls back to Preflight's grey.
-            `border-current` is the same intent in a form that compiles — the
-            frame follows the label colour `categoryClass` sets.
-          */}
-          <span className="rounded border border-current px-2 py-1 text-[10px] font-medium">
-            {presentation.statusLabel}
-          </span>
         </div>
         {job && automationJobHasSkippedPhotos(job) ? <button type="button"
           className="btn btn-quiet focus-ring mo-press mt-3 min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
           onClick={() => openAutomationJobSkippedPhotos(job.id)}>{JOB_OUTCOME_COPY.reviewSkipped}</button> : null}
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px] sm:grid-cols-5">
-          <div>
-            <dt className="text-muted">Selected</dt>
-            <dd className="mt-0.5 font-medium text-primary">
-              {count(presentation.selected)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Settled</dt>
-            <dd className="mt-0.5 font-medium text-primary">
-              {count(presentation.completed)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Processed</dt>
-            <dd className="mt-0.5 font-medium text-primary">
-              {count(presentation.processed)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Skipped</dt>
-            <dd className="mt-0.5 font-medium text-primary">
-              {count(presentation.skipped)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Exports</dt>
-            <dd className="mt-0.5 font-medium text-primary">
-              {count(presentation.exported)}
-            </dd>
-          </div>
-        </dl>
-        {presentation.completed !== null ? (
+        {presentation.category !== 'terminal' ? (
           <p className="mt-3 text-[11px] leading-4 text-secondary">
-            {automationJobBatchProgressLabel({
-              completed: presentation.completed,
-              processed: presentation.processed ?? 0,
-              skipped: presentation.skipped ?? 0,
-              total: presentation.total,
-            })}
+            {presentation.category === 'attention' ? AUTOMATION_CURRENT_RUN_COPY.stopped
+              : [...(presentation.completed === null ? [AUTOMATION_CURRENT_RUN_COPY.waiting] : []), AUTOMATION_CURRENT_RUN_COPY.controls].join(' ')}
           </p>
         ) : null}
-        {presentation.completed === null ? (
-          <p className="mt-3 text-[11px] leading-4 text-secondary">
-            Per-target counts appear after the runner records its first
-            checkpoint.
-          </p>
-        ) : null}
-        <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Pause, resume, cancel, recovery, and the final report remain in
-          Activity.
-        </p>
       </section>
     </div>
   );
