@@ -437,6 +437,13 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   palette: 'search commands',
   deselect: 'select none',
   'default colors': 'reset colors',
+  fullscreen: 'zen mode',
+  'full screen': 'zen mode',
+  help: 'keyboard shortcuts',
+  '⌘': 'cmd',
+  '⌃': 'ctrl',
+  '⌥': 'alt',
+  '⇧': 'shift',
 };
 
 const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
@@ -484,7 +491,7 @@ function shortcutSearchChord(value: string, aliasPrimaryModifier = false): strin
 }
 
 export function filterShortcutSections(sections: ShortcutHelpSection[], query: string): ShortcutHelpSection[] {
-  const typedQuery = query.trim().toLowerCase();
+  const typedQuery = query.trim().toLowerCase().replaceAll('colour', 'color');
   const normalizedQuery = SHORTCUT_SEARCH_ALIASES[typedQuery] ?? typedQuery;
   const queryChord = shortcutSearchChord(typedQuery);
   const primaryChord = queryChord === null ? null : shortcutSearchChord(typedQuery, true);
@@ -493,7 +500,12 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
     return sections.map((section) => ({ ...section, rows: [...section.rows] }));
   }
 
-  return sections
+  // One character is a key someone pressed or wants to know about: "b" is Brush, not every action with a b in it.
+  if (Array.from(normalizedQuery).length === 1) {
+    return keepRows(sections, (row) => shortcutRowHasKey(row, normalizedQuery));
+  }
+
+  const literal = sections
     .map((section) => {
       const sectionMatches = section.title.toLowerCase().includes(normalizedQuery);
       const rows = sectionMatches
@@ -503,6 +515,32 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
       return { ...section, rows: [...rows] };
     })
     .filter((section) => section.rows.length > 0);
+  const words = normalizedQuery.split(/\s+/);
+  if (literal.length > 0 || queryChord !== null || words.length < 2) return literal;
+
+  // Nothing reads exactly like that, so take the words in any order: "size brush", "layer rename".
+  return keepRows(sections, (row, section) => {
+    const text = `${section.title} ${row.action} ${row.shortcut}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+function keepRows(
+  sections: ShortcutHelpSection[],
+  keep: (row: ShortcutHelpRow, section: ShortcutHelpSection) => boolean,
+): ShortcutHelpSection[] {
+  return sections
+    .map((section) => ({ ...section, rows: section.rows.filter((row) => keep(row, section)) }))
+    .filter((section) => section.rows.length > 0);
+}
+
+/** Whether one of the row's chords ends in this key: `z` finds Z and Cmd+Z, `3` finds 1–5, `+` finds Cmd++. */
+function shortcutRowHasKey(row: ShortcutHelpRow, key: string): boolean {
+  return row.shortcut.toLowerCase().split(' / ').flatMap((chord) => chord.split(/,\s+|\s+/)).some((chord) => {
+    const last = chord.endsWith('++') ? '+' : chord.slice(chord.lastIndexOf('+', chord.length - 2) + 1);
+    const range = /^(\d)–(\d)$/.exec(last);
+    return range ? key >= range[1]! && key <= range[2]! : last === key;
+  });
 }
 
 export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyState | null {

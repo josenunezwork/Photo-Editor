@@ -290,7 +290,8 @@ different), and the subtitle and search counter report how many rows are shown f
 Searching checks both the action name and the key chord, so
 `Cmd+E` and `merge` both find Merge Down; matching a section title shows that whole section.
 Searching also accepts a key's spoken name: `escape` finds the rows the sheet prints as **Esc**, and
-`option` finds the ones it prints as **Alt**.
+`option` finds the ones it prints as **Alt**. A single character is read as a key (`b` finds Brush and
+Color Balance), and several words match in any order.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
 **Clear Search** button. Close it with **Close**, **Esc**, or the **×** button.

@@ -122,3 +122,30 @@ describe('The editor sheet order', () => {
     expect(found('Cmd+Y')).toEqual([]);
   });
 });
+
+describe('Searching the sheet', () => {
+  const editor = shortcutSectionsForContext('editor');
+  const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
+
+  it('reads one character as a key', () => {
+    expect(found('b')).toEqual(['Brush', 'Color Balance adjustment']);
+    expect(found('Z')).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Zoom']));
+    expect(found('/')).toEqual(['Open Ask']);
+    expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));
+    expect(found('?')).toEqual(['Keyboard shortcuts']);
+    expect(found('3')).toEqual(['Set layer or active paint tool opacity']);
+  });
+
+  it('takes the words in any order when nothing reads exactly like the query', () => {
+    expect(found('size brush')).toEqual(['Brush size down', 'Brush size up']);
+    expect(found('layer rename')).toEqual(['Rename focused layer']);
+    expect(found('rename zebra')).toEqual([]);
+  });
+
+  it('answers everyday words and the other spelling of color', () => {
+    expect(found('swap colours')).toEqual(['Swap colors']);
+    expect(found('full screen')).toEqual(found('zen mode'));
+    expect(found('help')).toEqual(['Keyboard shortcuts']);
+    expect(found('⌥').length).toBeGreaterThan(0);
+  });
+});
