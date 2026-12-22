@@ -97,6 +97,14 @@ function remTerms(classToken: string): number[] {
   return [...classToken.matchAll(/(\d+(?:\.\d+)?)rem/gu)].map((match) => Number(match[1]));
 }
 
+/** The seat the selection HUD and Transform Selection's bar share. */
+function selectionHudPlacement(): string {
+  const hud = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty)'));
+  expect(hud.slice(0, hud.indexOf('data-selection-hud='))).toContain('className={selectionHudClass}');
+  const seat = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('const selectionHudClass ='));
+  return seat.slice(0, seat.indexOf('const selectedGuide'));
+}
+
 describe('canvas bottom-right corner seats', () => {
   it('stacks the four seats strictly upward on a fine pointer', () => {
     const stack = [VIEW_BAR_SEAT, BELL_SEAT.fine, LAUNCHER_SEAT.fine, STRIP_SEAT.phone];
@@ -160,16 +168,14 @@ describe('canvas bottom-right corner seats', () => {
   });
 
   it('uses the bottom seat for the Essentials selection HUD while an Ask draft occupies the top', () => {
-    const hud = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty)'));
-    const placement = hud.slice(0, hud.indexOf('data-selection-hud='));
+    const placement = selectionHudPlacement();
     expect(placement).toContain('CANVAS_BOTTOM_STACKED_INSET_CLASS');
     expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:top-14');
     expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto');
   });
 
   it('clears the 28 px vertical ruler: the selection HUD sits 40 px in and loses 28 px of width while rulers show', () => {
-    const hud = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty)'));
-    const placement = hud.slice(0, hud.indexOf('data-selection-hud='));
+    const placement = selectionHudPlacement();
     expect(placement).toContain('floating-material');
     expect(placement).not.toContain('bg-panel');
     expect(placement).toContain("${showRulers ? 'left-10' : 'left-3'}");
@@ -207,7 +213,7 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
 
     expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
-    expect(NOTIFICATION_CENTER).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
+    expect(NOTIFICATION_CENTER).toContain("className={'absolute right-3 z-page ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
     expect(NOTIFICATION_CENTER).not.toContain('bottom-[calc(3.5rem');
 
     expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");

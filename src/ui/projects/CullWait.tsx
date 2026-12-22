@@ -6,7 +6,7 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 
 /** Cull's place while its code loads: the header bar, one large photo and the filmstrip, with a way back. */
 export function CullWait({ onClose }: Readonly<{ onClose: () => void }>) {
-  return <div className="wait-quiet absolute inset-0 z-40 flex flex-col bg-app" data-cull-wait="true"
+  return <div className="wait-quiet absolute inset-0 z-cover flex flex-col bg-app" data-cull-wait="true"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}>
     <div className="flex h-12 shrink-0 items-center gap-2 border-b border-hairline bg-panel px-4">
       <WaitBlock className="h-4 w-48" />

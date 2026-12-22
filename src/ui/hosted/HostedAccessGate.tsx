@@ -24,7 +24,7 @@ const HostedAccessGateImpl = hostedBuild
 // HostedAccessGateImpl is the shipped sibling and marks no ancestor hidden.
 function HostedGatePending() {
   return (
-    <div className="fixed inset-0 z-40 bg-app">
+    <div className="fixed inset-0 z-cover bg-app">
       <p aria-live="assertive" className="sr-only" role="status">Loading hosted workspace access.</p>
     </div>
   );

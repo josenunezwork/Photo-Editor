@@ -408,6 +408,7 @@ describe('the startup recovery notice on the Hub', () => {
     expect(column.lastElementChild).toBe(foot);
     expect(foot.className).toContain('mt-auto');
     expect(foot.firstElementChild).toBe(fallback);
+    expect(fallback.nextElementSibling?.getAttribute('data-hub-activity-seat')).toBe('true');
     expect(fallback.closest('nav')).toBeNull();
     expect(column.querySelector('nav')).not.toBeNull();
     expect(classes).toContain('btn-ghost');

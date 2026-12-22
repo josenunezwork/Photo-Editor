@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
+import { FOLLOW_STOP } from './followShadow';
 
 // Synthetic only. The hardware check is the stand-in for any later check: it refuses by where the zone was written.
 const audit = vi.hoisted(() => ({ refuses: null as null | ((zone: Uint8Array) => Partial<Record<string, number>>), zones: [] as number[] }));
@@ -59,7 +60,7 @@ describe('a followed shadow that makes a later check refuse', () => {
     audit.refuses = zone => outsideZone(zone) ? { erasedCount: 1 } : {};
     const kept = compose(true, trace);
     expect(kept.pixels).toEqual(plain.pixels);
-    expect(kept.measurements).toEqual({ ...plain.measurements, followedShadowDropped: 1 });
+    expect(kept.measurements).toEqual({ ...plain.measurements, followedShadowDropped: 1, followedShadowStop: FOLLOW_STOP.refusedLater });
     expect(trace.rejectedCheck, 'an accepted result names no refusal').toBeUndefined();
     expect(audit.zones).toHaveLength(2);
   });

@@ -201,6 +201,19 @@ describe('useCompositeExport', () => {
     useEditorStore.setState({ document: null });
   });
 
+  it('files the finish notice without a card when the export dialog already shows the outcome', async () => {
+    useEditorStore.setState({ document: createBlankDocument(3, 2) });
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 3, height: 2, data: new Uint8Array(24) }) } as unknown as Compositor;
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor }, showToast })));
+    try {
+      await result.current.exportCompositeWithMetadata({ format: 'jpeg', quality: 0.9, fileName: 'a.jpg', outcomeShown: true });
+      await result.current.exportCompositeWithMetadata({ format: 'jpeg', quality: 0.9, fileName: 'a.jpg' });
+      expect(showToast.mock.calls.map(call => (call[4] as { quiet?: true } | undefined)?.quiet)).toEqual([true, undefined]);
+    } finally { encode.mockRestore(); useEditorStore.setState({ document: null }); }
+  });
+
   it.each([
     ['square too large to save', 20_000, 11_585, '11585 × 11585 px'],
     ['square that fits', 2000, 2000, null],

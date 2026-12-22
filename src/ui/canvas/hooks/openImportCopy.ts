@@ -2,6 +2,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
 import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension } from '@/lib/image/foreignImageFormat';
+import { imageSubject } from '@/lib/image/imageSubject';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS] as `.${string}`[] } },
@@ -9,6 +10,10 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
   { description: 'GIMPshop projects', accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
+];
+
+export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
+  { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
@@ -31,15 +36,24 @@ export function openTabLimitMessage(skipped: number, limit: number): string {
   return `${countNoun(skipped, 'file')} not opened. Up to ${countNoun(limit, 'document')} can stay open at once. Close some tabs, then open the rest.`;
 }
 
+/** Drawings and layouts, which have no pixels of their own until something exports them. */
+const VECTOR_EXTENSIONS = ['.svg', '.svgz', '.ai', '.eps', '.pdf'] as const;
+
+function isVectorFile(file: Pick<File, 'name' | 'type'>): boolean {
+  const lower = file.name.toLowerCase();
+  return file.type === 'image/svg+xml' || VECTOR_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+
 function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
   return file.name.toLowerCase().endsWith('.xcf') || file.type.toLowerCase() === 'image/x-xcf';
 }
 
-/** The refusal for one file the open path does not admit: a GIMP file and a camera RAW each get their way out. */
+/** The refusal for one file the open path does not admit: a GIMP file, a camera RAW and a drawing each get their way out. */
 export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): string {
   if (isGimpXcfFile(file)) return `GIMP .xcf files can’t be opened yet. In GIMP, export “${file.name}” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.`;
   if (hasRawImageExtension(file.name)) return openDecodeFailureMessage('raw', file.name);
-  return UNSUPPORTED_OPEN_FILE_MESSAGE;
+  if (isVectorFile(file)) return `${imageSubject(file.name)} is a drawing or page, not a photo, so the editor can’t open it. The file is unchanged. Export it as PNG, then open that copy.`;
+  return `${imageSubject(file.name)} is not a kind of file the editor opens. The file is unchanged. ${OPENABLE_KINDS}`;
 }
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
@@ -75,14 +89,14 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
 
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
-  const subject = fileName ? `“${fileName}”` : 'This file';
+  const subject = fileName ? imageSubject(fileName) : 'This file';
   if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   return reason === 'tiff-layout'
     ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'drawing' | 'layered';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -91,20 +105,24 @@ export interface OpenBatchFailure {
 
 const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   unsupported: 'file type not supported',
-  damaged: 'empty or damaged',
+  damaged: 'may be damaged',
+  empty: 'empty, 0 bytes',
+  'not-image': 'not an image',
   'too-large': 'too large for this device',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
   layered: 'has its own layers: open it in a tab',
+  drawing: 'drawing or page: export it as PNG',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 
-/** A camera RAW or GIMP file refused by type or failed in decode is still a picture: say what to do with it. */
+/** A camera RAW, GIMP file or drawing refused by type or failed in decode is still a picture: say what to do with it. */
 function batchReason({ name, reason }: OpenBatchFailure): OpenFailureReason {
   if (reason !== 'unsupported' && reason !== 'damaged') return reason;
   if (hasRawImageExtension(name)) return 'raw';
-  return isGimpXcfFile({ name, type: '' }) ? 'xcf' : reason;
+  if (isGimpXcfFile({ name, type: '' })) return 'xcf';
+  return isVectorFile({ name, type: '' }) ? 'drawing' : reason;
 }
 
 const OPEN_BATCH_NAMES_SHOWN = 3;

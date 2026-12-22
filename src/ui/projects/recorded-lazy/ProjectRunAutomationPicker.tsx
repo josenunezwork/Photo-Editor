@@ -138,7 +138,7 @@ export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor,
       ) : null}
       {refused ? <ProjectRunAutomationRefusal blocker={refused.blocker} name={refused.name} /> : null}
       {rows.length > 0 ? (
-        <ul className="space-y-1">
+        <ul className="mt-3 space-y-1">
           {rows.map(({ automation, route, blocker }, index) => (
             <li key={automation.id}>
               {/* Named by the automation alone; the step count or the refusal is its description. */}

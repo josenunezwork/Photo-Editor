@@ -589,7 +589,7 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expect(screen.queryByText('Tool hint: ' + DIRECT_SELECT_LAYER_REQUIRED_HINT)).toBeNull();
-    expectStatusField(/^Tool hint: Drag anchors or handles/);
+    expectStatusField(/^Tool hint: Drag anchors, handles or corner grips/);
   });
 });
 

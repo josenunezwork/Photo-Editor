@@ -219,9 +219,10 @@ describe('raster session-machine behavior wiring', () => {
       'const target = getTarget()',
       'matchesIdentity(session, target, event.pointerId)',
       "definition.continueExtent === 'identity-and-size'",
-      'documentToSourcePoint(target.layer, docPoint)',
       "definition.motion.kind === 'direct'",
       'definition.motion.advance',
+      'documentToSourcePoint(target.layer, docPoint)',
+      'strokeAxisLocker(session, event.shiftKey',
       'smoothSample',
       'definition.motion.applySample',
     ]);

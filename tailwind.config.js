@@ -178,6 +178,18 @@ export default {
           to: { opacity: '1', transform: 'translateY(0)' },
         },
       },
+      // App-wide layers (docs/DESIGN_SYSTEM.md, Layers). A class later in the alphabet wins when both sit on one element,
+      // which is how a dialog's `z-over-…` or `z-safety` class outranks its own `z-dialog`.
+      zIndex: {
+        page: 'var(--z-page)',
+        cover: 'var(--z-cover)',
+        notice: 'var(--z-notice)',
+        dialog: 'var(--z-dialog)',
+        'over-dialog': 'var(--z-over-dialog)',
+        'over-studio': 'var(--z-over-studio)',
+        safety: 'var(--z-safety)',
+        'safety-confirm': 'var(--z-safety-confirm)',
+      },
       animation: {
         'fade-in': 'fade-in var(--motion-fast) var(--ease-out)',
         'fade-out': 'fade-out var(--motion-fast) var(--ease-in)',
