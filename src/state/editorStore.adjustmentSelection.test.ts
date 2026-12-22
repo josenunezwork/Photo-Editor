@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { createEmptySelection, createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
@@ -57,6 +58,7 @@ it('turns the selection into the new adjustment layer\'s mask in one undoable st
   expect(store().document!.selection).toBeNull();
   expect(uploads).toEqual([[added.id, WIDTH, HEIGHT, coverage]]);
   expect(store().history.undoStack).toHaveLength(1);
+  expect(store().document!.revision).toBe(before.revision + 1);
 
   store().undo();
   expect(bridge.disposeLayer.mock.calls).toEqual([[added.id]]);
@@ -89,4 +91,14 @@ it.each(['none', 'empty'] as const)('adds an unmasked adjustment when the select
   expect(store().document!.layers.at(-1)).toMatchObject({ type: 'adjustment', hasMask: false });
   expect(store().document!.selection).toBe(selection);
   expect(bridge.createMask).not.toHaveBeenCalled();
+});
+
+it('a recording of select, then add an adjustment keeps the adjustment step', () => {
+  openWithBridge();
+  store().clearHistory();
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()), 'Marquee select');
+  store().addAdjustmentLayer('exposure');
+  const recorded = recordedFromHistoryV1(store().history.undoStack, { startIndex: 0, endIndex: 1 }, new Map());
+  expect(recorded.unrecorded).toEqual([]);
+  expect(recorded.steps).toHaveLength(1);
 });

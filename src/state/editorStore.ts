@@ -7957,9 +7957,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const index = insertionIndexAboveActive(before, layer.parentId);
       // The selection becomes the layer's mask and is cleared: left live it would multiply the soft edges twice,
       // and without the mask the adjustment would flood the photo on Deselect.
+      // Agents get the same clearing as people. One revision step, not setDocumentSelection's second one: recordings
+      // and the agent executor accept only `before.revision + 1`.
       const masked = Boolean(before.selection?.bounds && get().resourceBridge);
       const after = masked
-        ? setDocumentSelection(insertLayer(before, { ...layer, hasMask: true }, index), null)
+        ? { ...insertLayer(before, { ...layer, hasMask: true }, index), selection: null }
         : insertLayer(before, layer, index);
       if (masked && !admitDocumentGrowthOrWarn(before, after)) return;
       const liveBridge = (): LayerResourceBridge => {
