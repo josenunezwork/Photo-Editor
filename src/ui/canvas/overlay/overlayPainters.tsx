@@ -269,6 +269,11 @@ export function guidePositionAnnouncement(guide: Guide): string {
 }
 
 export const RULER_LEFT_WIDTH = 28;
+/** Tick lengths. The 10 px labels end 10 px from the ruler's inner edge, so a longer major tick runs into its own number. */
+const RULER_MAJOR_TICK = 8;
+const RULER_MINOR_TICK = 4;
+/** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
+const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
@@ -288,7 +293,7 @@ export function RulerOverlay({
 }) {
   const horizontalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const paletteRef = useRef<{ inkColor: string; themeKey: string; tickColor: string } | null>(null);
+  const paletteRef = useRef<{ inkColor: string; themeKey: string } | null>(null);
 
   // The OS appearance can flip under the System theme without any prop changing.
   const [themeRepaint, setThemeRepaint] = useState(0);
@@ -315,7 +320,6 @@ export function RulerOverlay({
       palette = {
         inkColor: styles?.getPropertyValue('--ruler-ink').trim() || '#8b8b90',
         themeKey,
-        tickColor: styles?.getPropertyValue('--border').trim() || 'rgba(255, 255, 255, 0.06)',
       };
       paletteRef.current = palette;
     }
@@ -334,12 +338,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, cssWidth, RULER_TOP_HEIGHT);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of horizontalTicks) {
-          const tickHeight = tick.major ? 12 : 6;
+          const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(tick.position, RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'top';
@@ -366,12 +371,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, RULER_LEFT_WIDTH, cssHeight);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
-          const tickWidth = tick.major ? 12 : 6;
+          const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(RULER_LEFT_WIDTH - tickWidth, tick.position - RULER_TOP_HEIGHT, tickWidth, 1);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'middle';

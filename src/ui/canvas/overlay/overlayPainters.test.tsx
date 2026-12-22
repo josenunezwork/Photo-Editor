@@ -597,6 +597,9 @@ describe('RulerOverlay', () => {
     );
     expect(inks).toContain('#eeeeee');
     expect(inks).not.toContain('#111111');
+    // Ticks are the ink, not the hairline border colour, and stop short of the label that ends 10 px from the edge.
+    expect(inks).not.toContain('#444444');
+    expect(context.fillRect).toHaveBeenCalledWith(10, 16, 1, 8);
 
     context.fillText.mockClear();
     context.fillRect.mockClear();
