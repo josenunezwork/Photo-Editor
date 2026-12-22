@@ -1,5 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
-
+import { exportSizeAgainstLimit } from './exportByteText';
 import { MAX_WEBP_DIMENSION } from './resolution';
 
 export const EXPORT_DELIVERY_COPY = {
@@ -18,5 +17,5 @@ export const EXPORT_DELIVERY_COPY = {
   deepNative: '16-bit TIFF exports use the photo’s original size. Keep that size or choose 8-bit to resize the export.',
   canceled: 'Export canceled. Your photo is unchanged.',
   copyFailed: 'The photo could not be copied. Your document is unchanged. Check your browser’s clipboard permission and try again.',
-  tooLarge: (size: number, limit: number) => `Encoded file is ${countNoun(size, 'byte')}. The maximum is ${countNoun(limit, 'byte')}. No download was requested. Change the export settings or raise the limit before trying again.`,
+  tooLarge: (size: number, limit: number) => `This file is ${exportSizeAgainstLimit(size, limit)}, so it was not downloaded. Lower the quality or size, or raise the limit.`,
 } as const;

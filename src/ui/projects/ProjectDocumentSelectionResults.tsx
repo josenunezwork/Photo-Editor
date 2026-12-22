@@ -139,7 +139,8 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <div aria-live="polite" aria-atomic="true" className="min-w-0">
           {zipReceipt}
           <p className={zipReceipt ? 'text-secondary' : 'font-medium text-primary'}>
-            {result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}
+            {result.exportDelivery === 'zip' ? projection.summary
+              : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length, result.exportDelivery, result.exportFolderName)}
           </p>
         </div>
         <p className="text-secondary">{exportScope}</p>

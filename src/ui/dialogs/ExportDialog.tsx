@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -135,14 +136,14 @@ function availableExportScope(
 ): { notice: string | null; scope: ExportScope } {
   if (requested === 'selection' && !hasSelection) {
     return {
-      notice: 'Selection export was remembered, but this document has no active selection. Using Document instead.',
+      notice: 'Selection export was remembered, but this document has no active selection. Using the whole image instead.',
       scope: 'document',
     };
   }
 
   if (requested === 'active-layer' && !activeLayerExportable) {
     return {
-      notice: 'Layer export was remembered, but no exportable layer is selected. Using Document instead.',
+      notice: 'Layer export was remembered, but no exportable layer is selected. Using the whole image instead.',
       scope: 'document',
     };
   }
@@ -262,6 +263,17 @@ export function ExportDialog({
   const essentials = useEditorStore((state) => state.experienceMode) === 'essentials';
   const [moreOptions, setMoreOptions] = useState(loadExportMoreOptions);
   const simple = essentials && !moreOptions;
+  const moreOptionsAnchorRef = useRef<{ button: HTMLElement; top: number } | null>(null);
+  // The full form also adds rows above this control. Hold the control where it was pressed, and no lower than the middle
+  // of the column when it opens, so the sections it opens come into view.
+  useLayoutEffect(() => {
+    const anchor = moreOptionsAnchorRef.current;
+    moreOptionsAnchorRef.current = null;
+    const column = anchor?.button.closest('#export-completion-details');
+    if (!anchor || !column) return;
+    const middle = column.getBoundingClientRect().top + column.clientHeight / 2;
+    column.scrollTop += anchor.button.getBoundingClientRect().top - (simple ? anchor.top : Math.min(anchor.top, middle));
+  }, [simple]);
   const [queue, setQueue] = useState(() => seedExportQueue());
   const [formatSet, setFormatSet] = useState<ExportFormatSetChoice>(() => ({ primary: exportFormat, companions: [] }));
   const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
@@ -1670,15 +1682,19 @@ export function ExportDialog({
     : null;
   const configureNewDelivery = (origin: HTMLButtonElement) => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !partialBatch) return;
-    const target = fileNameInputRef.current;
     const ownsFocus = document.hasFocus() && document.visibilityState === 'visible'
       && document.activeElement === origin && origin.isConnected;
-    setRunRecord(null);
-    setExportError(null);
-    setExportErrorStorageFull(false);
-    setExportProgress(null);
+    const surface = origin.closest('[role="dialog"]');
+    // Committed now: the settings are not drawn on the finished screen, and a hidden field cannot take focus.
+    flushSync(() => {
+      setRunRecord(null);
+      setExportError(null);
+      setExportErrorStorageFull(false);
+      setExportProgress(null);
+    });
+    const target = fileNameInputRef.current;
     if (ownsFocus && target?.isConnected && !target.disabled
-      && target.closest('[role="dialog"]') === origin.closest('[role="dialog"]')
+      && target.closest('[role="dialog"]') === surface
       && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
       && target.getClientRects().length > 0) target.focus();
   };
@@ -1920,11 +1936,12 @@ export function ExportDialog({
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-4 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
+              className={clsx('grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-4 pt-3', !successfulCompletion && 'md:grid-cols-[minmax(0,1fr)_360px]')}>
               <section
                 aria-label="Live export preview"
                 className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
+                style={successfulCompletion ? { display: 'none' } : undefined}
               >
                 <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -1936,7 +1953,7 @@ export function ExportDialog({
                       </div>
                     ) : (
                       <div className="break-words text-[11px] leading-4 text-muted">
-                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
+                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
                   </div>
@@ -1995,27 +2012,11 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-5">
-                {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
-                  <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
-                </div> : null}
-                {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <button
-                    aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
-                    aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
-                    onClick={() => {
-                      saveExportMoreOptions(simple);
-                      setMoreOptions(simple);
-                    }}
-                    type="button"
-                  >
-                    <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
-                    {EXPORT_MORE_OPTIONS_LABEL}
-                  </button>
-                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
-                </div> : null}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
+                {successfulCompletion ? <p className="text-[11px] leading-4 text-secondary">{EXPORT_COMPLETION_COPY.browserLimit}</p> : null}
+                {/* A finished export is only reported: the settings stay mounted, so Export Again… brings them back unchanged. */}
+                <div className="space-y-5" data-export-settings="true" style={successfulCompletion ? { display: 'none' } : undefined}>
                 {exporting ? <div className="rounded-floating bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
@@ -2262,6 +2263,24 @@ export function ExportDialog({
                   </div>
                   </div>}
                 </section>
+                {/* After Privacy, so it heads the sections it opens. */}
+                {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <button
+                    aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
+                    aria-expanded={!simple}
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    onClick={(event) => {
+                      moreOptionsAnchorRef.current = { button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
+                      saveExportMoreOptions(simple);
+                      setMoreOptions(simple);
+                    }}
+                    type="button"
+                  >
+                    <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
+                    {EXPORT_MORE_OPTIONS_LABEL}
+                  </button>
+                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                </div> : null}
                 {simple ? null : <>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
                   {matteHidden ? <section className="space-y-2">
@@ -2283,8 +2302,8 @@ export function ExportDialog({
                   <ToggleGroup
                     coarse="floor"
                     items={[
-                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
-                      { value: 'document', label: 'Document' },
+                      // The note under the group says what the chosen scope exports, so Whole image and Selection need no tooltip restating it.
+                      { value: 'document', label: 'Whole image' },
                       {
                         disabled: !hasSelection,
                         disabledReason: selectionUnavailableReason ?? undefined,
@@ -2372,6 +2391,7 @@ export function ExportDialog({
                   <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
                     busy={exporting} onClear={clearDeliveryReceipt} />
                 </ExportOptionsDisclosure> : null}
+                </div>
               </div>
             </div>
 
@@ -2454,7 +2474,7 @@ export function ExportDialog({
                     </Tooltip>
                     <button
                       className="focus-ring rounded text-primary underline underline-offset-2"
-                      onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
+                      onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button>
                   </div>
                 ) : null}
                 {partialBatch && partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
@@ -2505,7 +2525,7 @@ export function ExportDialog({
                 </Tooltip>}
                 {successfulCompletion ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                  onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}
+                  onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}
                 <Tooltip open={!settledComplete && primaryTooltipOpen} onOpenChange={setPrimaryTooltipOpen} content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : primaryDisabledReason} side="top">
                   <button
                     ref={primaryActionRef}

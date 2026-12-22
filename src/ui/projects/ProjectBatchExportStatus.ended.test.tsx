@@ -109,6 +109,16 @@ describe('ended export status', () => {
     if (delivery === 'folder') expect(document.body.textContent).not.toContain('Downloads');
   });
 
+  it('names the picked folder in the running notice and the done line', () => {
+    const folder = { delivery: 'folder' as const, folderName: 'Catalogue-2026' };
+    const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, ...folder }} />);
+    expect(document.body.textContent).toContain('Files already saved to “Catalogue-2026” stay there.');
+    rerender(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder' }} />);
+    expect(document.body.textContent).toContain('Files already saved to your folder stay there.');
+    rerender(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...done, ...folder }} />);
+    expect(document.body.textContent).toContain('10 photos saved to “Catalogue-2026”');
+  });
+
   it('uses destination-honest unconfirmed wording for folder and ZIP exports', () => {
     const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder', phase: 'unconfirmed' }} />);
     expect(document.body.textContent).toContain(COPY.unconfirmedFolderDetail);

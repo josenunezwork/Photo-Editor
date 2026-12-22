@@ -145,7 +145,12 @@ export interface ProjectExportWriter {
 
 export type ProjectExportDeps = ProjectExportPreparation & (
   | { download: (file: File, fileName: string) => void; delivery?: never }
-  | { delivery: { kind: ProjectExportDeliveryKind; open: () => Promise<ProjectExportWriter> }; download?: never }
+  | { delivery: {
+    kind: ProjectExportDeliveryKind;
+    open: () => Promise<ProjectExportWriter>;
+    /** The picked folder's own name, for the words on screen only: no receipt or record may carry it. */
+    folderName?: string;
+  }; download?: never }
 );
 
 export interface ControlledProjectExportProgress {

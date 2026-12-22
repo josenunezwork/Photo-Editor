@@ -18,7 +18,7 @@ function batchExportLiveInput(view: ProjectBatchExportView | null): ThrottledLiv
     return { phase: 'stopping', text: `${COPY.stopping} · ${COPY.stoppingLine(view.processed, view.total)}`, progress, throttle: false };
   }
   if (view.phase === 'completed' && view.failed === 0 && view.unrequested === 0) {
-    return { phase: 'succeeded', text: COPY.requestedPhotos(view.requested, view.delivery), progress: 1, throttle: false };
+    return { phase: 'succeeded', text: COPY.requestedPhotos(view.requested, view.delivery, view.folderName), progress: 1, throttle: false };
   }
   if (view.phase === 'unconfirmed') {
     return { phase: 'unconfirmed', text: projectBatchExportUnconfirmedDetail(view.delivery), progress: null, throttle: false };
@@ -73,7 +73,7 @@ export function ProjectBatchExportStatus({
     if (detailsElsewhere) return null;
     return <section aria-label={COPY.status} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px] text-secondary">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="font-medium text-primary">{COPY.requestedPhotos(view.requested, view.delivery)}</p>
+        <p className="font-medium text-primary">{COPY.requestedPhotos(view.requested, view.delivery, view.folderName)}</p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
           <div className="mt-1.5 space-y-0.5 text-secondary">
@@ -106,7 +106,7 @@ export function ProjectBatchExportStatus({
     {view.phase === 'running' && !isExportFinishing(view.pace) && view.current?.title ? <p className="min-w-0 max-w-full break-words text-muted">{COPY.preparing(view.current.title)}</p> : null}
     {view.firstFailure ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-2 text-primary">{view.firstFailure}</p> : null}
     {view.delivery
-      ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice}</p> : null
+      ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice(view.folderName)}</p> : null
       : <p>{pending ? `${COPY.requestsSent(view.requested)} ${COPY.notice}` : COPY.downloadsNotice}</p>}
     {liveRegion}
   </section>;

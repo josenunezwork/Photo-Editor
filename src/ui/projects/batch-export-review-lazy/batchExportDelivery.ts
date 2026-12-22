@@ -677,6 +677,7 @@ async function runSingleConfiguredBatchExport(
     : {
       delivery: {
         kind: destination.kind,
+        ...(destination.kind === 'folder' && destination.directory.name ? { folderName: destination.directory.name } : {}),
         open: () => destination.kind === 'folder'
           ? (part?.openFolder ?? (options => createFolderDelivery(destination.directory, options)))({
             ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),

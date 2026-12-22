@@ -135,7 +135,7 @@ describe('export completion presentation', () => {
     const run = settledRun();
     run.files = [run.files[0]!, { ...run.files[0]!, fileName: 'second.png' }].map((file) => ({ ...file, byteSize: 2048 }));
     expect(exportCompletionSummary(run)).toContain('2 files');
-    expect(exportCompletionSummary(run)).toContain('4.0 KB');
+    expect(exportCompletionSummary(run)).toContain('4.1 KB');
     expect(exportCompletionSummary(run)).not.toContain('native.png');
     run.files[1] = { ...run.files[1]!, byteSize: undefined };
     expect(exportCompletionSummary(run)).not.toContain('KB');

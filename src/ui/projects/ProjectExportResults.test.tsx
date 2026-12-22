@@ -281,6 +281,15 @@ it('shows the CSV storage refusal alongside the completed folder writes', () => 
   expect(screen.getByText(SELECTION_COPY.deliverySummary(3, 0, 0))).toBeTruthy();
 });
 
+it('names the folder on a clean folder export, and says the chosen folder when it has no name', () => {
+  const written: ProjectDocumentBatchResult = { ...result, exportDelivery: 'folder',
+    outcomes: result.outcomes.map(outcome => ({ ...outcome, status: 'written' })) };
+  const { rerender } = render(<ProjectDocumentSelectionResults {...props} result={{ ...written, exportFolderName: 'Catalogue-2026' }} />);
+  expect(screen.getByText('3 photos saved to “Catalogue-2026”')).toBeTruthy();
+  rerender(<ProjectDocumentSelectionResults {...props} result={written} />);
+  expect(screen.getByText('3 photos saved to the chosen folder')).toBeTruthy();
+});
+
 it('names incomplete photos on the first page even when they come after 200 successful photos', () => {
   const written = Array.from({ length: 200 }, (_, index) => ({
     target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const },

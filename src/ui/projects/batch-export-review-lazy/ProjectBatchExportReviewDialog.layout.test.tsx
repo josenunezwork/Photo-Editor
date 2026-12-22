@@ -108,6 +108,7 @@ describe('project export dialog layout', () => {
     const primary = screen.getByRole('button', { name: COPY.zip(30) });
     expect(primary.className).toContain('bg-action');
     expect(screen.getByRole('combobox', { name: COPY.whereLabel }).textContent).toContain(COPY.whereOptions.zip);
+    expect(COPY.whereOptions.zip).toBe('One ZIP file in Downloads');
     expect(screen.queryByRole('button', { name: COPY.saveToFolder(30) })).toBeNull();
     expect(footer.querySelectorAll('button.bg-action').length).toBe(1);
   });

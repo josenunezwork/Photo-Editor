@@ -32,7 +32,7 @@ const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
 const stale: ProjectWaiting = { label: '“White” was made with an earlier version of the editor',
   destination: { kind: 'stale-look', methodId: 'look' } };
 const rejects: ProjectWaiting = { label: '2 rejects to review', destination: { kind: 'cull', flag: 'reject' } };
-const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+const current = { when: 'Just now', summary: 'ZIP sent to Downloads · 8 photos', changed: 0 };
 
 describe('catalogueStage: one stage, one primary', () => {
   const table: [string, Partial<CatalogueStageInputs>, string, string | undefined, string][] = [

@@ -97,7 +97,7 @@ describe('ExportGapLines', () => {
     const onLeaveOut = vi.fn();
     const three = made('need-you', 3);
     render(<ExportGapLines gap={{ notInExport: outside36, unfinishedInExport: three }} onLeaveOut={onLeaveOut} />);
-    expect(screen.queryByRole('button', { name: 'Export Anyway' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Export|Download|Save)/u })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Leave Those 3 Out' }));
     expect(onLeaveOut).toHaveBeenCalledExactlyOnceWith(['need-you-1', 'need-you-2', 'need-you-3']);
   });

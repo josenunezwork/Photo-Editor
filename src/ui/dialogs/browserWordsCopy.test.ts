@@ -9,7 +9,7 @@ import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine, exportCompletionSummary } from '@/ui/dialogs/exportCompletionCopy';
 import type { ExportRunRecord } from '@/ui/dialogs/exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportFooterSummary } from '@/ui/dialogs/exportWorkspaceCopy';
 import { SAVE_PROJECT_AS_DIALOG_COPY } from '@/ui/dialogs/SaveProjectAsDialog.copy';
 
 const desktopHost = Object.freeze({
@@ -34,6 +34,8 @@ const allWords = (): string[] => [
   EXPORT_COMPLETION_COPY.browserLimit,
   exportCompletedFileLine('a.png', '2.0 KB'),
   exportCompletionSummary(twoFileRun),
+  exportFooterSummary(true, 1, 1, 'a.png'),
+  exportFooterSummary(false, 2, 3, null),
 ];
 
 describe('close, save-as and export words', () => {
@@ -48,6 +50,8 @@ describe('close, save-as and export words', () => {
       'The browser received the download request. Check your browser’s downloads for its final location and status.',
       'Sent to your browser’s downloads: a.png · 2.0 KB',
       'Sent to your browser’s downloads: 2 files · 2.0 KB',
+      'Goes to your browser’s downloads · a.png',
+      'Goes to your browser’s downloads · 2 of 3 files',
     ]);
   });
 
@@ -63,6 +67,8 @@ describe('close, save-as and export words', () => {
       'The file was sent to Downloads. Check there that it arrived.',
       'Saved to Downloads: a.png · 2.0 KB',
       'Saved to Downloads: 2 files · 2.0 KB',
+      'Saves to Downloads · a.png',
+      'Saves to Downloads · 2 of 3 files',
     ]);
     for (const line of words) expect(line.toLowerCase()).not.toContain('browser');
   });
