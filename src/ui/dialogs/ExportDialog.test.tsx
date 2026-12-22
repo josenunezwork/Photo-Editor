@@ -3375,6 +3375,18 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
       expect(request!.scope).toBe('document');
       expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
     }
+    // The frame scrolls (a leftover overflow-hidden once won over overflow-auto), and a drag pans it until release.
+    const frame = document.querySelector<HTMLElement>('[data-export-preview-frame]')!;
+    expect(frame.className.split(' ')).toContain('overflow-auto');
+    expect(frame.className.split(' ')).not.toContain('overflow-hidden');
+    // jsdom's pointer events carry no coordinates, so mouse events stand in under the pointer names.
+    const pointer = (type: string, x: number, y: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    fireEvent(shown, pointer('pointerdown', 300, 200));
+    fireEvent(window, pointer('pointermove', 180, 150));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
+    fireEvent(window, pointer('pointerup', 180, 150));
+    fireEvent(window, pointer('pointermove', 0, 0));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
     // Fit goes back to the whole picture.
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
     expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);

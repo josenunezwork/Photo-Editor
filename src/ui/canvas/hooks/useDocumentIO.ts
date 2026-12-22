@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
@@ -774,8 +775,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          if (warning) {
-            showToast(warning, 'info', undefined, undefined, resized
+          const notice = withoutRepeatedDepthNote(warning);
+          if (notice) {
+            showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
               : operationNotificationPolicy(nextDocument.id, 'info'));
           }
@@ -871,11 +873,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
-      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
-      else if (options.pasted && placement.scale < 1) {
-        const percent = Math.max(1, Math.floor(placement.scale * 100));
-        deferredPublication.push(() => { showToast(CLIPBOARD_PASTE_COPY.scaled(percent), 'info'); });
-      }
+      const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
+      if (warning || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(warning);
+        if (notice) showToast(notice, 'info');
+        else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
+      });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
         commitWitness = commitDocumentChange(

@@ -126,12 +126,17 @@ it('backs out of the send confirmation with Esc or Cancel, sends nothing, and re
   });
   renderStrict(<AskSetReviewSurface {...shown} />);
   const review = screen.getByRole('button', { name: COPY.runEngine });
+  const strip = review.closest<HTMLElement>('[data-ask-set-engine-cost]')!;
+  Object.defineProperty(strip, 'scrollHeight', { value: 420 });
   for (const leave of [
     () => fireEvent.keyDown(screen.getByRole('button', { name: COPY.confirmEngine }), { key: 'Escape' }),
     () => fireEvent.click(screen.getByRole('button', { name: COPY.cancelEngine })),
   ]) {
     fireEvent.click(review);
     expect(review.getAttribute('aria-expanded')).toBe('true');
+    // The capped strip opens scrolled to the card's end, where Send and Cancel are.
+    expect(strip.scrollTop).toBe(420);
+    strip.scrollTop = 0;
     leave();
     expect(screen.queryByRole('button', { name: COPY.confirmEngine })).toBeNull();
     expect(document.activeElement).toBe(review);
