@@ -2738,7 +2738,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         };
         busyHeld = true;
         acquireTabBusy();
-        if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
+        let releaseClosedRenderer = () => {};
+        if (compositorRef.current) {
+          const paging = await import('./documentTabPaging');
+          releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositorRef.current);
+          if (closingDocument) releaseClosedRenderer = paging.closedDocumentRelease(() => compositorRef.current, closingDocument);
+        }
         assertNoEffectDraft();
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
 
@@ -2760,7 +2765,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: source.documentReplacementEpoch,
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
-            if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session);
+            try { if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session); }
+            finally { releaseClosedRenderer(); }
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
@@ -2838,7 +2844,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: restored.documentReplacementEpoch,
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
-            useEditorStore.getState().disposeDocumentSession(sourceSession);
+            try { useEditorStore.getState().disposeDocumentSession(sourceSession); } finally { releaseClosedRenderer(); }
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };

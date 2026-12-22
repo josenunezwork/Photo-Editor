@@ -426,6 +426,7 @@ export class GpuPaintEvaluator {
   private readonly gpuDabParamsScratch = new Float32Array(GPU_DAB_CHUNK_SIZE * 4);
   private gpuCoverageTexture: Texture | null = null;
   private gpuCoverageScratchTexture: Texture | null = null;
+  private gpuCoverageLayerId: string | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
   private cloneMergedDocumentId: string | null = null;
   private cloneMergedWitness: CompositeReadbackWitnessV1 | null = null;
@@ -453,15 +454,25 @@ export class GpuPaintEvaluator {
 
   /** Frees the per-stroke coverage and merged-source textures; programs stay linked. */
   releaseStagingTextures(): void {
-    this.gpuCoverageTexture?.destroy();
-    this.gpuCoverageTexture = null;
-    this.gpuCoverageScratchTexture?.destroy();
-    this.gpuCoverageScratchTexture = null;
+    this.releaseCoverage();
     this.cloneMergedSourceTexture?.destroy();
     this.cloneMergedSourceTexture = null;
     this.cloneMergedDocumentId = null;
     this.cloneMergedWitness = null;
+  }
+
+  private releaseCoverage(): void {
+    this.gpuCoverageTexture?.destroy();
+    this.gpuCoverageTexture = null;
+    this.gpuCoverageScratchTexture?.destroy();
+    this.gpuCoverageScratchTexture = null;
+    this.gpuCoverageLayerId = null;
     this.gpuCoverageState = null;
+  }
+
+  /** Frees the stroke coverage when the last layer painted with it is one of `layerIds`. */
+  releaseCoverageFor(layerIds: ReadonlySet<string>): void {
+    if (this.gpuCoverageLayerId !== null && layerIds.has(this.gpuCoverageLayerId)) this.releaseCoverage();
   }
 
   /** Frees the staged merged Clone source when it belongs to a document that is paging out. */
@@ -979,6 +990,7 @@ export class GpuPaintEvaluator {
     } else {
       this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     }
+    this.gpuCoverageLayerId = layerId;
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,
@@ -1091,6 +1103,7 @@ export class GpuPaintEvaluator {
         };
     this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
 
+    this.gpuCoverageLayerId = layerId;
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,

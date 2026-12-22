@@ -675,4 +675,42 @@ describe('Compositor.disposeLayerResource', () => {
     expect(invalidateSource).toHaveBeenCalledWith(texture);
     compositor.dispose();
   });
+
+  it("frees the painted layer's recycled backups, coverage, region and Liquify staging, and nobody else's", () => {
+    const { compositor } = zoomedOutRenderer();
+    const w = 512;
+    const h = 512;
+    const rect = { x: 0, y: 0, w: 32, h: 32 };
+    const rgba = new Uint8Array(rect.w * rect.h * 4).fill(255);
+    const internals = compositor as unknown as {
+      recycledBackupTexture: unknown; recycledBackupSourceId: string | null;
+      recycledMaskBackupTexture: unknown; recycledMaskBackupSourceId: string | null;
+      liquifyTexture: unknown; liquifyShadowData: unknown; liquifyDirtyBounds: unknown;
+    };
+    for (const id of ['layer-a', 'layer-b', 'backup']) compositor.resources.ensureLayerTexture(id, w, h);
+    const paintOn = (id: string) => {
+      compositor.applyCoverageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, [1, 0, 0, 1], 1);
+      expect(compositor.applyImageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, 1)).toBe(true);
+      compositor.applyDisplacementWarp(id, 'backup', 4, 4, new Float32Array(32).fill(1));
+      internals.recycledBackupTexture = compositor.resources.takeLayerTexture(
+        (compositor.resources.ensureLayerTexture('spare', w, h), 'spare'));
+      internals.recycledBackupSourceId = id;
+      compositor.resources.createMaskBackupTexture('spare-mask', w, h);
+      internals.recycledMaskBackupTexture = compositor.resources.takeLayerTexture('spare-mask');
+      internals.recycledMaskBackupSourceId = id;
+    };
+    paintOn('layer-a');
+    const painted = compositor.creativeNativeAllocationStats().stagingBytes;
+    expect(painted).toBe(w * h * (4 + 8 + 4) + 256 * 256 * 4);
+
+    compositor.disposeLayerResource('layer-b');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(painted);
+    expect(internals.liquifyShadowData).not.toBeNull();
+
+    compositor.disposeLayerResource('layer-a');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(0);
+    // The grid texture holds the old displacement, so it may not outlive the shadow that says where it is.
+    expect([internals.liquifyTexture, internals.liquifyShadowData, internals.liquifyDirtyBounds]).toEqual([null, null, null]);
+    compositor.dispose();
+  });
 });
