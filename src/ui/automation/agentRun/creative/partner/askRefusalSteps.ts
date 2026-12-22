@@ -35,7 +35,7 @@ export const ASK_SUBJECT_REFUSAL_STEPS: Readonly<Record<keyof typeof SUBJECT_BAC
   'no-subject': 'brush', 'too-large': 'brush', layered: 'brush', unsupported: 'brush',
   // The click is already armed on the photo, with its own button.
   'more-than-one-product': null,
-  translucent: null, unavailable: 'try-again', 'needs-draft': null, 'stale-source': 'try-again',
+  'faded-product': null, translucent: null, unavailable: 'try-again', 'needs-draft': null, 'stale-source': 'try-again',
 };
 
 export const ASK_PRODUCT_REFUSAL_STEPS: Readonly<Record<ProductDraftRefusal, AskRefusalStep | null>> = {

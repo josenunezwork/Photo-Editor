@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, MousePointerSquareDashed, TriangleAlert } from 'lucide-react';
 
@@ -235,6 +235,18 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
   // empty state says why and how to store one, and Apply is not offered.
   const hasRows = view.rows.length > 0;
 
+  // The host focuses Done while this review loads. Enter should load the selection, so hand that focus to Apply
+  // once it exists; focus the person has moved since stays where they put it.
+  const applyRef = useRef<HTMLButtonElement>(null);
+  const handedFocusRef = useRef(false);
+  const actions = props.actions;
+  const offersApply = Boolean(actions) && view.ready && selected !== undefined;
+  useEffect(() => {
+    if (!offersApply || handedFocusRef.current) return;
+    handedFocusRef.current = true;
+    if (actions?.parentElement?.contains(globalThis.document.activeElement)) applyRef.current?.focus();
+  }, [actions, offersApply]);
+
   const options = view.rows.map((row) => {
     const label = formatOptionLabel(row, entryById.get(row.id));
     return { value: row.id, label, title: label };
@@ -391,6 +403,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                 <button
                   className={DIALOG_SUBMIT_BUTTON_CLASS}
                   disabled={!selected}
+                  ref={applyRef}
                   type="button"
                   onClick={() => apply(view.decision)}
                 >

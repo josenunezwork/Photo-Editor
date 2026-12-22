@@ -1,4 +1,4 @@
-import { hasForeignImageExtension, hasRawImageExtension } from './foreignImageFormat';
+import { hasForeignImageExtension } from './foreignImageFormat';
 import { isRasterImageFileName } from './openableImageFile';
 
 /**
@@ -14,11 +14,13 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
 /** Whether a held file's type alone promises it will open; SVG and `.xcf` are images the drop refuses. */
 export const isSupportedImageType = (type: string): boolean => SUPPORTED_IMAGE_MIME_TYPES.has(type.toLowerCase());
 
+/**
+ * A camera RAW the decoder does not read is refused here by name, whatever type the system gives it: admitted, one RAW beside JPEGs
+ * turned a drop on Start into tabs instead of a project. `unsupportedOpenFileMessage` names it as RAW.
+ */
 export function isSupportedImageFile(file: File): boolean {
   const type = file.type.toLowerCase();
   return SUPPORTED_IMAGE_MIME_TYPES.has(type)
-    // A camera RAW the system tags `image/*` keeps reaching the decoder, which names it as RAW.
-    || (type.startsWith('image/') && hasRawImageExtension(file.name))
     || isRasterImageFileName(file.name)
     || hasForeignImageExtension(file.name);
 }

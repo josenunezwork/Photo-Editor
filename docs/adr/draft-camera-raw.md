@@ -38,6 +38,18 @@ JPEG used a predictor other than 1 could not be read.
   decoder, which would open the small preview as if it were the photo.
 - **Unsupported, damaged, too large and not downloaded** each have their own notice.
 
+- **Licence.** rawloader (LGPL-2.1) is accepted on the terms ADR 0011 accepted libheif (LGPL-3.0) on 2026-12-15: a
+  reviewed codec, shipped as its own replaceable file that anyone can rebuild from the crate here. About names the
+  library, links its source and its licence, and `native/raw-wasm/` holds the NOTICE and the licence text.
+- **The person is told** that a RAW was developed to 8 bits with the camera's white balance, once a session, in the
+  notice the editor already uses for what an image lost on opening.
+- **A RAW kind the decoder does not read is refused before any decoder runs** (`rawTiff.ts`), so its thumbnail never
+  opens as the photo. A file that is a DNG inside is decoded as one under any name.
+
+ADR 0262 asked for the result to be judged on real DNGs of 12 megapixels or more from several cameras. It was, outside a
+browser, on five cameras' DNGs (iPhone 6s, Ricoh GR, Pentax K-01, a DJI drone and a Leica Monochrom), beside each
+camera's own JPEG.
+
 ## Consequences
 
 - The colour filter pattern and black levels start at the active area's corner, as the DNG specification says. Two

@@ -89,6 +89,6 @@ describe('a single file the decoder refuses with a plain reason', () => {
     const text = toastText(showToast);
     expect(text).toContain('scan.tif (file type not supported)');
     expect(text).toContain('shot.nef (camera RAW: convert to JPEG, PNG or TIFF)');
-    expect(text).toContain('shot.dng (empty or damaged)');
+    expect(text).toContain('shot.dng (may be damaged)');
   });
 });

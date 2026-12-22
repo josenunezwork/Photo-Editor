@@ -71,6 +71,52 @@ export function askDraftPreviewScale(document: Pick<Document, 'width' | 'height'
   return Math.min(1, Math.max(1 / Math.min(document.width, document.height), requested), maxTextureSize / Math.max(document.width, document.height));
 }
 
+/** Effects that compare a pixel with its neighbours: on an already shrunk photo they find other detail than Keep does. */
+const DETAIL_OPS = new Set<AdjustmentNode['type']>(['sharpen', 'unsharp-mask', 'clarity']);
+
+/** Largest photo a draft draws whole at its own size: 48 MP cameras. Such a frame costs what the settled one does. */
+const DRAFT_DETAIL_PHOTO_MAX_PIXELS = 50_000_000;
+/**
+ * Most visible photo pixels drawn through a separate window. Past it, making the window's copies at the start of a drag
+ * stalls longer (70 to 100 ms at 12 MP) than drawing the whole photo on textures that already exist.
+ */
+const DRAFT_DETAIL_WINDOW_MAX_PIXELS = 4_000_000;
+
+/** True when a visible layer carries an enabled effect whose draft must run at photo size to match Keep. */
+export function hasDraftDetail(document: Document): boolean {
+  return document.layers.some(layer => layer.visible && layer.effects.some(effect => effect.enabled && DETAIL_OPS.has(effect.type)));
+}
+
+/** What a draft is drawn from: the screen-sized copy, the visible part at photo size, or the whole photo. */
+export type DraftDetailRoute = 'screen' | 'window' | 'photo';
+
+/**
+ * Keep sharpens the photo and the canvas then shrinks it to the screen; sharpening the shrunk copy instead drew fine
+ * lines up to a third harder or softer than the kept picture. So a draft with Sharpen, Unsharp Mask or Clarity runs at
+ * photo size where that is affordable, and as every other draft where it is not. A scale between the two is no
+ * compromise: it shrinks twice and missed the kept picture by more than the screen-sized copy did.
+ * The answer depends on zoom and canvas size, not on pan or slider values, so a drag never changes route.
+ */
+export function draftDetailRoute(document: Document, viewport: Viewport, canvas: CanvasSize, maxTextureSize: number): DraftDetailRoute {
+  if (
+    askDraftPreviewScale(document, viewport, canvas, maxTextureSize) >= 0.999
+    || Math.max(document.width, document.height) > maxTextureSize
+    || !hasDraftDetail(document)
+  ) {
+    return 'screen';
+  }
+  const photo = document.width * document.height;
+  const visible = Math.min(document.width, canvas.width / viewport.zoom) * Math.min(document.height, canvas.height / viewport.zoom);
+  if (
+    visible <= DRAFT_DETAIL_WINDOW_MAX_PIXELS
+    && visible <= photo / 2
+    && documentWindowSpatialPadPx(document, 1, document.width, document.height) !== null
+  ) {
+    return 'window';
+  }
+  return photo <= DRAFT_DETAIL_PHOTO_MAX_PIXELS ? 'photo' : 'screen';
+}
+
 /**
  * Thumbnail scale for Ask starting points: fits the longest document edge into
  * `longEdge` device pixels without upscaling small images or exceeding the GL limit.

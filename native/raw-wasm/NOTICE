@@ -1,5 +1,6 @@
 raw_decoder.wasm links rawloader 0.37.2 (https://github.com/pedrocr/rawloader), licensed LGPL-2.1
-(GNU Lesser General Public License, version 2.1). Its source is the crates.io release pinned in Cargo.lock.
+(GNU Lesser General Public License, version 2.1). Its source is the crates.io release pinned in Cargo.lock;
+the licence text is in LICENSE-LGPL-2.1.txt beside this file.
 
 LGPL obligation: the library must stay replaceable. raw_decoder.wasm is a standalone file loaded at run time,
 never inlined into a JavaScript bundle; anyone can rebuild it with a modified rawloader by running build.sh

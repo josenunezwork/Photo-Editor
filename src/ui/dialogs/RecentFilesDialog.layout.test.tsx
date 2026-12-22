@@ -134,7 +134,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     renderDialog([]);
     const dialog = screen.getByRole('dialog', { name: 'Open Recent' });
     expect(dialog.textContent).toContain('No recent files yet');
-    expect(dialog.textContent).toContain('Photos and projects you open, save or export appear here.');
+    expect(dialog.textContent).toContain('Files you open, save or export appear here.');
     // Nothing is listed, so there is no file to choose again yet.
     expect(dialog.textContent).not.toContain('choose a file again');
     expect(dialog.innerHTML).not.toContain('border-dashed');

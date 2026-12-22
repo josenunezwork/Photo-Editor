@@ -1,5 +1,9 @@
 /**
  * The recipes that ship with the app.
+ *
+ * Their text sizes and positions are for a photo 1000 px on its shorter side; `fitBuiltInRecipeText` scales them to
+ * the photo. A recipe runs on photos nobody has seen, so every text needs a light and a dark tone of its own (dark
+ * letters in the Sticker casing, or light ones in the Outline): one tone alone vanishes on a photo of that tone.
  */
 
 import type { AutomationRecipe } from './recipeTypes';
@@ -11,16 +15,19 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     loop: 'social-variants',
     description: 'Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.',
     tags: ['social', 'campaign', 'variant'],
+    parameters: [
+      { id: 'headline', label: 'Headline', description: 'Goes at the top of every photo.', required: true, defaultValue: 'New Arrival' },
+    ],
     steps: [
-      { type: 'apply-look-preset', presetId: 'teal-orange' },
+      { type: 'apply-look-preset', presetId: 'vivid' },
       {
         type: 'add-text-layer',
         text: {
           name: 'Campaign headline',
-          content: 'Campaign headline',
-          position: { x: 96, y: 144 },
-          fontSize: 72,
-          color: '#ffffff',
+          content: '{{headline}}',
+          position: { x: 56, y: 44 },
+          fontSize: 68,
+          color: '#1c1c1e',
           bold: true,
           align: 'left',
         },
@@ -49,22 +56,24 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     loop: 'thumbnail-cover',
     description: 'Build a high-contrast cover image with editable title text, pop styling, and web export settings.',
     tags: ['thumbnail', 'cover', 'title'],
+    parameters: [
+      { id: 'title', label: 'Title', description: 'Goes at the top of every photo.', required: true, defaultValue: 'BIG IDEA' },
+    ],
     steps: [
-      { type: 'apply-look-preset', presetId: 'dramatic' },
-      { type: 'apply-photo-action', action: 'oil-paint' },
+      { type: 'apply-look-preset', presetId: 'vivid' },
       {
         type: 'add-text-layer',
         text: {
           name: 'Thumbnail title',
-          content: 'BIG IDEA',
-          position: { x: 84, y: 108 },
-          fontSize: 96,
+          content: '{{title}}',
+          position: { x: 48, y: 40 },
+          fontSize: 92,
           color: '#ffffff',
           bold: true,
           align: 'left',
         },
       },
-      { type: 'apply-layer-style-preset', presetId: 'neon' },
+      { type: 'apply-layer-style-preset', presetId: 'outline' },
       { type: 'export', export: { fileSuffix: 'thumbnail', format: 'jpeg', quality: 0.88, scale: 1, background: 'black' } },
     ],
   },
@@ -74,20 +83,23 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     loop: 'watermark-branding',
     description: 'Add a placeholder brand mark that can be edited, style it consistently, and export client-safe proofs.',
     tags: ['brand', 'watermark', 'client'],
+    parameters: [
+      { id: 'brand', label: 'Brand', description: 'Goes in the corner of every photo.', required: true, defaultValue: 'BRAND' },
+    ],
     steps: [
       {
         type: 'add-text-layer',
         text: {
           name: 'Watermark',
-          content: 'BRAND',
-          position: { x: 64, y: 64 },
-          fontSize: 32,
-          color: '#ffffff',
+          content: '{{brand}}',
+          position: { x: 48, y: 44 },
+          fontSize: 40,
+          color: '#1c1c1e',
           bold: true,
           align: 'left',
         },
       },
-      { type: 'apply-layer-style-preset', presetId: 'soft-shadow' },
+      { type: 'apply-layer-style-preset', presetId: 'sticker' },
       { type: 'export', export: { fileSuffix: 'client-proof', format: 'jpeg', quality: 0.86, scale: 1, background: 'white' } },
       { type: 'operator-note', note: 'Replace the placeholder text with the client logo layer before final delivery.' },
     ],
@@ -99,7 +111,7 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     description: 'Prepare an editable proof version and package a predictable export for review conversations.',
     tags: ['proof', 'handoff', 'review'],
     steps: [
-      { type: 'apply-look-preset', presetId: 'portra-soft' },
+      { type: 'apply-look-preset', presetId: 'matte-fade' },
       { type: 'fit-to-window' },
       { type: 'export', export: { fileSuffix: 'proof', format: 'webp', quality: 0.82, scale: 0.5, background: 'white' } },
       { type: 'operator-note', note: 'Copy the Editor Handoff Pack after export to include document status, layers, and history.' },

@@ -1,6 +1,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
+import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 
 /** The journal survives navigation/reload; retries use only its inspected operation IDs. */
@@ -21,7 +22,7 @@ export function ProjectCleanupNotice() {
       <button
         aria-busy={busy}
         aria-disabled={busy}
-        className="btn btn-quiet focus-ring mo-press mt-2 min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary transition-colors duration-150 hover:bg-button-fill-hover"
+        className={`${SECONDARY} mt-2`}
         onClick={() => { if (!busy) void retry(); }}
         type="button"
       >

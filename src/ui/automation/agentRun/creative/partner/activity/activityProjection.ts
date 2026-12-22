@@ -54,7 +54,9 @@ export function projectAssignmentActivity(view: CreativeAssignmentViewV1, identi
       : view.currentDraft ? (view.publicationReview ? COPY.draft : COPY.developingDraft)
       : view.execution === 'awaiting-choice' && view.decision !== null ? COPY.needsDecision
       : view.execution === 'paused' ? COPY.paused : COPY.stopped,
-    progress: null, detail: busy && view.publication === 'committed' ? COPY.kept : null, partial, snapshotsAvailable: view.sourceStatus !== 'unavailable', canStop: view.actions.stop.enabled,
+    progress: null, detail: busy && view.publication === 'committed' ? COPY.kept : null, partial, snapshotsAvailable: view.sourceStatus !== 'unavailable', 
+    // The lifecycle keeps Stop legal after a Keep; a finished request has nothing left to stop, so its card offers none.
+    canStop: view.actions.stop.enabled && (busy || view.publication !== 'committed'),
   };
 }
 

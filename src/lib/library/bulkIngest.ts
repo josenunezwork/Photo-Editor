@@ -43,6 +43,7 @@ import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { decodeForeignImageOffThread, hasRawImageExtension, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
+import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -471,6 +472,9 @@ async function ingestOne(
   if (!kind) {
     return unsupportedFileTypeReason(source.file.name);
   }
+  if (source.file.size === 0) return INGEST_SKIP_REASONS.emptyFile;
+  // A RAW the decoder does not read: its first image is a thumbnail, never to be added as the photo.
+  if (kind === 'raster' && await isUnreadableRawTiff(source.file)) return INGEST_SKIP_REASONS.rawConvert;
 
   assertIngestFileSizeWithinLimit(source.file, kind);
 

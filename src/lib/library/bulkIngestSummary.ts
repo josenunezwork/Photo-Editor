@@ -141,6 +141,7 @@ export const INGEST_SKIP_REASONS = {
   tooLargeToStore: 'photo is too large to store in a project — keep it linked or resize it first',
   exceedsImportLimit: 'file is above the 512 MB import limit',
   exceedsUnpackedLimit: 'file is too large to open once unpacked',
+  emptyFile: 'file is empty (0 bytes)',
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 

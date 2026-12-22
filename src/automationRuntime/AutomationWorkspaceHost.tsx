@@ -25,7 +25,7 @@ import { useHubActivitySeat } from '@/ui/hub/hubActivitySeat';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-cover inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
 /** In the Hub's side rail: a row like the sections above it, with the work's own line under the name. It covers no photo. */
 const RAIL_LAUNCHER_CLASS = 'focus-ring mx-2 mb-2 flex w-[calc(100%-1rem)] min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded px-3 py-1.5 text-left text-[13px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
@@ -180,7 +180,7 @@ const ProjectAutomationWorkspace = retryableSurface(async () => ({
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
 }), 'Activity', 'dialog', {
-  frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-50 flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
+  frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-dialog flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
 });
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
@@ -533,7 +533,7 @@ export function AutomationWorkspaceHost() {
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
         // announced nothing while it loaded. Its one child is an aria-hidden sheen,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading activity" className={`wait-quiet fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded-floating border border-border floating-material text-muted shadow-xl shadow-black/30 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span></span>
+        <span aria-label="Loading activity" className={`wait-quiet fixed z-cover inline-flex h-11 w-11 items-center justify-center rounded-floating border border-border floating-material text-muted shadow-xl shadow-black/30 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

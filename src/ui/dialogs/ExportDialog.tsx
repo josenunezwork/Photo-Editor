@@ -236,6 +236,9 @@ const DEEP_ACTUAL_PIXELS_SCOPE_REASON = 'A 16-bit TIFF this large shows actual p
 const DEEP_ACTUAL_PIXELS_FAILED_REASON = 'A full-size region of this 16-bit TIFF could not be read for the preview.';
 /** How long a changed setting (a Quality drag) must hold before the preview encodes it. */
 const EXPORT_PREVIEW_SETTLE_MS = 120;
+/** A suggestion under the format choice: quiet, because nothing is wrong with the file as set. */
+const QUIET_NOTE_CLASS = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
+const QUIET_NOTE_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press min-h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 /** Why Compare Formats is off while the preview is only estimated from sample tiles of a larger output. */
 const EXPORT_SAMPLED_COMPARISON_NOTICE = 'Compare Formats works on outputs up to 2,048 px on the long edge. Choose a smaller size to compare.';
 const EXPORT_PRESET_NONE = '__none__';
@@ -518,11 +521,13 @@ export function ExportDialog({
   const previewOptionsKey = JSON.stringify(exportEncodeOptions(
     { ...previewFile, quality: previewFile.quality ?? exportQuality }, documentDpi ?? undefined));
   const previewOptions = useMemo(() => JSON.parse(previewOptionsKey) as EncodeOptions, [previewOptionsKey]);
+  // The chosen background, not the one the format forces: JPEG fills transparency with white, and switching
+  // between it and PNG is the comparison a held reference is for.
   const comparisonBinding = JSON.stringify([
-    squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, backgroundForFormat,
+    squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, exportBackground,
     exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
   ]);
-  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor, previewOptionsKey]);
+  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, backgroundForFormat, exportQuality, deepColor, previewOptionsKey]);
   const byteLimitPreviewMeasured = sourceCurrent && !avifExportBlocked && !deepColor
     && displayedPreview.status === 'ready' && displayedPreview.measuredEncodingKey === comparisonEncodingKey
     && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation;
@@ -1836,6 +1841,16 @@ export function ExportDialog({
       ) : null}
     </div>
   );
+  const previewViewControls = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
+        items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
+          disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
+        value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
+      {/* The settled label only repeats the heading above; loading, sample and refusal labels stay in view. */}
+      <div className={previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL ? 'sr-only' : 'text-[11px] text-muted'} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+    </div>
+  );
   return (
     <DialogPrimitive.Root
       onOpenChange={(nextOpen) => {
@@ -1854,7 +1869,8 @@ export function ExportDialog({
           aria-describedby={undefined}
           className={dialogSurfaceClass({
             className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
-            widthClass: 'w-[min(860px,calc(100vw-24px))]',
+            // The finished state is one line and its details; the settings' two columns are gone.
+            widthClass: successfulCompletion ? 'w-[min(520px,calc(100vw-24px))]' : 'w-[min(860px,calc(100vw-24px))]',
           })}
           data-export-form={simple ? 'simple' : 'full'}
           data-export-workspace="true"
@@ -1936,8 +1952,10 @@ export function ExportDialog({
               <Spot name="exported" size={64} />
               <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
-                className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
-                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
+                className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}
+                <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 text-muted transition-transform duration-[var(--motion-fast)] ease-pro', completionDetailsOpen && 'rotate-180')} />
+              </button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 px-4 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
@@ -1993,23 +2011,18 @@ export function ExportDialog({
                   </span>
                 </header>
 
-                {simple ? previewImage : <ExportEncodingComparisonOwner
+                {simple ? <>
+                  {previewImage}
+                  {previewViewControls}
+                </> : <ExportEncodingComparisonOwner
                   backdropStyle={backdropStyle} binding={comparisonBinding} exporting={exporting}
                   isCurrent={comparisonIsCurrent} key={`${open && visit.active}`}
                   ownerRef={comparisonOwnerRef} publication={displayedPreview.publication}
                   publicationNotice={displayedPreview.comparisonNotice?.encodingKey === comparisonEncodingKey ? displayedPreview.comparisonNotice.text : null}
-                  restoreSettings={restoreComparisonSettings} visit={visit}
+                  restoreSettings={restoreComparisonSettings} viewControls={previewViewControls} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
-                      items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
-                        disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
-                      value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                    {/* The settled label only repeats the heading above; loading, sample and refusal labels stay in view. */}
-                    <div className={previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL ? 'sr-only' : 'text-[11px] text-muted'} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
-                  </div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>Show preview on</span>
@@ -2163,9 +2176,9 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
-                    <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
-                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                  {offerExactWhite ? <div className={QUIET_NOTE_CLASS}>
+                    <p className="min-w-0 flex-1 basis-40">{EXPORT_CODEC_COPY.lossyWhite}</p>
+                    <button type="button" className={QUIET_NOTE_ACTION_CLASS}
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         rememberFormatDraft();
@@ -2175,9 +2188,9 @@ export function ExportDialog({
                         requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
-                  {offerLosslessWebp ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
-                    <p>{EXPORT_CODEC_COPY.lossyTones}</p>
-                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                  {offerLosslessWebp ? <div className={QUIET_NOTE_CLASS}>
+                    <p className="min-w-0 flex-1 basis-40">{EXPORT_CODEC_COPY.lossyTones}</p>
+                    <button type="button" className={QUIET_NOTE_ACTION_CLASS}
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         onQualityChange(1);

@@ -6,7 +6,7 @@ import { nothingOpenableMessage, OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT,
 describe('notices for a pick or drop as a whole', () => {
   it('keeps one file its own reason and counts several', () => {
     const text = { name: 'notes.txt', type: 'text/plain' };
-    expect(nothingOpenableMessage([text])).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
+    expect(nothingOpenableMessage([text])).toBe('“notes.txt” is not a kind of file the editor opens. The file is unchanged. Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, or a GIMPshop, Photoshop or OpenRaster file.');
     expect(nothingOpenableMessage([{ name: 'edit.xcf', type: '' }])).toContain('GIMP .xcf');
     expect(nothingOpenableMessage([text, text, text])).toMatch(/^None of these 3 files can be opened\. The files are unchanged\. Open a JPEG/u);
   });
@@ -21,10 +21,12 @@ describe('open failure copy', () => {
     const message = 'GIMP .xcf files can’t be opened yet. In GIMP, export “edit.xcf” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.';
     expect(unsupportedOpenFileMessage({ name: 'edit.xcf', type: '' })).toBe(message);
     expect(unsupportedOpenFileMessage({ name: 'edit', type: 'image/x-xcf' })).toContain('OpenRaster (.ora)');
-    expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
+    expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(
+      '“logo.svg” is a drawing or page, not a photo, so the editor can’t open it. The file is unchanged. Export it as PNG, then open that copy.',
+    );
     expect(unsupportedOpenFileMessage({ name: 'shot.cr2', type: '' })).toBe(openDecodeFailureMessage('raw', 'shot.cr2'));
     expect(openBatchFailureMessage([{ name: 'edit.XCF', reason: 'unsupported' }, { name: 'logo.svg', reason: 'unsupported' }])).toBe(
-      '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (file type not supported). Your open work is unchanged.',
+      '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (drawing or page: export it as PNG). Your open work is unchanged.',
     );
     expect(openBatchFailureMessage([{ name: 'edit.xcf', reason: 'damaged' }])).not.toContain('damaged');
   });
@@ -41,7 +43,7 @@ describe('open failure copy', () => {
       { name: 'c.arw', reason: 'damaged' },
       { name: 'notes.txt', reason: 'unsupported' },
     ]);
-    expect(message).toBe('3 files were not opened: b.CR3 (camera RAW: convert to JPEG, PNG or TIFF), c.arw (empty or damaged), notes.txt (file type not supported). Your open work is unchanged.');
+    expect(message).toBe('3 files were not opened: b.CR3 (camera RAW: convert to JPEG, PNG or TIFF), c.arw (may be damaged), notes.txt (file type not supported). Your open work is unchanged.');
     // A DNG variant the decoder does not read is still a RAW to convert.
     expect(openBatchFailureMessage([{ name: 'shot.dng', reason: 'raw' }]))
       .toBe('1 file was not opened: shot.dng (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.');

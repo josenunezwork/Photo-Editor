@@ -11,7 +11,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -47,6 +47,8 @@ const TRYING_ENERGY = energyView('working');
 // the canvas ends, square or not.
 const FRAME_LINE = 'rounded border border-[var(--border-strong)] bg-inset';
 const FRAME = `relative grid aspect-square w-full place-items-center overflow-hidden ${FRAME_LINE}`;
+/** An After nobody has started making: dashed is "not there yet". The photo dimmed there read as the look being a dark picture. */
+const AFTER_TO_COME = 'relative block aspect-square w-full rounded border border-dashed border-control';
 const PICTURE_EDGE = 'rounded-[2px] outline outline-1 outline-[var(--border-strong)]';
 const CAPTION = 'pointer-events-none absolute left-1 top-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-4 text-secondary';
 
@@ -465,13 +467,17 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
+  /** Photos are selected and the selection bar holds the page's filled button, so this strip's takes the quiet fill. */
+  readonly quiet?: boolean;
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
   readonly onTrying?: (trying: boolean) => void;
   /** The object model may be fetched: see `CatalogueLookProposalHost.modelReady`. */
   readonly modelReady?: boolean;
+  /** The page's own question about that download. It sits where the look's button will be, so the card asks for what it needs. */
+  readonly modelQuestion?: ReactNode;
   /** Opened the Looks dialog from the strip's "Change…"; the strip no longer calls it (the header's "Looks…" opens the dialog). */
   readonly onChange?: (handoff: ProjectLookProposalHandoff) => void;
   /** Opens Ask with focus in its box and this look attached. Without it the strip offers no Change button. */
@@ -496,7 +502,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   const waitsForModel = modelReady === false;
-  // A press refused for want of the model is asked about here, unless the page's line above is already asking.
+  // A press refused for want of the model is asked about here, unless the page's question is already asking.
   const asksForModel = proposal.asksForModel && !waitsForModel;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
@@ -566,7 +572,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       // sat on the too-few line with no progress for 50 s).
       : asksForModel ? null
       : modelDownload ? COPY.downloadingModel(modelDownload)
-      // Without the model nothing happens here: the page's line above says why and holds the one button.
+      // Without the model nothing happens here: `modelQuestion` says why and holds the one button.
       : waitsForModel ? null
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck(failedCount))
@@ -644,7 +650,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         className={`grid grid-cols-2 gap-1 ${PAIR}`} data-catalogue-look-proposal-stand-in key={photo.id}>
         <span className={FRAME}><LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
           value={photo.thumbnail} wrapperClassName="absolute inset-0" /><span className={CAPTION}>{METHODS_COPY.before}</span></span>
-        <span className={FRAME}><WorkingAfter active={false} photo={photo} title={photo.title} /><span className={CAPTION}>{METHODS_COPY.after}</span></span>
+        <span className={AFTER_TO_COME} data-catalogue-look-proposal-after-to-come><span className={CAPTION}>{METHODS_COPY.after}</span></span>
       </li>) : [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
         <span className={FRAME}><SkeletonSheen index={index * 2} /></span>
         <span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
@@ -679,8 +685,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.keepLogos}
           </button></p> : null}
       </div>
+      {waitsForModel && modelQuestion ? <div className="mb-1 [&>[data-object-model-ask]]:gap-y-1.5" data-catalogue-look-proposal-model-question>{modelQuestion}</div> : null}
       {asksForModel
-        ? <ObjectModelAsk onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
+        ? <ObjectModelAsk quiet={quiet} onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
         : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
@@ -688,8 +695,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
-      {/* While the page's line above asks for the download, its button is the one next step, so this one is not drawn. */}
-      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {/* While `modelQuestion` asks for the download, its button is the one next step, so this one is not drawn. */}
+      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${quiet ? SECONDARY : PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}

@@ -5,7 +5,7 @@ import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
-import { LAYER_DRAG_COPY, layerDragDestinationText } from './layerDragCopy';
+import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
 import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
 
 /** Only the local owner can interpret this opaque payload; transferred IDs grant no move. */
@@ -30,15 +30,20 @@ interface LayerDragOwner extends Omit<LayerMoveOwner, 'document'> {
   readonly movingIds: ReadonlySet<string>;
 }
 
+/** What a footer button does with layers dropped on it: the same as pressing it with them selected. */
+export type LayerDropAction = 'delete' | 'duplicate' | 'group';
+
 interface DragPresentation {
   readonly ids: readonly string[];
   readonly indicator: { layerId: string; position: LayerDropPosition } | null;
   readonly feedback: string;
   readonly hoverKey: string | null;
+  /** The footer button the layers would be dropped on. */
+  readonly action: LayerDropAction | null;
   readonly announcementMarker: boolean;
 }
 
-const EMPTY_PRESENTATION: DragPresentation = { ids: [], indicator: null, feedback: '', hoverKey: null, announcementMarker: false };
+const EMPTY_PRESENTATION: DragPresentation = { ids: [], indicator: null, feedback: '', hoverKey: null, action: null, announcementMarker: false };
 
 function panelVisit(state: EditorState): PanelVisit {
   return {
@@ -194,21 +199,19 @@ function admitLayerDrag(
 }
 
 function dropOwnedLayers(
-  event: DragEvent<HTMLElement>, layer: Layer, owner: LayerDragOwner,
+  event: DragEvent<HTMLElement>, targetId: string, position: LayerDropPosition, owner: LayerDragOwner,
   panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
   ownerRef: MutableRefObject<LayerDragOwner | null>,
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void,
 ): string | null {
-  if (!hasLayerPayload(event.dataTransfer) || !rowBelongsToList(event.currentTarget, layer.id, list)) return null;
   event.preventDefault();
   const token = event.dataTransfer.getData(LAYER_DRAG_MIME_TYPE);
-  const position = dropPosition(event, layer);
   const moveOwner = liveMoveOwner(owner, useEditorStore.getState());
   if (ownerRef.current !== owner) return null;
   ownerRef.current = null;
   if (token !== owner.token) return LAYER_DRAG_COPY.cancelled;
   if (!moveOwner || !ownerNodesAreCurrent(owner, panel, list, visit)) return LAYER_DRAG_COPY.retired;
-  return performLayerMove(moveOwner, layer.id, position, reorderLayer);
+  return performLayerMove(moveOwner, targetId, position, reorderLayer);
 }
 
 /** A panel visit owns one drag until synchronous retirement or consumption before native execution. */
@@ -227,7 +230,7 @@ export function useLayerDragWorkflow(
   const [presentation, setPresentation] = useState<DragPresentation>(EMPTY_PRESENTATION);
   const clearHover = useCallback(() => {
     setPresentation((current) => current.indicator === null && current.feedback === ''
-      ? current : { ...current, indicator: null, feedback: '', hoverKey: null });
+      ? current : { ...current, indicator: null, feedback: '', hoverKey: null, action: null });
   }, []);
   const retire = useCallback((notice: string | null = LAYER_DRAG_COPY.cancelled) => {
     const owner = ownerRef.current;
@@ -304,38 +307,82 @@ export function useLayerDragWorkflow(
       return;
     }
     publishNotice(null);
-    setPresentation({ ids: owner.selectedLayerIds, indicator: null, feedback: '', hoverKey: null, announcementMarker: false });
+    setPresentation({ ...EMPTY_PRESENTATION, ids: owner.selectedLayerIds });
+  };
+
+  const hoverDestination = (event: DragEvent<HTMLElement>, owner: LayerDragOwner, layer: Layer, position: LayerDropPosition) => {
+    // A drag starts over its own row; that is not a refused destination, so it says nothing.
+    if (owner.selectedLayerIds.includes(layer.id)) { event.dataTransfer.dropEffect = 'none'; clearHover(); return; }
+    const invalid = owner.movingIds.has(layer.id);
+    event.dataTransfer.dropEffect = invalid ? 'none' : 'move';
+    if (!invalid) event.preventDefault();
+    const hoverKey = layer.id + ':' + (invalid ? 'blocked' : position);
+    const feedback = invalid ? LAYER_DRAG_COPY.movingDestination
+      : layerDragDestinationText(owner.selectedLayerIds.length, layer.name, position);
+    setPresentation((current) => current.feedback === feedback && current.hoverKey === hoverKey
+      ? current : { ids: owner.selectedLayerIds, indicator: invalid ? null : { layerId: layer.id, position },
+        feedback, hoverKey, action: null, announcementMarker: !current.announcementMarker });
   };
 
   const over = (event: DragEvent<HTMLElement>, layer: Layer) => {
     if (!hasLayerPayload(event.dataTransfer)) { clearHover(); return; }
     const owner = currentOwner();
     if (!owner || !rowBelongsToList(event.currentTarget, layer.id, listRef.current)) return;
-    // A drag starts over its own row; that is not a refused destination, so it says nothing.
-    if (owner.selectedLayerIds.includes(layer.id)) { event.dataTransfer.dropEffect = 'none'; clearHover(); return; }
-    const invalid = owner.movingIds.has(layer.id);
-    event.dataTransfer.dropEffect = invalid ? 'none' : 'move';
-    if (!invalid) event.preventDefault();
-    const position = dropPosition(event, layer);
-    const hoverKey = layer.id + ':' + (invalid ? 'blocked' : position);
-    const feedback = invalid ? LAYER_DRAG_COPY.movingDestination
-      : layerDragDestinationText(owner.selectedLayerIds.length, layer.name, position);
-    setPresentation((current) => current.feedback === feedback && current.hoverKey === hoverKey
-      ? current : { ids: owner.selectedLayerIds, indicator: invalid ? null : { layerId: layer.id, position },
-        feedback, hoverKey, announcementMarker: !current.announcementMarker });
+    hoverDestination(event, owner, layer, dropPosition(event, layer));
   };
 
-  const drop = (event: DragEvent<HTMLElement>, layer: Layer) => {
+  const drop = (event: DragEvent<HTMLElement>, layer: Layer, position?: LayerDropPosition) => {
     const owner = currentOwner();
-    if (!owner) return;
-    const notice = dropOwnedLayers(event, layer, owner, panelRef.current, listRef.current, visitRef.current, ownerRef, reorderLayer);
+    if (!owner || !hasLayerPayload(event.dataTransfer)
+      || (position === undefined && !rowBelongsToList(event.currentTarget, layer.id, listRef.current))) return;
+    const notice = dropOwnedLayers(event, layer.id, position ?? dropPosition(event, layer), owner, panelRef.current, listRef.current,
+      visitRef.current, ownerRef, reorderLayer);
     if (notice === null) return;
     setPresentation(EMPTY_PRESENTATION);
     publishNotice(notice);
   };
 
+  // The empty space under the rows means the bottom of the stack.
+  const bottomLayer = () => document?.layers.find((layer) => layer.parentId === null) ?? null;
+  const overEnd = (event: DragEvent<HTMLElement>) => {
+    const owner = hasLayerPayload(event.dataTransfer) ? currentOwner() : null;
+    const bottom = bottomLayer();
+    if (!owner || !bottom) { clearHover(); return; }
+    hoverDestination(event, owner, bottom, 'below');
+  };
+  const dropEnd = (event: DragEvent<HTMLElement>) => {
+    const bottom = bottomLayer();
+    if (bottom && !ownerRef.current?.selectedLayerIds.includes(bottom.id)) drop(event, bottom, 'below');
+  };
+
+  const overAction = (event: DragEvent<HTMLElement>, action: LayerDropAction) => {
+    const owner = hasLayerPayload(event.dataTransfer) ? currentOwner() : null;
+    if (!owner) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    const name = document?.layers.find((layer) => layer.id === owner.sourceId)?.name ?? '';
+    const feedback = layerDragActionText(action, owner.selectedLayerIds.length, name);
+    setPresentation((current) => current.action === action && current.feedback === feedback
+      ? current : { ids: owner.selectedLayerIds, indicator: null, feedback, hoverKey: null, action,
+        announcementMarker: !current.announcementMarker });
+  };
+  /** The dragged layers are already the selection, so the button's own command acts on them. */
+  const dropAction = (event: DragEvent<HTMLElement>, run: (sourceId: string) => void) => {
+    const owner = hasLayerPayload(event.dataTransfer) ? currentOwner() : null;
+    if (!owner) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer.getData(LAYER_DRAG_MIME_TYPE) !== owner.token) { retire(); return; }
+    retire(null);
+    run(owner.sourceId);
+  };
+
   // Identically named destinations still announce a change; stationary pointer movement retains the same state.
   const dragFeedback = presentation.feedback + (presentation.feedback && presentation.announcementMarker ? '\u200B' : '');
   return { draggingLayerIds: presentation.ids, dropIndicator: presentation.indicator, dragFeedback,
-    startLayerDrag: start, overLayerDrag: over, dropLayerDrag: drop, retireLayerDrag: retire, clearLayerDragHover: clearHover };
+    dropAction: presentation.action,
+    startLayerDrag: start, overLayerDrag: over, dropLayerDrag: drop, overLayerListEnd: overEnd, dropLayerListEnd: dropEnd,
+    overLayerDropAction: overAction, dropOnLayerAction: dropAction,
+    retireLayerDrag: retire, clearLayerDragHover: clearHover };
 }
