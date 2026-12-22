@@ -77,7 +77,7 @@ describe('job list', () => {
 
   it('leaves Context and Requests their room until Ideas is pressed', () => {
     for (const activeBody of ['context', 'activity'] as const) {
-      render(<AskExperience {...props({ activeBody, context: <p>Room to read</p>, activity: <p>Room to read</p> })} />);
+      render(<AskExperience {...props({ activeBody, slots: { context: <p>Room to read</p>, activity: <p>Room to read</p> } })} />);
       expect(rows()).toHaveLength(0);
       fireEvent.click(document.querySelector('[data-ask-composer-ideas]')!);
       expect(rows().length).toBeGreaterThan(0);
