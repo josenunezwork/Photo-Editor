@@ -6,6 +6,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex, type Command, type HistoryState } from '@/state/history';
 import {
+  HISTORY_JUMP_WOULD_CLEAR_REDO,
   HISTORY_TIMELINE_RETURN_CONFIRMED,
   HISTORY_TIMELINE_RETURN_DRAFT_REFUSED,
   HISTORY_TIMELINE_RETURN_REFUSED,
@@ -63,6 +64,12 @@ function sameTimeline(before: HistoryState, after: HistoryState): boolean {
     if (commandAt(before, index) !== commandAt(after, index)) return false;
   }
   return true;
+}
+
+/** For a jump that did not arrive: whether an open draft held it back to keep the Redo steps. */
+export function draftHeldBackJump(state: LiveState, index: number): boolean {
+  return index < currentHistoryIndex(state.history) && state.history.redoStack.length > 0
+    && (state.opacityDraft?.phase === 'active' || state.effectDraft?.phase === 'active');
 }
 
 function visible(element: HTMLElement | null | undefined): element is HTMLElement {
@@ -255,7 +262,8 @@ export function useHistoryTimelineReturn(
         : status === 'uncertain' ? HISTORY_TIMELINE_RETURN_UNCERTAIN
           : status === 'confirmed' ? HISTORY_TIMELINE_RETURN_CONFIRMED
             : after.effectDraft && index > currentHistoryIndex(after.history)
-              ? HISTORY_TIMELINE_RETURN_DRAFT_REFUSED : HISTORY_TIMELINE_RETURN_REFUSED;
+              ? HISTORY_TIMELINE_RETURN_DRAFT_REFUSED
+              : draftHeldBackJump(after, index) ? HISTORY_JUMP_WOULD_CLEAR_REDO : HISTORY_TIMELINE_RETURN_REFUSED;
       owner.document = new WeakRef(after.document);
       owner.history = new WeakRef(after.history);
       owner.dispatching = false;
