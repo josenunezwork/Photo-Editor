@@ -74,6 +74,16 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(generalImageEngineProblemForStatus(claude, false, NOW)).toEqual({ kind: 'sandbox-down', checked: true });
     expect(generalImageEngineProblemForStatus(claude, true, NOW)).toBeNull();
   });
+  it('carries the side whose pin refused the tool, on that problem only', () => {
+    for (const pin of ['planner', 'critic'] as const) {
+      const named = generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: { kind: 'cli-not-accepted', pin } }, true, NOW)!;
+      expect(formatGeneralImageEngineProblemHeader(named)).toBe(`cli-not-accepted;tool=agy-cli;pin=${pin};checked`);
+      expect(parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader(named))).toEqual(named);
+    }
+    expect(parseGeneralImageEngineProblemHeader('cli-updated;tool=agy-cli;pin=critic;checked')).toBeUndefined();
+    expect(parseGeneralImageEngineProblemHeader('cli-not-accepted;pin=other')).toBeUndefined();
+    expect(() => formatGeneralImageEngineProblemHeader({ kind: 'cli-updated', pin: 'critic' })).toThrow();
+  });
   it('names a changed tool before a sandbox that is not running: waiting for the sandbox never cures a changed build', () => {
     for (const kind of ['cli-updated', 'cli-not-accepted'] as const) {
       expect(generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: { kind } }, false, NOW)).toEqual({ kind, tool: 'agy-cli', checked: true });

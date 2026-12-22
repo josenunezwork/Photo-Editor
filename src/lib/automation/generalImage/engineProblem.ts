@@ -20,14 +20,20 @@ export type GeneralImageEngineProblemKind = typeof GENERAL_IMAGE_ENGINE_PROBLEM_
 export const GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS = Object.freeze(['claude-cli', 'codex-cli', 'agy-cli', 'gemini', 'openai', 'anthropic'] as const);
 export type GeneralImageEngineProblemTool = typeof GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS[number];
 
+/** Which side's fixed version refused the installed tool: the model that plans, or the one that reviews. */
+export type GeneralImageEnginePinSide = 'planner' | 'critic';
+const isPinSide = (value: unknown): value is GeneralImageEnginePinSide => value === 'planner' || value === 'critic';
+
 /**
  * `until` is epoch milliseconds and is set only on `usage-limit`, when the tool said when its limit resets.
+ * `pin` is set only on `cli-not-accepted`, and only when accepting the installed build on that side surely clears it and
+ * leaves the other side as it is; without it the page offers no command.
  * `checked` is set only when the engine found the problem by a check it repeats on every status read (a missing or
  * updated tool, a missing key, a stopped sandbox), so it stops the moment the person fixes it. Anything the engine
  * only remembers from an earlier turn (a refused sign-in or key, a used-up quota) is never `checked`: it may already be
  * fixed, and only a turn can tell.
  */
-export type GeneralImageEngineProblem = Readonly<{ kind: GeneralImageEngineProblemKind; tool?: GeneralImageEngineProblemTool; until?: number; checked?: true }>;
+export type GeneralImageEngineProblem = Readonly<{ kind: GeneralImageEngineProblemKind; tool?: GeneralImageEngineProblemTool; until?: number; pin?: GeneralImageEnginePinSide; checked?: true }>;
 
 /** A reset further away than this (weekly limits are the longest) or already past says nothing a person can use. */
 export const GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS = 8 * 86_400_000;
@@ -46,9 +52,10 @@ export function isGeneralImageCliTool(tool: GeneralImageEngineProblemTool | unde
   return tool !== undefined && CLI_TOOLS.has(tool);
 }
 
-function problem(kind: GeneralImageEngineProblemKind, tool: GeneralImageEngineProblemTool | undefined, until?: number, checked = false): GeneralImageEngineProblem {
+function problem(kind: GeneralImageEngineProblemKind, tool: GeneralImageEngineProblemTool | undefined, until?: number, checked = false, pin?: GeneralImageEnginePinSide): GeneralImageEngineProblem {
   return Object.freeze({
     kind, ...(tool ? { tool } : {}), ...(kind === 'usage-limit' && until !== undefined && validTime(until) ? { until } : {}),
+    ...(kind === 'cli-not-accepted' && isPinSide(pin) ? { pin } : {}),
     ...(checked && CHECKABLE.has(kind) ? { checked: true as const } : {}),
   });
 }
@@ -59,25 +66,28 @@ export function generalImageEngineProblemResetAt(value: GeneralImageEngineProble
   return until !== undefined && until > now && until - now <= GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS ? until : null;
 }
 
-/** `kind[;tool=<id>][;until=<ms>][;checked]`. Throws on anything outside the closed set, so nothing else can reach the header. */
+/** `kind[;tool=<id>][;until=<ms>][;pin=<side>][;checked]`. Throws on anything outside the closed set, so nothing else can reach the header. */
 export function formatGeneralImageEngineProblemHeader(value: GeneralImageEngineProblem): string {
   if (!isKind(value.kind) || (value.tool !== undefined && !generalImageEngineProblemTool(value.tool))
     || (value.until !== undefined && (value.kind !== 'usage-limit' || !validTime(value.until)))
+    || (value.pin !== undefined && (value.kind !== 'cli-not-accepted' || !isPinSide(value.pin)))
     || (value.checked !== undefined && (value.checked !== true || !CHECKABLE.has(value.kind)))) throw new TypeError('Invalid engine problem.');
-  return `${value.kind}${value.tool ? `;tool=${value.tool}` : ''}${value.until === undefined ? '' : `;until=${value.until}`}${value.checked ? ';checked' : ''}`;
+  return `${value.kind}${value.tool ? `;tool=${value.tool}` : ''}${value.until === undefined ? '' : `;until=${value.until}`}${value.pin ? `;pin=${value.pin}` : ''}${value.checked ? ';checked' : ''}`;
 }
 
 /** Strict: anything but the exact format gives undefined, so a malformed header never fails a status read or a refusal. */
 export function parseGeneralImageEngineProblemHeader(value: string | null | undefined): GeneralImageEngineProblem | undefined {
   if (typeof value !== 'string' || value.length > 96) return undefined;
-  const match = /^([a-z-]+)(?:;tool=([a-z-]+))?(?:;until=([1-9][0-9]*))?(;checked)?$/.exec(value);
+  const match = /^([a-z-]+)(?:;tool=([a-z-]+))?(?:;until=([1-9][0-9]*))?(?:;pin=(planner|critic))?(;checked)?$/.exec(value);
   if (!match || !isKind(match[1])) return undefined;
   const tool = match[2] === undefined ? undefined : generalImageEngineProblemTool(match[2]);
   if (match[2] !== undefined && tool === undefined) return undefined;
   const until = match[3] === undefined ? undefined : Number(match[3]);
   if (until !== undefined && (match[1] !== 'usage-limit' || !validTime(until))) return undefined;
-  if (match[4] !== undefined && !CHECKABLE.has(match[1])) return undefined;
-  return problem(match[1], tool, until, match[4] !== undefined);
+  const pin = isPinSide(match[4]) ? match[4] : undefined;
+  if (pin !== undefined && match[1] !== 'cli-not-accepted') return undefined;
+  if (match[5] !== undefined && !CHECKABLE.has(match[1])) return undefined;
+  return problem(match[1], tool, until, match[5] !== undefined, pin);
 }
 
 /**
@@ -129,7 +139,7 @@ export function generalImageEngineProblemForRefusal(
   named: GeneralImageEngineProblem | null | undefined, cause: GeneralImageModelRefusalCause | null | undefined, provider: unknown,
 ): GeneralImageEngineProblem | null {
   const tool = generalImageEngineProblemTool(provider);
-  if (named) return problem(named.kind, named.tool ?? tool, named.until);
+  if (named) return problem(named.kind, named.tool ?? tool, named.until, false, named.pin);
   switch (cause) {
     case 'provider-auth': return problem(isGeneralImageCliTool(tool) ? 'cli-signed-out' : 'key-refused', tool);
     case 'provider-quota': return problem('usage-limit', tool);
@@ -148,7 +158,7 @@ export function generalImageEngineProblemForStatus(status: Readonly<{
   provider: string; modelRouting?: RoutingProviders | null; providerState?: GeneralImageProviderState; engineProblem?: GeneralImageEngineProblem;
 }>, runtimeReady: boolean, now: number = Date.now()): GeneralImageEngineProblem | null {
   const tool = generalImageEngineSharedTool(status.provider, status.modelRouting);
-  if (status.engineProblem) return problem(status.engineProblem.kind, status.engineProblem.tool ?? tool, status.engineProblem.until, true);
+  if (status.engineProblem) return problem(status.engineProblem.kind, status.engineProblem.tool ?? tool, status.engineProblem.until, true, status.engineProblem.pin);
   // Which sign-in is missing follows the planner's kind of tool, even when the critic's differs and no name is given.
   const planner = generalImageEngineProblemTool(status.modelRouting ? status.modelRouting.plannerProvider : status.provider);
   if (status.providerState?.kind === 'signed-out') return problem(isGeneralImageCliTool(planner) ? 'cli-signed-out' : 'key-refused', tool);

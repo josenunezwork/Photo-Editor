@@ -1,3 +1,4 @@
+import type { GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
@@ -64,8 +65,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
-  /** Starts the engine accepting the planner build that is installed, in place of a fixed version in its settings. */
-  get acceptInstalledCommand() { return engineSetupCommand(repositoryFolder, 'engine', undefined, '--planner-executable-profile installed'); },
+  /** Starts the engine accepting the installed build on the side that refused it, in place of a fixed version in its settings. */
+  acceptInstalledCommand: (side: GeneralImageEnginePinSide) => engineSetupCommand(repositoryFolder, 'engine', undefined, `--${side}-executable-profile installed`),
   copyStart: 'Copy Start Command',
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',

@@ -14,23 +14,26 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import type { GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { resolveClaudeCliRoutes } from './claudeCliProvider';
-import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { chooseToolkitImage, FILL_MODEL_DOWNLOAD, imageHoldsHelpers, localToolkitImages } from './toolkitImageChoice';
 import { parseToolkitInspect, TOOLKIT_INSPECT_FORMAT } from './toolkitInspect';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
+  FOLLOWS_INSTALL_PREFIX,
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
   GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MODEL_SERVICE_TIERS,
   GENERAL_IMAGE_PLANNER_PROVIDERS,
+  generalImageLauncherBackendConfiguration,
   generalImagePlannerUsesCli,
   parseImageProviderOrder,
   type GeneralImageLauncherBackendConfiguration,
@@ -205,6 +208,55 @@ export async function installedPlannerProfile(provider: string, executable: stri
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
   const { stdout } = await run(target, ['--version'], { timeout: 15_000, env });
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
+}
+
+/** `args` with every `installed` profile replaced by the build found now, marked as read at this start, and a line to print for each. */
+export async function resolveInstalledProfiles(args: readonly string[]): Promise<Readonly<{ args: string[]; notes: readonly string[] }>> {
+  let resolved = [...args];
+  const notes: string[] = [];
+  const accept = async (side: GeneralImageEnginePinSide, provider: string) => {
+    const executable = flag(resolved, `${side}-executable`) ?? (provider === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : CODEX_CLI_DEFAULT_EXECUTABLE);
+    const profile = await installedPlannerProfile(provider, executable), at = resolved.indexOf(`--${side}-executable-profile`);
+    resolved = at < 0
+      ? [...resolved, `--${side}-executable-profile`, FOLLOWS_INSTALL_PREFIX + profile]
+      : [...resolved.slice(0, at + 1), FOLLOWS_INSTALL_PREFIX + profile, ...resolved.slice(at + 2)];
+    notes.push(`Using the ${side} build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
+  };
+  const plannerInstalled = flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
+  if (plannerInstalled) await accept('planner', flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER);
+  const critic = flag(args, 'critic-provider'), criticProfile = flag(args, 'critic-executable-profile');
+  if (critic !== null && isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
+  return { args: resolved, notes };
+}
+
+const isCliProvider = (provider: string): boolean => provider === 'codex-cli' || provider === 'agy-cli' || provider === 'claude-cli';
+const MODEL_SIDE_FLAG = /^--(?:(?:planner|critic)-(?:provider|executable|executable-profile|model)|routine-model)$/;
+
+/** The flags that choose the planning and reviewing models, as `--flag value` entries. */
+function modelSideFlags(args: readonly string[], without?: string): string[] {
+  return args.flatMap((entry, at) => MODEL_SIDE_FLAG.test(entry) && entry !== without ? [`${entry} ${args[at + 1] ?? ''}`] : []).sort();
+}
+
+/**
+ * The sides on which `npm run engine -- --<side>-executable-profile installed` starts the same engine with only that
+ * side's fixed pin dropped. A side is left out when the running engine was given model choices the saved settings do not
+ * hold, when the engine would not start that way, or when the other side's pin would change with it.
+ */
+export function acceptInstalledSides(running: readonly string[], saved: EngineSettings): GeneralImageEnginePinSide[] {
+  return (['planner', 'critic'] as const).filter(side => {
+    const pin = `--${side}-executable-profile`;
+    const alone = modelSideFlags(mergeEngineSettings([], saved), pin);
+    if (alone.join('\n') !== modelSideFlags(running, pin).join('\n')) return false;
+    const restarted = mergeEngineSettings([pin, INSTALLED_PROFILE], saved);
+    const planner = flag(restarted, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, critic = flag(restarted, 'critic-provider') ?? planner;
+    if (!isCliProvider(side === 'planner' ? planner : critic)) return false;
+    // One provider on both sides runs on the planner's pin; a critic without its own pin follows an installed planner.
+    if (side === 'critic' ? critic === planner : critic !== planner && isCliProvider(critic) && flag(restarted, 'critic-executable-profile') === null) return false;
+    const sample = (provider: string) => `1:${'0'.repeat(64)}${provider === 'claude-cli' ? '' : ':0'}`;
+    const parsed = restarted.flatMap((entry, at) => MODEL_SIDE_FLAG.test(entry) ? [entry, (restarted[at + 1] === INSTALLED_PROFILE ? sample(entry.startsWith('--planner') ? planner : critic) : restarted[at + 1]) ?? ''] : []);
+    try { generalImageLauncherBackendConfiguration(parsed); } catch { return false; }
+    return true;
+  });
 }
 
 export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }

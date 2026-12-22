@@ -5,6 +5,7 @@ import { getPlatformHost, installPlatformHost, type PlatformAccountsSection, typ
 import { EngineProblemFixRow, ENGINE_PROBLEM_CHECK_MIN_MS, ENGINE_PROBLEM_WAIT_TICK_MS } from './EngineProblemFixRow';
 import { ENGINE_PROBLEM_FIX_COPY as COPY } from './engineProblemFixCopy';
 import { generalImageConnection } from './generalImageConnection';
+import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, type DesktopEngineView } from './desktopEngineStart';
 
 const webHost = getPlatformHost();
@@ -123,5 +124,30 @@ describe('EngineProblemFixRow: Copy on the web', () => {
   it('renders nothing for a problem whose card action is already the fix', () => {
     const { container } = render(<EngineProblemFixRow problem={{ kind: 'timed-out' }} blocking={false} />);
     expect(container.innerHTML).toBe('');
+  });
+});
+
+describe('EngineProblemFixRow: an engine set to one fixed version of its tool', () => {
+  it('in the desktop app, at its own address, shows no Terminal command and does not throw', () => {
+    desktopHost();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, origin: DESKTOP_APP_ORIGIN, href: `${DESKTOP_APP_ORIGIN}/index.html` } });
+    try {
+      for (const pin of ['planner', 'critic', undefined] as const) {
+        render(<EngineProblemFixRow problem={{ kind: 'cli-not-accepted', tool: 'agy-cli', checked: true, ...(pin ? { pin } : {}) }} blocking />);
+        expect(screen.queryByRole('button')).toBeNull();
+        cleanup();
+      }
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('in a browser, offers the command for the side that refused, and nothing when no side is named', () => {
+    render(<EngineProblemFixRow problem={{ kind: 'cli-not-accepted', tool: 'agy-cli', pin: 'critic', checked: true }} blocking />);
+    expect(screen.getByRole('button', { name: 'Copy Start Command' })).toBeTruthy();
+    cleanup();
+    render(<EngineProblemFixRow problem={{ kind: 'cli-not-accepted', tool: 'agy-cli', checked: true }} blocking />);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

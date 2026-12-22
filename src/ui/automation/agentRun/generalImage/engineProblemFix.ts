@@ -45,7 +45,9 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
     case 'cli-updated':
       return [desktop ? RESTART : { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart }];
     case 'cli-not-accepted':
-      return [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.acceptInstalledCommand, label: ENGINE_CONNECTION_COPY.copyStart }];
+      // The desktop app always starts its own engine with the installed version, so this one was started by hand, by a
+      // command the app cannot know. A browser gets the command only when the engine said which side it surely fixes.
+      return desktop || !problem.pin ? [] : [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.acceptInstalledCommand(problem.pin), label: ENGINE_CONNECTION_COPY.copyStart }];
     case 'usage-limit': {
       const until = generalImageEngineProblemResetAt(problem, now);
       const wait: EngineProblemFixAction[] = until === null ? [] : [{ kind: 'wait-until', until }];

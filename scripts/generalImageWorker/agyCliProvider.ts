@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
-import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
+import { generalImageMissingCommandProblem, type GeneralImageEnginePinSide, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -137,6 +137,8 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly executableProfile?: AgyCliExecutableProfile;
   /** The profile was read from the installed build at this start, so a restart accepts an updated one; false for a fixed pin. */
   readonly profileFollowsInstall?: boolean;
+  /** Set when accepting the installed build for this side in the saved settings surely clears a refusal (see acceptInstalledSides). */
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -290,6 +292,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
+  const warmRunner = createAgyAcpWarmRunner();
+  // A version check whose process was not proved gone; the runner never saw that process.
+  let checkUnproved = false;
   const haltCooldownMs = bounded(options.haltCooldownMs, AGY_CLI_HALT_COOLDOWN_MS, 1_000, 3_600_000);
   // An uncertain cleanup refuses turns for a cooling-off period, then re-verifies the executable instead of
   // refusing every later request for the life of the engine.
@@ -308,11 +313,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     haltedAt = performance.now();
     haltedAtEpoch = Date.now();
     halted = true;
+    // The runner owns every start, so a turn already past the checks here is stopped there.
+    warmRunner.halt?.();
   };
   const stillHalted = () => {
     if (halted && performance.now() - haltedAt >= cooldownNow()) {
-      halted = false;
-      verified = null;
+      if (warmRunner.resume?.() === false) {
+        // The old process is still there: another, longer cooling-off instead of a second process beside it.
+        consecutiveHalts += 1;
+        haltedAt = performance.now();
+        haltedAtEpoch = Date.now();
+      } else {
+        halted = false;
+        verified = null;
+      }
     }
     return halted;
   };
@@ -339,16 +353,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         if (verified === known) verified = null;
       }
     }
-    const checked = await verifyAgyExecutable(path, signal, deadline, profile);
+    const checked = await verifyAgyExecutable(path, signal, deadline, profile).catch((error: unknown) => {
+      if (error instanceof AgyCliCleanupUncertainError) { checkUnproved = true; halt(); }
+      throw error;
+    });
     verified = checked;
     return checked;
   };
   const executableProblem = (error: unknown): GeneralImageEngineProblem | null =>
     error instanceof PlannerExecutableProfileError
       // A fixed pin refuses this build after a restart too, so only a pin read at start may say that restarting helps.
-      ? { kind: options.profileFollowsInstall ? 'cli-updated' : 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER }
+      ? options.profileFollowsInstall
+        ? { kind: 'cli-updated', tool: AGY_CLI_PLANNER_PROVIDER }
+        : { kind: 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER, ...(options.pinSide ? { pin: options.pinSide } : {}) }
       : generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
-  const warmRunner = createAgyAcpWarmRunner();
   const warmupAbort = new AbortController();
   let warming = null as Promise<void> | null;
   const sessionReuse = resolveAgySessionReuse(options.sessionReuse, process.env);
@@ -471,8 +489,6 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
         for (;;) {
           stage = 'process';
-          // Another turn's cleanup may have become uncertain since this one was admitted.
-          if (halted && firstDispatch()) throw new GeneralImageModelTurnError('model-provider-unavailable');
           let result: AgyProcessResult;
           const live = reuseKey !== null ? liveSessions.get(reuseKey) : undefined;
           const sendContinuation = live !== undefined && continuation !== null;
@@ -681,7 +697,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     },
     async close() {
       warmupAbort.abort();
-      await Promise.all([warmRunner.close(), warming]);
+      try { await warmRunner.close(); } finally { await warming; }
+      if (checkUnproved) throw new AgyCliCleanupUncertainError();
     },
   };
 }

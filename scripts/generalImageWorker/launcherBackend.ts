@@ -1,3 +1,4 @@
+import type { GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
 import type { GeneralImageRoutingConfiguration } from './providerRouting';
 import { isAbsolute } from 'node:path';
 import { createGeneralImageProviderBackend } from './provider';
@@ -53,6 +54,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly criticExecutable?: string;
   /** CLI critics only: approved executable profile `<bytes>:<sha256>[:<version line>]` for the critic CLI. */
   readonly criticExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
+  /** Sides whose fixed pin the saved settings can drop on their own (see acceptInstalledSides); set by the engine launcher. */
+  readonly acceptInstalled?: readonly GeneralImageEnginePinSide[];
   /** CLI planners/critics only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
   readonly plannerTurnTimeoutSec?: number;
   /** Planner/critic service tier (default: 'fast'). */
@@ -139,6 +142,9 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (criticExecutable !== null && (!cliCritic || !isAbsolute(criticExecutable))) throw new Error('--critic-executable needs an absolute path and a CLI critic provider.');
   if (effectiveCriticProvider === 'claude-cli' && effectiveCriticProvider !== plannerProvider && criticExecutable === null) throw new Error('--critic-provider claude-cli needs --critic-executable.');
   const criticExecutableProfile = parseExecutableProfile(stringArgument('--critic-executable-profile'), effectiveCriticProvider, '--critic-executable-profile');
+  const rawAcceptInstalled = stringArgument('--accept-installed');
+  const acceptInstalled = rawAcceptInstalled === null ? undefined : rawAcceptInstalled.split(',') as GeneralImageEnginePinSide[];
+  if (acceptInstalled && !acceptInstalled.every(side => side === 'planner' || side === 'critic')) throw new Error('--accept-installed takes planner, critic or both.');
   const plannerModel = stringArgument('--planner-model');
   const routineModel = stringArgument('--routine-model');
   if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) throw new Error('Cannot set both --planner-model and --routine-model to different values.');
@@ -195,6 +201,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     ...(criticModel === undefined ? {} : { criticModel }),
     ...(criticExecutable === null ? {} : { criticExecutable }),
     ...(criticExecutableProfile === null ? {} : { criticExecutableProfile }),
+    ...(acceptInstalled ? { acceptInstalled } : {}),
     ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }),
     ...(modelServiceTier === null ? {} : { modelServiceTier }),
     imageProvider,
@@ -255,6 +262,7 @@ function createSingleModelBackend(options: Readonly<{
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly executable?: string;
   readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly turnTimeoutMs?: number;
   readonly maxRepairCallsPerTask: number;
@@ -301,6 +309,7 @@ function createSingleModelBackend(options: Readonly<{
       ...cli,
       ...(options.onAgyDiagnostic ? { onDiagnostic: options.onAgyDiagnostic } : {}),
       ...(approved?.followsInstall ? { profileFollowsInstall: true } : {}),
+      ...(options.pinSide ? { pinSide: options.pinSide } : {}),
       ...(options.executable ? { executablePath: options.executable } : {}),
       ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
     });
@@ -334,6 +343,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
+  const pinSide = (side: GeneralImageEnginePinSide) => configuration.acceptInstalled?.includes(side) ? { pinSide: side } : {};
   let modelBackend: GeneralImageWorkerBackend;
   const agyCriticProviderCap = configuration.criticProvider === 'agy-cli';
   if (!isHybrid) {
@@ -351,6 +361,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -382,6 +393,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -398,6 +410,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       reasoningEffort: criticEfforts && Object.keys(criticEfforts).length > 0 ? criticEfforts : undefined,
       executable: configuration.criticExecutable,
       executableProfile: configuration.criticExecutableProfile,
+      ...pinSide('critic'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
