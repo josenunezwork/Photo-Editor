@@ -42,10 +42,12 @@ import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { windowTitle } from '@/lib/shell/windowTitle';
-import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { createRecoveryStorageRetry } from './recoveryStorageRetry';
+import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
+  RECOVERY_STORAGE_FULL_ACTION,
   recoveryCheckpointUnavailableMessage,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
@@ -5670,6 +5672,7 @@ export function CanvasView() {
     autosaveUnprotectedTabsSnapshot,
   );
   const autosaveSaveProjectActionRef = useRef<(tabId?: string) => void>(() => undefined);
+  const reviewRecoveryCopiesRef = useRef<() => void>(() => undefined);
   const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());
   useEffect(() => {
     const toasted = autosaveProtectionToastedRef.current;
@@ -5703,8 +5706,8 @@ export function CanvasView() {
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
       const action = entry.code === 'quota' ? {
-        label: OPEN_PROJECTS_FOR_STORAGE,
-        run: openProjectsForStorage,
+        label: RECOVERY_STORAGE_FULL_ACTION,
+        run: () => { reviewRecoveryCopiesRef.current(); },
       } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
@@ -6468,7 +6471,8 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
-      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+      const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
+      if (refusal) return refusal;
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -6509,12 +6513,34 @@ export function CanvasView() {
     const notice = recoveryRestoreBatchSummary(result.statuses);
     if (controls.canPresent()) {
       const restored = result.statuses.includes('restored');
-      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
+      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 || (!restored && result.statuses.includes('kept')) ? 'error' : 'info');
     }
     return { retained: result.retained, unattempted: result.unattempted, notice };
-  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const recoveryReview = useRecoveryReview(restoreSessions, showToast);
+  const autosaveDeferMs = useCallback((): number => {
+    const deferMs = contextCheckpointDeferMs({
+      now: Date.now(),
+      lastViewportActivityAt: lastViewportActivityAtRef.current,
+      gestureActive: canvasInteractionState.panRef.current !== null
+        || pinchRef.current !== null
+        || sourceDocumentEditIsActive()
+        || hasPendingRasterCommit()
+        || hasActiveMaskPropertiesDraft()
+        || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+    });
+    return deferMs;
+  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
+  const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
+  autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
+  const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({
+    deferMs: () => autosaveRetryPortRef.current.deferMs(),
+    write: () => autosaveRetryPortRef.current.write(),
+  }));
+  useEffect(() => autosaveStorageRetry.cancel, [autosaveStorageRetry]);
+
+  const recoveryReview = useRecoveryReview(restoreSessions, showToast, autosaveStorageRetry.request);
+  reviewRecoveryCopiesRef.current = recoveryReview.review;
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
   useLayoutEffect(() => {
     recoverySuccessObserverRef.current = observeRecoveryHandled;
@@ -6534,16 +6560,7 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      const deferMs = contextCheckpointDeferMs({
-        now: Date.now(),
-        lastViewportActivityAt: lastViewportActivityAtRef.current,
-        gestureActive: canvasInteractionState.panRef.current !== null
-          || pinchRef.current !== null
-          || sourceDocumentEditIsActive()
-          || hasPendingRasterCommit()
-          || hasActiveMaskPropertiesDraft()
-          || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
-      });
+      const deferMs = autosaveDeferMs();
       if (deferMs > 0) {
         timer = window.setTimeout(runOrDefer, deferMs);
         return;
@@ -6553,7 +6570,7 @@ export function CanvasView() {
     timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
-  }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, history]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
