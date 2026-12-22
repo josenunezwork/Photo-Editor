@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -1906,7 +1906,13 @@ function AspectRatioSelect<T extends CropAspectRatioPreset>({
 
 // ── 6. Brush Tip Library ───────────────────────────────────────────────────────
 
-function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip }) {
+/** The round tip at its real softness, so the picker shows what Hardness does. */
+function RoundTipThumbnail({ hardness, size }: { hardness: number; size: string }) {
+  const core = Math.min(98, Math.max(0, hardness)).toString();
+  return <span aria-hidden="true" className={'block rounded-full ' + size} style={{ backgroundImage: `radial-gradient(closest-side, #ececf0 ${core}%, transparent)` }} />;
+}
+
+function BrushTipThumbnail({ dataUrl, size = 'h-8 w-8', tip }: { dataUrl?: string; size?: string; tip?: BrushTip }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!tip || !ref.current) return;
@@ -1926,8 +1932,8 @@ function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip 
     context.putImageData(image, 0, 0);
   }, [tip]);
   return dataUrl && !tip
-    ? <img alt="" className="h-8 w-8 rounded object-contain" src={dataUrl} />
-    : <canvas aria-hidden="true" className="h-8 w-8 rounded object-contain" ref={ref} />;
+    ? <img alt="" className={size + ' rounded object-contain'} src={dataUrl} />
+    : <canvas aria-hidden="true" className={size + ' rounded object-contain'} ref={ref} />;
 }
 
 function BrushTipPicker({
@@ -2022,7 +2028,7 @@ function BrushTipPicker({
   /*
    * The trash button that opened the confirmation lives in the row it deletes,
    * so the dialog's opener is gone after Delete Tip and focus fell to the
-   * canvas. Return to the "Round (default)" choice while the popover is still
+   * canvas. Return to the "Round" choice while the popover is still
    * open, else to the popover's trigger, which is always mounted.
    */
   const tipTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2047,20 +2053,25 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
-            <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{activeName}</span>
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
+            <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
+              {activeId === null
+                ? <RoundTipThumbnail hardness={options.brushHardness} size="h-3.5 w-3.5" />
+                : <BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" tip={activeTip} />}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+            <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
           </button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
-              <span className="numeric text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+              {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto pb-1">
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
+                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
               </button>
               {starters.map((tip) => (
                 <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">

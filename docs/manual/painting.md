@@ -190,7 +190,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Flow | 35% | 0–100 |
 | Spc (spacing) | 10% | 1–200 |
 | Smooth (smoothing) | 0 | 0–100 |
-| Brush tip / Eraser tip | Round (default) | — |
+| Brush tip / Eraser tip | Round | — |
 | Tip angle | 0° | 0–360 |
 | Tip rotation | Fixed angle | Fixed angle / Follows stroke |
 | Symmetry | Off | Off / Vertical / Horizontal / Both Axes / Radial |
@@ -266,12 +266,12 @@ at the same 192 px diameter.
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
 the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
-by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush Tips** and shows how many custom slots are used, for
-example `3/24 custom`.
+by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush Tips** and, once you import one, shows how
+many slots are used, for example `3 of 24 imported`.
 
 The list is:
 
-1. **Round (default)** — the procedural tip. This is the only tip that honors the **Hard** slider.
+1. **Round** — the procedural tip. This is the only tip that honors the **Hard** slider.
 2. Four built-in starter tips, generated deterministically: **Rough Round**, **Chalk**,
    **Soft Splatter**, and **Bristle Fan**.
 3. Your imported tips, each with a delete button.

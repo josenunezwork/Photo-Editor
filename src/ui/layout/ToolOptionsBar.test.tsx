@@ -2121,9 +2121,11 @@ describe('the brush-tip picker says which tip is chosen', () => {
       expect(trigger.getAttribute('aria-label')).toContain('Round');
 
       await user.click(trigger);
+      // The slot count matters only once something has been imported.
+      expect(screen.queryByText(/ imported$/)).toBeNull();
       // The list said which row was chosen in `bg-active` alone — a colour no
       // screen reader reads.
-      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('true');
       const tipRow = screen.getByRole('button', { name: firstTip?.name ?? 'Missing first starter tip' });
       expect(tipRow.getAttribute('aria-pressed')).toBe('false');
 
@@ -2132,7 +2134,7 @@ describe('the brush-tip picker says which tip is chosen', () => {
       // The name follows the selection, so the control can be addressed by what
       // it now shows.
       expect(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') })).not.toBeNull();
-      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('false');
       expect(
         screen.getByRole('button', { name: firstTip?.name ?? '' }).getAttribute('aria-pressed'),
       ).toBe('true');
