@@ -172,6 +172,8 @@ describe('segmentation built artifact evaluator', () => {
       '../../src/lib/segmentation/sam2PromptEncode.ts',
       '../../src/lib/segmentation/sam2MaskSelection.ts',
       '../../src/lib/segmentation/sam2ZoomSelection.ts',
+      '../../src/lib/segmentation/sam2EdgeRefine.ts',
+      '../../src/lib/segmentation/sam2ClickNudge.ts',
       '../../src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
     ];
     const write = (sources: string[]) => {

@@ -58,6 +58,19 @@ export function useAskThreadScroll(scroller: HTMLElement | null): AskThreadScrol
       setState(prev => prev.above === above && prev.below === below && prev.unseen === unseen && prev.covers === covers ? prev
         : { above, below, unseen, covers });
     };
+    // Rows glide into place by transform, which no observer reports: what was measured under way is measured again at rest.
+    let settling = false;
+    const measureAtRest = () => {
+      if (settling || typeof scroller.getAnimations !== 'function') return;
+      const moving = scroller.getAnimations({ subtree: true }).filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity);
+      if (moving.length === 0) return;
+      settling = true;
+      void Promise.allSettled(moving.map(animation => animation.finished)).then(() => {
+        settling = false;
+        if (scroller.isConnected && !stopped) measure();
+      });
+    };
+    let stopped = false;
     // The rows can shrink (a card closes, a note folds away) with no scroll and no change of the scroller's own size.
     const content = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     const watchContent = () => {
@@ -71,6 +84,7 @@ export function useAskThreadScroll(scroller: HTMLElement | null): AskThreadScrol
       atBottom = !below;
       watchContent();
       measure();
+      measureAtRest();
     });
     mutations.observe(scroller, { childList: true, subtree: true });
     const resized = () => {
@@ -84,6 +98,7 @@ export function useAskThreadScroll(scroller: HTMLElement | null): AskThreadScrol
     scroller.addEventListener('scroll', scrolled, { passive: true });
     measure();
     return () => {
+      stopped = true;
       scroller.removeEventListener('scroll', scrolled);
       mutations.disconnect();
       resize?.disconnect();

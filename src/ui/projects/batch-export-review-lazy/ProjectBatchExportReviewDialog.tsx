@@ -66,7 +66,7 @@ import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { Download } from 'lucide-react';
+import { ChevronRight, Download } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -1343,12 +1343,12 @@ export function ProjectBatchExportReviewDialog({
           <button
             aria-controls={`${formId}-edit-preset-body`}
             aria-expanded={editPresetOpen}
-            className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+            className="focus-ring flex min-h-6 w-full items-center gap-2 rounded text-left"
             data-batch-export-edit-preset-toggle="true"
             onClick={() => setEditPresetOpen(shown => !shown)}
             type="button"
           >
-            <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${editPresetOpen ? 'rotate-90' : ''}`}>▸</span>
+            <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${editPresetOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
           </button>
         ) : null}
@@ -1612,12 +1612,12 @@ export function ProjectBatchExportReviewDialog({
         <button
           aria-controls={`${formId}-also-body`}
           aria-expanded={alsoWriteOpen}
-          className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+          className="focus-ring flex min-h-6 w-full items-center gap-2 rounded text-left"
           id={`${formId}-group-also`}
           onClick={() => setAlsoWriteOpen(open => !open)}
           type="button"
         >
-          <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
+          <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
           <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(

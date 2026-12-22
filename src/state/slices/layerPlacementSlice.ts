@@ -1,4 +1,6 @@
-import { layerDocumentCorners, layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentFittedTo, layerContentMovedTo, layerContentRotatedTo, layerContentSize, layerContentSizedTo, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -19,7 +21,7 @@ import {
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
 import { contentPlacedOffset } from '@/lib/layer/layerContentPlacement';
-import { layerMovedToOffset, layerMovedToPosition, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
+import { layerMovedToOffset, layerQuadFittedTo } from '@/lib/layer/layerQuad';
 import { updateLayer, type Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
@@ -100,6 +102,12 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
       return;
     }
 
+    const fitted = layerContentFittedTo(layer, bounds, fill);
+    if (fitted) {
+      if (fitted !== layer) commitDocumentChange(label, (current) => updateLayer(current, layer.id, () => fitted));
+      return;
+    }
+
     if (layer.quad) {
       const next = layerQuadFittedTo(layer, bounds, fill);
       if (next !== layer) commitDocumentChange(label, (current) => updateLayer(current, layer.id, () => next));
@@ -145,7 +153,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     },
     setLayerPosition: (layerId, axis, value) => {
       if (!Number.isFinite(value)) return;
-      commitTransform('Move layer', layerId, (layer) => layerMovedToPosition(layer, axis, value));
+      commitTransform('Move layer', layerId, (layer) => layerContentMovedTo(layer, axis, value));
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
       const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];
@@ -210,25 +218,25 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         }
 
         const currentRotation = Number.isFinite(layer.rotation) ? layer.rotation : 0;
-        return updateLayer(document, layer.id, (current) => layerRotatedTo(current, currentRotation + delta));
+        return updateLayer(document, layer.id, (current) => layerContentRotatedTo(current, currentRotation + delta));
       });
     },
     setLayerSize: (layerId, size) => {
       if (!Number.isFinite(size.w) || !Number.isFinite(size.h) || size.w < 1 || size.h < 1) return;
       commitTransform('Resize layer', layerId, (layer) => {
-        const current = layerTransformSize(layer);
+        const current = layerContentSize(layer);
         if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return layer;
-        return layerSizedTo(layer, size);
+        return layerContentSizedTo(layer, size);
       });
     },
     setLayerCorner: (layerId, index, point) => {
       if (!Number.isInteger(index) || index < 0 || index > 3 || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
       commitTransform('Distort layer', layerId, (layer) => {
-        const corners = layerDocumentCorners(layer);
+        const corners = layerContentCorners(layer);
         const old = corners[index]!;
         if (old.x === point.x && old.y === point.y) return layer;
-        const quad = layerQuadFromCorners(corners.map((corner, i) => i === index ? point : corner));
-        return quad ? { ...layer, quad } : layer;
+        corners[index] = { x: point.x, y: point.y };
+        return layerWithContentCorners(layer, corners) ?? layer;
       });
     },
     setLayerRotation: (layerId, rotation) => {
@@ -237,7 +245,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
       }
 
       commitTransform('Rotate layer', layerId, (layer) => Math.abs(layer.rotation - rotation) < 1e-6
-        ? layer : layerRotatedTo(layer, rotation));
+        ? layer : layerContentRotatedTo(layer, rotation));
     },
   };
 }

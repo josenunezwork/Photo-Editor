@@ -11,7 +11,7 @@ import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 import { MenuCheck, MenuKeys, MenuReasonTip } from './menuParts';
 import {
-  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
+  ignoreInClosingMenu, MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
   REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from './menuStyles';
 import { useSubmenu } from './useSubmenu';
@@ -276,7 +276,8 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, tic
       onBlur={end}
       onFocus={schedule}
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') schedule(); }}
-      onPointerLeave={end}
+      onPointerLeave={(event) => { end(); ignoreInClosingMenu(event); }}
+      onPointerMove={ignoreInClosingMenu}
       onSelect={(event) => {
         if (refused) { event.preventDefault(); return; }
         end();
