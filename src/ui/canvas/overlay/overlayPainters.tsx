@@ -370,9 +370,9 @@ export function drawPixelGridLines(
   };
   context.setLineDash([]);
   context.lineWidth = hairline;
-  context.strokeStyle = zoom >= 16 ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.2)';
+  context.strokeStyle = zoom >= 16 ? 'rgba(0,0,0,0.24)' : 'rgba(0,0,0,0.16)';
   strokeEdges(0);
-  context.strokeStyle = zoom >= 16 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.2)';
+  context.strokeStyle = zoom >= 16 ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.16)';
   strokeEdges(hairline);
 }
 

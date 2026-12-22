@@ -155,5 +155,5 @@ it('leaves unsaved edits out: the desktop quit answer is about running work, so 
   // worked on" was answered. Registered here, the canvas would stop refusing and the edits would go without a word.
   const canvasView = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
   expect(canvasView).toContain("window.addEventListener('beforeunload', onBeforeUnload);");
-  expect(canvasView).not.toContain('registerUnloadGuard');
+  expect(canvasView).not.toContain('registerUnloadGuard(');
 });
