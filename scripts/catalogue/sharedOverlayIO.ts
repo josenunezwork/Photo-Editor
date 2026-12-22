@@ -10,7 +10,7 @@ import {
 import { decodeSource } from '../marketplaceBatch/decode';
 import { hash } from './identity';
 import { directory } from './storage';
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { PersistentPhotoWorker, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage } from './batchTriage';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath as refuseBaseHeldOutPath, withBatchJournal } from './batchJournal';
 export const readOverlayFile = batchRead;
@@ -130,7 +130,7 @@ export async function removeSharedCatalogueOverlays(
 
   return withBatchJournal<Receipt, { removed: number; abstained: number; failed: number; cohorts: number; elapsedMs: number; peakRssMiB: number }>(
     out, { stage: 'shared-overlay-v1', input }, resume, async journal => {
-    const worker = new PersistentPhotoWorker<OverlayWork, OverlayWorkResult>('overlay');
+    const worker = new PersistentPhotoWorker<OverlayWork, OverlayWorkResult>('overlay', undefined, undefined, new WorkerLosses());
     try {
       const started = performance.now();
       await directory(join(out, '.samples'));
@@ -140,7 +140,7 @@ export async function removeSharedCatalogueOverlays(
         const sourceSha256 = bytes && hash(bytes);
         const receipt = await journal.run('sample:' + path, sourceSha256, batchDigest('shared-overlay-sample-v1'), 'sample-corner', async () => {
           if (!bytes) throw new Error('source-unreadable');
-          const response = await worker.request({ bytes, path });
+          const response = await worker.request({ bytes, path }, path);
           if (!('sample' in response)) throw new Error('Invalid overlay sample response');
           const { sample, reason } = response;
           const samplePath = sample?.edges.length ? '.samples/' + hash(path) + '.bin' : null;
@@ -200,7 +200,7 @@ export async function removeSharedCatalogueOverlays(
           let outputBytes: Uint8Array = bytes;
           let fallbackApplied = false;
           if (ready && sample) {
-            const response = await worker.request({ bytes, path, render: { sample, estimate: assignment.estimate, fit: assignment.fit } });
+            const response = await worker.request({ bytes, path, render: { sample, estimate: assignment.estimate, fit: assignment.fit } }, path);
             if (!('encoded' in response)) throw new Error('Invalid overlay render response');
             outputBytes = response.encoded;
           } else if (options?.singlePhotoFallback && reason) {

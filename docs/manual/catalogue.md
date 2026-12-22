@@ -521,19 +521,37 @@ unchecked. Inspect output photos and the retained proof pages before using them 
 
 ## Failure, resume and selective correction
 
-**Exit convention:** `--on-error report-and-continue` exits **0 even when image exceptions exist**.
-Read the manifest and exceptions rather than treating exit 0 as an approved catalog. Corrupt,
+**Exit convention:** with `--on-error report-and-continue`, exit **0** means no photo failed (some may
+be held for your review) and exit **1** means the run finished and at least one photo failed. Read the
+manifest and exceptions rather than treating exit 0 as an approved catalog. Corrupt,
 unsupported or missing images, stage failures and QC findings become rows while later images
 continue. Usage, invalid JSON/schema, unavailable environment/backend, output isolation/ownership,
 locked output, disk-full and filesystem-permission errors exit **2**. Fatal filesystem errors stop
-the run; completed image checkpoints remain. This normalizes differing inner-tool exit conventions.
+the run; completed image checkpoints remain. `--on-error fail` exits **2** when any photo is not
+`prepared`, held photos included. This normalizes differing inner-tool exit conventions.
+
+**When a worker dies:** a photo whose worker process crashed, ran out of memory or timed out is sent to a
+fresh worker up to two more times. If every try loses the worker, that photo is reported as failed with the
+reason and the run goes on. Five different photos in a row that fail this way stop the run (exit 2), because
+the cause is then the machine or the setup; finished photos are saved. The ledger (`rows.ndjson`) records one
+outcome per photo per run, with `retries` when a photo needed them.
+
+**When a run is interrupted:** run the same command again. Finished photos are kept; the photos in flight,
+failed photos, and photos whose file changed are prepared. If the listings or settings differ from the run in
+`--out`, the command refuses until you add `--resume` (continue with the new settings), `--fresh` (prepare
+every photo again) or choose another folder. `--fresh` deletes nothing; if that run is
+interrupted, the same command without it continues and keeps every finished photo, older ones included. A folder made before this check
+existed also needs `--resume` once.
+
+The run ends with a count of photos done, retried and done, failed (each with its reason), and skipped as
+already done. `summary.json` holds the same under `thisRun`.
 
 ```sh
 # Plan and preflight without writing output work; print per-image filenames and actions.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --dry-run
 
-# Reuse unchanged prepared/held outputs; retry errors and process new/changed rows.
+# Continue with changed listings or settings: reuse unchanged outputs; retry errors and process new/changed rows.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --resume
 

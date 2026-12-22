@@ -18,6 +18,8 @@ export interface BatchRow<T> {
   reason: string | null;
   outputs: readonly BatchArtifact[];
   result: T | null;
+  /** Fresh workers this photo needed because one died on it; absent when none did. */
+  retries?: number;
 }
 
 export const batchDigest = (value: unknown): string => hash(canonical(value));

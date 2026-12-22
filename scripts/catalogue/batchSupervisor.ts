@@ -40,6 +40,64 @@ export async function superviseBatch<T, R>(
   return results;
 }
 
+export type WorkerLossKind = 'crash' | 'out of memory' | 'timeout';
+
+/** The worker ended or stopped answering, so nothing was learned about the photo: another worker may still finish it. */
+export class WorkerLostError extends Error {
+  constructor(message: string, readonly kind: WorkerLossKind) {
+    super(message);
+    this.name = 'WorkerLostError';
+  }
+}
+
+/** `environmentError` (storage.ts) knows this by name, so no per-photo catch turns it into one more failed photo. */
+export class BatchStoppedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatchStoppedError';
+  }
+}
+
+const OUT_OF_MEMORY = /heap out of memory|out of memory|allocation failed|cannot allocate memory|ENOMEM/iu;
+/** A worker that outlived its browser answers every later photo with one of these, so the worker is lost too. */
+const BROWSER_GONE = /Target crashed|Page crashed|Target (?:page, context or browser|closed)|browser has been closed/iu;
+
+export const firstLine = (text: string): string => text.split('\n', 1)[0]!.trim();
+
+/**
+ * What one batch does about photos whose worker died, shared by all of its worker slots. A photo gets `retries` fresh
+ * workers, then is set aside. `stopAfter` different photos set aside with no answer for any photo in between means the
+ * machine or the setup is at fault, so the batch stops instead of spending the rest of its photos.
+ */
+export class WorkerLosses {
+  private readonly inARow = new Set<string>();
+  private stopped: BatchStoppedError | undefined;
+
+  constructor(
+    private readonly log: (line: string) => void = line => console.error(line),
+    readonly retries = 2,
+    private readonly stopAfter = 5,
+  ) {}
+
+  check(): void { if (this.stopped) throw this.stopped; }
+
+  answered(): void { this.inARow.clear(); }
+
+  retrying(photo: string, reason: string, retry: number): void {
+    this.log(`${photo}: ${firstLine(reason)}. Trying it again on a fresh worker (retry ${retry} of ${this.retries}).`);
+  }
+
+  setAside(photo: string, reason: string): void {
+    this.log(`${photo}: set aside after ${this.retries + 1} tries. ${firstLine(reason)}`);
+    this.inARow.add(photo);
+    if (this.inARow.size < this.stopAfter) return;
+    this.stopped = new BatchStoppedError(`Stopped: ${this.inARow.size} photos in a row ended their worker on every try (`
+      + [...this.inARow].join(', ') + `). Last reason: ${firstLine(reason)}. Finished photos are saved; `
+      + 'fix the cause, then run the same command again to continue.');
+    throw this.stopped;
+  }
+}
+
 interface WorkerResponse<T> { result?: T; error?: string }
 
 /**
@@ -68,11 +126,18 @@ export class PersistentPhotoWorker<Work, Result> {
   get deathCount(): number { return this.deaths; }
   private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
   private stderr = '';
+  private busy = false;
+  private closing = false;
+  private retried = 0;
+  /** Photos sent again to a fresh worker, over this slot's life. */
+  get retryCount(): number { return this.retried; }
 
   constructor(
     private readonly operation: string,
     private readonly timeoutMs = PHOTO_TIMEOUT_MS,
     private readonly workerScript = resolve(import.meta.dirname, 'batchPhotoWorker.ts'),
+    /** Absent, a lost photo rejects at once and the caller decides. Pass it only for work that is safe to repeat. */
+    private readonly losses?: WorkerLosses,
   ) {}
 
   private start(): ChildProcess {
@@ -89,7 +154,8 @@ export class PersistentPhotoWorker<Work, Result> {
       if (this.child !== child) return;
       this.child = undefined;
       this.deaths++;
-      this.current?.reject(new Error(reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : '')));
+      const detail = reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : '');
+      this.current?.reject(new WorkerLostError(detail, OUT_OF_MEMORY.test(detail) ? 'out of memory' : 'crash'));
     };
     const exitReason = () => 'Image worker exited (' + (child.signalCode ?? child.exitCode) + ')'
       + (lostChannel ? ' after its IPC channel closed mid-photo' : '');
@@ -119,15 +185,46 @@ export class PersistentPhotoWorker<Work, Result> {
     return child;
   }
 
-  async request(work: Work): Promise<Result> {
-    if (this.current) throw new Error('Image worker already has a photo');
+  /** `photo` names the work in messages. */
+  async request(work: Work, photo = this.operation): Promise<Result> {
+    if (this.busy) throw new Error('Image worker already has a photo');
+    this.busy = true;
+    this.closing = false;
+    try {
+      for (let retry = 0; ; retry++) {
+        this.losses?.check();
+        try {
+          const result = await this.deliver(work);
+          this.losses?.answered();
+          return result;
+        } catch (error) {
+          if (!(error instanceof WorkerLostError)) {
+            this.losses?.answered();
+            throw error;
+          }
+          // A close() mid-photo ends the worker on purpose; a retry would start one that nobody closes.
+          if (!this.losses || this.closing) throw error;
+          if (retry < this.losses.retries) {
+            this.retried++;
+            this.losses.retrying(photo, error.message, retry + 1);
+            continue;
+          }
+          const lost = new WorkerLostError(`Worker lost on all ${retry + 1} tries (${error.kind}): ${error.message}`, error.kind);
+          this.losses.setAside(photo, lost.message);
+          throw lost;
+        }
+      }
+    } finally { this.busy = false; }
+  }
+
+  private async deliver(work: Work): Promise<Result> {
     const first = await this.attempt(work);
     if (!('unsent' in first)) return first.result;
     // The photo never reached the worker (its channel closed after the last answer but before Node reported it): give
     // it to a fresh worker once rather than fail the batch.
     await this.stop(first.child);
     const second = await this.attempt(work);
-    if ('unsent' in second) throw second.unsent;
+    if ('unsent' in second) throw new WorkerLostError(second.unsent.message, 'crash');
     return second.result;
   }
 
@@ -135,13 +232,19 @@ export class PersistentPhotoWorker<Work, Result> {
     if (this.child && !this.child.connected) await this.stop(this.child);
     const child = this.child ?? this.start();
     let unsent = null as Error | null;
+    let timedOut = false as boolean;
     try {
       return { result: await photoDeadline(this.operation, () => new Promise<Result>((resolve, reject) => {
         this.current = { resolve, reject };
         child.send({ operation: this.operation, work }, error => { if (error) { unsent = error; reject(error); } });
-      }), () => this.stop(child), this.timeoutMs) };
+      }), () => { timedOut = true; return this.stop(child); }, this.timeoutMs) };
     } catch (error) {
+      if (timedOut) throw new WorkerLostError((error as Error).message, 'timeout');
       if (unsent) return { unsent, child };
+      if (error instanceof Error && !(error instanceof WorkerLostError) && BROWSER_GONE.test(error.message)) {
+        await this.stop(child);
+        throw new WorkerLostError('Image worker lost its browser: ' + error.message, 'crash');
+      }
       throw error;
     } finally { this.current = undefined; }
   }
@@ -164,6 +267,7 @@ export class PersistentPhotoWorker<Work, Result> {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
     const child = this.child;
     if (!child) return;
     await photoDeadline('Image worker shutdown', () => {

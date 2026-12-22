@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { BatchStoppedError, PersistentPhotoWorker, WorkerLosses } from './batchSupervisor';
 
 // Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
 // 'exit' nor 'close' comes on its own; 'send-then-disconnect' answers, then drops the channel and stays alive.
@@ -81,5 +81,37 @@ it('10 disconnect-and-stay-alive rounds: 0 hangs', async () => {
   try {
     for (let round = 1; round <= 10; round++) await hangRound(worker, round);
     expect(worker.deathCount).toBe(10);
+  } finally { await worker.close(); }
+}, 60_000);
+
+/** Logs every photo it is sent, then: 'poison*' ends the worker, 'flaky*' loses its channel once, anything else answers. */
+const LOSSY_WORKER = `
+  import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+  const root = import.meta.dirname;
+  process.on('message', ({ work }) => {
+    appendFileSync(root + '/sent.log', work + '\\n');
+    if (work.startsWith('poison')) { console.error('FATAL ERROR: JavaScript heap out of memory'); process.exit(134); }
+    const seen = root + '/' + work + '.seen';
+    if (work.startsWith('flaky') && !existsSync(seen)) { writeFileSync(seen, ''); process.removeAllListeners('disconnect'); setInterval(() => {}, 1000); process.disconnect(); return; }
+    process.send({ result: work });
+  });
+  process.on('disconnect', () => process.exit(0));
+`;
+
+it('retries a lost photo on a fresh worker, sets a poison photo aside, and stops after several poison photos in a row', async () => {
+  await writeFile(join(root, 'lossy.mjs'), LOSSY_WORKER);
+  const worker = new PersistentPhotoWorker<string, string>('test-photo', 30_000, join(root, 'lossy.mjs'), new WorkerLosses(() => {}, 2, 2));
+  try {
+    await expect(worker.request('flaky-1', 'flaky-1')).resolves.toBe('flaky-1');
+    expect(worker.retryCount).toBe(1);
+    await expect(worker.request('poison-1', 'poison-1')).rejects.toMatchObject({ name: 'WorkerLostError', kind: 'out of memory' });
+    // An answered photo in between restarts the count, so one bad photo here and there never stops a batch.
+    await expect(worker.request('ok-1', 'ok-1')).resolves.toBe('ok-1');
+    await expect(worker.request('poison-2', 'poison-2')).rejects.toMatchObject({ name: 'WorkerLostError' });
+    await expect(worker.request('poison-3', 'poison-3')).rejects.toThrow('2 photos in a row ended their worker on every try (poison-2, poison-3)');
+    await expect(worker.request('ok-2', 'ok-2')).rejects.toBeInstanceOf(BatchStoppedError);
+    expect((await readFile(join(root, 'sent.log'), 'utf8')).trim().split('\n')).toEqual([
+      'flaky-1', 'flaky-1', ...Array<string>(3).fill('poison-1'), 'ok-1', ...Array<string>(3).fill('poison-2'), ...Array<string>(3).fill('poison-3'),
+    ]);
   } finally { await worker.close(); }
 }, 60_000);
