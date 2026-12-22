@@ -876,7 +876,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       useLibraryStore.getState().closeCull({ projectId: id, kind: 'filter-flag', flag: 'reject' });
     });
 
-    // Grid filters to rejects only and surfaces "Remove All Project Rejects".
+    // Grid filters to rejects only and surfaces "Remove All Rejected from Project".
     await waitFor(() => {
       expect(document.querySelector('[data-project-photo-target="a"]')).toBeNull();
       expect(document.querySelector('[data-project-photo-target="b"]')).not.toBeNull();
