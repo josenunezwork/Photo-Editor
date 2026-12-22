@@ -3,6 +3,7 @@ import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pix
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCanvasPort, GeneralImagePublication } from '@/lib/automation/generalImage/types';
 import { issueGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createLargeDocumentHost, makeLargeRgba } from '@/test/generalImageNativeCanvasFixture';
 import { createGeneralImageKeepAgainCanvas } from './generalImageKeepAgainCanvas';
@@ -105,11 +106,12 @@ describe('general image Keep Again', () => {
     expect(capture.sourceKey).toBe(first.sourceKey);
   });
 
-  it('repeats a Keep of a capture Ask took itself only once that capture is adopted', async () => {
+  it('repeats a Keep of a capture Ask took itself once that capture is adopted, and only on the photo it was made from', async () => {
     const small = { width: 1, height: 1, rgbaBase64: 'CgAA/w==' };
     const capture = { binding: { documentId: 'photo', revision: 1, generation: 1 }, sourceKey: null, asset: { id: 'source', name: 'photo', role: 'source' as const, ...small } };
     const pixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
-    const host: GeneralImageCanvasPort = { capture: vi.fn(async () => capture),
+    let asset = capture.asset;
+    const host: GeneralImageCanvasPort = { capture: vi.fn(async () => ({ ...capture, asset, binding: { ...capture.binding, generation: 2 } })),
       publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'h', layerId: 'l', form: 'replacement' as const, binding: capture.binding, sourceKey: null })) };
     const keeping = createGeneralImageKeepAgainCanvas(host);
     const request = { binding: capture.binding, pixels, name: 'Upscale', form: 'replacement' as const, signal,
@@ -118,7 +120,13 @@ describe('general image Keep Again', () => {
     expect(keeping.last()).toBeNull();
     keeping.adopt(capture, { selection: 'ignore', providerTarget: null });
     await keeping.canvas.publish(request);
-    expect(keeping.last()).not.toBeNull();
+    useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'photo' } });
+    // No region is involved here, so the pixel comparison alone keeps the result off a photo that changed.
+    asset = { ...capture.asset, rgbaBase64: 'CwAA/w==' };
+    await expect(keeping.last()!.publish()).resolves.toEqual({ status: 'stale' });
+    expect(host.publish).toHaveBeenCalledTimes(2);
+    asset = capture.asset;
+    await expect(keeping.last()!.publish()).resolves.toMatchObject({ status: 'published' });
   });
 
   it('is not offered again once a Keep could not be confirmed', async () => {
