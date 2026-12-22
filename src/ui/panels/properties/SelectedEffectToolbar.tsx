@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type LucideIcon } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
@@ -105,7 +106,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={EFFECT_WORKSPACE_COPY.backToStack} onClick={onBack} side="right" size="sm" tooltip={EFFECT_WORKSPACE_COPY.backToStack}>
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 self-center px-1">
           {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
           <div className="min-w-0 break-words text-[12px] font-semibold leading-4 text-primary" data-effect-title="">
             <span className="mr-1.5 min-w-0 break-words" title={label}>{label}<span className="sr-only">, </span></span>
@@ -143,7 +144,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
               <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </summary>
           </Tooltip>
-          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-border bg-elevated p-2 [box-shadow:var(--shadow-dialog)]">
+          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 shadow-floating">
             <div>
               <ManagementRow icon={ArrowUp} label={effectWorkspaceActionLabel('up', label)} text={EFFECT_WORKSPACE_COPY.moveUp} onClick={() => onAction('up')}
                 refusal={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : null} />

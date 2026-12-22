@@ -142,4 +142,15 @@ describe('NumberInput inline variant sizing', () => {
     expect(tokens).not.toContain('px-1.5');
     expect(tokens).not.toContain('[field-sizing:content]');
   });
+
+  it('ends a flush inline value on the line the slider track ends on', () => {
+    render(<>
+      <NumberInput aria-label="Flush" flush label="" readOnly value={12} variant="inline" />
+      <NumberInput aria-label="Plain" label="" readOnly value={12} variant="inline" />
+    </>);
+    const tokens = (name: string) => screen.getByRole('spinbutton', { name }).className.split(/\s+/);
+
+    expect(tokens('Flush')).toContain('-mr-1.5');
+    expect(tokens('Plain')).not.toContain('-mr-1.5');
+  });
 });

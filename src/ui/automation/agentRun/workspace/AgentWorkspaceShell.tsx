@@ -447,13 +447,13 @@ export function AgentWorkspaceShell({
           : manualPresentation && !peekRequested
           ? 'hidden'
           : manualPresentation
-          ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'
+          ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-floating outline-none'
           : peekActive
           // Peek replaces the full-height geometry outright: `top: auto` plus a
           // bottom anchor above the status bar and an `auto` height, so the
           // strip is exactly as tall as its own content and the rest of the
           // viewport is the photo the proposal is about.
-          ? 'fixed bottom-[var(--statusbar-h)] right-0 top-auto z-50 flex h-auto max-h-[45vh] w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-t border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+          ? 'fixed bottom-[var(--statusbar-h)] right-0 top-auto z-50 flex h-auto max-h-[45vh] w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-t border-strong bg-panel shadow-dialog outline-none'
           : presentation === 'sheet'
             ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
             : 'contents'

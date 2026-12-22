@@ -7,6 +7,7 @@ import type { ExportQueueDraft } from '@/ui/dialogs/exportWorkspaceModel';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   exportWidthSetPlanIsCurrent, reviewExportWidthSet, EXPORT_WIDTH_SET_TEXT_LIMIT, type ExportWidthSetPlan,
 } from './exportWidthSetModel';
@@ -20,7 +21,7 @@ type WidthSetReview = { phase: 'reviewed'; plan: ExportWidthSetPlan }
 
 const CHECK_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 
-const TEXTAREA_CLASS = 'focus-ring min-h-14 w-full resize-y rounded-floating border-0 bg-control-fill px-3 py-2 font-mono text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
+const TEXTAREA_CLASS = TEXT_AREA_CLASS.dialog + ' min-h-14 resize-y font-mono';
 
 /** Detached text and native metadata stay inert until one reviewed replacement gesture. */
 export function ExportWidthSetReview({ context, expected, getCurrent, onApply, onReturn }: ExportWidthSetReviewProps) {

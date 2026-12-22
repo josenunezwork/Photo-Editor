@@ -43,32 +43,9 @@ export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreSt
   return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '');
 }
 
-export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {
-  const failed = Math.max(0, total - restored);
-
-  if (restored === 0) {
-    return { message: 'Nothing could be restored. Your recovery copies are still on this device.', tone: 'error' };
-  }
-
-  const waiting = failed === 0
-    ? ''
-    : ` ${recoveryCopies(failed)} ${failed === 1 ? 'is' : 'are'} still waiting in File → Review Recovery Copies…`;
-  return {
-    message: `Restored ${restored.toString()} of ${countNoun(total, 'document')}. Undo history starts empty.` + waiting,
-    tone: 'info',
-  };
-}
-
 /** Not Now's accessible description and an About recovery line: closing is never a delete or a stop. */
 export const recoveryDismissalNote =
   'Not Now and closing this review leave undecided recovery copies on this device. Neither stops a Restore or confirmed Delete that has already started.';
-
-export function recoveryDiscardFailureMessage(count: number): string {
-  return `Could not delete ${recoveryCopies(count)}. Try again.`;
-}
-
-export const recoveryDiscardPendingLabel = 'Deleting…';
-export const recoveryDiscardRetryLabel = 'Retry Delete';
 
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
 /** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
@@ -125,16 +102,6 @@ export function recoveryReviewRestoreLabel(selected: number, offered: number): s
 
 export function recoveryReviewSelectionLabel(summary: string, age: string, mayMissLatestEdits = false, newerThanSave = false): string {
   return 'Select recovery copy: ' + summary + ' · ' + recoveryReviewAutosave(age, mayMissLatestEdits, newerThanSave);
-}
-
-export function recoveryReviewRestoreSummary(restored: number, attempted: number, retained: number): string {
-  return 'Restored ' + restored.toString() + ' of ' + recoveryCopies(attempted) + '.'
-    + (retained > 0 ? ' ' + recoveryCopies(retained) + (retained === 1 ? ' remains' : ' remain') + ' available to retry.' : '');
-}
-
-export function recoveryReviewDiscardSummary(discarded: number, retained: number): string {
-  return 'Deleted ' + recoveryCopies(discarded) + '.'
-    + (retained > 0 ? ' ' + recoveryDiscardFailureMessage(retained) : '');
 }
 
 export const RECOVERY_REVIEW_COPY = {

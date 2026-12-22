@@ -22,7 +22,9 @@ import {
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import { isRecord } from '@/lib/guards';
 
-export const BRAND_KITS_STORAGE_KEY = 'gimpshop.brandKits.v1';
+import { BRAND_KITS_STORAGE_KEY } from './brandKitColors';
+
+export { BRAND_KITS_STORAGE_KEY };
 export const BRAND_KIT_SCHEMA = 'gimpshop-brand-kit-v1';
 const STORE_SCHEMA = 'gimpshop-brand-kits-v1';
 

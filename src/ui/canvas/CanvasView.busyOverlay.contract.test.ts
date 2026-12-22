@@ -40,6 +40,12 @@ function busyStatusRegion(): string {
 }
 
 describe('canvas busy overlay announcement', () => {
+  it('stays out of sight for short work and explains long work', () => {
+    const block = busyOverlayBlock();
+    expect(block).toContain(' wait-quiet ');
+    expect(block).toContain('<WaitLine long={WAITING_COPY.longWork} />');
+  });
+
   it('mounts the status region outside the conditional so it is empty at rest', () => {
     const region = busyStatusRegion();
 

@@ -38,9 +38,10 @@ export function stringListsEqual(left: readonly string[], right: readonly string
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+/** The first free number: counting every layer instead named the first group of a two-layer photo "Group 3". */
 export function layerName(document: Document, base: string): string {
   const names = new Set(document.layers.map((layer) => layer.name));
-  let index = document.layers.length + 1;
+  let index = 1;
   let name = `${base} ${index}`;
 
   while (names.has(name)) {

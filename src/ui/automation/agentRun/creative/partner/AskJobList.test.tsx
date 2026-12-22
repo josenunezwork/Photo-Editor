@@ -174,6 +174,20 @@ describe('AskJobList', () => {
     expect(onLooksOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('keeps the order it opened with when the photo is read a moment later, dropping only a job that would do nothing', () => {
+    const list = (fit: { photoId: string; hide: string[]; first: string[]; last: string[] }, open = true) =>
+      <AskJobList text="" open={open} engine="on" fit={fit} onPick={() => {}} onClose={() => {}} />;
+    const read = { photoId: 'a', hide: ['blur-background'], first: ['white-background'], last: [] };
+    const mounted = render(list({ photoId: 'a', hide: [], first: [], last: [] }));
+    expect(rowNames()).toEqual(['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Styles']);
+    mounted.rerender(list(read));
+    expect(rowNames()).toEqual(['Clean up', 'White background', 'Remove something…', 'Add a shadow', 'Brighter', 'Styles']);
+    // Opened again, the list starts from what is known about the photo.
+    mounted.rerender(list(read, false));
+    mounted.rerender(list(read));
+    expect(rowNames()).toEqual(['White background', 'Clean up', 'Remove something…', 'Add a shadow', 'Brighter', 'Styles']);
+  });
+
   it('takes the photo’s own order when it arrives, but never while the pointer or focus is on the list', () => {
     const usual = ['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Styles'];
     const fitted = ['White background', 'Clean up', 'Remove something…', 'Add a shadow', 'Brighter', 'Styles'];

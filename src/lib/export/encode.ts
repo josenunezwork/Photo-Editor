@@ -286,20 +286,6 @@ export async function encodeDeepPixelsToBlob(
   );
 }
 
-/** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */
-export async function copyImageBlobToClipboard(blob: Blob): Promise<void> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.clipboard ||
-    typeof navigator.clipboard.write !== 'function' ||
-    typeof ClipboardItem === 'undefined'
-  ) {
-    throw new Error('Copying images to the clipboard is not supported in this browser.');
-  }
-
-  await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-}
-
 export function downloadBlob(blob: Blob, fileName: string): void {
   const anchor = document.createElement('a');
   const url = URL.createObjectURL(blob);

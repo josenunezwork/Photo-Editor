@@ -189,7 +189,7 @@ export const ASK_SHORTCUT_HINTS = [
   { action: 'Go to the request box', shortcut: '/' },
   { action: 'Send the request', shortcut: 'Cmd+Enter' },
   { action: 'Keep the draft or result', shortcut: 'K · Enter in the empty request box' },
-  { action: 'Discard the draft or result; with none, leave the request box', shortcut: 'Esc' },
+  { action: 'Discard the draft or result; with none, leave the request box or the Send card', shortcut: 'Esc' },
   { action: 'Hold to see Before', shortcut: 'H' },
   { action: 'Next or previous look, option or set photo', shortcut: '] [' },
   { action: 'Show or hide outlines under the pointer', shortcut: ASK_AREA_TOOL_CHORDS.point },

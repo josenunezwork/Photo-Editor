@@ -710,6 +710,13 @@ describe('layerRowMetaTooltip', () => {
     );
   });
 
+  it('lists the layer styles by name and marks the hidden ones', () => {
+    const layer = createRasterLayer({ height: 10, name: 'Pixels', width: 10 });
+    layer.styles = [createLayerStyle('drop-shadow'), { ...createLayerStyle('stroke'), enabled: false }];
+
+    expect(layerRowMetaTooltip(layer)).toBe('Raster layer: 100% · Normal · 1 style. Styles: Drop Shadow, Stroke (hidden).');
+  });
+
   it('names a live text layer a text layer rather than a raster one', () => {
     const layer = createRasterLayer({ height: 40, name: 'Headline', width: 40 });
     layer.text = createTextContent(40, 40);

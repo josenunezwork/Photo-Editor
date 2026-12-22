@@ -37,8 +37,11 @@ export type ProjectImportSettlement = {
   preSkippedCount?: number;
   scanLimitReached: boolean;
   written?: readonly { readonly id: string; readonly fileName?: string }[];
+  /** What the folder scan left out (too deep, unreadable, over the limit), said with the result and not as toasts of their own. */
+  folderNotes?: readonly string[];
 } | {
   kind: 'incomplete'; resolvedTotal: number | null; stopped: boolean; reason: string; scanLimitReached: boolean;
+  folderNotes?: readonly string[];
 };
 export type ProjectImportUpgradeState =
   | {
@@ -73,6 +76,7 @@ export type ProjectImportUpgradeState =
 export interface ProjectImportResultRow {
   kind: 'skipped' | 'unattempted'; name: ImportResultText; reason: ImportResultText | null;
 }
+export interface ProjectImportSkipReason { reason: string; count: number; /** The file's name when it is the only one. */ name?: string; }
 export interface ProjectImportResult {
   id: number;
   projectId: string;
@@ -88,6 +92,11 @@ export interface ProjectImportResult {
   skipped: number | null;
   unattempted: number | null;
   rows: readonly ProjectImportResultRow[];
+  /** Why files were skipped, most common reason first, counted over every skip and not only the retained rows. */
+  skipReasons?: readonly ProjectImportSkipReason[];
+  folderNotes?: readonly string[];
+  /** Ids of the photos this import wrote, so the page can lead to them. */
+  addedIds?: readonly string[];
   omittedSkipped: number;
   omittedUnattempted: number;
   truncatedFields: number;
@@ -104,6 +113,23 @@ export function importResultText(value: string, limit: number): ImportResultText
   return { text: value.slice(0, end) + '…', truncated: true };
 }
 
+/** Groups skips by reason. The reason storage gave for stopping is left out: the result already leads with it. */
+function groupSkipReasons(skipped: IngestSummary['skipped'], storageFull: string | undefined): ProjectImportSkipReason[] {
+  const groups = new Map<string, { count: number; name: string }>();
+  const plain = (reason: string) => reason.replace(/^Stopped\. /u, '');
+  for (const entry of skipped) {
+    if (storageFull !== undefined && plain(entry.reason) === plain(storageFull)) continue;
+    const group = groups.get(entry.reason);
+    if (group) group.count += 1;
+    else groups.set(entry.reason, { count: 1, name: entry.name });
+  }
+  return [...groups].sort((a, b) => b[1].count - a[1].count).map(([reason, { count, name }]) => ({
+    reason: importResultText(reason, PROJECT_IMPORT_RESULT_LIMITS.reason).text,
+    count,
+    ...(count === 1 ? { name: importResultText(name, PROJECT_IMPORT_RESULT_LIMITS.name).text } : {}),
+  }));
+}
+
 /** Only a returned sequential summary establishes an unattempted tail; no source owners escape. */
 export function projectImportResult(
   id: number, ticket: ProjectImportResultTicket, settlement: ProjectImportSettlement,
@@ -112,7 +138,8 @@ export function projectImportResult(
   let truncatedFields = Number(ticket.projectName.truncated);
   const common = { id, projectId: ticket.projectId, projectCreatedAt: ticket.projectCreatedAt, projectName: ticket.projectName, route: ticket.route, kind: settlement.kind,
     stopped: settlement.kind === 'returned' ? settlement.summary.stopped : settlement.stopped,
-    scanLimitReached: settlement.scanLimitReached };
+    scanLimitReached: settlement.scanLimitReached,
+    ...(settlement.folderNotes?.length ? { folderNotes: settlement.folderNotes } : {}) };
   if (settlement.kind === 'incomplete') {
     const failure = importResultText(settlement.reason, PROJECT_IMPORT_RESULT_LIMITS.reason);
     return { ...common, resolvedTotal: settlement.resolvedTotal, reportedAdded: null, skipped: null,
@@ -122,6 +149,7 @@ export function projectImportResult(
   const { summary, sources } = settlement;
   const stopReason = summary.storageFull ? importResultText(summary.storageFull.replace(/^Stopped\. /u, ''), PROJECT_IMPORT_RESULT_LIMITS.reason) : undefined;
   truncatedFields += Number(stopReason?.truncated ?? false);
+  const skipReasons = groupSkipReasons(summary.skipped, summary.storageFull);
   const alreadyInProject = summary.alreadyInProject ?? 0;
   const preSkippedCount = settlement.preSkippedCount ?? 0;
   const ingestSkippedCount = Math.max(0, summary.skipped.length - preSkippedCount);
@@ -150,6 +178,8 @@ export function projectImportResult(
     skipped: summary.skipped.length,
     unattempted,
     rows,
+    ...(skipReasons.length > 0 ? { skipReasons } : {}),
+    ...(settlement.written?.length ? { addedIds: settlement.written.map(entry => entry.id) } : {}),
     omittedSkipped: summary.skipped.length - retainedSkipped,
     omittedUnattempted: unattempted - retainedTail,
     truncatedFields,

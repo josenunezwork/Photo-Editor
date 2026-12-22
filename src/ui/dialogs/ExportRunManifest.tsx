@@ -15,7 +15,7 @@ import { EXPORT_REMAINING_REVISION_COPY as REVISION_COPY, exportRemainingRevisio
 
 type ManifestStatusTone = 'done' | 'busy' | 'warn' | 'waiting' | 'skipped';
 const STATUS_ICON: Record<Exclude<ManifestStatusTone, 'busy'>, { Icon: LucideIcon; className: string }> = {
-  done: { Icon: CircleCheck, className: 'text-success' },
+  done: { Icon: CircleCheck, className: 'animate-done text-success' },
   warn: { Icon: TriangleAlert, className: 'text-warn' },
   waiting: { Icon: Clock, className: 'text-muted' },
   skipped: { Icon: CircleMinus, className: 'text-muted' },
@@ -84,7 +84,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
                     key={decision} type="button" aria-pressed={file.decision === decision}
                     aria-label={exportActionLabel(exportRecoveryChoiceLabel(label, file.fileName), recoveryDisabledReason)}
                     disabled={recoveryDisabledReason !== null}
-                    className={`btn focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`}
+                    className={`btn focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary`}
                     onClick={() => onDecision(index, decision)}
                   >{label}</button>;
                 })}

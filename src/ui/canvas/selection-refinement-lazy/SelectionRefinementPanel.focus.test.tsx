@@ -84,7 +84,8 @@ it('uses one filled primary action on the right, a quiet secondary Save, and bor
   const group = screen.getByRole('group', { name: COPY.operation });
   for (const btn of group.querySelectorAll('button')) {
     expect(btn.className).not.toContain('bg-input');
-    expect(btn.className).toContain('border-transparent');
+    expect(btn.className).not.toMatch(/(?<![\w-])border(?![\w-])/);
+    expect(btn.classList).toContain('btn-segment');
   }
 });
 

@@ -49,7 +49,7 @@ describe('the object selector model download', () => {
     const byUrl = new Map(Object.entries(files).map(([name, file]) => [file.url, bytes[name as keyof typeof bytes]]));
     const fetch = vi.fn(async (url: string, _init: RequestInit) => streamed(byUrl.get(url)!, 700));
     const progress: PromptDownloadProgress[] = [];
-    const loaded = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress: p => progress.push(p) });
+    const loaded = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true, onProgress: p => progress.push(p) });
 
     expect(caches.open).toHaveBeenCalledWith(LOCAL_MODEL_CACHE);
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -71,16 +71,28 @@ describe('the object selector model download', () => {
 
     // Intact cached copies cost no request, and progress reports them as already loaded.
     const again: PromptDownloadProgress[] = [];
-    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress: p => again.push(p) });
+    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true, onProgress: p => again.push(p) });
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(again).toEqual([{ loaded: total, total }]);
+  });
+
+  it('requests nothing and reports nothing without the person’s yes, also when a cached file is damaged', async () => {
+    const { files, bytes } = await smallFiles();
+    const fetch = vi.fn(), onProgress = vi.fn();
+    const damaged = fakeCaches([[files.encoder.url, new Uint8Array(5000)], [files.decoder.url, bytes.decoder as Uint8Array<ArrayBuffer>], [files.promptConst.url, bytes.promptConst as Uint8Array<ArrayBuffer>]]);
+    for (const caches of [null, fakeCaches().caches, damaged.caches]) {
+      const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress }).catch(e => e);
+      expect(promptUnavailableReason(error)).toBe('not-allowed');
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
   });
 
   it('never caches bytes that fail the hash', async () => {
     const { files, bytes } = await smallFiles();
     const { caches, stored } = fakeCaches();
     const fetch = vi.fn(async (url: string) => streamed(url === files.decoder.url ? new Uint8Array(3000) : (url === files.encoder.url ? bytes.encoder : bytes.promptConst)));
-    const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch }).catch(e => e);
+    const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e);
     expect(promptUnavailableReason(error)).toBe('download-failed');
     expect(stored.has(files.decoder.url)).toBe(false);
   });
@@ -88,7 +100,7 @@ describe('the object selector model download', () => {
   it('refuses a body longer than its pinned length without reading the rest', async () => {
     const { files, bytes } = await smallFiles();
     const fetch = vi.fn(async (url: string) => streamed(url === files.promptConst.url ? new Uint8Array(10_000) : (url === files.encoder.url ? bytes.encoder : bytes.decoder)));
-    const error = await loadPromptModelFiles({ files, caches: null, fetch: fetch as unknown as typeof globalThis.fetch }).catch(e => e);
+    const error = await loadPromptModelFiles({ files, caches: null, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e);
     expect(promptUnavailableReason(error)).toBe('download-failed');
   });
 
@@ -96,7 +108,7 @@ describe('the object selector model download', () => {
     const { files, bytes } = await smallFiles();
     const { caches, cache, stored } = fakeCaches([[files.encoder.url, new Uint8Array(5000)], [files.decoder.url, bytes.decoder as Uint8Array<ArrayBuffer>], [files.promptConst.url, bytes.promptConst as Uint8Array<ArrayBuffer>]]);
     const fetch = vi.fn(async () => streamed(bytes.encoder));
-    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch });
+    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true });
     expect(cache.delete).toHaveBeenCalledWith(files.encoder.url);
     expect(fetch).toHaveBeenCalledOnce();
     expect([...stored.get(files.encoder.url)!]).toEqual([...bytes.encoder]);
@@ -105,9 +117,9 @@ describe('the object selector model download', () => {
   it('reads an unreachable network as offline and a refused one as a failed download', async () => {
     const { files } = await smallFiles();
     const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
-    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: offline as unknown as typeof globalThis.fetch }).catch(e => e))).toBe('offline');
+    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: offline as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e))).toBe('offline');
     const refused = vi.fn(async () => new Response('no', { status: 404 }));
-    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: refused as unknown as typeof globalThis.fetch }).catch(e => e))).toBe('download-failed');
+    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: refused as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e))).toBe('download-failed');
   });
 
   it('reports cached only when all three files are present, without any request', async () => {

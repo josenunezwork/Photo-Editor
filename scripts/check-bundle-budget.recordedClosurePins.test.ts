@@ -15,7 +15,7 @@ const LEAVES = [
   'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
 ] as const;
 // Installed shared modules a leaf may import at run time; anything else could give the leaf chunk a lazy edge.
-const LEAF_RUNTIME_IMPORTS = new Set(['react', 'lucide-react', '@/ui/primitives', '@/ui/primitives/dialogLayout', './projectRunAutomationCopy']);
+const LEAF_RUNTIME_IMPORTS = new Set(['react', 'lucide-react', '@/ui/primitives', '@/ui/primitives/dialogLayout', '@/ui/primitives/dialogParts', './projectRunAutomationCopy']);
 
 function runtimeImports(path: string): string[] {
   const source = readFileSync(resolve(import.meta.dirname, '..', path), 'utf8');

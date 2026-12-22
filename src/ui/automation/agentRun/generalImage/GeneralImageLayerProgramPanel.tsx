@@ -204,7 +204,7 @@ export function GeneralImageLayerProgramPanel({
             aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
             aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
             onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
-            className={`focus-ring inline-flex min-h-6 shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] transition-colors duration-150 ease-pro ${sameNormRect(focusedDoubtBox, doubt.box) ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-6 shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ease-pro ${sameNormRect(focusedDoubtBox, doubt.box) ? 'bg-accent-surface-strong text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
           >
             <PointGlyph size={12} />
             <span>{COPY.doubtLocationCue(index + 1)}</span>

@@ -174,7 +174,7 @@ function resolveVersionForSummary(rawMethod: unknown): { readonly lookName: stri
     };
     return proofSheetLookSummary(synthetic, asDefinition.name);
   }
-  return { lookName: 'Catalogue look', settingsLine: '' };
+  return { lookName: 'Catalog look', settingsLine: '' };
 }
 
 async function decodeBoundedFile(

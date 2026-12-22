@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { minify } from 'terser';
 import type { Plugin } from 'vite';
-import { checkBuiltIsolationHeaders } from './check-isolation-headers';
+import { checkBuiltIsolationHeaders, checkHeaderLimits } from './check-isolation-headers';
 
 /** Upstream loaders stay readable and byte-identical to @litertjs/core@2.5.3 in public/. */
 export const LITERT_LOADER_SOURCE_SHA256 = {
@@ -43,6 +44,7 @@ const isAgenticBuild = () => process.env.VITE_AGENTIC_BUILD?.trim().toLowerCase(
 export function minifyLiteRtRuntime(outDir?: string): Plugin {
   let publicDir = null as string | null;
   let resolvedOutDir = null as string | null;
+  let writtenTo = null as string | null;
   return {
     name: 'minify-litert-runtime',
     apply: 'build',
@@ -63,14 +65,25 @@ export function minifyLiteRtRuntime(outDir?: string): Plugin {
         }
         await writeFile(path, await minifyLiteRtLoader(source, name), 'utf8');
       }
-      if (!isHostedBuild()) {
-        // The desktop shell loads the agentic build from app://, where no host reads `_headers`.
-        const errors = isAgenticBuild() ? [] : checkBuiltIsolationHeaders(directory);
-        if (errors.length) throw new Error(errors.join('\n'));
-        return;
-      }
+      writtenTo = directory;
+      if (!isHostedBuild()) return;
       const headers = resolve(directory, '_headers');
       await writeFile(headers, withoutIsolation(await readFile(headers, 'utf8')), 'utf8');
+    },
+    // After every plugin has written `_headers` (the CSP line is rewritten when the bundle closes), so the file checked
+    // is the one that ships.
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      async handler() {
+        if (!writtenTo) return;
+        // The desktop shell loads the agentic build from app://, where no host reads `_headers`.
+        if (isAgenticBuild()) return;
+        const headers = resolve(writtenTo, '_headers');
+        const errors = !isHostedBuild() ? checkBuiltIsolationHeaders(writtenTo)
+          : existsSync(headers) ? checkHeaderLimits(await readFile(headers, 'utf8')) : [];
+        if (errors.length) throw new Error(errors.join('\n'));
+      },
     },
   };
 }

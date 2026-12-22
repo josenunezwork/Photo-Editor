@@ -145,6 +145,8 @@ describe('project automation model', () => {
       ref('saved', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
       ref('remote', { kind: 'placeholder', reason: 'remote-pending' }),
     ]);
+    // No run can read a folder link, so it is never offered as one that can.
+    expect(summarizeProjectAutomationSources([ref('linked', { kind: 'folder', grantId: 'g', path: 'a.png' } as never)])[0]?.status).toBe('skipped');
 
     expect(sources.map((source) => source.status)).toEqual([
       'verification-needed',
@@ -209,7 +211,7 @@ describe('project automation model', () => {
         index: 3,
         type: 'operator-note',
         label: 'Note: Review before publishing.',
-        detail: 'Review before publishing.',
+        detail: null,
       },
     ]);
   });

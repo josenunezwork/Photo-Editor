@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
+import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
 import { ProjectDetail } from './ProjectDetail';
+import { InstallActions } from './ProjectDetail.interactions.harness';
 
 // The band at the top of the project shows the running line with pace while an export runs, on both routes.
 
@@ -36,12 +39,12 @@ const project: LibraryProject = {
 };
 const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
-function mount() {
+function mount(actions?: CanvasActions) {
   function Detail() {
     const current = useLibraryStore(state => state.projects.find(item => item.id === project.id));
     return current ? <ProjectDetail project={current} onBack={vi.fn()} onDialogOpenChange={() => undefined} /> : null;
   }
-  render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+  render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider>{actions ? <InstallActions actions={actions} /> : null}<Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
 }
 
 const base: ProjectBatchExportView = {
@@ -92,4 +95,23 @@ describe.each([['downloads', undefined], ['delivery', 'folder' as const]])('band
   it('keeps the unconfirmed label', async () => {
     await show({ delivery, phase: 'unconfirmed', pace: null }, delivery === 'folder' ? COPY.unconfirmedFolderDetail : COPY.unconfirmedDetail);
   });
+});
+
+it('says why when the band offers an export and every photo is on another device', async () => {
+  const elsewhere: LibraryProject = { ...project, documents: project.documents.map(photo => ({
+    ...photo, source: { kind: 'placeholder' as const, reason: 'remote-pending' as const },
+  })) };
+  await saveProject(elsewhere);
+  useLibraryStore.setState({ projects: [elsewhere] });
+  exportState.view = { ...base, phase: 'completed', pace: null, total: 1, processed: 1, requested: 0, failed: 1, unrequested: 0 };
+  mount({} as CanvasActions);
+  const button = await waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export"]');
+    expect(found?.disabled).toBe(false);
+    return found!;
+  });
+  // One click has nothing to send, so the band opens the dialog instead of offering "Export 0".
+  expect(button.hasAttribute('data-catalogue-band-quick-export')).toBe(false);
+  await userEvent.setup().click(button);
+  expect(await screen.findByText(BATCH_EXPORT_REVIEW_COPY.nothingToExport)).toBeTruthy();
 });

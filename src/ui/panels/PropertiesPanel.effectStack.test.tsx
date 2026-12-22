@@ -154,8 +154,9 @@ describe('PropertiesPanel effect stack', () => {
     expect(saved).toHaveLength(originalCount + 1);
     expect(saved[saved.length - 1]?.nodes).toHaveLength(2);
     expect(saved[saved.length - 1]?.nodes.some((node) => node.type === '3d-lut')).toBe(false);
-    expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
-    fireEvent.click(button(SAVE_LOOK_COPY.done));
+    // A confirmed save closes onto the new look; it does not stop at a second screen.
+    expect(screen.queryByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBeNull();
+    expect(globalThis.document.querySelector(`[data-look-preset-id="${saved[saved.length - 1]!.id}"]`)).not.toBeNull();
 
     fireEvent.click(button('Save 2 effects as an effect preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
@@ -391,7 +392,8 @@ describe('PropertiesPanel effects card copy', () => {
     expect(position.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
     expect(source.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     const starts = ['Brightness-Contrast', 'Levels', 'Curves'].map(name => screen.getByRole('button', { name }));
-    expect(starts[0].parentElement?.className).not.toContain('flex-wrap');
+    // Three chips are wider than the dock's 240 px minimum; they wrap rather than run off its edge.
+    expect(starts[0].parentElement?.className).toContain('flex-wrap');
     expect(starts.every(button => button.parentElement === starts[0].parentElement)).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before);
   });

@@ -1,5 +1,5 @@
+import { AccountsDialogWait } from '@/ui/dialogs/accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -23,6 +23,7 @@ import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
 import { returnEngineDoorFocus } from './engineDoorFocus';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
+import { BUSY_OVERLAY, BUSY_UNDER, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
@@ -229,12 +230,13 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       : action.kind === 'open-page'
         ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
-          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`} data-engine-door-action={action.kind}
+          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} relative w-fit`} data-engine-door-action={action.kind}
             aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
-            onClick={event => run(action, event)}>{action.busy ? <BusyMark size={14} /> : null}{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</button>;
+            onClick={event => run(action, event)}>{action.busy ? <span aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
+            <span className={action.busy ? BUSY_UNDER : undefined}>{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</span></button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
   const pairingAddress = view.on ? generalImageSessionAddress() : null;
-  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className={BUTTON_ICON}
     aria-label={ENGINE_CONNECTION_COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
   const quiet = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
 
@@ -270,7 +272,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     </div> : setupLines && accounts && action.kind !== 'open-accounts'
       ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
     {!view.on ? <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p> : null}
-    {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setAccountsOpen(false);
       void desktopEngineStart.refreshSetup();
@@ -318,50 +320,11 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
     <Popover.Anchor virtualRef={virtualRef} />
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}
         onCloseAutoFocus={event => returnEngineDoorFocus(event, anchor)}>
         <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
-}
-
-// One door for the whole app: `openEngineDoor` from any button opens it; `EngineDoorHost` renders it where mounted.
-type DoorRequest = Readonly<{ id: number; anchor: HTMLElement | null }>;
-let request: DoorRequest | null = null;
-let sequence = 0;
-let hosts = 0;
-let fallbackRoot: Root | null = null;
-const doorListeners = new Set<() => void>();
-const publishDoor = (next: DoorRequest | null) => { request = next; for (const listener of doorListeners) listener(); };
-const subscribeDoor = (listener: () => void) => { doorListeners.add(listener); return () => { doorListeners.delete(listener); }; };
-const readDoor = () => request;
-
-/** Opens the engine door anchored to `anchor` (or near the top of the window). Mounts a host the first time if none is. */
-export function openEngineDoor(anchor: HTMLElement | null = null): void {
-  publishDoor({ id: ++sequence, anchor });
-  if (hosts === 0 && fallbackRoot === null && typeof document !== 'undefined') {
-    const container = document.createElement('div');
-    container.setAttribute('data-automation-workspace-host', 'true');
-    container.setAttribute('data-engine-door-host', 'true');
-    document.body.append(container);
-    fallbackRoot = createRoot(container);
-    fallbackRoot.render(<EngineDoorHost />);
-  }
-}
-
-export function closeEngineDoor(): void { publishDoor(null); }
-
-/** Renders the app's one engine door while `openEngineDoor` has it open. Mount it once; a second host renders nothing. */
-export function EngineDoorHost(props: Omit<EngineDoorBodyProps, 'onDone' | 'statusRef'>) {
-  const current = useSyncExternalStore(subscribeDoor, readDoor, readDoor);
-  const [primary, setPrimary] = useState(false);
-  useEffect(() => {
-    hosts += 1;
-    setPrimary(hosts === 1);
-    return () => { hosts -= 1; };
-  }, []);
-  if (!primary || current === null) return null;
-  return <EngineDoor key={current.id} {...props} open anchor={current.anchor} onClose={closeEngineDoor} />;
 }

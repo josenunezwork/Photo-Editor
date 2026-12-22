@@ -865,7 +865,7 @@ export class LivewireWorkerHost {
     signal?: AbortSignal,
   ): Promise<LivewireWorkerOutcome> {
     if (signal?.aborted) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The livewire solve was cancelled.' });
+      return Promise.resolve({ kind: 'cancelled', reason: 'The livewire solve was canceled.' });
     }
 
     if (this.#pending) {
@@ -917,7 +917,7 @@ export class LivewireWorkerHost {
     return new Promise<LivewireWorkerOutcome>((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending('Could not compute the livewire field.'); };
-      const onAbort = (): void => { this.cancel('The livewire solve was cancelled.'); };
+      const onAbort = (): void => { this.cancel('The livewire solve was canceled.'); };
 
       const pending: PendingLivewireJob = {
         requestId,
@@ -989,7 +989,7 @@ export class LivewireWorkerHost {
     this.#terminate();
     this.#takePending()?.settle({
       kind: 'cancelled',
-      reason: 'The livewire solve was cancelled because the session ended.',
+      reason: 'The livewire solve was canceled because the session ended.',
     });
   }
 

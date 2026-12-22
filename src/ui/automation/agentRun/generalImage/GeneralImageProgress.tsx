@@ -4,7 +4,7 @@ import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/o
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
-import { Clock3 } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { EngineStateMark } from './EngineStateMark';
@@ -23,6 +23,7 @@ import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskSto
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
+import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 const TERMINAL_PHASES: readonly GeneralImageTaskView['phase'][] = ['published', 'stopped', 'expired', 'failed'];
 
@@ -170,8 +171,8 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
     return () => { for (const run of runs) run?.cancel(); };
   }, [still]);
   return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
-    <circle cx="8" cy="8" r="5.75" />
-    <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
+    <path ref={tick} d={ASK_TICK_PATH} pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
   </svg>;
 }
 
@@ -229,7 +230,7 @@ export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goa
 /** The paused state's still mark, on the family's ring: two bars, in the control grey the live line's paused dot uses. */
 function PausedMark() {
   return <svg aria-hidden="true" focusable="false" data-general-image-paused-mark="true" viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor"
-    strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0 text-secondary"><circle cx="8" cy="8" r="5.75" /><path d="M6.4 6v4M9.6 6v4" /></svg>;
+    strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0 text-secondary"><circle cx="8" cy="8" r={ASK_RING_RADIUS} /><path d="M6.4 6v4M9.6 6v4" /></svg>;
 }
 
 /** Pause is a quiet text button: Stop is the one bordered control beside the rail. */
@@ -317,7 +318,7 @@ export function GeneralImageProgressUsage({ view, allowanceMicros, onPaceChange,
   return <>
     {!terminal && !recordedOutcome && hasSpend ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowanceMicros} /> : null}
     {timing ? <p data-general-image-stage-timing className="text-[11px] leading-4 text-secondary" title={RESULT_COPY.stageTimingMeaning}>{RESULT_COPY.stageTiming(timing)}</p> : null}
-    {recordedOutcome ? <div className="grid gap-1 text-[11px] leading-4 text-secondary"><p className="flex items-center gap-1.5"><Clock3 size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />{COPY.reviewTimeLeft} <output aria-label={COPY.reviewTimeLeft} aria-live="off" className="tabular-nums text-[12px] font-medium text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></p><p>{COPY.recordedOutcomeTime}</p></div> : null}
+    {recordedOutcome ? <div className="grid gap-1 text-[11px] leading-4 text-secondary"><p className="flex items-center gap-1.5"><Clock size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />{COPY.reviewTimeLeft} <output aria-label={COPY.reviewTimeLeft} aria-live="off" className="tabular-nums text-[12px] font-medium text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></p><p>{COPY.recordedOutcomeTime}</p></div> : null}
     <details className="border-t border-border" onToggle={event => setOpen(event.currentTarget.open)}><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.details}</summary><div className="grid gap-2 border-t border-border py-2">{!terminal && !recordedOutcome ? <p className="text-[11px] text-secondary">{COPY.timeLeft} <output aria-label={COPY.timeLeft} aria-live="off" className="tabular-nums">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></p> : null}<GeneralImagePerformance view={view} now={current} /><GeneralImagePaceControl id={`${id}-pace`} pace={view.pace} onPaceChange={onPaceChange} /><p className="break-words text-[11px] leading-4 tabular-nums text-secondary">{usage.map(([value, maximum, noun]) => generalImageUsedCountCopy(value, maximum, noun)).join(' · ')} · {COPY.request(view.step, GENERAL_IMAGE_LIMITS.maxAssignmentTasks)}</p><GeneralImageAboutNumbers><p className="break-words">{PERFORMANCE_COPY.workCountsMeaning}</p></GeneralImageAboutNumbers><p className="break-words text-[11px] leading-4 tabular-nums text-secondary">{COPY.modelUsage}: {generalImageModelAllowanceCopy(view.modelCostMicros, view.modelAllowanceMicros)}</p>{allowance ? <p className="break-words text-[11px] leading-4 tabular-nums text-secondary">{COPY.imageUsage}: {allowance}</p> : null}{view.modelReceipts.length ? <details className="border-t border-border text-[11px] leading-4 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.modelReceipts}</summary><p>{COPY.modelReceiptMeaning}</p><ol className="grid gap-1 py-2 tabular-nums">{view.modelReceipts.map((receipt, index) => <li className="break-words border-l-2 border-border pl-2" key={`${receipt.taskId}-${receipt.intentEpoch}-${index}`}>{generalImageModelReceiptCopy(receipt)}</li>)}</ol></details> : null}{view.attempts.length ? <section className="grid gap-1 text-[11px] leading-4 text-secondary"><p className="tabular-nums text-primary">{COPY.attempts(view.attempts.length)}</p><p>{COPY.attemptMeaning(view.attempts.length, view.noProgressStreak)}</p><ol className="grid gap-2">{view.attempts.map(attempt => <AttemptEntry key={attempt.sequence} attempt={attempt} />)}</ol></section> : null}</div></details>
   </>;
 }

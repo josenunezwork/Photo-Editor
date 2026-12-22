@@ -32,6 +32,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { isDesktopAccountsHost, OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Select } from '@/ui/primitives/Select';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
 /** Send is an Ask card's one action: filled in the Ask hue, with its glyph. */
@@ -104,7 +105,7 @@ export function AskCardHeaderV1({ title, headingRef, children }: {
           aria-controls={bodyId}
           aria-expanded={open}
           aria-label={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
-          className={'focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full hover:text-primary ' + (open ? 'text-primary' : 'text-muted')}
+          className={'btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary ' + (open ? 'text-primary' : 'text-muted')}
           onClick={() => setOpen((value) => !value)}
           title={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
           type="button"
@@ -372,7 +373,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             {/* In the sheet it is named apart from the places card's Send, which the one "Ask a model" opens beside it. */}
             <button aria-label={sendLabel && !busy ? sendLabel : undefined} className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
               {busy ? <AskMark live={{ working: true }} size={14} tone="current" /> : <Send aria-hidden="true" className="h-3 w-3" />}
-              {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
+              <SteadyLabel busy={busy} rest={RECORDED_ASK_SEND_COPY.send} working={RECORDED_ASK_SEND_COPY.sending} />
             </button>
           </div>
           <AskWhatIsSentV1 parts={askSentPartsV1('steer')} sentence={RECORDED_STEER_ASK_COPY.whatIsSent} />

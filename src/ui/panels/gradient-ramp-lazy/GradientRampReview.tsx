@@ -7,6 +7,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { copyGradientRamp, type GradientRampApplyResult, type GradientRampReviewOwner } from '@/ui/panels/properties/gradientRampReviewOwner';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { RAMP_EDITOR_COPY as COPY } from './gradientRampReviewCopy';
 import { rampNumber, rampPreview, replaceRampStop, reviewedStop, type RampFields } from './gradientRampReviewModel';
 
@@ -23,7 +24,7 @@ export interface GradientRampReviewProps {
 
 const QUIET_BUTTON = 'btn btn-quiet focus-ring mo-press h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 const STOP_PILL = 'btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
-  + 'aria-pressed:bg-accent-surface aria-pressed:font-medium aria-pressed:text-primary';
+  + 'aria-pressed:bg-accent-surface-strong aria-pressed:font-medium aria-pressed:text-primary';
 
 /** Uncontrolled text preserves native text Undo; only valid blur/Enter values settle into the detached ramp. */
 function RampField({ name, label, value, valid, disabled, onCommit }: {
@@ -50,7 +51,7 @@ function RampField({ name, label, value, valid, disabled, onCommit }: {
     setInvalid(false);
   };
   return <label className="block space-y-1 text-[12px] text-secondary">{label}
-    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+    <input aria-invalid={invalid || undefined} autoComplete="off" className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
       data-draft-active={dirty ? 'true' : undefined} defaultValue={value} disabled={disabled} maxLength={name === 'color' ? 7 : 64} name={name}
       onBlur={settle} onCompositionEnd={(event) => {
         composingRef.current = false;
