@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { clearProjectDocumentLinks, getProjectDocumentLink } from './projectDocumentLinkage';
+import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { saveCurrentDocument } from './saveLinkedProjectDocument';
 
@@ -188,15 +189,19 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
 
     const first = saveCurrentDocument(actions);
     await started;
+    // The status bar has something to say while the first save runs, though no project exists yet.
+    expect(resolveProjectCollectionSaveStatus(doc, [])).toEqual({ state: 'saving', projectName: doc.name.trim() });
 
     // A second overlapping save must be refused cleanly with saveBusy without minting a second project.
     const secondOk = await saveCurrentDocument(actions);
     expect(secondOk).toBe(false);
+    expect(resolveProjectCollectionSaveStatus(doc, [])?.state).toBe('saving');
     expect(showToast).toHaveBeenCalledWith(COPY.saveBusy, 'info');
 
     releaseSnapshot?.();
     const firstOk = await first;
     expect(firstOk).toBe(true);
     expect(getProjectDocumentLink(doc.id)).toBeDefined();
+    expect(resolveProjectCollectionSaveStatus(doc, useLibraryStore.getState().projects)?.state).toBe('saved');
   });
 });

@@ -413,9 +413,14 @@ it('marks only the lines Ask enforces as protected, and counts the rest as notes
 it.each([['white', PROJECT_BRIEF_EDITOR_COPY.whiteExample], ['labels', PROJECT_BRIEF_EDITOR_COPY.labelsExample]])('offers a %s example that really is protected', (rule, example) => {
   renderEditor();
   expect(document.querySelector('[data-project-brief-unprotected]')?.textContent).toContain(example);
-  fireEvent.change(field('keep'), { target: { value: example } });
+  fireEvent.change(field('keep'), { target: { value: 'Natural shadow' } });
+  fireEvent.click(screen.getByRole('button', { name: example }));
+  expect(field('keep').value).toBe(`Natural shadow\n${example}`);
+  expect(document.activeElement).toBe(field('keep'));
   expect(document.querySelector(`[data-project-brief-protected="${rule}"]`)).not.toBeNull();
-  expect(document.querySelector('[data-project-brief-unprotected]')).toBeNull();
+  // Its offer goes with it; the other line stays on offer.
+  expect(screen.queryByRole('button', { name: example })).toBeNull();
+  expect(document.querySelectorAll('[data-project-brief-offer]')).toHaveLength(1);
 });
 
 it('keeps a decision typed but not recorded while the row is closed', () => {

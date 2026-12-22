@@ -2116,7 +2116,7 @@ export function AutomationPanel() {
       {agentRunAvailable ? (
         <div>
           <button
-            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-dim"
             data-agent-run-panel-opener="true"
             onClick={() => { openAskEntry(__AGENT_RUNS__); }}
             disabled={legacyRunActive}

@@ -69,7 +69,7 @@ describe('V5 inert method history', () => {
     const fixture = await createGeneralImageSupportSetFixture();
     const preparation = { ...fixture.summary, groups: fixture.summary.groups.map((group, index) => index === 0 ? { ...group, query: 'another object' } : group) };
     await put(await row(fixture.version, { ...fixture.evidence, preparation }));
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['support-set-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
   });
   it('refuses over-bound census, extra fields and oversized queries rather than increasing limits', async () => {
     for (const change of [
@@ -80,7 +80,7 @@ describe('V5 inert method history', () => {
       const fixture = await createGeneralImageSupportSetFixture();
       const preparation = { ...fixture.summary, ...change };
       await put(await row(fixture.version, { ...fixture.evidence, preparation }));
-      expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+      expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['support-set-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
     }
   });
 });

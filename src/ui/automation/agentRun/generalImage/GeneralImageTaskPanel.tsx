@@ -71,13 +71,14 @@ import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDire
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramNotAddressedLine } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
 import { generalImageLiveStage, generalImageRailStep } from './generalImageStageTiming';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector';
@@ -1245,7 +1246,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           const result = await (state.worker?.methodSupportSet ? store.listProjectMethods(projectId, state.worker.methodPreparedReference, state.worker.methodSupportSet) : state.worker?.methodPreparedReference ? store.listProjectMethods(projectId, state.worker.methodPreparedReference) : store.listProjectMethods(projectId));
           if (result.status === 'ready') {
             fence = result.fence;
-            if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods, methodRetrievalContext);
+            if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)), methodRetrievalContext);
             if (selectionMode === 'manual' && selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
               setError(METHODS_COPY.selectionChanged); return;
             }
@@ -2491,6 +2492,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const resultPhase = view?.phase === 'ready' || view?.phase === 'partial';
   const headlineShown = resultPhase && selected !== null && !partialDraftNote;
   const partialProgressLine = view ? generalImagePartialProgressLine(view, selected) : null;
+  const leftOutLines = [...view?.goalCoverage?.declined ?? [], ...(view?.goalCoverage?.notAddressed ?? []).map(layerProgramNotAddressedLine)];
   const attention = view !== null && needsAttention(view, taskError);
   const failureCard = (part: 'sentence' | 'actions') => view ? <GeneralImageFailureCard part={part}
     view={view} help={failureHelp}
@@ -2751,6 +2753,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {/* ENGINEPANEL: what is left of a partial result is one line here, not only inside collapsed Details. */}
               {partialProgressLine ? <p data-general-image-partial-progress="true" title={partialProgressLine} className="truncate text-[12px] leading-4 text-secondary">{partialProgressLine}</p> : null}
+              {/* Parts of the request the plan declined or never took up; the unmet list itself sits in collapsed Details. */}
+              {resultPhase && leftOutLines.length > 0 ? <p data-general-image-left-out="true" className="text-[12px] leading-4 text-primary">{leftOutLines.join(' ')}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">

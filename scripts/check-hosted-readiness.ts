@@ -277,8 +277,8 @@ export function validateHostedProductionEnvironment(environment: Environment): s
   if (environment.HOSTED_DEPLOY_SOURCE_BRANCH !== 'main') {
     errors.push('HOSTED_DEPLOY_SOURCE_BRANCH must equal main. Production deploys from other refs are forbidden.');
   }
-  if (environment.HOSTED_DEPLOY_SOURCE_EVENT !== 'push') {
-    errors.push('HOSTED_DEPLOY_SOURCE_EVENT must equal push. Production deploys must follow the completed main CI run.');
+  if (environment.HOSTED_DEPLOY_SOURCE_EVENT !== 'schedule') {
+    errors.push('HOSTED_DEPLOY_SOURCE_EVENT must equal schedule. Production deploys must follow the completed full CI run of main.');
   }
   requireProductionValue(
     errors,
@@ -289,6 +289,16 @@ export function validateHostedProductionEnvironment(environment: Environment): s
   );
 
   return errors;
+}
+
+/**
+ * ci.yml followed by the text of each local workflow its jobs call. A gate that moved into a called workflow counts
+ * only while ci.yml really calls that file.
+ */
+export function ciWorkflowWithCalls(read: (file: string) => string): string {
+  const ci = read('.github/workflows/ci.yml');
+  const called = [...ci.matchAll(/^ {4}uses: \.\/(\.github\/workflows\/[\w-]+\.yml)$/gmu)].map(match => match[1] ?? '');
+  return [ci, ...called.map(read)].join('\n');
 }
 
 export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: string): string[] {
@@ -310,14 +320,14 @@ export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: s
     errors.push('CI must run the dependency audit gate as its own step: `run: node scripts/ci-audit-gate.mjs`.');
   }
   // A gate on a step that cannot fail the job is not a gate. Any continue-on-error key counts, whatever its value
-  // (`true`, an expression, a trailing comment): none of the per-push steps needs one.
+  // (`true`, an expression, a trailing comment): none of these steps needs one.
   if (/^\s*continue-on-error\s*:/mu.test(ciWorkflow)) {
     errors.push('CI must not mark a step continue-on-error: a release gate there can never fail the run.');
   }
 
   // Coverage and the production build can run nightly. Each needs its own workflow step.
   const workflows = `${ciWorkflow}\n${nightlyWorkflow}`;
-  if (!/^\s*run: npm run test:coverage(?::ci)?\s*$/m.test(workflows)) {
+  if (!/^\s*run: npm run test:coverage(?::ci)?(?: -- --parallel --testTimeout=\d+)?\s*$/m.test(workflows)) {
     errors.push('CI is missing a production release gate: npm run test:coverage');
   }
   if (!/^\s*run: npm run build\s*$/m.test(workflows)) {
@@ -413,7 +423,7 @@ function run(): void {
     'types: [completed]',
     'branches: [main]',
     "github.event.workflow_run.conclusion == 'success'",
-    "github.event.workflow_run.event == 'push'",
+    "github.event.workflow_run.event == 'schedule'",
     "github.event.workflow_run.head_branch == 'main'",
     'github.event.workflow_run.head_sha',
     'npm run hosted:check:deploy',
@@ -458,7 +468,7 @@ function run(): void {
     previousReleaseStep = stepIndex;
   }
 
-  const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
+  const ciWorkflow = ciWorkflowWithCalls(file => readFileSync(resolve(root, file), 'utf8'));
   const nightlyWorkflow = readFileSync(resolve(root, '.github/workflows/nightly.yml'), 'utf8');
   errors.push(...validateHostedCiWorkflows(ciWorkflow, nightlyWorkflow));
 

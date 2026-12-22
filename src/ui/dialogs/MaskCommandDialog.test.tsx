@@ -68,7 +68,7 @@ describe('mask property dialog', () => {
     open('density'); type(COPY.densityLabel, '250');
     expect((screen.getByRole('spinbutton', { name: COPY.densityLabel }) as HTMLInputElement).value).toBe('100');
     // The clamp is explained, not an unavailable-action reason.
-    expect(screen.getByRole('status').textContent).toBe('Mask density set to the 100 % maximum.');
+    expect(screen.getByRole('status').textContent).toBe('Mask density set to the 100% maximum.');
     fireEvent.click(screen.getByRole('button', { name: COPY.setDensity }));
     expect(state().document!.layers[0]!.maskProperties?.density ?? 1).toBe(1);
   });

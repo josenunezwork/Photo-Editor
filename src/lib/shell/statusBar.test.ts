@@ -339,7 +339,7 @@ describe('statusBarPickerMeta', () => {
       y: 17,
     }, pickerOptions)).toEqual({
       ariaLabel: 'Last picked color #AABBCC into the background swatch from the active layer using a 5 by 5 average at x 42, y 17',
-      label: '#AABBCC to BG · This layer · 5×5 · x 42, y 17',
+      label: '#AABBCC to BG · This layer · 5×5',
       swatchHex: '#AABBCC',
       tooltip: 'Last pick: #AABBCC · background swatch · active layer · 5 by 5 average · x 42, y 17',
     });

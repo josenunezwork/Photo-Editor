@@ -46,8 +46,9 @@ export const COPY = {
   saved: 'Downloaded. Keep the return outside this job folder.',
   incomplete: 'Finish every ready row with Select or Reject. Selected files need Fit and Native views; rejected files need a reason.',
   missing: 'Add protection and describe its scope before authorizing this photo.',
-  heldPhoto: 'Source held. Its pixels were not admitted; use a separately reviewed camera or studio master.',
+  heldPhoto: 'Source held. It cannot be cropped until this is fixed.',
   loaded: 'Partial work loaded and checked against this exact job.',
+  suppliedMarks: 'Marked and authorized from your supplied file. Changing the marks needs a new authorization.',
   noGrant: 'No crop grant or protection. This photo will be held.',
   size: (w: number, h: number): string => `${w} × ${h} px`,
 };

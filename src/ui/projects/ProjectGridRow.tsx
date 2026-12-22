@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 /** The id of a photo's cell, by its place in its grid. Never built from a photo or product id, which may hold a space. */
 export const projectGridCellId = (gridId: string, index: number): string => `${gridId}-cell-${index.toString()}`;
 
@@ -7,7 +9,7 @@ export const projectGridCellId = (gridId: string, index: number): string => `${g
  * tile after a removed photo would change parent and remount, and `role="row"` around a tile makes it a boundary that
  * swallows the page's shortcuts (`shortcutBoundaries.ts`).
  */
-export function ProjectGridRow({ gridId, row, start, end }: {
+export const ProjectGridRow = memo(function ProjectGridRow({ gridId, row, start, end }: {
   gridId: string;
   /** Zero-based, counted over the whole grid and not only its mounted rows. */
   row: number;
@@ -16,4 +18,4 @@ export function ProjectGridRow({ gridId, row, start, end }: {
 }) {
   const cells = Array.from({ length: Math.max(0, end - start) }, (_, offset) => projectGridCellId(gridId, start + offset));
   return <div aria-owns={cells.join(' ')} aria-rowindex={row + 1} className="sr-only" role="row" />;
-}
+});

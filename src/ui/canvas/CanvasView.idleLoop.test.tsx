@@ -503,7 +503,7 @@ describe('CanvasView idle loop trigger wiring', () => {
 describe('overlay idle fence — pointer moves', () => {
   type Tool = Parameters<typeof overlayUsesLiveCursor>[0];
   const QUIET_TOOLS: readonly Tool[] = ['move', 'hand', 'zoom', 'crop', 'transform', 'text', 'shape', 'pen', 'bucket', 'gradient', 'marquee', 'lasso', 'magneticLasso', 'wand', 'directSelect'];
-  const RING_TOOLS: readonly Tool[] = ['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
+  const RING_TOOLS: readonly Tool[] = ['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'quickSelect'];
 
   function liveFrame(tool: Tool, interactionType: string | null, cursor: { x: number; y: number } | null): OverlayLiveSignature {
     // Mirrors the effect's preamble: the cursor slot is filled only when the gate says so.

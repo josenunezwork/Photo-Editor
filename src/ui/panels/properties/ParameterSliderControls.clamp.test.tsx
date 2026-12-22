@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A typed adjustment value outside the slider's range: Brightness-Contrast typing 6 or 10 (range -1..1) once turned
+ * A typed adjustment value outside the slider's range: Brightness-Contrast typing 600 (range -100%..100%) once turned
  * the photo black with no hint. Enter or blur clamps to the range, the field shows the clamped number, and one line
  * says why, for single sliders and for the per-range rows (Color Balance, Hue-Saturation).
  */
@@ -47,21 +47,21 @@ describe('Brightness-Contrast typed out of range', () => {
       onSet={(next) => { commits.push(next); setValue(next); }} /></TooltipProvider>;
   }
 
-  it('clamps 6 on Enter and 10 on blur to 1, shows 1, and says why', async () => {
+  it('clamps 600 on Enter and -1000 on blur to the range, shows it in percent, and stores the share', async () => {
     const commits: number[] = [];
     render(<Row commits={commits} />);
     const user = userEvent.setup();
     const field = screen.getByRole('spinbutton', { name: 'Brightness value' }) as HTMLInputElement;
 
-    await type(user, field, '6', 'Enter');
+    await type(user, field, '600', 'Enter');
     expect(commits).toEqual([1]);
-    expect(field.value).toBe('1');
-    expect(screen.getByRole('status').textContent).toBe('Brightness set to the 1 maximum.');
+    expect(field.value).toBe('100');
+    expect(screen.getByRole('status').textContent).toBe('Brightness set to the 100% maximum.');
 
-    await type(user, field, '-10', 'blur');
+    await type(user, field, '-1000', 'blur');
     expect(commits).toEqual([1, -1]);
-    expect(field.value).toBe('-1');
-    expect(screen.getByRole('status').textContent).toBe('Brightness set to the -1 minimum.');
+    expect(field.value).toBe('-100');
+    expect(screen.getByRole('status').textContent).toBe('Brightness set to the -100% minimum.');
   });
 });
 
@@ -74,18 +74,18 @@ describe('Color Balance range row typed out of range', () => {
       value={value} onSet={(next) => { commits.push(next); setValue(next); }} /></TooltipProvider>;
   }
 
-  it('clamps 6 to 1, shows 1, says why, and a valid entry clears the line', async () => {
+  it('clamps 600 to 100%, says why, and a valid entry clears the line', async () => {
     const commits: number[][] = [];
     render(<Row commits={commits} />);
     const user = userEvent.setup();
     const field = screen.getByRole('spinbutton', { name: 'Cyan / Red Midtones value' }) as HTMLInputElement;
 
-    await type(user, field, '6', 'Enter');
+    await type(user, field, '600', 'Enter');
     expect(commits).toEqual([[0, 1, 0]]);
-    expect(field.value).toBe('1');
-    expect(screen.getByRole('status').textContent).toBe('Cyan / Red Midtones set to the 1 maximum.');
+    expect(field.value).toBe('100');
+    expect(screen.getByRole('status').textContent).toBe('Cyan / Red Midtones set to the 100% maximum.');
 
-    await type(user, field, '0.5', 'Enter');
+    await type(user, field, '50%', 'Enter');
     expect(commits).toEqual([[0, 1, 0], [0, 0.5, 0]]);
     expect(screen.queryByRole('status')).toBeNull();
   });

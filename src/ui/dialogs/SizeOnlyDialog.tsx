@@ -1,359 +1,126 @@
-import { useEffect, useId, useRef, useState, type Ref } from 'react';
-import { Crop, Link2, Scaling, TriangleAlert, Unlink2 } from 'lucide-react';
+import { useId, useRef, useState, type Ref } from 'react';
+import { Link2, Scaling, Unlink2 } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import type { FrameSize } from '@/lib/document/canvasFrame';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Dialog, DraftNumberInput, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogDetails,
-} from '@/ui/primitives/dialogParts';
-import type { CanvasAnchor } from '@/model/EditorValueTypes';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
+import { FrameDialogFooter } from './FrameDialogFooter';
+import { SizeFacts } from './SizeFacts';
 import {
-  ANCHOR_FACTORS,
-  anchorAfterKey,
-  canvasEdgeLines,
-  displayInUnit,
-  pixelsPerUnit,
-  readSizeEntry,
-  resampleSentence,
-  SIZE_UNIT_ITEMS,
-  SIZE_UNIT_NAMES,
-  sizeResultFacts,
-  type SizeSource,
-  type SizeSummaryFact,
-  type SizeUnit,
+  displayInUnit, pixelsPerUnit, readSizeEntry, resampleSentence, scaleText, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, type SizeUnit,
 } from './sizeDialogModel';
+import { useDialogVisit } from './useDialogVisit';
 
-const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
-  { value: 'top-left', label: 'Top left' },
-  { value: 'top', label: 'Top' },
-  { value: 'top-right', label: 'Top right' },
-  { value: 'left', label: 'Left' },
-  { value: 'center', label: 'Center' },
-  { value: 'right', label: 'Right' },
-  { value: 'bottom-left', label: 'Bottom left' },
-  { value: 'bottom', label: 'Bottom' },
-  { value: 'bottom-right', label: 'Bottom right' },
-];
-
-const DIALOG_SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
-
-const UNCHANGED_REASON = 'Change the width or height first.';
-
-function formatSizeTransition(part: string): string {
-  // canvasResizeSummary / imageScaleSummary repeat "px" on both sides;
-  // keep a single trailing unit when both dimensions are in pixels.
-  return part.replace(/\s+px(\s*→\s*.+\s+px)$/u, '$1');
-}
-
-function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
-  const parts = sizeHint.split(' · ').map((part) => part.trim()).filter(Boolean);
-  const shrinking = parts.some((part) => /-\d+\s*[WH]/u.test(part));
-
-  return parts.map((part): SizeSummaryFact => {
-    if (part.includes('→')) {
-      return {
-        label: 'Size',
-        tone: shrinking ? 'warn' : 'muted',
-        value: formatSizeTransition(part),
-      };
-    }
-
-    if (/^[+-]?\d+\s*W,\s*[+-]?\d+\s*H$/u.test(part) || part === 'Delta unknown') {
-      return {
-        label: shrinking ? 'Crops canvas' : 'Change',
-        tone: shrinking ? 'warn' : 'muted',
-        value: part,
-      };
-    }
-
-    if (part.startsWith('Anchor ')) {
-      return {
-        label: 'Anchor',
-        tone: 'muted',
-        value: part.slice('Anchor '.length),
-      };
-    }
-
-    if (part.includes('%') || part === 'Scale unknown') {
-      return {
-        label: 'Scale',
-        tone: 'muted',
-        // One figure when both sides scale alike.
-        value: part.replace(/^(\S+) × \1$/u, '$1'),
-      };
-    }
-
-    if (part === 'Locked ratio' || part === 'Free ratio') {
-      return {
-        label: 'Proportions',
-        tone: 'muted',
-        value: part,
-      };
-    }
-
-    return {
-      label: part,
-      tone: 'muted',
-    };
-  });
-}
-
-function CanvasAnchorPreview({
-  anchor,
-  sourceHeight,
-  sourceWidth,
-  targetHeight,
-  targetWidth,
-}: {
-  anchor: CanvasAnchor;
-  sourceHeight: number;
-  sourceWidth: number;
-  targetHeight: number;
-  targetWidth: number;
-}) {
-  const safeSourceW = Math.max(1, sourceWidth);
-  const safeSourceH = Math.max(1, sourceHeight);
-  const safeTargetW = Math.max(1, targetWidth);
-  const safeTargetH = Math.max(1, targetHeight);
-  const factors = ANCHOR_FACTORS[anchor];
-  const anchorLabel = canvasAnchorOptions.find((option) => option.value === anchor)?.label ?? 'Center';
-
-  const viewW = 92;
-  const viewH = 64;
-  const pad = 7;
-  const unionW = Math.max(safeSourceW, safeTargetW);
-  const unionH = Math.max(safeSourceH, safeTargetH);
-  const scale = Math.min((viewW - pad * 2) / unionW, (viewH - pad * 2) / unionH);
-
-  const srcW = Math.max(8, safeSourceW * scale);
-  const srcH = Math.max(8, safeSourceH * scale);
-  const tgtW = Math.max(8, safeTargetW * scale);
-  const tgtH = Math.max(8, safeTargetH * scale);
-
-  const outerW = Math.max(srcW, tgtW);
-  const outerH = Math.max(srcH, tgtH);
-  const outerX = (viewW - outerW) / 2;
-  const outerY = (viewH - outerH) / 2;
-
-  const srcX = outerX + (outerW - srcW) * factors.x;
-  const srcY = outerY + (outerH - srcH) * factors.y;
-  const tgtX = outerX + (outerW - tgtW) * factors.x;
-  const tgtY = outerY + (outerH - tgtH) * factors.y;
-
-  const crops = safeTargetW < safeSourceW || safeTargetH < safeSourceH;
-  const expands = safeTargetW > safeSourceW || safeTargetH > safeSourceH;
-  const edgeLines = canvasEdgeLines(
-    { height: safeSourceH, width: safeSourceW }, { height: safeTargetH, width: safeTargetW }, anchor,
-  );
-
-  const anchorDotX = srcX + srcW * factors.x;
-  const anchorDotY = srcY + srcH * factors.y;
-
-  return (
-    <div
-      className="flex min-w-0 flex-1 items-center gap-3 rounded-floating bg-control-fill px-3 py-2"
-      data-canvas-anchor-preview="true"
-    >
-      <svg
-        aria-hidden="true"
-        className="h-16 w-[92px] shrink-0"
-        viewBox={`0 0 ${viewW.toString()} ${viewH.toString()}`}
-      >
-        <rect
-          fill={crops ? 'var(--warn-surface)' : 'var(--accent-surface)'}
-          height={tgtH}
-          rx={3}
-          stroke={crops ? 'var(--warn)' : 'var(--accent)'}
-          strokeDasharray={expands || crops ? '3 2' : undefined}
-          strokeLinejoin="round"
-          strokeWidth={1}
-          vectorEffect="non-scaling-stroke"
-          width={tgtW}
-          x={tgtX}
-          y={tgtY}
-        />
-        <rect
-          fill="var(--bg-elevated)"
-          fillOpacity={0.9}
-          height={srcH}
-          rx={2}
-          stroke="var(--text-muted)"
-          strokeLinejoin="round"
-          strokeOpacity={0.7}
-          strokeWidth={1}
-          vectorEffect="non-scaling-stroke"
-          width={srcW}
-          x={srcX}
-          y={srcY}
-        />
-        <circle
-          cx={anchorDotX}
-          cy={anchorDotY}
-          fill={crops ? 'var(--warn)' : 'var(--accent)'}
-          r={2.5}
-          stroke="var(--bg-elevated)"
-          strokeWidth={1}
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="break-words text-[12px] font-medium leading-4 text-primary">{anchorLabel}</div>
-        {(edgeLines.length > 0 ? edgeLines : ['Current canvas size']).map((line) => {
-          const cuts = line.startsWith('Cuts');
-          return (
-            <div className={`flex items-start gap-1 text-[11px] leading-4 ${cuts ? 'text-primary' : 'text-muted'}`} key={line}>
-              {cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
-              <span className="min-w-0">{line}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+const SIZE_ONLY_COPY = {
+  image: { action: 'Resize', title: 'Image Size' },
+  'content-aware': { action: 'Scale', title: 'Content-Aware Scale' },
+  combines: 'Combines all layers into one.',
+  link: 'Keep proportions',
+  unlinked: 'Proportions unlinked',
+  unchanged: 'Change the width or height first.',
+} as const;
 
 interface SizeOnlyDialogProps {
-  actionLabel: string;
-  anchor?: CanvasAnchor;
-  aspectLocked?: boolean;
-  height: number;
-  onAnchorChange?: (anchor: CanvasAnchor) => void;
-  onAspectLockedChange?: (locked: boolean) => void;
-  onHeightChange: (height: number) => void;
+  kind: 'content-aware' | 'image';
   onOpenChange: (open: boolean) => void;
-  /** Puts the fields back to the document's own size. Absent, no Reset is drawn. */
-  onReset?: () => void;
-  onSubmit: () => void;
-  onWidthChange: (width: number) => void;
+  onSubmit: (size: FrameSize) => void;
   open: boolean;
-  /**
-   * The change the dialog would make. Null while nothing changes: no line shows
-   * and the action is off. Absent (no document): no line, action unchanged.
-   */
-  sizeHint?: string | null;
-  summaryLabel?: string;
-  title: string;
-  width: number;
 }
 
-export function SizeOnlyDialog({
-  actionLabel,
-  anchor,
-  aspectLocked,
-  height,
-  onAnchorChange,
-  onAspectLockedChange,
-  onHeightChange,
-  onOpenChange,
-  onReset,
-  onSubmit,
-  onWidthChange,
-  open,
-  sizeHint,
-  summaryLabel = 'Result',
-  title,
-  width,
-}: SizeOnlyDialogProps) {
+/** Image Size and Content-Aware Scale: a new width and height for the whole photo. */
+export function SizeOnlyDialog(props: SizeOnlyDialogProps) {
+  const document = useEditorStore((state) => state.document);
+  const visit = useDialogVisit(props.open);
+  if (!document) return null;
+  return <SizeOnlyBody {...props} document={document} key={[visit, document.id, document.width, document.height].join(':')} />;
+}
+
+type Axis = keyof FrameSize;
+
+function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnlyDialogProps & { document: Document }) {
   const formId = useId();
-  const reasonId = useId();
   const widthInputRef = useRef<HTMLInputElement>(null);
-  const anchorPadRef = useRef<HTMLDivElement>(null);
-  const liveDocument = useEditorStore((state) => state.document);
-  const deviceMaxPx = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
+  const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
+  const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
+  const photoRatio = document.width / document.height;
   // Every visit opens in pixels, so "1200 Enter" always means 1200 px.
   const [unit, setUnit] = useState<SizeUnit>('px');
-  if (!open && unit !== 'px') setUnit('px');
-  // MenuBar passes null exactly when the fields hold the document's own size;
-  // applying then only added an empty history row. Undefined (no document)
-  // leaves the action as it was.
-  const unchanged = sizeHint === null;
-  const disabledReason = unchanged ? UNCHANGED_REASON : null;
-  const isCanvas = Boolean(anchor && onAnchorChange);
-  const isContentAware = !isCanvas && title.toLowerCase().includes('content-aware');
-  const headerIcon = isCanvas ? Crop : isContentAware ? Sparkles : Scaling;
-  const subtitle = liveDocument
-    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height)}`
-    : isCanvas
-      ? 'Resize canvas bounds around your layers'
-      : isContentAware
-        ? 'Resize while preserving key subjects'
-        : 'Scale image dimensions';
-  const summaryFacts = sizeHint ? buildSizeSummaryFacts(sizeHint).filter((fact) =>
-    // The pad and its preview already say these for a canvas, edge by edge.
-    !(isCanvas && ['Anchor', 'Change', 'Crops canvas'].includes(fact.label))) : [];
-  if (sizeHint && liveDocument) summaryFacts.push(...sizeResultFacts(liveDocument, width, height));
-  const note = !sizeHint || !liveDocument || isCanvas ? null
-    : isContentAware
-      ? (liveDocument.layers.length > 1 ? 'Combines all layers into one.' : null)
-      : resampleSentence(liveDocument, { height, width });
+  const [size, setSize] = useState<FrameSize>({ height: document.height, width: document.width });
+  /** Width over height while the sides are linked. A content-aware scale is for changing the shape, so it starts free. */
+  const [ratio, setRatio] = useState<number | null>(kind === 'image' ? photoRatio : null);
+  /** The side being typed, before it is committed: everything but its own field already shows the size it makes. */
+  const [typing, setTyping] = useState<{ axis: Axis; px: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resets, setResets] = useState(0);
 
-  const atStart = unchanged && (anchor === undefined || anchor === 'center');
-  // Remounts the size fields on Reset, so a clamp reason about the discarded size goes with it.
-  const [resetCount, setResetCount] = useState(0);
+  const withSide = (axis: Axis, px: number) => sizeWithSide(size, axis, px, ratio, maxPx);
+  const shown = typing ? withSide(typing.axis, typing.px).size : size;
+  const unchanged = shown.width === document.width && shown.height === document.height;
+  const disabledReason = unchanged ? SIZE_ONLY_COPY.unchanged : null;
+  const note = kind === 'content-aware'
+    ? (document.layers.length > 1 ? SIZE_ONLY_COPY.combines : null)
+    : resampleSentence(document, shown);
 
-  const footer = (
-    <>
-      {onReset ? (
-        <button
-          aria-disabled={atStart || undefined}
-          className={DIALOG_RESET_BUTTON_CLASS}
-          onClick={() => {
-            if (atStart) return;
-            setResetCount((count) => count + 1);
-            onReset();
-          }}
-          type="button"
-        >
-          Reset
-        </button>
-      ) : null}
-      <button
-        className={DIALOG_CANCEL_BUTTON_CLASS}
-        onClick={() => onOpenChange(false)}
-        type="button"
-      >
-        Cancel
-      </button>
-      {/* One element in both states, so focus survives the action turning on. */}
-      <button
-        aria-describedby={disabledReason ? reasonId : undefined}
-        aria-disabled={disabledReason ? 'true' : undefined}
-        className={
-          disabledReason
-            ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`
-            : DIALOG_SUBMIT_BUTTON_CLASS
-        }
-        form={formId}
-        onClick={disabledReason ? (event) => event.preventDefault() : undefined}
-        title={disabledReason ?? undefined}
-        type="submit"
-      >
-        {actionLabel}
-      </button>
-      {disabledReason ? (
-        <span className="sr-only" id={reasonId}>
-          {disabledReason}
-        </span>
-      ) : null}
-    </>
-  );
+  const commit = (axis: Axis, px: number) => {
+    const next = withSide(axis, px);
+    setTyping(null);
+    setSize(next.size);
+    setNotice(next.held ? linkedStopNotice(axis, next.size[axis], maxPx) : null);
+  };
+  const field = (axis: Axis, inputRef?: Ref<HTMLInputElement>) => {
+    const label = axis === 'width' ? 'Width' : 'Height';
+    const perUnit = (of: SizeUnit) => pixelsPerUnit(of, document[axis], document.dpi);
+    const scale = perUnit(unit);
+    return (
+      <DraftNumberInput
+        aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
+        inputRef={inputRef}
+        label={label}
+        math
+        max={maxPx / scale}
+        min={1 / scale}
+        onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? maxPx : 1))}
+        onCommit={(value) => commit(axis, value * scale)}
+        onDraftValue={(value) => { setNotice(null); setTyping(value === null ? null : { axis, px: value * scale }); }}
+        readEntry={(text, current) => readSizeEntry(text, current, unit, perUnit)}
+        unit={unit}
+        value={displayInUnit((typing?.axis === axis ? size : shown)[axis], unit, scale)}
+      />
+    );
+  };
 
+  const copy = SIZE_ONLY_COPY[kind];
   return (
     <Dialog
-      footer={footer}
-      icon={headerIcon}
+      footer={(
+        <FrameDialogFooter
+          actionLabel={copy.action}
+          atStart={unchanged && ratio === (kind === 'image' ? photoRatio : null)}
+          disabledReason={disabledReason}
+          formId={formId}
+          onCancel={() => onOpenChange(false)}
+          onReset={() => {
+            setSize({ height: document.height, width: document.width });
+            setRatio(kind === 'image' ? photoRatio : null);
+            setTyping(null);
+            setNotice(null);
+            setResets((count) => count + 1);
+          }}
+        />
+      )}
+      icon={kind === 'image' ? Scaling : Sparkles}
       initialFocusRef={widthInputRef}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={subtitle}
-      title={title}
+      subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
+      title={copy.title}
       tone="tool"
     >
       <form
@@ -362,139 +129,45 @@ export function SizeOnlyDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (unchanged) return;
-          onSubmit();
+          onSubmit(shown);
+          onOpenChange(false);
         }}
       >
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
-            {liveDocument ? (
-              <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(next) => setUnit(next as SizeUnit)} value={unit} />
-            ) : null}
+            <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(next) => setUnit(next as SizeUnit)} value={unit} />
           </div>
-          <SizeFields
-            aspectLink={
-              aspectLocked !== undefined && onAspectLockedChange
-                ? { locked: aspectLocked, onLockedChange: onAspectLockedChange }
-                : undefined
-            }
-            height={height}
-            key={resetCount}
-            math
-            maxPx={Math.min(SIZE_MAX_PX, deviceMaxPx ?? SIZE_MAX_PX)}
-            onHeightChange={onHeightChange}
-            onWidthChange={onWidthChange}
-            source={liveDocument}
-            unit={unit}
-            width={width}
-            widthInputRef={widthInputRef}
-          />
-        </div>
-        {anchor && onAnchorChange ? (
-          <div className="space-y-2">
-            <div className={DIALOG_SECTION_LABEL_CLASS}>Anchor</div>
-            <div className="flex items-center gap-3">
-              {/*
-                * The pad sizes to its own cells: 3 buttons + 2 gaps + 2 paddings.
-                * At 82px it could not hold them — 24px buttons in 22px of cell —
-                * so the declared 4px gutter was eaten by the overflow.
-                *   fine:   3x24 + 2x4 + 2x4 =  88
-                *   coarse: 3x36 + 2x4 + 2x4 = 124
-                */}
-              <div
-                aria-label="Anchor"
-                onKeyDown={(event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                  const next = anchorAfterKey(anchor, event.key);
-                  if (!next) return;
-                  event.preventDefault();
-                  if (next === anchor) return;
-                  onAnchorChange(next);
-                  anchorPadRef.current?.querySelector<HTMLElement>(`[data-anchor="${next}"]`)?.focus();
-                }}
-                ref={anchorPadRef}
-                role="group"
-                className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]">
-                {canvasAnchorOptions.map((option) => {
-                  const selected = option.value === anchor;
-                  return (
-                    <Tooltip content={option.label} key={option.value} side="bottom">
-                      <button
-                        aria-label={'Anchor ' + option.label}
-                        aria-pressed={selected}
-                        data-anchor={option.value}
-                        // One tab stop for the pad; the arrow keys move the choice.
-                        tabIndex={selected ? 0 : -1}
-                        className={[
-                          'btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
-                          selected
-                            ? 'btn-solid bg-action text-on-action'
-                            : 'btn-ghost bg-transparent text-muted hover:bg-button-fill hover:text-primary',
-                        ].join(' ')}
-                        onClick={() => onAnchorChange(option.value)}
-                        type="button"
-                      >
-                        <span
-                          className={
-                            selected
-                              ? 'h-2 w-2 rounded-[2px] bg-current'
-                              : 'h-1.5 w-1.5 rounded-full bg-current opacity-70'
-                          }
-                        />
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-              <CanvasAnchorPreview
-                anchor={anchor}
-                sourceHeight={liveDocument?.height ?? height}
-                sourceWidth={liveDocument?.width ?? width}
-                targetHeight={height}
-                targetWidth={width}
-              />
-            </div>
-          </div>
-        ) : null}
-        {sizeHint ? (
-          <DialogDetails defaultOpen summary={summaryLabel}>
-            {/* Plain label/value fact rows: no checklist icons that could read as choices. */}
-            <ul
-              aria-label={summaryLabel}
-              className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5"
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2" key={resets}>
+            {field('width', widthInputRef)}
+            {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
+            <TooltipIconButton
+              active={ratio !== null}
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label={SIZE_ONLY_COPY.link}
+              onClick={() => setRatio(ratio === null ? shown.width / shown.height : null)}
+              side="bottom"
+              size="sm"
+              tooltip={ratio === null ? SIZE_ONLY_COPY.unlinked : SIZE_ONLY_COPY.link}
             >
-              {summaryFacts.map((fact, index) => (
-                <li
-                  className="flex min-h-8 items-center justify-between gap-3 px-3 py-1.5 text-[12px]"
-                  data-fact-tone={fact.tone}
-                  key={`${fact.label}-${index.toString()}`}
-                >
-                  <span
-                    className={
-                      fact.tone === 'warn'
-                        ? 'min-w-0 text-warn'
-                        : fact.value
-                          ? 'min-w-0 text-secondary'
-                          : 'min-w-0 text-primary'
-                    }
-                  >
-                    {fact.label}
-                  </span>
-                  {fact.value ? (
-                    <span
-                      className={`numeric shrink-0 tabular-nums ${
-                        fact.tone === 'warn' ? 'font-medium text-warn' : 'text-primary'
-                      }`}
-                    >
-                      {fact.value}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </DialogDetails>
-        ) : null}
-        {note ? <p className="text-[12px] leading-4 text-secondary">{note}</p> : null}
+              {ratio === null ? <Unlink2 aria-hidden size={14} /> : <Link2 aria-hidden size={14} />}
+            </TooltipIconButton>
+            {field('height')}
+          </div>
+          <ClampNotice text={notice} />
+        </div>
+        {/* Always drawn, at the photo's own size too, so the dialog holds still while a figure is typed. */}
+        <div aria-label="New size" className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5" role="group">
+          <div aria-live="polite" className="numeric flex items-baseline justify-between gap-3 text-[12px] leading-4 text-primary">
+            <span className="font-medium">
+              {unchanged ? dimensionText(document.width, document.height)
+                : arrowText(dimensionText(document.width, document.height, ''), dimensionText(shown.width, shown.height))}
+            </span>
+            <span>{scaleText(document, shown)}</span>
+          </div>
+          <SizeFacts size={shown} source={document} />
+        </div>
+        <p className="min-h-4 text-[12px] leading-4 text-secondary">{note}</p>
         {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
@@ -502,153 +175,54 @@ export function SizeOnlyDialog({
   );
 }
 
-// Re-exported so the dialogs that import the sentence from here keep working.
-export { ClampNotice, clampNoticeText };
-
-/** Pixel bounds of the W and H fields. */
-const SIZE_MIN_PX = 1;
-const SIZE_MAX_PX = 16384;
-
 /** "Height set to 4,096 px, the most that keeps Width within the 16,384 px maximum." */
-function linkedStopNotice(field: string, value: number, other: string, maxPx: number): string {
+function linkedStopNotice(axis: Axis, value: number, maxPx: number): string {
+  const [field, other] = axis === 'width' ? ['Width', 'Height'] : ['Height', 'Width'];
   return field + ' set to ' + value.toLocaleString('en-US') + ' px, the most that keeps ' + other
     + ' within the ' + maxPx.toLocaleString('en-US') + ' px maximum.';
 }
 
-export function SizeFields({
-  aspectLink,
-  height,
-  math = false,
-  maxPx = SIZE_MAX_PX,
-  notice: controlledNotice,
-  onHeightChange,
-  onNoticeChange,
-  onWidthChange,
-  source = null,
-  unit = 'px',
-  width,
-  widthInputRef,
-}: {
-  /**
-   * A chain-link toggle between W and H that keeps the two in proportion. Absent
-   * (New Canvas) the fields render exactly as a plain two-column pair.
-   */
-  aspectLink?: { locked: boolean; onLockedChange: (locked: boolean) => void };
+// Re-exported so the dialogs that import the sentence from here keep working.
+export { ClampNotice, clampNoticeText };
+
+const SIZE_MIN_PX = 1;
+const SIZE_MAX_PX = MAX_PROJECT_DIMENSION;
+
+/** New Canvas's plain Width and Height pair, in pixels. */
+export function SizeFields({ height, notice, onHeightChange, onNoticeChange, onWidthChange, width, widthInputRef }: {
   height: number;
-  /** Take arithmetic and typed units ("*2", "50%", "8 in") as well as plain figures. */
-  math?: boolean;
-  /** The largest side allowed: the app's own limit, or this device's when that is lower. */
-  maxPx?: number;
-  /**
-   * The clamp reason shown under the pair, when the parent owns it (New
-   * Document clears it from its presets). Absent, the fields keep their own.
-   */
-  notice?: string | null;
+  /** The clamp reason shown under the pair. The parent owns it, because its presets clear it. */
+  notice: string | null;
   onHeightChange: (height: number) => void;
-  onNoticeChange?: (notice: string | null) => void;
+  onNoticeChange: (notice: string | null) => void;
   onWidthChange: (width: number) => void;
-  /** The size and resolution percent and inches are read against. Without it only pixels are understood. */
-  source?: SizeSource | null;
-  /** What the figures are shown in. Sizes passed in and out stay in pixels. */
-  unit?: SizeUnit;
   width: number;
   /** Lands on the W input so a dialog can open ready to retype the width. */
   widthInputRef?: Ref<HTMLInputElement>;
 }) {
-  // Draft-then-commit, not per-keystroke: Backspace used to resolve to
-  // Number('') === 0 and snap the field to 1, dragging the linked dimension with
-  // it under the proportions link, and nothing clamped an over-large entry, so
-  // the Result guide could describe a size the dialog would then refuse.
-  // The clamp itself is said out loud: typing 20000 used to show 16384 with no
-  // reason, and 99999 over 16384 looked like ignored keystrokes.
-  const [ownNotice, setOwnNotice] = useState<string | null>(null);
-  const notice = onNoticeChange ? (controlledNotice ?? null) : ownNotice;
-  const setNotice = onNoticeChange ?? setOwnNotice;
-  // Under the proportions link the caller sets the other side from its own
-  // ratio, with no upper bound: Height 5000 on a 4000 × 1000 photo made Width
-  // 20000, past the field's limit, and the action then did nothing but raise
-  // the browser's own bubble. When the other side lands over the limit, set it
-  // to the limit through the same linked setter, so the caller works the typed
-  // side back out with its true ratio, and say which side stopped where.
-  const [linkedStop, setLinkedStop] = useState<'width' | 'height' | null>(null);
-  const linked = aspectLink?.locked === true;
-  useEffect(() => {
-    if (!linked) return;
-    if (width > maxPx) {
-      setLinkedStop('height');
-      onWidthChange(maxPx);
-    } else if (height > maxPx) {
-      setLinkedStop('width');
-      onHeightChange(maxPx);
-    }
-  }, [height, linked, maxPx, onHeightChange, onWidthChange, width]);
-  const linkedStopText = linkedStop === 'height'
-    ? linkedStopNotice('Height', height, 'Width', maxPx)
-    : linkedStop === 'width'
-      ? linkedStopNotice('Width', width, 'Height', maxPx)
-      : null;
-  const shownNotice = notice ?? linkedStopText;
-  const sizeField = (label: 'Width' | 'Height', px: number, sourcePx: number, onChange: (px: number) => void, inputRef?: Ref<HTMLInputElement>) => {
-    const perUnit = (of: SizeUnit) => pixelsPerUnit(of, sourcePx, source?.dpi ?? 1);
-    const scale = perUnit(unit);
-    return (
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <DraftNumberInput
-            aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
-            inputRef={inputRef}
-            label={label}
-            math={math}
-            max={maxPx / scale}
-            min={SIZE_MIN_PX / scale}
-            onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, 'px',
-              typed > committed ? maxPx : SIZE_MIN_PX))}
-            onCommit={(next) => {
-              setNotice(null);
-              setLinkedStop(null);
-              onChange(Math.min(maxPx, Math.max(SIZE_MIN_PX, Math.round(next * scale))));
-            }}
-            readEntry={source ? (text, current) => readSizeEntry(text, current, unit, perUnit) : undefined}
-            value={displayInUnit(px, unit, scale)}
-          />
-        </div>
-        <span className="text-[11px] text-secondary">{unit}</span>
-      </div>
-    );
-  };
-  const widthField = sizeField('Width', width, source?.width ?? width, onWidthChange, widthInputRef);
-  const heightField = sizeField('Height', height, source?.height ?? height, onHeightChange);
-  if (!aspectLink) {
-    return (
-      <>
-        <div className="grid grid-cols-2 gap-3">
-          {widthField}
-          {heightField}
-        </div>
-        <ClampNotice text={shownNotice} />
-      </>
-    );
-  }
-  const { locked, onLockedChange } = aspectLink;
+  const sizeField = (label: 'Width' | 'Height', px: number, onChange: (px: number) => void, inputRef?: Ref<HTMLInputElement>) => (
+    <DraftNumberInput
+      aria-label={`${label} in pixels`}
+      inputRef={inputRef}
+      label={label}
+      max={SIZE_MAX_PX}
+      min={SIZE_MIN_PX}
+      onClamp={(typed, committed) => onNoticeChange(clampNoticeText(label, typed, committed, 'px', typed > committed ? SIZE_MAX_PX : SIZE_MIN_PX))}
+      onCommit={(next) => {
+        onNoticeChange(null);
+        onChange(Math.min(SIZE_MAX_PX, Math.max(SIZE_MIN_PX, Math.round(next))));
+      }}
+      unit="px"
+      value={px}
+    />
+  );
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        {widthField}
-        {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
-        <TooltipIconButton
-          active={locked}
-          className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-          label="Keep proportions"
-          onClick={() => onLockedChange(!locked)}
-          side="bottom"
-          size="sm"
-          tooltip={locked ? 'Keep proportions' : 'Proportions unlinked'}
-        >
-          {locked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
-        </TooltipIconButton>
-        {heightField}
+      <div className="grid grid-cols-2 gap-3">
+        {sizeField('Width', width, onWidthChange, widthInputRef)}
+        {sizeField('Height', height, onHeightChange)}
       </div>
-      <ClampNotice text={shownNotice} />
+      <ClampNotice text={notice} />
     </>
   );
 }

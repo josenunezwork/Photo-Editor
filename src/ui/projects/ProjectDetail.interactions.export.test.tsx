@@ -27,7 +27,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
-import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
@@ -482,6 +482,16 @@ it('opens the header\u2019s Looks dialog, not Make These Consistent, for a queue
   expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
 });
 
+it('unfolds Instructions for Ask, with focus on its row, when Ask asks for them', async () => {
+  const shown = project('ask-edit-instructions', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  requestProjectInstructions(shown.id);
+  renderDetail(shown);
+  const row = () => document.querySelector<HTMLElement>('[data-project-brief-toggle]')!;
+  await waitFor(() => expect(row().getAttribute('aria-expanded')).toBe('true'));
+  await waitFor(() => expect(document.activeElement).toBe(row()));
+});
+
 it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
   const shown = project('methods-target-photo', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
@@ -552,7 +562,12 @@ describe('Project Detail reviewed selection export', () => {
     const user = userEvent.setup();
     for (const kind of ['original', 'omit'] as const) {
       const photo = await screen.findByRole('heading', { name: kind + '.png' });
-      await user.click(within(photo.closest('details')!).getByRole('button', { name: GROUP_COPY[kind](1) }));
+      const group = within(photo.closest('details')!);
+      // A photo too small for the look leads with its size fixes, so leaving it out is in the group's More menu.
+      if (kind === 'omit') {
+        await user.click(group.getByRole('button', { name: /^More: / }));
+        await user.click(await screen.findByRole('menuitem', { name: GROUP_COPY.omit(1) }));
+      } else await user.click(group.getByRole('button', { name: GROUP_COPY.original(1) }));
       const dialog = within(await screen.findByRole('alertdialog'));
       await user.click(dialog.getByRole('button', { name: GROUP_COPY[kind](1) }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -696,3 +711,24 @@ describe('Project Detail reviewed selection export', () => {
   });
 });
 
+it('refuses Add for a photo a run opened behind the page, and offers the person\'s own open photo again after', async () => {
+  const user = userEvent.setup();
+  const shown = project('borrowed', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  const own = createDocument({ name: 'My photo', width: 8, height: 8 });
+  act(() => { useEditorStore.getState().setDocument(own, { dirty: false }); });
+  const add = vi.fn();
+  useLibraryStore.setState({ addDocumentToProject: add });
+  renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  const item = () => document.querySelector<HTMLElement>('[data-project-add-current]')!;
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+  let token!: ReturnType<ReturnType<typeof useEditorStore.getState>['acquireDocumentIsolation']>;
+  act(() => { token = useEditorStore.getState().acquireDocumentIsolation(own.id, { mode: 'permissive' }); });
+  expect(item().getAttribute('aria-disabled')).toBe('true');
+  expect(item().textContent).toContain(PROJECT_BUSY_REFUSAL);
+  await user.click(item());
+  expect(add).not.toHaveBeenCalled();
+  act(() => { useEditorStore.getState().releaseDocumentIsolation(token, () => true); });
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+});

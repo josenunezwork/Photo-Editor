@@ -220,6 +220,20 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
   program.setUniform('uBlendIfUnder', blendIfRangeStops(layer.blendIf.underlying));
 }
 
+/**
+ * How a group's or adjustment layer's mask is read while Free Transform places it through a quad: `shift` is where the mask
+ * already lay on the canvas, `samples` how many reads per side keep a shrunken edge smooth. Null for every other mask.
+ */
+function placedMaskSampling(layer: Layer, mapped: readonly { x: number; y: number }[], width: number, height: number): { shift: [number, number]; samples: number } | null {
+  const corner = layer.type === 'raster' ? undefined : layer.quad?.corners[0];
+  if (!corner) return null;
+  const moved = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+  const own = documentToSourcePoint(layer, { x: corner.x + moved.x, y: corner.y + moved.y });
+  const step = Math.max(Math.hypot(mapped[1]!.x - mapped[0]!.x, mapped[1]!.y - mapped[0]!.y) / width,
+    Math.hypot(mapped[3]!.x - mapped[0]!.x, mapped[3]!.y - mapped[0]!.y) / height);
+  return { shift: [layer.offset.x + own.x, layer.offset.y + own.y], samples: Math.max(1, Math.min(4, Math.ceil(step - 1e-3))) };
+}
+
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 /** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
@@ -319,7 +333,7 @@ export class Compositor {
   private placedSourceKey = '';
   private earlierPlacedSampling = false;
   /** The layer whose box is being dragged to a new size, for the frame being drawn only. */
-  private resizingLayerId: string | null = null;
+  private resizingLayerIds: readonly string[] = [];
   /** Moves on a full invalidation only, so painting one layer does not remake the copies of the others. */
   private placedGeneration = 0;
   private readonly applyMaskProgram: Program;
@@ -327,6 +341,7 @@ export class Compositor {
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
   private quickMaskView = false;
+  private maskTint: readonly [number, number, number] = [255, 0, 0];
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -1138,14 +1153,14 @@ export class Compositor {
   }
 
   /**
-   * `resizingLayerId` names a layer whose size changes every frame. Averaging it again for each one is too slow, so
-   * this frame draws it straight from its pixels, and nothing but another such frame may reuse the composite.
+   * `resizing` names the layer or layers whose size changes every frame. Averaging them again for each one is too slow, so
+   * this frame draws them straight from their pixels, and nothing but another such frame may reuse the composite.
    */
-  render(document: Document, viewport: Viewport, canvasSize: CanvasSize, resizingLayerId: string | null = null): void {
-    if (resizingLayerId !== null) {
-      this.resizingLayerId = resizingLayerId;
+  render(document: Document, viewport: Viewport, canvasSize: CanvasSize, resizing: string | readonly string[] | null = null): void {
+    if (resizing !== null) {
+      this.resizingLayerIds = typeof resizing === 'string' ? [resizing] : resizing;
       try { this.render(document, viewport, canvasSize); } finally {
-        this.resizingLayerId = null;
+        this.resizingLayerIds = [];
         this.cachedRevision = -1;
       }
       return;
@@ -1299,6 +1314,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1503,6 +1519,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -2622,7 +2639,7 @@ export class Compositor {
     const lutDigestKey = document.lutAssets
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
-    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerId ?? ''}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerIds.join(',')}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
@@ -3024,6 +3041,7 @@ export class Compositor {
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskViewMode > 1) this.presentProgram.setUniform('uMaskTint', [this.maskTint[0] / 255, this.maskTint[1] / 255, this.maskTint[2] / 255]);
       if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
         this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
@@ -3392,6 +3410,14 @@ export class Compositor {
     this.displayPyramid = null;
     this.ops.dispose();
     this.quad.destroy();
+  }
+
+  /**
+   * False when the graphics card refused anything since the last call, usually for want of memory: a refused upload
+   * leaves a blank layer and throws nothing. Waits for the GPU, so ask once per layer, not per draw.
+   */
+  uploadsSucceeded(): boolean {
+    return glBatchClean(this.gl) && !this.isContextLost();
   }
 
   isContextLost(): boolean {
@@ -6003,6 +6029,13 @@ export class Compositor {
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
 
+  /** The color, in sRGB bytes, both mask overlays paint hidden areas with. */
+  setMaskTint(rgb: readonly [number, number, number]): void {
+    if (this.maskTint === rgb) return;
+    this.maskTint = rgb;
+    this.invalidateComparisonCapture();
+  }
+
   /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
   setQuickMaskView(active: boolean): void {
     if (this.quickMaskView === active) {
@@ -6016,7 +6049,8 @@ export class Compositor {
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
     const properties = layer.maskProperties ?? {};
-    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0);
+    // Only a Free Transform preview gives a group or adjustment layer a quad (`mappedMaskLayer`).
+    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0 || Boolean(layer.quad));
     const cached = this.processedMasks?.get(layer.id);
     if (!documentAlignedMove && !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y) {
       if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
@@ -6051,6 +6085,10 @@ export class Compositor {
       this.maskPropertiesProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.maskPropertiesProgram.setUniform('uSize', [width, height]);
       this.maskPropertiesProgram.setUniform('uSourceToMask', homographyToColumnMajor(transform, this.homographyScratch));
+      const placing = placedMaskSampling(layer, mapped, width, height);
+      this.maskPropertiesProgram.setUniform('uPlaced', { kind: 'int', value: placing ? 1 : 0 });
+      this.maskPropertiesProgram.setUniform('uShift', placing ? placing.shift : [0, 0]);
+      this.maskPropertiesProgram.setUniform('uSamples', { kind: 'int', value: placing ? placing.samples : 1 });
       this.maskPropertiesProgram.setUniform('uDensity', properties.density ?? 1);
       this.maskPropertiesProgram.setUniform('uInverted', { kind: 'int', value: properties.inverted ? 1 : 0 });
       this.quad.drawFullscreen(this.maskPropertiesProgram);
@@ -6058,6 +6096,29 @@ export class Compositor {
       return result.texture;
     } catch (error) { this.pool.release(result); throw error; }
     finally { if (blurred) this.ops.release(blurred); }
+  }
+
+  /**
+   * Writes a group's or adjustment layer's mask as it is placed now into the mask itself, on the canvas grid, so the
+   * layer needs no placement of its own. Density, feather and invert stay settings. False when nothing was written.
+   */
+  bakeMaskPlacement(layer: Layer): boolean {
+    const raw = this.resources.getMask(layer.id);
+    if (!raw || layer.type === 'raster') return false;
+    this.materializeLazyBackupsForSource(layer.id);
+    const drop = () => {
+      const cached = this.processedMasks.get(layer.id);
+      if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+    };
+    drop();
+    const offset = layer.maskProperties?.offset;
+    const placed = this.withScissorDisabled(() => this.buildProcessedMask({ ...layer, maskProperties: offset ? { offset } : undefined }, raw, 'bake'));
+    if (placed === raw) return false;
+    try { this.copyTexture(placed, raw); } finally { drop(); }
+    this.maskMoved(layer.id);
+    this.bumpLayerSourceRevision(layer.id);
+    this.invalidate();
+    return true;
   }
 
   readEffectiveMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal, canRead?: () => boolean): Promise<ReadbackPixels | null> {
@@ -7542,7 +7603,7 @@ export class Compositor {
         return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
           sourceRevision,
           maskTexture: rawMask,
-          effectsKey: this.resizingLayerId === layer.id ? `${effectsKey}|resizing` : effectsKey,
+          effectsKey: this.resizingLayerIds.includes(layer.id) ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
         });
       }
@@ -7570,7 +7631,7 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
-    const size = layerIsDocument || this.earlierPlacedSampling || this.resizingLayerId === layer.id || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
+    const size = layerIsDocument || this.earlierPlacedSampling || this.resizingLayerIds.includes(layer.id) || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
     if (!size) return this.drawLayerPixels(base, target, layerTexture, mask, layer, document, layerIsDocument, clipBase);
     const maskKey = mask ? `${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` : '';
     // Replays scissor in document space, but the copy is made and reused in the layer's own.

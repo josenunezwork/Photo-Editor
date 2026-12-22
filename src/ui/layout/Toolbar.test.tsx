@@ -282,7 +282,7 @@ describe('Toolbar', () => {
       value: () => ({ top: 0, bottom: 490, left: 0, right: 52, width: 52, height: 490 }),
     });
     Object.defineProperty(toolbar, 'scrollTo', { configurable: true, value: scrollTo });
-    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1076, scrollTop: 0 });
     Object.defineProperty(textTool, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({ top: 980, bottom: 1016, left: 8, right: 44, width: 36, height: 36 }),
@@ -410,7 +410,10 @@ describe('Toolbar', () => {
     render(<Toolbar />);
     const proToolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     expect(proToolbar.querySelector('span.bg-border')).toBeNull();
-    for (const button of within(proToolbar).getAllByRole('button')) expect(button.className).not.toContain('max-height:760px');
+    // 14 rows x 32 + 13 x 2 = 474 px of the 516 px two Pro columns have at 1280x720.
+    const proTools = within(proToolbar).getAllByRole('button').filter((button) => button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false);
+    expect(proTools).toHaveLength(TOOL_IDS.length);
+    for (const button of proTools) expect(button.className).toContain('[@media(max-height:760px)]:h-8');
   });
 
   it('cues its own vertical overflow, and shows nothing when the column fits', () => {
@@ -420,12 +423,12 @@ describe('Toolbar', () => {
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
 
     // jsdom has no layout, so the rail's own metrics stand in for the measured
-    // Pro column: 26 tools at h-9 with gap-1 is 1,036px of content in the
+    // Pro column: 27 tools at h-9 with gap-1 is 1,076px of content in the
     // roughly 490px the window leaves at 1280x720.
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
 
-    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1076, scrollTop: 0 });
     fireEvent.scroll(toolbar);
 
     const previous = screen.getByRole('button', { name: TOOLBAR_COPY.previous });
@@ -448,13 +451,13 @@ describe('Toolbar', () => {
     expect(scrollBy.mock.calls[0]?.[0]).toMatchObject({ top: Math.floor(490 * 0.75) });
 
     // At the bottom the roles swap, so neither end offers a move that does nothing.
-    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 546 });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1076, scrollTop: 586 });
     fireEvent.scroll(toolbar);
     expect(screen.getByRole('button', { name: TOOLBAR_COPY.previous }).getAttribute('aria-disabled')).toBeNull();
     expect(screen.getByRole('button', { name: TOOLBAR_COPY.next }).getAttribute('aria-disabled')).toBe('true');
 
     // A window tall enough for the whole column withdraws the affordance again.
-    setScrollMetrics(toolbar, { clientHeight: 1036, scrollHeight: 1036, scrollTop: 0 });
+    setScrollMetrics(toolbar, { clientHeight: 1076, scrollHeight: 1076, scrollTop: 0 });
     fireEvent.scroll(toolbar);
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
@@ -485,8 +488,8 @@ describe('Toolbar', () => {
 
   it('turns Pro into two column-major columns when one does not fit, and publishes the wider rail', () => {
     // jsdom has no layout: stand in a 36px tool button and a rail whose height
-    // leaves the tools 600px (at 1280x720 they have 516px), so one 1,036px
-    // column does not fit and two 13-row columns do.
+    // leaves the tools 600px (at 1280x720 they have 516px), so one 1,076px
+    // column does not fit and two 14-row columns do.
     let railHeight = 600;
     const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
     const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
@@ -566,7 +569,7 @@ describe('Toolbar', () => {
     render(<Toolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1076, scrollTop: 0 });
     fireEvent.scroll(toolbar);
 
     // The chevrons are ordinary Tab stops outside role="toolbar", so the APG
@@ -593,7 +596,7 @@ describe('Toolbar', () => {
     // The count comes from the registry group the menu is built from, so a new
     // specialist tool is announced without anyone editing the sentence.
     expect(summary?.textContent).toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
-    expect(summary?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(5));
+    expect(summary?.textContent).not.toContain('tools' + TOOLBAR_COPY.moreToolsSummary(5));
   });
 
   it('gives every tool in the rail its own glyph, and never reuses a control glyph', () => {

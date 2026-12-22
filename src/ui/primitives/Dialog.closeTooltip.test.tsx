@@ -58,6 +58,20 @@ describe('Dialog close tooltip', () => {
     expect(tooltipShown()).toBe(true);
   });
 
+  it('closes with one Escape while its own tooltip, or a control\'s, is showing', async () => {
+    render(<Host withField />);
+    await flush();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Tab', shiftKey: true });
+    act(() => closeButton().focus());
+    await flush();
+    expect(tooltipShown()).toBe(true);
+
+    fireEvent.keyDown(closeButton(), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(tooltipShown()).toBe(false);
+  });
+
   it('stays quiet on every later open, even after a key woke the last one', async () => {
     render(<Host />);
     await flush();

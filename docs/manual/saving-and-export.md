@@ -760,9 +760,9 @@ editor’s compositing, with a warning about Photoshop’s different defaults. E
 inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
 Review the actual warning list for the prepared file.
 
-PSD export is memory-bounded before it starts. A document that would need more than a 1 GB estimated
-browser working set is refused up front with a message that names the estimate, the limit, and the
-remedy: *"Reduce the canvas dimensions, layer count, or masks before exporting."* A finished file
+PSD export is memory-bounded before it starts. A document estimated to need more than 1 GB of
+memory is refused up front with a message that names the estimate, the limit, and the
+remedy: *"Use a smaller canvas or fewer layers, then try again."* A finished file
 above 512 MB is likewise refused rather than handed over.
 
 ## Flattened snapshots
@@ -823,8 +823,10 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   downloads before retrying. Selection does not change the scope of Export Project.
 - **Back Up Project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
-  bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
-  and flags). It deliberately excludes per-document version history, on-device analytics, and
+  bytes verbatim (for linked files). It carries project metadata, your culling decisions (ratings
+  and flags), product groups and details, the Instructions for Ask, saved decisions and the settings of saved looks; a
+  dialog lists all of it first. See
+  [Portable project archives](project-hub.md#portable-project-archives-gimpshoproj). It deliberately excludes per-document version history, on-device analytics, and
   placeholder documents whose bytes live on another device. Limits: 5,000 documents,
   512 MiB per expanded entry, 64 GiB in all.
 - When some documents could not be included, the export stops for review rather than downloading
@@ -920,8 +922,8 @@ the current state.
 
 **"The layered file could not be prepared. No download was requested. Review the document and try
 again."** — The OpenRaster or Photoshop writer refused. Specific causes it can report include a merged readback
-that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
-the 1 GB limit, and a PSD output above the 512 MB limit.
+that did not arrive and merged dimensions that do not match the canvas. A PSD that needs more than 1 GB of memory, or
+that would be larger than 512 MB, says so instead.
 
 **“The canvas is not ready for export. Check the canvas before trying again.”** — A layered interchange
 export was refused before it started because the canvas renderer was unavailable. Check the current

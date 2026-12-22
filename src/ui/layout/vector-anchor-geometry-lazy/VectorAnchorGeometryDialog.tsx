@@ -28,7 +28,7 @@ interface Props {
 }
 
 const FIELD_CLASS = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
-const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 /** A 40 x 28 diagram of the point being edited: a curve with its anchor and two handles, the chosen one in accent. */
 function TargetDiagram({ kind }: { kind: VectorHandleKind }) {

@@ -19,7 +19,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { Contrast } from '@/ui/icons/moreIcons';
-import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
+import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, QuickSelect, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -27,6 +27,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
@@ -44,6 +45,7 @@ import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TOOLBAR_COPY } from './toolbarCopy';
@@ -66,6 +68,7 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   magneticLasso: Magnet,
   directSelect: MousePointer2,
   wand: WandSparkles,
+  quickSelect: QuickSelect,
   crop: Crop,
   brush: Brush,
   pencil: Pencil,
@@ -201,17 +204,19 @@ export function Toolbar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   const cloneSourceArmed = useEditorStore((state) => state.toolOptions.cloneSourceArmed);
   const hintContext = {
     transformMode,
+    transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true }),
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true, selectedLayerIds }),
   };
   // An armed Ask Point or Brush takes the canvas's clicks from the active tool, so
   // that tool's tooltip says what Ask will do; the others still describe the tool
@@ -267,7 +272,7 @@ export function Toolbar() {
     setFocusedStopKey(focusedToolbarStopKey(toolViewportRef.current, stopRefs.current));
   }, [activeStopKey, activeTool, experienceMode]);
 
-  // In Pro the rail lists all 26 tools — 1,036px as one column in a box the
+  // In Pro the rail lists all 27 tools — 1,076px as one column in a box the
   // window bounds to 516px at 1280x720 — so when one column does not fit, the
   // rail becomes two (column-major, so DOM, roving and visual order still run
   // top to bottom) and publishes its wider `--toolbar-w` on the root, which
@@ -604,7 +609,6 @@ export function Toolbar() {
               <ToolRailButton
                 active={document !== null && activeTool === tool.id}
                 ariaLabel={meta.ariaLabel}
-                compact={experienceMode === 'essentials'}
                 hasDocument={document !== null}
                 hint={meta.hint}
                 icon={tool.icon}
@@ -688,7 +692,7 @@ export function Toolbar() {
           </button>
         </Tooltip>
       ) : null}
-      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
+      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-dim')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
@@ -753,7 +757,6 @@ export function Toolbar() {
 const ToolRailButton = memo(function ToolRailButton({
   active,
   ariaLabel,
-  compact,
   hasDocument,
   hint,
   icon: Icon,
@@ -768,8 +771,6 @@ const ToolRailButton = memo(function ToolRailButton({
 }: {
   active: boolean;
   ariaLabel: string;
-  /** Essentials in a window 760 px tall or less: 32 px buttons so the 12 tools fit without chevrons. */
-  compact: boolean;
   hasDocument: boolean;
   hint: string;
   icon: LucideIcon;
@@ -788,7 +789,7 @@ const ToolRailButton = memo(function ToolRailButton({
         <span className="block max-w-[230px]">
           <span className="flex min-w-28 items-center justify-between gap-5">
             <span>{label}</span>
-            <span className="numeric text-secondary">{shortcut}</span>
+            <span className="numeric text-secondary">{shortcutGlyphLabel(shortcut)}</span>
           </span>
           <span className="mt-1 block leading-4 text-secondary">{hint}</span>
         </span>
@@ -799,7 +800,8 @@ const ToolRailButton = memo(function ToolRailButton({
         activeMarkOutside
         aria-disabled={!hasDocument}
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
-        className={clsx('relative', compact && '[@media(max-height:760px)]:h-8', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        // In a window 760 px tall or less, 32 px buttons keep every tool on the rail without chevrons.
+        className={clsx('relative [@media(max-height:760px)]:h-8', !hasDocument && 'opacity-dim hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
         label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}
@@ -825,15 +827,16 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   onChange: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
-  const label = toolbarColorAriaLabel(target, color);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [tipOpen, setTipOpen] = useState(false);
-
   return (
-    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
-      <span className={className}>
-        <ColorSwatch fill hideLabel label={label} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
-      </span>
-    </Tooltip>
+    <span className={className}>
+      <ColorSwatch
+        fill
+        hideLabel
+        label={toolbarColorAriaLabel(target, color)}
+        onChange={onChange}
+        tooltip={{ content: toolbarColorTooltip(target, color), side: 'right' }}
+        value={color}
+      />
+    </span>
   );
 });

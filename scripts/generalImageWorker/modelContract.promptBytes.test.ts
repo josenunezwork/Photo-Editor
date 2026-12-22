@@ -244,8 +244,9 @@ const PINNED = {
   // ag-mirrorplan (2026-12-11): the frame reframe offers mirror and keepReadable (+784 B schema on plan, diff and geometry).
   // cx-mb-textoverlay (2026-12-18): the overlay-strokes query variant (+172 B schema) and its local-removal hint
   // (+296 B on plan turns, +222 B on repair and diff turns); point and review unchanged.
-  plan: { total: 21409, schema: 13610, declarations: 1366, metadata: 2830 },
-  'plan-narrow': { total: 20269, schema: 13479, declarations: 517, metadata: 2830 },
+  // cx-mb-eng-dropped (2026-12-22): both plan turns gain the coverage list (+217 B schema) and its instruction (+338 B); others unchanged.
+  plan: { total: 21964, schema: 13827, declarations: 1366, metadata: 2830 },
+  'plan-narrow': { total: 20824, schema: 13696, declarations: 517, metadata: 2830 },
   repair: { total: 12333, schema: 7606, declarations: 517, metadata: 2013 },
   'repair-findings': { total: 13000, schema: 7794, declarations: 517, metadata: 2188 },
   diff: { total: 22979, schema: 15133, declarations: 1366, metadata: 3328 },
@@ -290,7 +291,8 @@ const FAMILY_PINNED = { removal: 12333, tone: 10576, mark: 13326, background: 11
 // (every pin above unchanged).
 // ag-partialdecline (2026-12-11): +332 B schema, +224 B instruction (the plan's optional declined list).
 // cx-mb-textoverlay (2026-12-18): +468 B, as on `plan`.
-const COMPRESSION_MEASURED_PINNED = { total: 22265, schema: 13838, declarations: 1366, metadata: 3209 };
+// cx-mb-eng-dropped (2026-12-22): +555 B, as on `plan`.
+const COMPRESSION_MEASURED_PINNED = { total: 22820, schema: 14055, declarations: 1366, metadata: 3209 };
 
 // ag-genadmit2: the needsNewPixels hint and schema field appear only on a plan turn whose generative Source was withheld
 // although the scene has the image service; every pinned turn above stays byte-identical.

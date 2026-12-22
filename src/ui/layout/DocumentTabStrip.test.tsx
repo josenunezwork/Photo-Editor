@@ -13,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSession, DocumentTabSummary } from '@/lib/document/documentTabs';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -31,7 +32,7 @@ import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/pro
 import { DocumentTabStrip } from './DocumentTabStrip';
 import { dimensionText, shortenName } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
-import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
+import { DOCUMENT_TAB_MENU_COPY, DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   configurable: true,
@@ -47,6 +48,7 @@ function makeActions(
     | 'documentTabs'
     | 'documentTabsBusy'
     | 'documentTabsMemoryLabel'
+    | 'duplicateDocumentTab'
     | 'switchDocumentTab'
   >> = {},
 ) {
@@ -64,6 +66,18 @@ function makeActions(
     switchDocumentTab: vi.fn(async () => undefined),
     ...overrides,
   } as unknown as CanvasActions;
+}
+
+/** jsdom ships no PointerEvent; a drag reads pointerId, button and clientX. */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+}
+
+/** What a tab's tooltip says, read the way a keyboard reaches it. */
+function tabTip(tab: HTMLElement): string {
+  act(() => { tab.blur(); tab.focus(); });
+  return window.document.querySelector('[data-gimpshop-tooltip] > span, [data-gimpshop-tooltip]')?.firstChild?.textContent ?? '';
 }
 
 function ActionsBridge({ actions }: { actions: CanvasActions }) {
@@ -153,6 +167,7 @@ function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
 afterEach(() => {
   cleanup();
   clearProjectDocumentLinks();
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useEditorStore.setState({ hubOpen: false, document: null });
   useLibraryStore.setState({ projects: [], hubProjectId: null, hubSection: 'start' });
   vi.clearAllMocks();
@@ -194,7 +209,7 @@ describe('DocumentTabStrip', () => {
     expect(saved.textContent).toContain('Quarterly');
     expect(saved.textContent).toContain('on-2.png');
     expect(saved.textContent).toContain('…');
-    expect(saved.getAttribute('title')).toContain(longName);
+    expect(tabTip(saved)).toContain(longName);
   });
 
   it('shows composite thumbnails, provenance and pixel sizes in the strip and finder', async () => {
@@ -206,7 +221,7 @@ describe('DocumentTabStrip', () => {
     ] }));
     const tab = screen.getByRole('tab', { name: 'photo (3), unsaved changes' });
     expect(tab.querySelector('img')?.getAttribute('src')).toBe(preview);
-    expect(tab.title).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
+    expect(tabTip(tab)).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
     fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
     const row = await screen.findByRole('option');
     expect(row.querySelector('img')?.getAttribute('src')).toBe(preview);
@@ -245,7 +260,7 @@ describe('DocumentTabStrip', () => {
     );
 
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
-    expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
+    expect(pendingTab.getAttribute('aria-disabled')).toBe('true');
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBe('true');
     expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
@@ -264,10 +279,10 @@ describe('DocumentTabStrip', () => {
     act(() => publisherRef.current?.publish(nextState));
 
     const active = await screen.findByRole('tab', { name: 'Ready second draft, unsaved changes' });
-    expect((active as HTMLButtonElement).disabled).toBe(false);
+    expect(active.getAttribute('aria-disabled')).toBeNull();
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(active.getAttribute('tabindex')).toBe('0');
-    expect(active.getAttribute('title')).toBe('Ready second draft');
+    expect(tabTip(active)).toBe('Ready second draft');
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBeNull();
@@ -354,11 +369,76 @@ describe('DocumentTabStrip', () => {
       { ...gatewayTab(summaries[1]!), session: { document: parked } as DocumentTabSession['session'] }] });
     try {
       renderStrip(makeActions({ documentTabs: summaries }));
-      expect(screen.getByRole('tab', { name: 'Front' }).title).toBe('Front · In “Catalogue”');
-      expect(screen.getByRole('tab', { name: 'DSC_0012' }).title).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
+      expect(tabTip(screen.getByRole('tab', { name: 'Front' }))).toBe('Front · In “Catalogue”');
+      expect(tabTip(screen.getByRole('tab', { name: 'DSC_0012' }))).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
     } finally {
       useDocumentTabsStore.setState({ tabs: prior });
     }
+  });
+
+  describe('the menu on a tab', () => {
+    const four: DocumentTabSummary[] = ['a', 'b', 'c', 'd'].map((id) => (
+      { id: 'tab-' + id, title: 'Photo ' + id, kind: 'document' as const, dirty: id === 'c', memoryBytes: 0 }));
+    /** A close that answers as the canvas does; `stopAt` is the tab whose question is cancelled. */
+    const closing = (stopAt?: string) => vi.fn(async (tabId: string, observer?: Parameters<CanvasActions['closeDocumentTab']>[1]) => {
+      observer?.({ phase: 'settled', outcome: { disposition: tabId === stopAt ? 'cancelled' : 'completed', code: 'none' } });
+    });
+    const open = async (tab: string) => {
+      fireEvent.contextMenu(screen.getByRole('tab', { name: tab }), { clientX: 40, clientY: 20 });
+      return screen.findByRole('menu', { name: DOCUMENT_TAB_MENU_COPY.label(tab.replace(', unsaved changes', '')) }, { timeout: 20_000 });
+    };
+    const choose = async (menu: HTMLElement, name: string) => {
+      fireEvent.click(within(menu).getByRole('menuitem', { name }));
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      await waitFor(() => expect(screen.getByRole('navigation', { name: 'Open documents' }).getAttribute('data-document-tabs-busy')).toBe('false'));
+    };
+    const closed = (spy: ReturnType<typeof closing>) => spy.mock.calls.map(([id]) => id);
+
+    it('closes the others one at a time through the tab’s own close, the active one last', async () => {
+      const closeDocumentTab = closing();
+      renderStrip(makeActions({ closeDocumentTab, documentTabs: four }));
+      await choose(await open('Photo b'), DOCUMENT_TAB_MENU_COPY.closeOthers);
+      expect(closed(closeDocumentTab)).toEqual(['tab-c', 'tab-d', 'tab-a']);
+    });
+
+    it('stops at the first question that is cancelled', async () => {
+      const closeDocumentTab = closing('tab-c');
+      renderStrip(makeActions({ closeDocumentTab, documentTabs: four }));
+      await choose(await open('Photo a'), DOCUMENT_TAB_MENU_COPY.closeRight);
+      expect(closed(closeDocumentTab)).toEqual(['tab-b', 'tab-c']);
+    });
+
+    it('closes only saved documents with Close Saved', async () => {
+      const closeDocumentTab = closing();
+      renderStrip(makeActions({ closeDocumentTab, documentTabs: four }));
+      await choose(await open('Photo c, unsaved changes'), DOCUMENT_TAB_MENU_COPY.closeSaved);
+      expect(closed(closeDocumentTab)).toEqual(['tab-b', 'tab-d', 'tab-a']);
+    });
+
+    it('says why a row cannot run, and offers Duplicate only below the tab limit', async () => {
+      const duplicateDocumentTab = vi.fn(async () => undefined);
+      const actions = { closeDocumentTab: closing(), documentTabs: four, duplicateDocumentTab };
+      const view = renderStrip(makeActions(actions));
+      const menu = await open('Photo d');
+      expect(within(menu).getByRole('menuitem', { name: `${DOCUMENT_TAB_MENU_COPY.closeRight}, unavailable: ${DOCUMENT_TAB_MENU_COPY.noneRight}` })).toBeTruthy();
+      expect(within(menu).queryByRole('menuitem', { name: /Show in/ })).toBeNull();
+      await choose(menu, DOCUMENT_TAB_MENU_COPY.duplicate);
+      expect(duplicateDocumentTab).toHaveBeenCalledExactlyOnceWith('tab-d');
+      view.unmount();
+      renderStrip(makeActions({ ...actions, canAddDocumentTab: false }));
+      expect(within(await open('Photo d')).getByRole('menuitem', { name: `${DOCUMENT_TAB_MENU_COPY.duplicate}, unavailable: ${documentTabLimitMessage()}` })).toBeTruthy();
+    });
+
+    it('opens from the keyboard with Shift+F10 and gives focus back to the tab on Escape', async () => {
+      renderStrip(makeActions({ closeDocumentTab: closing(), documentTabs: four }));
+      const tab = screen.getByRole('tab', { name: 'Photo a' });
+      act(() => tab.focus());
+      fireEvent.keyDown(tab, { key: 'F10', shiftKey: true });
+      const menu = await screen.findByRole('menu', {}, { timeout: 20_000 });
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      expect(globalThis.document.activeElement).toBe(tab);
+    });
   });
 
   it('scrolls the row with a plain mouse wheel and leaves zoom and sideways gestures alone', () => {
@@ -439,6 +519,50 @@ describe('DocumentTabStrip', () => {
     first.focus();
     fireEvent.keyDown(first, { key: 'Delete' });
     expect(externallySwitched.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
+  });
+
+  it('carries the focused tab with Shift+arrow, stopping at the ends, and says where it went', async () => {
+    useDocumentTabsStore.getState().publish(['tab-a', 'tab-b'].map(id => gatewayTab({ id, title: id, kind: 'document', dirty: false, memoryBytes: 0 })), 'tab-a');
+    const order = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
+    const actions = makeActions();
+    renderStrip(actions);
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowLeft', shiftKey: true });
+    expect(order()).toEqual(['tab-a', 'tab-b']);
+    fireEvent.keyDown(first, { key: 'ArrowRight', shiftKey: true });
+    expect(order()).toEqual(['tab-b', 'tab-a']);
+    expect(screen.getByText(DOCUMENT_TAB_STRIP_COPY.moved(2, 2))).toBeTruthy();
+    expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+  });
+
+  it('drops a dragged tab where the line shows, opens nothing for it, and lets Escape call it off', async () => {
+    vi.stubGlobal('PointerEvent', TestPointerEvent);
+    useDocumentTabsStore.getState().publish(['tab-a', 'tab-b'].map(id => gatewayTab({ id, title: id, kind: 'document', dirty: false, memoryBytes: 0 })), 'tab-a');
+    const order = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
+    const actions = makeActions();
+    renderStrip(actions);
+    const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+    document.querySelectorAll<HTMLElement>('[data-document-tab]').forEach((seat, index) => {
+      seat.getBoundingClientRect = () => new DOMRect(index * 100, 0, 100, 30);
+    });
+    const line = () => document.querySelector('[data-tab-drop-line]')?.closest('[data-document-tab]')?.getAttribute('data-document-tab');
+
+    fireEvent.pointerDown(second, { button: 0, clientX: 150, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, pointerId: 1 });
+    expect(line()).toBe('tab-a');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(line()).toBeUndefined();
+    fireEvent.pointerUp(window, { clientX: 20, pointerId: 1 });
+    expect(order()).toEqual(['tab-a', 'tab-b']);
+
+    fireEvent.pointerDown(second, { button: 0, clientX: 150, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 20, pointerId: 1 });
+    fireEvent.click(second, { detail: 1 });
+    expect(order()).toEqual(['tab-b', 'tab-a']);
+    expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('keeps focus on the committed active tab when a requested switch is refused', async () => {
@@ -724,7 +848,7 @@ describe('DocumentTabStrip', () => {
     renderStrip(actions);
 
     const active = await screen.findByRole('tab', { name: 'First draft' });
-    expect((active as HTMLButtonElement).disabled).toBe(true);
+    expect(active.getAttribute('aria-disabled')).toBe('true');
     const close = screen.getByRole('button', { name: 'Close First draft' });
     expect(close.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(close);
@@ -793,7 +917,7 @@ describe('DocumentTabStrip', () => {
       expect(document.activeElement).toBe(newTab);
       act(() => { newTab.blur(); });
       // The same sentence as the toast for this limit (ProjectPanel, MenuBar).
-      expect(await tooltipText(newTab)).toContain('Close a document before opening another.');
+      expect(await tooltipText(newTab)).toContain(documentTabLimitMessage());
       fireEvent.click(newTab);
       expect(actions.createNewDocument).not.toHaveBeenCalled();
     });

@@ -138,11 +138,11 @@ describe('ScopesPanel', () => {
     const waveformCanvas = screen.getByRole('img', { name: 'Brightness across the photo, left to right. The top is white.' }) as HTMLCanvasElement;
     expect(waveformCanvas.width).toBe(256);
     expect(waveformCanvas.height).toBe(168);
-    expect(lastScopeDigest()).toBe('2d839fdd');
+    expect(lastScopeDigest()).toBe('6de1d4a1');
 
     await user.click(screen.getByRole('button', { name: 'Parade' }));
     expect(screen.getByLabelText('Red, green and blue side by side. One that sits higher is a color cast.')).not.toBeNull();
-    expect(lastScopeDigest()).toBe('6c0afbd7');
+    expect(lastScopeDigest()).toBe('8e87ddde');
 
     await user.click(screen.getByRole('button', { name: 'Vector' }));
     const vectorCanvas = screen.getByLabelText('Angle is hue. Distance from the center is saturation.') as HTMLCanvasElement;
@@ -162,7 +162,7 @@ describe('ScopesPanel', () => {
 
     render(<ScopesPanel />);
     expect(screen.getByRole('button', { name: 'Parade' }).getAttribute('aria-pressed')).toBe('true');
-    expect(lastScopeDigest()).toBe('6c0afbd7');
+    expect(lastScopeDigest()).toBe('8e87ddde');
   });
 
   it('shows the scope and how to read it, with no sample sizes or copy menu below', () => {
@@ -197,7 +197,7 @@ describe('ScopesPanel', () => {
     let currentSample = sample;
     const capture = installSampleBridge(vi.fn(() => currentSample));
     render(<ScopesPanel />);
-    expect(lastScopeDigest()).toBe('2d839fdd');
+    expect(lastScopeDigest()).toBe('6de1d4a1');
 
     currentSample = replacementSample;
     const nextDocument = createBlankDocument(2, 2, 'Second scope document');
@@ -207,7 +207,7 @@ describe('ScopesPanel', () => {
     expect(capture).toHaveBeenCalledTimes(2);
     expect(clearRect).toHaveBeenCalled();
     expect(putImageData).toHaveBeenCalledTimes(2);
-    expect(lastScopeDigest()).not.toBe('2d839fdd');
+    expect(lastScopeDigest()).not.toBe('6de1d4a1');
   });
 
   it('refreshes the scope when a same-id, same-revision document replaces the open one', () => {
@@ -215,7 +215,7 @@ describe('ScopesPanel', () => {
     let currentSample = sample;
     const capture = installSampleBridge(vi.fn(() => currentSample));
     render(<ScopesPanel />);
-    expect(lastScopeDigest()).toBe('2d839fdd');
+    expect(lastScopeDigest()).toBe('6de1d4a1');
 
     currentSample = replacementSample;
     const state = useEditorStore.getState();
@@ -225,7 +225,7 @@ describe('ScopesPanel', () => {
     expect(capture).toHaveBeenCalledTimes(2);
     expect(clearRect).toHaveBeenCalled();
     expect(putImageData).toHaveBeenCalledTimes(2);
-    expect(lastScopeDigest()).not.toBe('2d839fdd');
+    expect(lastScopeDigest()).not.toBe('6de1d4a1');
   });
 
   it('drops an old queued sample after a document change, including a switch during readback', () => {

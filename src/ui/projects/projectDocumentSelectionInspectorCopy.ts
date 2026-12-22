@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SELECTION_INSPECTOR_COPY = {
   title: 'Selected Photos',
@@ -18,5 +18,5 @@ export const PROJECT_SELECTION_INSPECTOR_COPY = {
   excludeLabel: (title: string, position: number) => `Exclude “${title}” from selection, item ${position.toString()}`,
   previous: 'Previous Selected',
   next: 'Next Selected',
-  page: (page: number, pages: number, total: number) => `Page ${page.toString()} of ${pages.toString()} · ${countNoun(total, 'selected photo')}`,
+  page: (page: number, pages: number, total: number) => `Page ${countText(page)} of ${countText(pages)} · ${countNoun(total, 'selected photo')}`,
 } as const;

@@ -10,7 +10,7 @@ function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey:
   return constrainedRectFromPoints(a, b, { aspectRatio, fromCenter: altKey, square: shiftKey });
 }
 
-export type SelectionToolId = 'marquee' | 'lasso' | 'magneticLasso' | 'wand';
+export type SelectionToolId = 'marquee' | 'lasso' | 'magneticLasso' | 'wand' | 'quickSelect';
 
 export interface SelectionModifierKeys {
   readonly shiftKey: boolean;
@@ -31,7 +31,7 @@ export interface LassoGestureState {
 }
 
 export function isSelectionTool(tool: string): tool is SelectionToolId {
-  return tool === 'marquee' || tool === 'lasso' || tool === 'magneticLasso' || tool === 'wand';
+  return tool === 'marquee' || tool === 'lasso' || tool === 'magneticLasso' || tool === 'wand' || tool === 'quickSelect';
 }
 
 export function resolveModifierCombineMode(
@@ -246,6 +246,11 @@ export interface SelectionGestureView {
   readonly lassoGesture?: LassoGestureState | null;
 }
 
+/** The Quick Selection brush adds or subtracts, never intersects; like the others it starts anew with nothing selected. */
+export function quickSelectCombineMode(keys: SelectionModifierKeys, stored: 'add' | 'subtract', hasActiveSelection: boolean): SelectionCombineMode {
+  return combineModeWithSelection(keys.altKey ? 'subtract' : keys.shiftKey ? 'add' : stored, hasActiveSelection);
+}
+
 /**
  * How the shape being drawn, or the next press, combines with the selection. The cursor and the options
  * bar's mode buttons both read this, so they cannot disagree.
@@ -253,6 +258,7 @@ export interface SelectionGestureView {
 export function selectionGestureCombineMode(view: SelectionGestureView): SelectionCombineMode {
   const { defaultMode, hasActiveSelection, interactionType, lassoGesture, lassoMode, marqueeGesture } = view;
   const keys = { shiftKey: view.shiftKey, altKey: view.altKey };
+  if (view.activeTool === 'quickSelect') return quickSelectCombineMode(keys, defaultMode === 'subtract' ? 'subtract' : 'add', hasActiveSelection);
   if (interactionType === 'marquee') {
     return marqueeGesture?.latchedMode ?? combineModeWithSelection(defaultMode, hasActiveSelection);
   }

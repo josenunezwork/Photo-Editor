@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
-import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
+import { decodeRawImage, RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { NO_ORIGINALS, scanCatalogueFolder } from './catalogueFolderInput';
 import { decodedSourceKey, decodeRawSource, decodeSourceSrgbCached } from './localMethod';
@@ -31,12 +31,12 @@ const dng = () => writeSyntheticDng({ patches: PATCHES, columns: 2, patchSize: 1
 const HEIF_ENC = '/opt/homebrew/bin/heif-enc';
 
 describe('camera RAW and .hif on the catalogue CLI', () => {
-  it('admits DNG and .hif, and still lists the proprietary RAW containers as skipped photos', async () => {
+  it('admits the RAW kinds the decoder reads and .hif, and lists the others as skipped photos', async () => {
     const root = await folder();
     for (const name of ['a.dng', 'b.DNG', 'c.hif', 'd.nef', 'e.cr2', 'f.cr3', 'g.arw', 'h.orf', 'i.rw2', 'j.raf', 'k.jpg']) await writeFile(join(root, name), name);
     const scan = await scanCatalogueFolder(root);
-    expect(scan.images).toEqual(['a.dng', 'b.DNG', 'c.hif', 'k.jpg']);
-    expect(scan.skipped).toEqual(['d.nef', 'e.cr2', 'f.cr3', 'g.arw', 'h.orf', 'i.rw2', 'j.raf']
+    expect(scan.images).toEqual(['a.dng', 'b.DNG', 'c.hif', 'd.nef', 'g.arw', 'k.jpg']);
+    expect(scan.skipped).toEqual(['e.cr2', 'f.cr3', 'h.orf', 'i.rw2', 'j.raf']
       .map(source => ({ source, reason: 'unsupported-format', photo: true })));
     expect(NO_ORIGINALS).toMatch(/PNG, JPEG, WebP or HEIC/u);
   });
@@ -52,8 +52,9 @@ describe('camera RAW and .hif on the catalogue CLI', () => {
     if (!decoded.ok) throw new Error(decoded.reason);
     const { width, height, rgba, orientation, alphaInput } = decoded.source;
     expect([width, height, orientation, alphaInput]).toEqual([32, 32, 1, false]);
-    const at = (8 * 32 + 24) * 4; // patch 1, green
-    expect(Array.from(rgba.subarray(at, at + 4)).map((v, i) => Math.abs(v - [...PATCHES[1]!, 255][i]!)).every(diff => diff <= 3)).toBe(true);
+    // Developed as the editor opens it, so a photo looks the same in both.
+    const wasm = new Uint8Array(readFileSync(new URL('../../native/raw-wasm/raw_decoder.wasm', import.meta.url)));
+    expect(rgba).toEqual((await decodeRawImage(dng(), { maxPixels: 1024, wasm, demosaic: 'rcd' })).data);
     expect(await decodeRawSource(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(64).fill(0)]))).toBeNull();
     const damaged = await decodeRawSource(dng().slice(0, 400));
     expect(damaged && !damaged.ok ? damaged.reason : '').toMatch(/^decode-failed: /u);

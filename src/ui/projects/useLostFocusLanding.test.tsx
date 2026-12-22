@@ -59,6 +59,16 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).toBe(get('[data-catalogue-band]'));
   });
 
+  it('goes to the grid when the drafts bar over it is discarded and there is no band', async () => {
+    const { root, get, band } = page();
+    band.remove();
+    root.insertAdjacentHTML('afterbegin', '<section data-ask-set-grid-bar="true" tabindex="-1"><button data-discard>Discard</button></section>');
+    get('[data-discard]').focus();
+    get('[data-ask-set-grid-bar]').remove();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="c"]'));
+  });
+
   it('waits for a band the page is redrawing, and gives up after the wait', async () => {
     const { root, get, band } = page();
     get('[data-keep]').focus();

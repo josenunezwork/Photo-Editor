@@ -1,7 +1,7 @@
 import type { PixelBuffer } from '@/lib/export/encode';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
-import { FOREIGN_IMAGE_SNIFF_BYTES, hasRawImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { FOREIGN_IMAGE_SNIFF_BYTES, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { readGridDerivative, writeGridDerivative } from './projectGridDerivativeStore';
@@ -173,7 +173,7 @@ async function renderFileToCanvas(
 }
 
 /**
- * Decodes formats Chromium cannot open directly (`TIFF`, `HEIC`, `.psd`/`.psb`, `.gimpshop`, `.ora`)
+ * Decodes formats Chromium cannot open directly (`TIFF`, `HEIC`, camera RAW, `.psd`/`.psb`, `.gimpshop`, `.ora`)
  * via dynamic imports so their codecs load only when such a file is rendered, and downsamples straight
  * to `targetEdge` with `downsamplePixelBuffer`.
  */
@@ -219,12 +219,17 @@ async function decodeDirectFileToCanvas(
     if (!mergedBytes) return { handled: true, canvas: null };
     return { handled: true, canvas: await decodeInterchangePngToCanvas(mergedBytes, targetEdge) };
   }
-  if (isTiffSignature(head) && !hasRawImageExtension(file.name)) {
+  const foreign = await sniffForeignImageFile(file);
+  if (foreign === 'raw') {
+    const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
+    return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer(await decodeForeignImageToSrgbPixels(file), targetEdge)) };
+  }
+  if (isTiffSignature(head)) {
     const { decodeTiff } = await import('@/lib/image/tiffDecoder');
     const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
     return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer({ width, height, data }, targetEdge)) };
   }
-  if (sniffForeignImageFormat(head) === 'heic') {
+  if (foreign === 'heic') {
     return { handled: true, canvas: await decodeHeicToCanvas(file, targetEdge) };
   }
   return { handled: false };

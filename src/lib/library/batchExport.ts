@@ -21,7 +21,7 @@ import {
   batchExportFirstFailureDetail,
   PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY,
 } from './batchExportCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 export {
@@ -97,7 +97,7 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
     return message + failureDetail;
   }
 
-  return `Exported ${summary.succeeded.toString()} of ${countNoun(summary.total, 'document')}. `
+  return `Exported ${countText(summary.succeeded)} of ${countNoun(summary.total, 'document')}. `
     + `${summary.failed.length.toString()} could not be exported.` + failureDetail;
 }
 

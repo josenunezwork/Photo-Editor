@@ -74,8 +74,12 @@ src/
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
       catalogue-check-lazy/ # storefront preview and on-device catalogue findings
       duplicates-lazy/ # on-device duplicate matching and removal review
+      deliverables-lazy/ # project destinations: strip, export window, report
+      home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
+      overview-lazy/ # the project page's stage row, what happened while away, and delivery problems
+      products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries

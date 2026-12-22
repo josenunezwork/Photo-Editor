@@ -5,8 +5,9 @@
  * adds layout and a radius only. This module imports nothing, so lazy chunks may share it.
  */
 const CARD = 'choice-card transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro ';
-const REST = 'bg-control-fill hover:bg-control-fill-hover';
-const CHOSEN = 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]';
+/* Pressed takes one more step of fill, so a card answers before the choice lands. */
+const REST = 'bg-control-fill hover:bg-control-fill-hover active:bg-button-fill';
+const CHOSEN = 'bg-accent-surface hover:bg-accent-surface-hover active:bg-accent-surface-strong shadow-[inset_0_0_0_1.5px_var(--accent)]';
 
 /** For a `<button>` card, which dips when pressed and rings itself. */
 export const choiceCard = (chosen: boolean): string => `${CARD}focus-ring active:scale-[.98] ${chosen ? CHOSEN : REST}`;
@@ -15,4 +16,4 @@ export const choiceCard = (chosen: boolean): string => `${CARD}focus-ring active
 export const choiceCardLabel = (chosen: boolean): string => `${CARD}focus-ring-has ${chosen ? CHOSEN : REST}`;
 
 /** The same label card, reading its state from the input inside it. */
-export const CHOICE_CARD_LABEL = `${CARD}focus-ring-has ${REST} has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)]`;
+export const CHOICE_CARD_LABEL = `${CARD}focus-ring-has ${REST} has-[:checked]:bg-accent-surface has-[:checked]:hover:bg-accent-surface-hover has-[:checked]:active:bg-accent-surface-strong has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)]`;
