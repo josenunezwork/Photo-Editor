@@ -22,9 +22,10 @@ describe('rows a list could not read', () => {
   it('are written back as the same text, after the rows that could be read', () => {
     const raw = '[1, {"a":"],[","n":1e999} ,2,"x"]';
     expect(unreadableRowTexts(raw, readable)).toEqual(['{"a":"],[","n":1e999}', '"x"']);
-    expect(listJsonKeepingUnreadable([3], raw, readable)).toBe('[3,{"a":"],[","n":1e999},"x"]');
-    expect(listJsonKeepingUnreadable([], null, readable)).toBe('[]');
-    expect(listJsonKeepingUnreadable([3], '{broken', readable)).toBe('[3]');
+    const parse = (row: unknown) => (readable(row) ? row : null);
+    expect(listJsonKeepingUnreadable([3], raw, parse)).toBe('[3,{"a":"],[","n":1e999},"x"]');
+    expect(listJsonKeepingUnreadable([], null, parse)).toBe('[]');
+    expect(() => listJsonKeepingUnreadable([3], '{broken', parse)).toThrow();
   });
 });
 
@@ -47,6 +48,22 @@ it.each([
   save();
   expect(stored.get(key)).toContain(bad);
   expect((load() as readonly { id: string }[]).map(row => row.id)).toEqual(['a']);
+});
+
+it('keeps the steps a newer version of the editor saved in a preset when another preset is saved', () => {
+  const newer = '{"id":"b","label":"B","nodes":[{"id":"n","type":"a-newer-step","params":{}}]}';
+  stored.set('gimpshop:customPresets', `[${newer}]`);
+  persistCustomPresets([...loadCustomPresets(), { id: 'c', label: 'C', nodes: [] }]);
+  expect(stored.get('gimpshop:customPresets')).toContain(newer);
+});
+
+it('refuses to save over a value that is not a list', () => {
+  const newer = '{"version":2,"items":[{"id":"a"}]}';
+  for (const key of ['gimpshop:customPresets', BATCH_EXPORT_PRESETS_STORAGE_KEY]) stored.set(key, newer);
+  expect(persistCustomPresets([])).toMatchObject({ code: 'refused' });
+  expect(writeBatchExportPresets([])).toBe(false);
+  expect(stored.get('gimpshop:customPresets')).toBe(newer);
+  expect(stored.get(BATCH_EXPORT_PRESETS_STORAGE_KEY)).toBe(newer);
 });
 
 it('counts batch export presets that could not be read', () => {

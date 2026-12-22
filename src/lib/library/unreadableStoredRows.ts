@@ -56,7 +56,22 @@ export function unreadableRowTexts(raw: string | null, readable: (row: unknown) 
   }
 }
 
-/** The JSON to store for `rows`, followed by the rows of `raw` that `readable` refuses, unchanged. */
-export function listJsonKeepingUnreadable(rows: readonly unknown[], raw: string | null, readable: (row: unknown) => boolean): string {
-  return `[${[...rows.map(row => JSON.stringify(row)), ...unreadableRowTexts(raw, readable)].join(',')}]`;
+/**
+ * The JSON to store for `rows`, followed by the rows of `raw` that `parse` refuses, unchanged. A row still equal to what
+ * its stored text parses to is written back as that text too, so a field or step only a newer version of the editor
+ * understands survives. Throws when `raw` holds something other than a list: the caller refuses the save, because
+ * writing over it would lose it.
+ */
+export function listJsonKeepingUnreadable(rows: readonly unknown[], raw: string | null, parse: (row: unknown) => unknown): string {
+  const stored: unknown = raw ? JSON.parse(raw) : [];
+  const texts = raw && Array.isArray(stored) ? topLevelElementTexts(raw) : [];
+  if (!Array.isArray(stored) || texts?.length !== stored.length) throw new Error('The stored list could not be read.');
+  const known = new Map<string, string>();
+  const unreadable: string[] = [];
+  stored.forEach((row: unknown, index) => {
+    const parsed = parse(row);
+    if (parsed === null) unreadable.push(texts[index]!);
+    else known.set(JSON.stringify(parsed), texts[index]!);
+  });
+  return `[${[...rows.map(row => { const json = JSON.stringify(row); return known.get(json) ?? json; }), ...unreadable].join(',')}]`;
 }

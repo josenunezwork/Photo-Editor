@@ -105,7 +105,7 @@ export function writeBatchExportPresets(
   try {
     const clean = parsePresets(presets.map(preset => ({ ...preset, settings: presetSettings(preset.settings) })));
     storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY,
-      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), isReadablePreset));
+      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null));
     return true;
   } catch {
     return false;

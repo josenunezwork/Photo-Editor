@@ -149,7 +149,7 @@ export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): Lay
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
     localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY), isStoredLayerStylePreset));
+      presets, localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY), row => (isStoredLayerStylePreset(row) ? row : null)));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };

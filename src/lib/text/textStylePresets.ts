@@ -378,7 +378,7 @@ export function persistCustomTextStylePresets(presets: TextStylePreset[]): TextS
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
     localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY), row => parseStoredTextStylePreset(row) !== null));
+      presets, localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY), parseStoredTextStylePreset));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };

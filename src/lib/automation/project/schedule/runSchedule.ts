@@ -95,7 +95,7 @@ function writeRunSchedule(storage: ScheduleStorage | null, list: readonly Schedu
       if (oldest < 0) break;
       kept = kept.filter((_, index) => index !== oldest);
     }
-    storage.setItem(RUN_SCHEDULE_STORAGE_KEY, listJsonKeepingUnreadable(kept, storage.getItem(RUN_SCHEDULE_STORAGE_KEY), row => parseEntry(row) !== null));
+    storage.setItem(RUN_SCHEDULE_STORAGE_KEY, listJsonKeepingUnreadable(kept, storage.getItem(RUN_SCHEDULE_STORAGE_KEY), parseEntry));
     return true;
   } catch {
     return false; // Storage full or blocked: the schedule is not kept, and the caller says so.

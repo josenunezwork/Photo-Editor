@@ -487,7 +487,7 @@ export function persistCustomPresets(presets: OpPreset[]): CustomPresetStorageRe
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
     localStorage.setItem(CUSTOM_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_PRESETS_KEY), row => parseStoredPreset(row) !== null));
+      presets, localStorage.getItem(CUSTOM_PRESETS_KEY), parseStoredPreset));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };
