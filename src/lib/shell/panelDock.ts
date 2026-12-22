@@ -711,9 +711,9 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
     // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
-    // A bare "8/0" read as a fraction.
+    // A bare "8/0" read as a fraction. An empty palette says nothing, whatever was picked lately.
     label: input.savedColorCount.toString() + ' in palette',
-    tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
+    tone: input.savedColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };
 }

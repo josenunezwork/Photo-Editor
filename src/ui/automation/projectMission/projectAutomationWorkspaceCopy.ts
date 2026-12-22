@@ -35,7 +35,7 @@ export const PROJECT_AUTOMATION_LOCAL_COPY = {
   stepsLabel: 'Choose steps',
   yourSteps: 'Your Steps',
   builtInSteps: 'Built In',
-  noOwnSteps: 'To add your own, edit a photo, then choose Save These Steps… in the History panel’s ⋯ menu. Steps saved with Record are in this project’s ⋯ menu, under Run Automation….',
+  noOwnSteps: 'To add your own, edit a photo, then choose Save These Steps… in the History panel’s ⋯ menu. Steps saved with Record are in this project’s ⋯ menu, under Run Automation…',
   stepsChanged: 'Steps changed.',
   values: 'Fill In',
   photos: 'Photos',

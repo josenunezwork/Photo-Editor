@@ -747,7 +747,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     const watch = { frame: 0, x, y, move: (event: { clientX: number; clientY: number }) => { watch.x = event.clientX; watch.y = event.clientY; } };
     const check = () => {
       const box = chip.getBoundingClientRect();
-      if (chip.isConnected && watch.x >= box.left && watch.x <= box.right && watch.y >= box.top && watch.y <= box.bottom) {
+      // The browser hit-tests whole pixels and chips sit on half ones, so an entry can report a point just outside the box.
+      if (chip.isConnected && watch.x >= box.left - 1 && watch.x <= box.right + 1 && watch.y >= box.top - 1 && watch.y <= box.bottom + 1) {
         watch.frame = window.requestAnimationFrame(check);
       } else {
         endLookPresetHover(presetId);

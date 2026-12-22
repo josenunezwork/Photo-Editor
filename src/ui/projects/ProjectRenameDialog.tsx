@@ -27,12 +27,19 @@ export function handRenameFocus(from: Element | null, target: RefObject<HTMLElem
   });
 }
 
-export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
+export function ProjectRenameOutcome({ workflow, id, returnFocusRef, titleShowsName = false }: {
   workflow: ProjectRenameWorkflow; id: string; returnFocusRef?: RefObject<HTMLElement | null>;
+  /** The host shows the name itself, so a rename that is saving or saved is only spoken; a card would push the page down. */
+  titleShowsName?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const shown = workflow.view;
   if (!shown || shown.phase === 'draft') return null;
+  if (titleShowsName && (shown.phase === 'pending' || shown.phase === 'saved')) {
+    return <p className="sr-only" data-project-rename-outcome={shown.phase} id={id} role="status">
+      {shown.phase === 'pending' ? COPY.pending : shown.storedName === shown.name ? COPY.saved(shown.name) : null}
+    </p>;
+  }
   const uncertain = shown.phase !== 'pending' && shown.phase !== 'saved' && shown.phase !== 'checking';
   const matched = shown.phase === 'matched';
   // `matched` keeps both of its buttons: on the project page Close only drops the view, so the title would fall back to a

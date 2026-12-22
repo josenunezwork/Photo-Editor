@@ -105,6 +105,23 @@ it('counts only the photos the rest will run on when some have left the project 
   expect(refs(result.current.view)).toHaveLength(total);
 });
 
+it('says the new count in its own reply when photos leave the project, and again when one comes back', async () => {
+  const result = controller();
+  const reply = vi.fn();
+  await act(async () => { await result.current.startSetDraft(WARMER, undefined, reply, { firstOnly: true }); });
+  const said = reply.mock.calls.length;
+  const keep = (count: number) => act(() => { useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(0, count) }] }); });
+  keep(3);
+  expect(reply).toHaveBeenLastCalledWith('Drafted 1 of 3 photos. Look right? Do the rest below.', true);
+  keep(1);
+  expect(reply).toHaveBeenLastCalledWith('Drafted the one photo left.', true);
+  keep(4);
+  expect(reply).toHaveBeenLastCalledWith('Drafted 1 of 4 photos. Look right? Do the rest below.', true);
+  expect(result.current.view.sample?.total).toBe(4);
+  keep(4);
+  expect(reply).toHaveBeenCalledTimes(said + 3);
+});
+
 it('offers no rest once the sampled photo is the only one left', async () => {
   const result = controller();
   await act(async () => { await result.current.startSetDraft(WARMER, undefined, vi.fn(), { firstOnly: true }); });

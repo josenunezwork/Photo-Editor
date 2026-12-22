@@ -777,6 +777,32 @@ it('opens Photo Info from I on a tile', () => {
   expect(onInfoPhoto).toHaveBeenCalledWith(photo);
 });
 
+it("gives a photo the plain grid's right-click menu, which acts through the page", async () => {
+  const photo = makePhoto('m1', 'locker', 100, 100);
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+  const host = {
+    open: vi.fn(), menuTargets: () => 1, menuMarks: () => ({ flag: 'reject' as const, rating: 3 }), flagFromMenu: vi.fn(),
+    rateFromMenu: vi.fn(), renameFromMenu: vi.fn(), info: vi.fn(), removeFromMenu: vi.fn(),
+  };
+  render(
+    <ProjectProductFamiliesGrid methodsRefusal={null} onActivatePhoto={vi.fn()} onMakeFamilyConsistent={vi.fn()} onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()} onToggleCheckPhoto={vi.fn()} photoMenu={{ current: host }} photos={[photo]} projectId="proj"
+      selectedIds={new Set()} selectionMode={false} square tileSize={{ width: 168, height: 168 }} working={false} />,
+  );
+  const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="m1"]')!;
+  const choose = async (name: RegExp) => {
+    fireEvent.contextMenu(target);
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+  };
+  await choose(/^Pick/u);
+  expect(host.flagFromMenu).toHaveBeenCalledWith(photo, 'pick');
+  await choose(/^Open/u);
+  expect(host.open).toHaveBeenCalledWith(photo, target);
+  await choose(/^Remove from Project/u);
+  expect(host.removeFromMenu).toHaveBeenCalledWith(photo, target);
+});
+
 describe('famwindow', () => {
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
