@@ -80,7 +80,7 @@ describe('Project Ask: where the project stands, read from its page', () => {
     const row = view.container.querySelector('[data-ask-set-start="pinned"]') as HTMLElement;
     expect(status(row)).toBe('6 ready');
     expect(steps(row)).toEqual(['Keep 6', 'Looks…']);
-    expect(view.container.querySelector('[data-ask-project-look-row], [data-ask-project-look-changes], [data-ask-set-strip]')).toBeNull();
+    expect(view.container.querySelector('[data-ask-project-look-row], [data-ask-project-look-changes]')).toBeNull();
     // With a look on the page the pinned row offers the strip's primary as its one step.
     const apply = vi.fn();
     act(() => {

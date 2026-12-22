@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import { projectAskFixHeadKey, rememberProjectAskFixNote, resetProjectAskFixNotes } from '@/lib/library/projectAskFixNote';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
@@ -15,7 +13,6 @@ import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
-import { ASK_SET_START_COPY } from './askSetCopy';
 import { AskSetStartingPoints, type AskProjectRestActions } from './AskSetStartingPoints';
 import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
 
@@ -94,7 +91,6 @@ describe('AskSetStartingPoints', () => {
     for (const starter of ASK_SET_STARTERS.filter(starter => !shopIds.has(starter.id))) {
       expect(view.queryByRole('button', { name: starter.label })).toBeNull();
     }
-    expect(view.container.querySelector('[data-ask-set-strip]')).toBeNull();
   });
 
   it('ends the empty column with one row of the three shop starters, sent as the box would, and none with a held note or unsendable', () => {
@@ -188,7 +184,6 @@ describe('AskSetStartingPoints', () => {
       />,
     );
     expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('37 of 200 done, 3 need you so far');
-    expect(view.container.querySelector('[data-ask-set-strip]')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Show the 3' }));
     expect(onShowHeld).toHaveBeenCalledWith('job-run');
   });
@@ -263,7 +258,7 @@ describe('AskSetStartingPoints', () => {
     expect(actions.onOpenWaiting).toHaveBeenCalledWith(newWaiting);
   });
 
-  it('shows the thumbnail strip only when a selection narrows the scope, and hides Keep 192 then', () => {
+  it('leaves the selected photos to the scope line above the box, and hides Keep 192 while they narrow the scope', () => {
     useLibraryStore.setState({ projects: [project(12)] });
     const readyBand: CatalogueStageInputs = {
       ...baseBand,
@@ -271,39 +266,12 @@ describe('AskSetStartingPoints', () => {
       secondaryWaiting: { label: '8 need a check', destination: { kind: 'review', jobId: 'job-ready', section: 'checks' } },
     };
     const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} band={readyBand} />);
-    expect(view.container.querySelector('[data-ask-set-strip]')).toBeNull();
     expect(view.getByRole('button', { name: 'Keep 192' })).toBeTruthy();
 
     act(() => rememberProjectPhotoSelection('strip-project', ['p0', 'p1', 'p2', 'p3', 'p4']));
-    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('5 selected photos');
-    const strip = view.getByRole('list', { name: ASK_SET_START_COPY.photos });
-    expect(within(strip).getAllByRole('img').map(img => img.getAttribute('alt'))).toEqual([
-      'Photo 1', 'Photo 2', 'Photo 3', 'Photo 4', 'Photo 5',
-    ]);
+    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
+    expect(view.queryByRole('list')).toBeNull();
     expect(view.queryByRole('button', { name: 'Keep 192' })).toBeNull();
-  });
-
-  it('caps the selection thumbnail strip at eight photos with a +N overflow count and resolves stored references', async () => {
-    vi.stubGlobal('indexedDB', new IDBFactory());
-    const stored = {
-      ...project(12),
-      documents: project(12).documents.map(doc => ({
-        ...doc,
-        thumbnail: 'data:image/png;base64,AAAA',
-        ...(doc.source.kind === 'placeholder' ? { source: { kind: 'placeholder' as const, reason: 'remote-handle' as const } } : {}),
-      })),
-    };
-    await saveProject(stored);
-    const read = (await loadProject(stored.id))!;
-    useLibraryStore.setState({ projects: [read] });
-    rememberProjectPhotoSelection('strip-project', ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']);
-    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
-    const strip = view.getByRole('list', { name: ASK_SET_START_COPY.photos });
-    await waitFor(() => expect(within(strip).getAllByRole('img').map(img => img.getAttribute('alt'))).toEqual([
-      'Photo 1', 'Photo 2', 'Photo 3', 'Photo 4', 'Photo 5', 'Photo 6', 'Photo 7', 'Photo 8',
-    ]));
-    expect(within(strip).getByLabelText(ASK_SET_START_COPY.morePhotosLabel(2))).toBeTruthy();
-    vi.unstubAllGlobals();
   });
 
   it('preserves the held-photo reason and paid Clean up text offer for a single held photo', () => {
@@ -348,12 +316,12 @@ describe('AskSetStartingPoints', () => {
     expect(status.className).toBe('text-[12px] leading-4 text-primary');
 
     act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1']));
-    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('2 selected photos');
+    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
 
     act(() => {
       holdNote(p, 'would-enlarge', 'p1');
       rememberProjectPhotoSelection(p.id, ['p1']);
     });
-    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('1 selected photo');
+    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
   });
 });

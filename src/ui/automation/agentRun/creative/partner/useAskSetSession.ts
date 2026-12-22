@@ -14,7 +14,7 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { AskActiveScope } from './askSetProjectScope';
 import type {
-  AskSetResolvedScope,
+  AskSetSample,
   AskSetTileView,
   AskSetInspectionView,
   InternalTileData,
@@ -22,6 +22,7 @@ import type {
   AskSetSettledJudgement,
   PreservedKeptRecord,
 } from './askSetTypes';
+import type { AskSetRememberedScope } from './askSetTargets';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 interface AskSetSessionNeeds {
@@ -46,7 +47,8 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
   const [scope, setScope] = useState<AskActiveScope>(() => askActiveScope(readAskScopeFacts(), null));
-  const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null } | null>(null);
+  const chosenScopeRef = useRef<AskSetRememberedScope | null>(null);
+  const [sample, setSample] = useState<AskSetSample | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [preparing, setPreparing] = useState(false);
@@ -274,5 +276,5 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
     list.push({ seq, skippedBefore });
     skipTogglesRef.current.set(tileId, list);
   }, []);
-  return { actionsRef, captureReply, pendingEngineReplyRef, clearPendingEngineReply, open, setOpen, intent, setIntent, scope, setScope, chosenScopeRef, projectId, setProjectId, fidelity, setFidelity, preparing, preparedCount, setPreparedCount, storageNotice, setStorageNotice, keepingAll, setKeepingAll, keepProgress, setKeepProgress, firstPreviewMs, setFirstPreviewMs, allPreviewsMs, setAllPreviewsMs, tiles, inspection, setInspection, inspectionRef, inspectionTileRef, tilesRef, commitTiles, internalMapRef, keptRecordsRef, isTileFrozen, isAwaitingRetry, draftNote, engineHeld, setWordsReach, objectUrlsRef, reviewRevisionRef, bindingBeforeNewSetRef, prepAbortRef, prepContextRef, prepGenerationRef, setJudgementRef, judgementOf, isCurrentPrep, settleJudgement, prepRetryAbortsRef, latestPrepRetryRef, abortPrepRetries, markDraftNotUpdated, keepAbortRef, fixAbortRef, engineAbortsRef, engineRunActiveRef, engineAssignmentRef, engineControllersRef, engineRunOwnedRef, engineSpendSourceRef, engineRepliesInFlightRef, engineRepliesWaitingRef, engineSourceGateRef, enginePollFenceRef, engineValidityEpochRef, engineRunning, setEngineRunning, engineRepliesRunning, setEngineRepliesRunning, engineRepliesRunningRef, engineStarted, setEngineStarted, engineSpend, setEngineSpend, engineSpendUnavailable, setEngineSpendUnavailable, pendingReferenceRef, scopeRef, transientLeaseDepthRef, askSetScope, bindingRef, boundProjectId, boundSetStays, settleAt, preparingRef, markPreparing, referenceProfileRef, frozenToneSamplesRef, followUpStateRef, followUpLogRef, newSetPendingRef, endNewSetWindow, oldSetWritable, followUpTurnRef, followUpSeqRef, skipTogglesRef, recordSkipToggle };
+  return { actionsRef, captureReply, pendingEngineReplyRef, clearPendingEngineReply, open, setOpen, intent, setIntent, scope, setScope, chosenScopeRef, sample, setSample, projectId, setProjectId, fidelity, setFidelity, preparing, preparedCount, setPreparedCount, storageNotice, setStorageNotice, keepingAll, setKeepingAll, keepProgress, setKeepProgress, firstPreviewMs, setFirstPreviewMs, allPreviewsMs, setAllPreviewsMs, tiles, inspection, setInspection, inspectionRef, inspectionTileRef, tilesRef, commitTiles, internalMapRef, keptRecordsRef, isTileFrozen, isAwaitingRetry, draftNote, engineHeld, setWordsReach, objectUrlsRef, reviewRevisionRef, bindingBeforeNewSetRef, prepAbortRef, prepContextRef, prepGenerationRef, setJudgementRef, judgementOf, isCurrentPrep, settleJudgement, prepRetryAbortsRef, latestPrepRetryRef, abortPrepRetries, markDraftNotUpdated, keepAbortRef, fixAbortRef, engineAbortsRef, engineRunActiveRef, engineAssignmentRef, engineControllersRef, engineRunOwnedRef, engineSpendSourceRef, engineRepliesInFlightRef, engineRepliesWaitingRef, engineSourceGateRef, enginePollFenceRef, engineValidityEpochRef, engineRunning, setEngineRunning, engineRepliesRunning, setEngineRepliesRunning, engineRepliesRunningRef, engineStarted, setEngineStarted, engineSpend, setEngineSpend, engineSpendUnavailable, setEngineSpendUnavailable, pendingReferenceRef, scopeRef, transientLeaseDepthRef, askSetScope, bindingRef, boundProjectId, boundSetStays, settleAt, preparingRef, markPreparing, referenceProfileRef, frozenToneSamplesRef, followUpStateRef, followUpLogRef, newSetPendingRef, endNewSetWindow, oldSetWritable, followUpTurnRef, followUpSeqRef, skipTogglesRef, recordSkipToggle };
 }

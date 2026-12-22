@@ -75,6 +75,7 @@ const SET_CHANGING = {
   sendTileToEngine: c => c.sendTileToEngine('photo-2'),
   fixTileAtPoint: c => c.fixTileAtPoint('photo-2', { x: 1, y: 1 }),
   changeScope: c => c.changeScope('project'),
+  finishSample: c => c.finishSample(),
   // A repeat of a kept fix drafts on other photos, so it waits for the Keep like every other set change.
   repeatKeptFix: c => c.repeatKeptFix({ kind: 'set', needsConsent: false, projectId: 'project', jobId: 'job', reason: 'empty-subject',
     words: 'make them warmer', refIds: ['photo-2'], count: 1 }),
@@ -83,9 +84,9 @@ const SET_CHANGING = {
 const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;
 /**
  * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
- * project's Looks… dialog change no photo.
+ * project's Looks… dialog change no photo. The remembered scope only decides which photos a later request covers.
  */
-const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks'] as const;
+const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks', 'rememberedScope', 'forgetScope'] as const;
 
 async function keepInFlight() {
   const finish = { open: () => undefined as void };

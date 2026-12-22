@@ -15,7 +15,7 @@ import { AskSetRuntime } from './AskSetRuntime';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { renderHookStrict, renderStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
-import { MAX_ASK_SET_PHOTOS } from './useAskSetPreparation';
+import { MAX_ASK_SET_PHOTOS } from './askSetProjectScope';
 
 const thumbs = vi.hoisted(() => ({
   calls: [] as number[],
