@@ -1329,6 +1329,17 @@ describe('paint controls', () => {
     expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
   });
 
+  it('captions the wand and bucket scope and connectivity rows in plain words, and every sample source Sample', () => {
+    const captions = toolOptionsBarCopy.moreGroupLabels;
+    expect([captions['wand-contiguous'], captions['bucket-contiguous']]).toEqual(['Area', 'Area']);
+    expect([captions['wand-connectivity'], captions['bucket-connectivity']]).toEqual(['Touching by', 'Touching by']);
+    expect([
+      captions['wand-sample-source'],
+      captions['magnetic-edge-source'],
+      captions['bucket-sample-source'],
+    ]).toEqual(['Sample', 'Sample', 'Sample']);
+  });
+
   // One option, one name: the wand preview is one pressed Preview button and its number is a threshold.
   it('draws the wand preview as one pressed Preview button, and the Magnetic Lasso number as Contrast', () => {
     renderReadyBar('wand');

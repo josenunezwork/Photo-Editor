@@ -143,8 +143,8 @@ Tool options:
 | --- | --- | --- | --- |
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
 | **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
-| **Contig / All** | — | Contig | Limit to pixels connected to the click point, or match everywhere in the sampled source |
-| **4-way / 8-way** | — | 4-way | Connectivity, shown only in **Contig** mode; 8-way also treats diagonal neighbours as connected |
+| **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
+| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
 | **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |

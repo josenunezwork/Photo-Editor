@@ -372,13 +372,13 @@ describe('wand toggle metadata', () => {
     expect(wandScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Select only contiguous matching pixels',
-        label: 'Contiguous',
+        label: 'Touching',
         tooltip: 'Limit the wand to matching pixels connected to the click point',
         value: 'on',
       },
       {
         ariaLabel: 'Select all matching pixels',
-        label: 'All',
+        label: 'Everywhere',
         tooltip: 'Select every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
@@ -389,13 +389,13 @@ describe('wand toggle metadata', () => {
     expect(wandConnectivityToggleItems()).toEqual([
       {
         ariaLabel: 'Use 4-way connected neighbors',
-        label: '4-way',
+        label: 'Edges',
         tooltip: 'Match only pixels connected horizontally or vertically',
         value: 'orthogonal',
       },
       {
         ariaLabel: 'Use 8-way diagonal connectivity',
-        label: '8-way',
+        label: 'Edges and corners',
         tooltip: 'Also treat diagonally touching pixels as connected',
         value: 'diagonal',
       },
@@ -436,13 +436,13 @@ describe('bucket toggle metadata', () => {
     expect(bucketScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Fill only contiguous matching pixels',
-        label: 'Contiguous',
+        label: 'Touching',
         tooltip: 'Limit the fill to matching pixels connected to the click point',
         value: 'on',
       },
       {
         ariaLabel: 'Fill all similar pixels',
-        label: 'All',
+        label: 'Everywhere',
         tooltip: 'Fill every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
@@ -453,13 +453,13 @@ describe('bucket toggle metadata', () => {
     expect(bucketConnectivityToggleItems()).toEqual([
       {
         ariaLabel: 'Use 4-way connected fill neighbors',
-        label: '4-way',
+        label: 'Edges',
         tooltip: 'Fill only pixels connected horizontally or vertically',
         value: 'orthogonal',
       },
       {
         ariaLabel: 'Use 8-way diagonal fill connectivity',
-        label: '8-way',
+        label: 'Edges and corners',
         tooltip: 'Also fill diagonally touching matching pixels',
         value: 'diagonal',
       },

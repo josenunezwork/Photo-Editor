@@ -208,7 +208,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Liquify mode, size, force | Push, 120 px, 50 | — / 10–512 / 1–100 |
 | Bucket `Thr` (threshold) | 15 | 0–255 |
 | Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
-| Bucket scope / connectivity | Contig, 4-way | — |
+| Bucket scope / connectivity | Touching, Edges | — |
 | Bucket sample source | Layer | Layer / Merged |
 | Bucket edge | Smooth (antialiased) | Smooth edge, pressed or not |
 | Opac (fill opacity, Bucket and Gradient) | 100% | 0–100 |
@@ -370,9 +370,9 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
   receive the fill.*
 - **Fill by** — the comparison criterion: **Composite**, **R**, **G**, **B**, **A**, **H**, **S**, or
   **V**. Composite compares the largest per-channel difference.
-- **Contiguous / All** — *Limit the fill to matching pixels connected to the click point*, or *Fill
+- **Touching / Everywhere** — *Limit the fill to matching pixels connected to the click point*, or *Fill
   every matching pixel in the sampled source, even if separated*.
-- **4-way / 8-way** (shown only when Contig is on) — *Fill only pixels connected horizontally or
+- **Edges / Edges and corners** (shown only when Touching is on) — *Fill only pixels connected horizontally or
   vertically*, or *Also fill diagonally touching matching pixels*.
 - **All layers / This layer** — *Compare against the visible merged composite when finding pixels to fill*, or
   *Compare against pixels from the active layer only when filling*.
