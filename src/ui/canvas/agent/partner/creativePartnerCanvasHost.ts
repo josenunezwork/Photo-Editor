@@ -8,7 +8,7 @@ import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundS
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, PRODUCT_LEFT_OUT_LIMIT, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1676,13 +1676,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
-              // A look keeps the flood's own mask, plus any faces it missed that are certain, asked alone or with a crop or
-              // turn: over the whole photo it would change the white. A brief that keeps the backdrop white keeps the
+              // A look keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or turn, it
+              // does so only while the mask leaves little of the product out: a mask that leaves more would draw a seam
+              // inside the product, so the look lies on the whole photo. A brief that keeps the backdrop white keeps the
               // flood by tone.
-              const working = briefWhite ? lightBackgroundSubjectMask(pixels, reference, peekCutout())
-                : lightBackgroundLookMaskV1(pixels, reference, peekCutout());
+              const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());
+              const working = decided?.mask ?? lightBackgroundSubjectMask(pixels, reference, peekCutout());
+              const seam = framing && decided !== null && decided.leftOut > PRODUCT_LEFT_OUT_LIMIT;
               const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
-              if (alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
+              if (!seam && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
                 if (adopted.code !== 'accepted') return adopted;
                 if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');

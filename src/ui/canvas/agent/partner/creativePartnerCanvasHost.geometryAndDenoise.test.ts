@@ -1777,7 +1777,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     whiteStays(kept, ask.h.maskStore);
   });
 
-  // When the mask cannot hold the product whole, a look keeps the flood's own mask, asked alone or with a crop.
+  // When the mask leaves much of the product out, a look asked alone keeps the flood's own mask, and one said with a crop
+  // goes on the whole photo, so that no seam shows inside the product.
   it('keeps "darken it" to the flood\'s own mask when a white product fades into the background', async () => {
     const ask = await conversing(whiteCabinet(true));
     await ask.say('darken it');
@@ -1790,19 +1791,47 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(data[(height - 1 - height / 2) * width + width / 2]).toBeGreaterThan(0.99);
     expect(data[(height - 1 - (height / 2 - 50)) * width + width / 2 - 60]).toBe(0);
   });
+  it('puts "darken it and crop to square" on the whole photo when a white product fades into the background', async () => {
+    const ask = await conversing(whiteCabinet(true));
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
+  });
+  /** A brown box on white with a small pale tag that fades into the background: the mask holds all but the tag. */
+  const boxWithPaleTag = () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 80; y < 220; y++) for (let x = 140; x < 260; x++) pixels.set([136, 85, 34, 255], (y * 400 + x) * 4);
+    for (let y = 120; y < 160; y++) for (let x = 260; x < 290; x++) pixels.set([...Array<number>(3).fill(Math.min(255, 242 + Math.round((x - 260) / 2.5))), 255], (y * 400 + x) * 4);
+    return pixels;
+  };
   it.each<readonly [string, readonly string[], readonly [number, number] | null]>([
     ['a square', ['darken it and crop to square'], [300, 300]], ['a square first', ['crop to square and darken it'], [300, 300]],
     ['4:5', ['darken it and crop to 4:5'], [240, 300]], ['16:9', ['make it warmer and crop to 16:9'], [400, 225]],
     ['a square, then the look', ['crop to square', 'darken it'], [300, 300]], ['the look, then a square', ['darken it', 'crop to square'], [300, 300]],
     ['a turn', ['darken it and rotate it 3 degrees'], null],
-  ])('keeps the background white when a white product fades into it and the look comes with %s', async (_name, steps, size) => {
-    const ask = await conversing(whiteCabinet(true));
+  ])('keeps the background white when a small pale part of the product is left out and the look comes with %s', async (_name, steps, size) => {
+    const ask = await conversing(boxWithPaleTag());
     for (const step of steps) await ask.say(step);
     expect(ask.view().refusal).toBeNull();
     expect(ask.view().currentDraft!.graph.regions).toHaveLength(1);
     const shown = ask.h.shownPreview()!;
     whiteStays(shown, ask.h.maskStore);
     whiteStays(await keepsInOneStep(ask, size), ask.h.maskStore);
+  });
+  // A white mug, its middle brightening towards the backdrop, with a blue print.
+  it('leaves no seam inside a white mug for "darken it and crop to square"', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 70; y < 240; y++) for (let x = 125; x < 275; x++) {
+      const v = Math.round(253 - 28 * Math.abs((x - 200) / 75) ** 3), print = Math.hypot(x - 200, y - 155) < 30;
+      pixels.set(print ? [40, 90, 170, 255] : [v, v, v, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+    await keepsInOneStep(ask, [300, 300]);
   });
   it('crops, and changes no white, when "darken it and crop to square" finds no product on the white', async () => {
     // One white face within the background's own tone all over: nothing for the look to hold.
