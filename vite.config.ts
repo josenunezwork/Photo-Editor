@@ -1157,6 +1157,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The look model question inside the look dialog, its review and a set's saved look, all in this chunk; unpinned it was
   // install-precached though nothing precached reaches it.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelNeedLine.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelRunLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/objectModelNeed.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoBrandRaster.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoPrepSubject.ts' },
