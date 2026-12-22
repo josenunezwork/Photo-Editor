@@ -644,8 +644,7 @@ export function automationJobCancelCopy(
   job: Pick<AutomationJobRecord, 'status' | 'plan' | 'batchSummary'>,
 ): AutomationJobCancelCopy | null {
   const isProjectBatch = job.plan.kind === 'project-batch-v1';
-  const subject = isProjectBatch ? 'Batch' : 'Job';
-  const retrySubject = isProjectBatch ? 'another batch' : 'retrying this run';
+  const retrySubject = isProjectBatch ? 'another run' : 'retrying this run';
   const hasQueuedBatchCheckpoint =
     job.status === 'queued' &&
     isProjectBatch &&
@@ -659,43 +658,43 @@ export function automationJobCancelCopy(
       return {
         title: hasQueuedBatchCheckpoint
           ? 'Stop the Remaining Photos?'
-          : `Cancel Queued ${subject}?`,
+          : 'Cancel Queued Run?',
         body: hasQueuedBatchCheckpoint
           ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
-            ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
+            ? `This queued run will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
           ? 'Keep Running'
           : 'Keep Queued',
         confirmLabel: hasQueuedBatchCheckpoint
           ? 'Stop Remaining Photos'
-          : `Cancel ${subject}`,
+          : 'Cancel Run',
       };
     case 'running':
       return {
-        title: `Cancel Running ${subject}?`,
+        title: 'Cancel Running Run?',
         body: isProjectBatch
-          ? `The batch will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another batch. ${browserDownloadCaveat}`
+          ? `The run will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
           : `The run will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this run. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Running',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     case 'paused':
       return {
-        title: `Cancel Paused ${subject}?`,
+        title: 'Cancel Paused Run?',
         body: isProjectBatch
-          ? `The photos that are left will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. This saved run will be terminally cancelled. ${browserDownloadCaveat}`
           : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     case 'interrupted':
       return {
-        title: `Cancel Interrupted ${subject}?`,
+        title: 'Cancel Interrupted Run?',
         body: `Cancellation terminalizes this saved run. Uncertain work still requires review before ${retrySubject}. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Interrupted',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     default:
       return null;
@@ -2395,7 +2394,7 @@ export function AutomationJobsDialog({
         setSummaryCopyResults((current) =>
           new Map(current).set(jobId, {
             text: kind === 'copy-report'
-              ? 'Could not copy the report summary. Select and copy it from the artifact instead.'
+              ? 'Could not copy the report summary. Select and copy it from the file instead.'
               : 'Could not copy model activity. Open Model Activity and select the safe summary instead.',
           }),
         );

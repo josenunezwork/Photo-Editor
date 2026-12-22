@@ -313,7 +313,7 @@ export function automationJobUncertaintyMessage(
   );
   if (uncertainSteps.length === 0) return null;
   const names = uncertainSteps.map((step) => step.label).join(', ');
-  return `Effects or exports from ${names} are not confirmed. Review the project before running another batch.`;
+  return `Effects or exports from ${names} are not confirmed. Review the project before starting another run.`;
 }
 
 export function automationJobProgress(

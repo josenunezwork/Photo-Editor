@@ -288,8 +288,8 @@ describe('automationJobCancelCopy', () => {
         }),
       ),
     ).toMatchObject({
-      title: 'Cancel Queued Batch?',
-      body: 'This queued batch will not start. No target work or browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+      title: 'Cancel Queued Run?',
+      body: 'This queued run will not start. No target work or browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
       cancelLabel: 'Keep Queued',
     });
   });

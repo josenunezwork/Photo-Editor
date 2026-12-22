@@ -128,7 +128,7 @@ async function confirmCancel(): Promise<void> {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   });
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Batch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Run' }));
   });
 }
 
@@ -340,7 +340,7 @@ describe('cancelling a live batch', () => {
 
     expect(screen.getByRole('alertdialog')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel Batch' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Run' }));
     });
     expect(requestJobControl).toHaveBeenCalledWith('batch-job', 'cancel');
     expect(screen.queryByRole('alertdialog')).toBeNull();
