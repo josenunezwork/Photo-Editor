@@ -8,7 +8,7 @@ import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { namedThingV1, readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -722,12 +722,12 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   }
   const correction = typeof targetClause?.wording === 'string' ? readSubjectCorrectionV1(targetClause.wording) : null;
   if (correction) return hintOf('needs-area', copy.confirmNamedSubject(correction.subject));
+  const thing = typeof targetClause?.wording === 'string' ? namedThingV1(targetClause.wording) : null;
+  if (thing) return hintOf('needs-area', copy.pickNamedObject(thing));
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'subject' || request.target === 'background')) {
     return hintOf('needs-area', copy.confirmSubject);
   }
-  const namedObject = typeof targetClause?.wording === 'string' ? readNamedObjectRequestV1(targetClause.wording) : null;
-  if (namedObject) return hintOf('needs-area', copy.pickNamedObject(namedObject.noun));
   if (targetClause) {
     const part = targetClause.wording && canDraftCreativeAssignmentInRegionV1(targetClause.wording)
       ? readCreativeAssignmentTargetPartV1(targetClause.wording)

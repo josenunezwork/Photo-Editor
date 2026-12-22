@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { namedObjectFitV1, readNamedObjectRequestV1 } from './namedObject';
+import { readCreativeAssignmentTargetPartV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, readNamedObjectRequestV1 } from './namedObject';
+import { PART_NOUN } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
 describe('readNamedObjectRequestV1', () => {
@@ -27,6 +29,13 @@ describe('readNamedObjectRequestV1', () => {
   });
 });
 
+it('reads a word that is also a part of a product as the part, never as the whole product', () => {
+  // "make the cushion blue" recoloured a whole chair while both lists held the word.
+  expect(readSubjectBackgroundRequest('make the cushion blue', 'local')?.[0]?.recolor?.namesPart).toBe(true);
+  expect(readNamedObjectRequestV1('make the cushion blue')).toBeNull();
+  expect(EVERYDAY_OBJECT_WORDS.filter(word => PART_NOUN.test(word) || readCreativeAssignmentTargetPartV1(`brighten the ${word}`) !== null)).toEqual([]);
+});
+
 describe('namedObjectFitV1', () => {
   const width = 200, height = 150;
   type Box = readonly [left: number, top: number, right: number, bottom: number];
@@ -50,6 +59,18 @@ describe('namedObjectFitV1', () => {
       expect(fit('make the mug blue', [[BIG, GREEN]], backdrop)).toBe('unknown');
     }
     expect(fit('brighten the mug', [[BIG, GREEN], [SMALL, RED]], undefined, 2)).toBe('several');
+  });
+
+  it('still counts two objects when the cutout joins them', () => {
+    const data = new Uint8Array(100 * 60 * 4), subject = new Uint8Array(100 * 60);
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 100; x++) {
+      const bottle = x >= 20 && x < 40 && y >= 12 && y < 52, mug = x >= 70 && x < 84 && y >= 38 && y < 52;
+      data.set([...(bottle ? [53, 160, 83] : mug ? [214, 46, 36] : [230, 227, 221]), 255], (y * 100 + x) * 4);
+      if (bottle || mug || y === 50 && x >= 40 && x < 70) subject[y * 100 + x] = 255;
+    }
+    for (const words of ['make the mug orange', 'brighten the mug']) {
+      expect(namedObjectFitV1({ request: readNamedObjectRequestV1(words)!, sample: { width: 100, height: 60, data }, subject, width: 100, height: 60 }), words).toBe('several');
+    }
   });
 
   it('checks the colour the words give, and that a look can show', () => {

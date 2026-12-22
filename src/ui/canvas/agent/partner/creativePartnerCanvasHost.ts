@@ -16,7 +16,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { namedObjectFitV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, namedThingV1, readNamedObjectRequestV1, type NamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -276,7 +276,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const backgroundRegionIds = new Set<string>();
   const paleBackgroundRegionIds = new Set<string>();
   const subjectRecolors = new Map<string, SubjectRecolorRequest>();
-  /** Objects the person marked to be recoloured, so the reply may call them what the words call them. */
+  /** Regions made from the person's own mark: a reply may call them what the words call them, and they end with the mark. */
   const markedObjectRegions = new Set<string>();
   const inferredBackdropAcceptanceIds = new Set<string>();
   let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
@@ -848,6 +848,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       .slice(0, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) };
   };
 
+  /** The project run's on-device people check on the small sample; null when it could not run. */
+  const photoPeople = async ({ width, height, data }: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>, signal: AbortSignal) => {
+    try {
+      const { runPeopleCheckWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+      return await runPeopleCheckWorker({ width, height, rgba: new Uint8Array(data) }, signal);
+    } catch { return null; }
+  };
+
   type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
     interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
@@ -1024,18 +1032,24 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
-      if (named && !hasMarkedAskArea) {
-        const preparation = await loadSubjectBackground();
+      // The name of a thing never acts on a person: with one in the photo, or no way to check, the person clicks what they mean.
+      if (targets && !hasMarkedAskArea && request.attempt.origin === 'local' && (named || namedThingV1(request.text))) {
+        const [preparation, statistics] = await Promise.all([loadSubjectBackground(), readSample()]);
+        const sample = statistics?.sample ?? null;
+        const people = sample && await photoPeople(sample, signal);
         const subject = (await preparation.resolvePrepared('subject', signal, false))?.alpha8 ?? null;
-        const sample = (await readSample())?.sample ?? null;
         if (signal.aborted) return refused('cancelled');
         if (!native || !environmentCurrent()) return refused('stale-source');
         const { width, height } = request.attempt.source;
-        const fit = subject && sample ? namedObjectFitV1({ request: named, sample, subject, width, height })
-          : preparation.subjectNeedsPick() || preparation.getRefusalReason() === 'more-than-one-product' ? 'several' : null;
-        // With no product found, a look keeps the reading it has for any other name; a colour needs its object.
-        if (fit === null && !named.recolor) targets = null;
-        else if (fit !== 'unknown') return needsAreaInterpretation();
+        if (people !== 'clear') return needsAreaInterpretation();
+        if (named) {
+          if (subject && sample && namedProductLooksLikePersonV1(sample, namedProductV1(sample, subject, width, height))) return needsAreaInterpretation();
+          const fit = subject && sample ? namedObjectFitV1({ request: named, sample, subject, width, height })
+            : preparation.subjectNeedsPick() || preparation.getRefusalReason() === 'more-than-one-product' ? 'several' : null;
+          // With no product found, a look keeps the reading it has for any other name; a colour needs its object.
+          if (fit === null && !named.recolor) targets = null;
+          else if (fit !== 'unknown') return needsAreaInterpretation();
+        }
       }
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
       const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {
@@ -1110,6 +1124,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           region = protectedScopeRegions.has(draftScope) === (protection !== null)
             && (!within || subjectBackgroundRegions.get(draftScope)?.regionId === within.regionId)
             && (!draggedDigest || subjectBackgroundRegions.get('face')?.maskDigest === draggedDigest)
+            && (hasMarkedAskArea || !markedObjectRegions.has(subjectBackgroundRegions.get(draftScope)?.acceptanceId ?? ''))
             ? subjectBackgroundRegions.get(draftScope) ?? null : null;
           if (!region) {
             subjectBackgroundRegions.delete(draftScope);
@@ -1433,7 +1448,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const customDigest = precomputed?.digest
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           let region = subjectBackgroundRegions.get(target.target);
-          if (customDigest && region?.maskDigest !== customDigest) region = undefined;
+          if (customDigest ? region?.maskDigest !== customDigest : region && markedObjectRegions.has(region.acceptanceId)) region = undefined;
           // Darkening and replacement can share working coverage but require different full-size mattes.
           if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
           if (!region) {
@@ -1484,7 +1499,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (sample?.sample && analyseLightBackground(sample.sample)) paleBackgroundRegionIds.add(region.regionId);
           }
-          if (named && confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId);
+          if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId);
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');

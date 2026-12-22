@@ -3,6 +3,7 @@ import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/marketplace/color';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
+import { SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 import type { SubjectRecolorRequest } from './subjectRecolor';
 
 /**
@@ -11,14 +12,16 @@ import type { SubjectRecolorRequest } from './subjectRecolor';
  * device serves into one that goes to the image engine. This list is read by the whole-sentence forms below and nothing else.
  *
  * Left out, so their requests keep asking: clothing a person may be wearing, surfaces a product stands on ("table"),
- * words with another meaning in a request ("can", "light"), and plurals, which name several things.
+ * words with another meaning in a request ("can", "light"), parts of a product ("cushion"), and plurals, which name
+ * several things.
  */
 const EVERYDAY_OBJECT = [
-  'mug|cup|teacup|teapot|kettle|jug|tumbler|flask|jar|bowl|vase|candle|lamp|lantern|clock|pillow|cushion',
+  'mug|cup|teacup|teapot|kettle|jug|tumbler|flask|jar|bowl|vase|candle|lamp|lantern|clock|pillow',
   'chair|armchair|stool|sofa|bench|box|package|basket|crate|book|notebook|pen|pencil',
   'phone|laptop|camera|headphones|earbuds|speaker|keyboard|toaster|blender|toy|doll|ball|guitar|bike|bicycle',
   'ring|necklace|bracelet|earrings|perfume|lipstick|soap|sandals|slippers|trainers|wallet|purse|suitcase|umbrella|helmet',
 ].join('|');
+export const EVERYDAY_OBJECT_WORDS: readonly string[] = EVERYDAY_OBJECT.split('|');
 /** What a thing is made of or for: "the coffee mug" is still the whole mug, and "coffee" is not its colour. */
 const KIND = new RegExp('^(?:wood|wooden|metal|steel|leather|ceramic|porcelain|glass|plastic|paper|cardboard|fabric|canvas|wicker|rubber'
   + '|coffee|tea|water|wine|desk|floor|kitchen|office|garden|travel|storage|gift|toy|teddy)$', 'u');
@@ -66,6 +69,17 @@ export function readNamedObjectRequestV1(text: string): NamedObjectRequestV1 | n
   const recolor = requests[0]!.recolor ?? null;
   if (look ? recolor !== null : !recolor || recolor.namesPart || recolor.preserve !== null || recolor.destinationText !== groups.colour) return null;
   return Object.freeze({ noun: groups.noun!, wording, source, recolor });
+}
+
+const PRODUCT_NAME = new RegExp(`\\b(?:${SUBJECT_PRODUCT_NOUN_SOURCE.replace('products?|items?|', '')})\\b`, 'u');
+
+/** The thing a request to recolour or relight the subject names ("bottle", "mug"), or null: a thing is never a person. */
+export function namedThingV1(text: string): string | null {
+  const everyday = readNamedObjectRequestV1(text);
+  if (everyday) return everyday.noun;
+  const changes = readSubjectBackgroundRequest(text, 'local')?.some(request => request.target === 'subject' && !request.recolor?.namesPart
+    && !request.operations.some(operation => operation.kind === 'frame-subject' || operation.kind === 'floor-shadow'));
+  return changes ? PRODUCT_NAME.exec(stripConversationalEdgesV1(text))?.[0] ?? null : null;
 }
 
 type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
@@ -120,9 +134,10 @@ export function namedObjectFitV1(input: Readonly<{ request: NamedObjectRequestV1
   const { width, height, data } = sample;
   const product = namedProductV1(sample, subject, input.width, input.height);
   const foreground = width >= 8 ? foregroundOf(sample) : null;
-  const things = foreground ? Uint8Array.from(product, (value, i) => value || foreground[i]!) : product;
-  const { components } = labelComponents(dilate(things, width, height, 1), width, height);
-  if (components.filter(part => part.pixels >= Math.max(12, width * height * 0.0015)).length > 1) return 'several';
+  const pieces = (mask: Uint8Array) => labelComponents(dilate(mask, width, height, 1), width, height).components
+    .filter(part => part.pixels >= Math.max(12, width * height * 0.0015)).length;
+  // The foreground is also counted alone: a cutout can join two objects into one piece, as after a kept edit.
+  if (pieces(foreground ? Uint8Array.from(product, (value, i) => value || foreground[i]!) : product) > 1 || foreground && pieces(foreground) > 1) return 'several';
   const wanted = request.source ? srgb8ToLab(...request.source) : null;
   const wantedChroma = wanted ? Math.hypot(wanted.a, wanted.b) : 0;
   const darker = /\b(?:darken|dim|darker|dimmer)\b/u.test(request.wording);
@@ -140,6 +155,30 @@ export function namedObjectFitV1(input: Readonly<{ request: NamedObjectRequestV1
   if (total === 0) return 'several';
   if (wanted && matching < total * 0.25) return 'other-colour';
   return !request.recolor && movable < total * 0.1 ? 'no-change' : 'unknown';
+}
+
+/**
+ * Whether the product's own colours look like a person: skin near the top of something mostly another colour. A second
+ * look after the people model, which misses some figures. It also stops at a wooden lid, where asking costs one click.
+ */
+export function namedProductLooksLikePersonV1(sample: Pixels, product: Uint8Array): boolean {
+  const { width, data } = sample;
+  const first = product.indexOf(1), last = product.lastIndexOf(1);
+  if (first < 0) return false;
+  const top = Math.floor(first / width), upper = top + (Math.floor(last / width) + 1 - top) * 0.35;
+  let total = 0, skin = 0, above = 0, skinAbove = 0;
+  for (let i = first; i <= last; i++) {
+    if (!product[i]) continue;
+    const { l, a, b } = srgb8ToLab(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!);
+    const chroma = Math.hypot(a, b), hue = Math.atan2(b, a) * 180 / Math.PI;
+    const isSkin = l >= 20 && l <= 92 && chroma >= 10 && chroma <= 42 && hue >= 38 && hue <= 78;
+    total++;
+    if (isSkin) skin++;
+    if (i >= upper * width) continue;
+    above++;
+    if (isSkin) skinAbove++;
+  }
+  return skinAbove >= above * 0.12 && skin <= total * 0.5;
 }
 
 /** Whether a prepared recolour would be seen: it covers most of the product (not only the tea in a white mug) and moves its colour. */
