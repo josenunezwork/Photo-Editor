@@ -356,9 +356,13 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
   );
 }
 
+/** The figure as the row's own number field shows it, so the drag bubble and the field never disagree (12.35, not 12.3). */
 export function formatNumber(value: number, step?: number): string {
   if (step !== undefined && Number.isInteger(step) && step > 0) {
     return numberText(value, 0);
+  }
+  if (step !== undefined && Number.isFinite(step) && step > 0) {
+    return numberText(value, 3);
   }
   if (Math.abs(value) >= 10) {
     return value.toFixed(1);

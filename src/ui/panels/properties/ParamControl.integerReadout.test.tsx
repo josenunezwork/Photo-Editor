@@ -120,7 +120,10 @@ describe('formatNumber', () => {
     expect(formatNumber(0)).toBe('0');
 
     expect(formatNumber(12.5, 0.1)).toBe('12.5');
-    expect(formatNumber(25, 0.5)).toBe('25.0');
+    expect(formatNumber(25, 0.5)).toBe('25');
+    // The same digits as the number field: a 0.05 step above 10 keeps its second decimal.
+    expect(formatNumber(12.35, 0.05)).toBe('12.35');
+    expect(formatNumber(-0.0001, 0.05)).toBe('0');
     expect(formatNumber(1.25, 0.05)).toBe('1.25');
 
     expect(formatNumber(25, 0)).toBe('25.0');
