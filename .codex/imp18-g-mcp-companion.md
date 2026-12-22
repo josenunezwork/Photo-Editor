@@ -444,7 +444,7 @@ drift and any design deviations here as dated blockquotes.)*
 > in the textarea. It is re-checked after the run against a gesture token that every competing
 > result-pane writer bumps, and a run that produced no outcome of its own reports nothing and
 > leaves the arrival parked. The run path itself is still untouched — no gesture is synthesized
-> and none is skipped. Proven by `src/ui/panels/AutomationPanel.mcpInbox.test.tsx`, which did
+> and none is skipped. Proven by `AutomationPanel.mcpInbox.test.tsx`, which did
 > not exist before; three of its seven cases fail against the first pass.
 
 > **2026-08-05 — D18 (review round). Expired entries now carry a retention stamp, and the

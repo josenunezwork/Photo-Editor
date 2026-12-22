@@ -6,7 +6,7 @@
  * follow `GIMP_ALGORITHMS.md` §1.1 (per-channel `f`), §1.2 (whole-pixel component modes),
  * §1.3 (the UNION / CLIP_TO_BACKDROP compositing equations) and §1.5.1 (Color erase).
  *
- * Why this module exists: reference arithmetic declared inside `blendModes.test.ts` asserts
+ * Why this module exists: reference arithmetic declared inside a test asserts
  * numbers the test itself computes — a tautology that cannot notice the GPU drifting away from
  * it. With the references in a shipped module, the GPU↔CPU parity canary
  * (`src/engine/shaders/blend.parity.test.ts`) drives *the same* reference the unit tests assert

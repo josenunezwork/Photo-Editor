@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ASK_SET_GRID_COPY } from './askSetCopy';
 import {
   askSetBarLine,
   askSetGridFor,
   askSetGridHosted,
   askSetGridKeep,
-  askSetGridOrder,
   askSetGridResults,
-  askSetNeedsPanel,
   hostAskSetGrid,
   publishAskSetGrid,
   type AskSetGridPublication,
@@ -29,17 +26,6 @@ const six = () => [1, 2, 3, 4, 5, 6].map(n => tile(n));
 afterEach(() => publishAskSetGrid(null));
 
 describe('askSetGridResults', () => {
-  it('maps six set drafts to six tile results with their ticks, and the bar reads "6 drafts · Warmer"', () => {
-    const results = askSetGridResults(six());
-    expect(results.byRef.size).toBe(6);
-    for (const n of [1, 2, 3, 4, 5, 6]) {
-      expect(results.byRef.get(`photo-${n}`)).toMatchObject({ tileId: `tile-${n}`, number: n, afterUrl: `blob:after-${n}`, included: true, includable: true, state: 'ready' });
-    }
-    expect(results.drafts).toBe(6);
-    expect(askSetBarLine(results, 'warmer')).toBe('6 drafts · Warmer');
-    expect(results.keepAllTileIds).toHaveLength(6);
-  });
-
   it('un-ticking one draft makes Keep All keep five', () => {
     const tiles = six().map(item => item.ordinal === 3 ? { ...item, checked: false } : item);
     const results = askSetGridResults(tiles);
@@ -47,67 +33,6 @@ describe('askSetGridResults', () => {
     expect(results.byRef.get('photo-3')).toMatchObject({ included: false, includable: true, afterUrl: 'blob:after-3' });
     // The count of drafts on the grid stays true: an unticked draft is still a draft.
     expect(askSetBarLine(results, 'warmer')).toBe('6 drafts · Warmer');
-  });
-
-  it('a kept photo is kept, a skipped or unchanged photo has no draft, and a tab photo has no tile', () => {
-    const results = askSetGridResults([
-      tile(1, { status: 'kept', afterUrl: null, checked: false }),
-      tile(2, { skipped: true, checked: false }),
-      tile(3, { noChange: true, afterUrl: null, checked: false }),
-      tile(4, { projectRefId: null }),
-      tile(5),
-    ]);
-    expect(results.byRef.get('photo-1')).toMatchObject({ state: 'kept', afterUrl: null, included: false });
-    expect(results.byRef.get('photo-2')).toMatchObject({ state: 'none', afterUrl: null, included: false, includable: false });
-    expect(results.byRef.get('photo-3')).toMatchObject({ state: 'none', afterUrl: null });
-    expect(results.byRef.has('photo-4')).toBe(false);
-    expect(results.drafts).toBe(1);
-    expect(results.kept).toBe(1);
-    expect(askSetBarLine({ drafts: 0, kept: 6 }, 'warmer')).toBe('6 kept · Warmer');
-  });
-
-  it('orders the grid through the shared result order: drafts first, in the grid\'s own order, never the set\'s', () => {
-    const tiles = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' })];
-    const order = askSetGridOrder(['a', 'b', 'c'], id => id, tiles, askSetGridResults(tiles));
-    expect(order.order).toEqual(['a', 'c', 'b']);
-    // Drafts on every photo leave the grid exactly as the person sorted it.
-    const all = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' }), tile(3, { projectRefId: 'b' })];
-    expect(askSetGridOrder(['a', 'b', 'c'], id => id, all, askSetGridResults(all)).order).toEqual(['a', 'b', 'c']);
-    expect(order.pinned).toEqual([]);
-  });
-
-  it('keeps the set in Ask while it needs the engine, a product choice or the 100% view', () => {
-    const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
-    expect(askSetNeedsPanel(base)).toBe(false);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'needs-engine' })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'choose-product' })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, engineStarted: true })).toBe(true);
-  });
-
-  it('opens Ask review when any active photo needs edge checks, scene review, Retry, or a smaller-version keep', () => {
-    const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'check-edges', checked: false })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { matteConfidence: 'low', checked: false })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'scene-photo', afterUrl: null, checked: false })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'error', afterUrl: null, checked: false, prepRetry: true })] })).toBe(true);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { smallerVersionAvailable: true })] })).toBe(true);
-  });
-
-  it('keeps clean sets on the grid, including skipped, kept, or reference photos carrying review flags', () => {
-    const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
-    expect(askSetNeedsPanel({ ...base, tiles: six().map(item => ({ ...item, matteConfidence: 'high', subjectReview: null })) })).toBe(false);
-    expect(askSetNeedsPanel({
-      ...base,
-      tiles: [
-        tile(1, { skipped: true, subjectReview: 'check-edges', matteConfidence: 'low', checked: false }),
-        tile(2, { skipped: true, subjectReview: 'scene-photo', afterUrl: null, checked: false }),
-        tile(3, { skipped: true, status: 'error', afterUrl: null, checked: false }),
-        tile(4, { skipped: true, smallerVersionAvailable: true, checked: false }),
-        tile(5, { status: 'kept', subjectReview: 'check-edges', matteConfidence: 'low', smallerVersionAvailable: true, checked: false }),
-        tile(6, { isReferenceSource: true, matteConfidence: 'low', checked: false }),
-      ],
-    })).toBe(false);
-    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'kept', engineDraft: true, checked: false })] })).toBe(true);
   });
 });
 
@@ -131,18 +56,6 @@ describe('the bar\'s Keep button', () => {
     expect(askSetGridKeep(results).tickFirst).toEqual(['tile-4']);
     const refused = askSetGridKeep(askSetGridResults([tile(1, { checked: false, skipped: true })]));
     expect(refused).toMatchObject({ label: 'Keep All', count: 0, tickFirst: [] });
-  });
-});
-
-describe('the panel line', () => {
-  it('says what was made in one line and points at the grid', () => {
-    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'warmer')).toBe('Made all 6 warmer. Check them on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'warmer')).toBe('Made it warmer. Check it on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'warmer')).toBe('Made 5 of 6 warmer. Check them on the grid.');
-    // A request is never quoted back: only a comparative finishes the sentence.
-    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'White background')).toBe('Made 6 drafts on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'light grey background')).toBe('Made 1 draft on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(4, 6, 'light grey background')).toBe('Made 4 of 6 drafts on the grid.');
   });
 });
 

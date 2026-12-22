@@ -121,12 +121,12 @@ No mandatory existing reader migration identified. Preserve
 AgentRunWorkspace.park.test.tsx:486–537 matching restore/idle/no preview or consent,
 :539–609 digest mismatch and :612–634 pre-gesture draft retirement;
 AgentRunWorkspace.goalComposer.test.tsx:546–573 ordinary/inactive mailbox delivery;
-src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:21–38 source markers/deps.
+qr1ExhaustiveDeps.behavior.test.ts:21–38 source markers/deps.
 Report any additional necessary migration before widening ownership.
 
 At owner-authorized end: npm test -- src/ui/automation/agentRun/AgentRunWorkspace.park.test.tsx
 src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx
-src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts; npm run verify:quick;
+qr1ExhaustiveDeps.behavior.test.ts; npm run verify:quick;
 one frozen combined npm run gate and repository boot acceptance. Hold checkpoint
 load and parked list/digest separately while typing and release; preserve newer
 text, retained draft, status and focus, including A→B→A. Cover unchanged goal,

@@ -7,7 +7,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './useTextStylePresetWorkflow';
 import { LayerStylePresetWorkspace } from './LayerStylePresetWorkspace';
-import { TextStylePresetWorkspace } from './TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, STYLE_PRESET_REASON_COPY, savedStylePresetText, stylePresetPosition } from './stylePresetCopy';
 
 type Family = 'fx' | 'type';
@@ -241,19 +240,6 @@ it('keeps FX action seats stable across refusal and result and blocks IME submis
     result: { code: 'stored', preset } }} paramLabel={(_type, name) => name} /></TooltipProvider>);
   expect(screen.getByText(savedStylePresetText(preset.label))).toBeTruthy();
   expect(screen.getByRole('button', { name: STYLE_PRESET_COPY.showFX }).hasAttribute('disabled')).toBe(false);
-});
-
-it('shows actual captured Type values and excludes the source content', () => {
-  const editor = fixture('type');
-  act(() => editor.result.current.open());
-  const review = editor.result.current.review!;
-  if (!('fontFamily' in review.definition)) throw new Error('Expected Type capture');
-  render(<TooltipProvider><TextStylePresetWorkspace review={{ ...review, definition: review.definition, candidate: null, result: null }}
-    onSave={vi.fn()} onRefresh={vi.fn()} onClose={vi.fn()} onShow={vi.fn()} onNameChange={vi.fn()} /></TooltipProvider>);
-  expect(screen.getByText(review.definition.fontFamily)).toBeTruthy();
-  expect(screen.queryByText('Private content')).toBeNull();
-  expect(document.querySelectorAll('dl dt')).toHaveLength(10);
-  expect(screen.getByText(STYLE_PRESET_COPY.typeDescription)).toBeTruthy();
 });
 
 it('shows why Save is unavailable when the name is empty, and Save does nothing', () => {

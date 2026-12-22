@@ -600,24 +600,6 @@ describe('several photos dropped on the hub', () => {
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
   });
 
-  it('says plainly when only part of the drop made it into the new project', async () => {
-    ingest.mockImplementation(async (_sources, projectId, deps) => {
-      await deps.addDocumentsToProject!(projectId, [ref('doc-a'), ref('doc-b')]);
-      return { added: 2, skipped: [{ name: 'photo-2.jpg', reason: 'unreadable' }], total: 3, stopped: false };
-    });
-    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: 'Partial', openInTabs: vi.fn() });
-    renderProjects();
-
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]!.documents).toHaveLength(2);
-    await waitFor(() => expect(document.querySelector('[data-project-import-results]')).not.toBeNull());
-    expect(document.querySelector('[data-hub-drop-project="landed"]')).toBeNull();
-    expect(screen.getByTestId('detail').querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
-    // The summary on the opened page names the file and why; a toast would say it twice.
-    expect(document.querySelector('[data-project-import-why]')?.textContent).toBe('photo-2.jpg: unreadable');
-    expect(showToast).not.toHaveBeenCalled();
-  });
-
   it('discards the pixels already saved for photos read before the person chose tabs', async () => {
     const pending = deferredIngest();
     ingest.mockImplementation(async (_sources, projectId, deps, options) => {

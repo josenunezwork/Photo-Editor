@@ -48,7 +48,7 @@ and commits with hooks bypassed after the writer returns ownership.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx
+npm test -- AskContextPanel.test.tsx
 npm run verify:quick
 npm run gate
 ```

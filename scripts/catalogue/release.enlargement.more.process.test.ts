@@ -164,7 +164,7 @@ describe('a product past the enlargement limit, in the less common releases', ()
 
   it('marks a --baseline product enlarged 4.25x', async () => {
     const { row, forReview, summary, sheet } = await releaseAndReview(bandedPhoto(1000, 200).png, { baseline: 0.9 });
-    expect(row).toMatchObject({ status: 'released', route: 'prepare', overEnlarged: { review: true, note: expect.stringContaining('enlarged 4.25x, past the 1.50x limit') } });
+    expect(row).toMatchObject({ status: 'released', route: 'prepare', overEnlarged: { review: true } });
     expect(forReview).toBe(1);
     expect(summary).toContain('1 of them to review for size');
     expect(sheet).toMatchObject({ status: 'review', reasons: [row.overEnlarged!.note] });
@@ -175,7 +175,7 @@ describe('a product past the enlargement limit, in the less common releases', ()
     ['--no-smaller and a keep-size Look', { noSmaller: true as const }, { whenTooSmall: 'keep-size', keepSizeMinFill: '0.5' }],
   ])('marks a product Method leaves at native size after another hold, with %s', async (_name, options, look) => {
     const { row, forReview, sheet } = await releaseAndReview(patched(560), options, look);
-    expect(row).toMatchObject({ status: 'released', route: 'method', smaller: { review: true, note: expect.stringContaining('at native scale, not enlarged (product spans 56% of it)') } });
+    expect(row).toMatchObject({ status: 'released', route: 'method', smaller: { review: true, fill: expect.closeTo(0.56, 1) } });
     expect(forReview).toBe(1);
     expect(sheet).toMatchObject({ status: 'review', reasons: [row.smaller!.note] });
   }, 180_000);

@@ -27,7 +27,7 @@ Refresh, Review/Resume and feedback withdrawal. Protect all newer focus claims.
 
 Falsify each seam before editing; record deviations here. Own only
 src/ui/automation/jobs/AutomationJobsDialog.tsx and the necessary existing
-src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts string migration.
+qr1abExhaustiveDeps.behavior.test.ts string migration.
 No new exported helper, Host/store/copy/API change, cases or fixtures.
 
 1. Add a private ordinary attempt ref containing the existing open visit,
@@ -72,7 +72,7 @@ presentation seam in the large dialog; it adds no subsystem.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts
+npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts AutomationJobsDialog.focus.test.tsx AutomationJobsDialog.cancel.test.tsx qr1abExhaustiveDeps.behavior.test.ts
 npm run verify:quick
 npm run gate
 ```

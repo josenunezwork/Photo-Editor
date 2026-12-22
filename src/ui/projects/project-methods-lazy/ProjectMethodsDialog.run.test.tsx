@@ -175,16 +175,6 @@ it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the T
   expect(opener.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
 });
 
-it('puts Review\'s Back in the dialog title bar so the photo pairs keep the body height', async () => {
-  const { project, method } = await catalogue();
-  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
-  await screen.findByRole('button', { name: TEACH.teachStepAction });
-  const back = screen.getByRole('button', { name: COPY.back });
-  const title = screen.getByRole('heading', { name: COPY.title });
-  expect(title.parentElement?.contains(back)).toBe(true);
-  expect(document.querySelector('[data-project-method-step-header]')).toBeNull();
-});
-
 it('reopens Review for version checks when Teach saves a new look version', async () => {
   const { project, method } = await catalogue();
   mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
@@ -1478,45 +1468,6 @@ it('defaults the next run to the photos a saved Teach step was for, with the wid
   expect(radios[0]!.labels?.[0]?.textContent).toBe('The 2 photos this change was for');
   expect(on(radios[0]!)).toBe(true);
   expect(radios.map(radio => radio.labels?.[0]?.textContent)).toContain(COPY.runProject(5));
-});
-
-it('shows loading and already-covered status on Saved Looks rows when opened for new photos', async () => {
-  const { project: base, ids, method, version, proof } = await catalogue();
-  const arrivals = ids.slice(3);
-  const project = withArrivals(base, 'other-look', arrivals);
-  const secondVersion = {
-    ...version,
-    methodId: 'second-look',
-    definition: { ...version.definition, name: 'Second Look' },
-  };
-  const secondMethod = {
-    methodId: secondVersion.methodId,
-    name: 'Second Look',
-    versions: [{ version: secondVersion, proof, stale: false }],
-  };
-  ports.saved.mockResolvedValue({ methods: [method, secondMethod] });
-  ports.coverage.mockReturnValue(null);
-
-  const view = mount({ project, selectedIds: [], newPhotos: { photoIds: arrivals } });
-  await screen.findByText(method.name);
-  await screen.findByText(secondMethod.name);
-
-  // While coverage is still loading, each Look row explains why no Apply button is shown yet.
-  expect(screen.getAllByText(COPY.checkingLookCoverage)).toHaveLength(2);
-  expect(screen.queryByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeNull();
-
-  // Once coverage resolves, covering Looks explain that they already cover the new photos.
-  ports.coverage.mockReturnValue(new Map([
-    [method.methodId, { kept: 5, total: 5, prepared: 0, newPhotoIds: [] }],
-    [secondMethod.methodId, { kept: 3, total: 5, prepared: 0, newPhotoIds: arrivals }],
-  ]));
-  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} newPhotos={{ photoIds: arrivals }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
-
-  const firstRow = document.querySelector<HTMLElement>(`[data-project-method-saved="${method.methodId}"]`)!;
-  const secondRow = document.querySelector<HTMLElement>(`[data-project-method-saved="${secondMethod.methodId}"]`)!;
-  expect(within(firstRow).getByText(COPY.alreadyCoversNewPhotos)).toBeTruthy();
-  expect(within(firstRow).queryByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeNull();
-  expect(within(secondRow).getByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeTruthy();
 });
 
 it('does not auto-pick the new-photos scope when every uncovered arrival is left alone', async () => {

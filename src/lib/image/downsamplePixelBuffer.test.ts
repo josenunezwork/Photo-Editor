@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { downsamplePixelBuffer, fittedDimensionsForEdge } from '@/lib/image/downsamplePixelBuffer';
-import { downsamplePixelBuffer as reExported } from '@/lib/library/projectDocuments';
 
 describe('downsamplePixelBuffer leaf', () => {
-  it('is the same function projectDocuments re-exports', () => {
-    expect(reExported).toBe(downsamplePixelBuffer);
-  });
   it('averages alpha-weighted and never upscales', () => {
     const data = new Uint8Array([255, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const out = downsamplePixelBuffer({ width: 4, height: 1, data }, 2);

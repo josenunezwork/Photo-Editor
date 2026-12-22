@@ -60,7 +60,6 @@ describe('devPhotosPath', () => {
     // Shrink-only: these still name the folder and are follow-ups (task-file pins, a research folder, and two
     // photo-walking suites only the landing gate runs).
     expect(hits).toEqual([
-      'scripts/engine-eval/devHard24Tasks.test.ts',
       'scripts/photoCrops/qualifyBank.ts',
       'src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts',
       'src/ui/projects/project-methods-lazy/projectMethodShare.test.ts',
