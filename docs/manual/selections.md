@@ -550,8 +550,8 @@ selected area's — for a wand pick or a lasso the two differ, and **Copy Select
 canvas HUD reports the weighted coverage. Its tooltip adds the origin: "Selection bounds x 100,
 y 60 - 240 × 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
 
-The **on-canvas selection HUD** appears whenever the selection has bounds, and repeats that summary
-beside four buttons:
+The **on-canvas selection HUD** appears whenever the selection has bounds, and shows its size and any
+feather beside four buttons:
 
 - **Fit selection in view**
 - **Deselect** (tooltip shows **Cmd/Ctrl+D**)
