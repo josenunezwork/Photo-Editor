@@ -285,6 +285,7 @@ import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
+  recoveryStorageFullPolicy,
   operationNotificationPolicy,
   notificationsAfterClear, notificationWasUndone,
   retireNotificationCondition,
@@ -5734,7 +5735,7 @@ export function CanvasView() {
         },
       };
       showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
-        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+        undefined, entry.code === 'quota' ? recoveryStorageFullPolicy(documentId) : conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 

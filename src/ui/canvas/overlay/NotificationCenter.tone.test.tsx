@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorNotification } from '@/lib/platform/notifications';
@@ -90,5 +90,26 @@ describe('toast state families', () => {
     for (const token of ['bg-button-fill', 'hover:bg-button-fill-hover', 'min-h-8', 'focus-ring', '[@media(pointer:coarse)]:min-h-11']) {
       expect(className).toContain(token);
     }
+  });
+
+  it('puts two actions under the whole sentence, and each one runs its own work', () => {
+    const run = vi.fn();
+    const second = vi.fn();
+    render(
+      <TooltipProvider>
+        <NotificationCenter
+          active={[{ ...notice(1, 'error'), action: { label: 'Open Projects', run, second: { label: 'Save a Copy as File…', run: second } } }]}
+          history={[]}
+          onClearHistory={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    const copy = screen.getByRole('button', { name: 'Save a Copy as File…' });
+    expect(copy.parentElement).toBe(screen.getByRole('button', { name: 'Open Projects' }).parentElement);
+    expect(copy.parentElement?.previousElementSibling?.id).toMatch(/-toast-1$/);
+    fireEvent.click(copy);
+    expect(second).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
   });
 });

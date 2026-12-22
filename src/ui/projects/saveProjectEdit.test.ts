@@ -76,7 +76,8 @@ describe('save a project photo edit', () => {
 
     await expect(saveCurrentDocument(ports)).resolves.toBe(false);
 
-    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(quota.message, 'error');
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(quota.message, 'error',
+      expect.objectContaining({ label: 'Open Projects', second: expect.objectContaining({ label: COPY.saveCopy }) }), undefined, expect.objectContaining({ leads: true }));
     expect(ports.saveProject).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(edited);
     expect(await loadProject(project.id)).toEqual(before);

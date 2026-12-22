@@ -1,8 +1,9 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { saveStorageFullPolicy, type NotificationAction } from '@/lib/platform/notifications';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -18,6 +19,21 @@ import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease } from './
 type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'showToast'>;
 type CurrentSavePorts = SavePorts & Pick<CanvasActions, 'saveProject'> & Partial<Pick<CanvasActions, 'readProjectSaveDestination'>>;
 export type LinkedProjectSaveAction = (document: Document, link: ProjectDocumentLink) => Promise<boolean>;
+
+/** Room can be made in Projects; until then a file keeps the work. Both open what File and Projects already offer. */
+function storageFullAction(documentId: string, linked: boolean): NotificationAction {
+  return {
+    label: OPEN_PROJECTS_FOR_STORAGE,
+    run: openProjectsForStorage,
+    second: {
+      label: linked ? COPY.saveCopy : COPY.saveProjectAs,
+      run: () => {
+        const document = useEditorStore.getState().document;
+        if (document?.id === documentId) useProjectDocumentLinkStore.setState({ fileCopyRequest: document });
+      },
+    },
+  };
+}
 
 export function canSaveCurrentDocumentInHub(): boolean {
   const document = useEditorStore.getState().document;
@@ -112,7 +128,9 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
       });
     }
   } catch (error) {
-    actions.showToast(projectLinkedFailureMessage(error, COPY.firstSaveFailed), 'error');
+    const reason = projectLinkedFailureMessage(error, COPY.firstSaveFailed);
+    if (error instanceof StorageFullError) actions.showToast(reason, 'error', storageFullAction(document.id, false), undefined, saveStorageFullPolicy(document.id));
+    else actions.showToast(reason, 'error');
     return false;
   } finally {
     reservation.release();
@@ -154,9 +172,10 @@ export async function saveLinkedProjectDocument(
     return ownsDocument() && getProjectDocumentLink(document.id) === link
       && !state.hubOpen && !state.effectDraft && !state.opacityDraft && editorReady();
   };
-  const fail = (reason: string): false => {
+  const fail = (reason: string, storageFull = false): false => {
     recordLinkedProjectSaveAttempt(document, { state: 'failed', reason });
-    if (!isProjectPhotoConflictMessage(reason)) actions.showToast(reason, 'error');
+    if (storageFull) actions.showToast(reason, 'error', storageFullAction(document.id, true), undefined, saveStorageFullPolicy(document.id));
+    else if (!isProjectPhotoConflictMessage(reason)) actions.showToast(reason, 'error');
     return false;
   };
   if (!ownsDocument() || getProjectDocumentLink(document.id) !== link) return fail(COPY.changed);
@@ -194,9 +213,10 @@ export async function saveLinkedProjectDocument(
       import('@/lib/library/projectDocuments'), import('./projectSnapshotModel'),
     ]);
     if (!current()) return fail(COPY.changed);
-    const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(document, 'editable'));
+    const capacity = await assessProjectSnapshotCapacity(document, 'editable');
+    const decision = editableSnapshotDecision(capacity);
     if (!current()) return fail(COPY.changed);
-    if (decision.kind !== 'capture-editable') return fail(decision.message);
+    if (decision.kind !== 'capture-editable') return fail(decision.message, capacity.decision === 'blocked');
     await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: current });
     recordLinkedProjectSaveAttempt(document, null);
     return true;
@@ -207,7 +227,7 @@ export async function saveLinkedProjectDocument(
       await readLinkedProjectSaveTarget(document, link, current).catch(() => null);
       if (detachedProjectPhotos.has(document.id)) return false;
     }
-    return fail(reason);
+    return fail(reason, error instanceof StorageFullError);
   } finally {
     if (readLinkedProjectSaveAttempt(document)?.state === 'saving') recordLinkedProjectSaveAttempt(document, null);
     releaseProjectVersionWorkLease(lease);

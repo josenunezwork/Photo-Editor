@@ -1,15 +1,21 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { ShieldAlert } from 'lucide-react';
 
 import {
+  autosaveProtectionForTab,
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
   subscribeAutosaveProtection,
+  type AutosaveProtectionSnapshot,
 } from '@/lib/platform/autosaveStatus';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+
+function noticeAnnounces(snapshot: AutosaveProtectionSnapshot, activeTabId: string | undefined): boolean {
+  return snapshot.code === 'quota' && snapshot.tabCount === 1 && activeTabId !== undefined && autosaveProtectionForTab(activeTabId).code === 'quota';
+}
 
 /**
  * The persistent "not protected" indicator for crash recovery.
@@ -23,7 +29,9 @@ import { Tooltip } from '@/ui/primitives';
  * changes something. Clicking the pill rescues work directly (opening Projects
  * storage management on quota exhaustion, or saving a `.gimpshop` file to disk
  * otherwise). The live region announces each transition once; the store only
- * republishes on a real change.
+ * republishes on a real change. A full storage in the photo on screen is
+ * announced by the canvas notice alone, which is raised with it; the notice of
+ * a photo in another tab is not read here, so that case keeps the live region.
  */
 export function AutosaveProtectionIndicator() {
   const actions = useOptionalCanvasActions();
@@ -33,6 +41,11 @@ export function AutosaveProtectionIndicator() {
     autosaveProtectionSnapshot,
   );
   const meta = autosaveProtectionMeta(snapshot);
+  // Settled per transition, so a later tab switch does not announce an old one.
+  const [announced, setAnnounced] = useState(() => ({ snapshot, byNotice: noticeAnnounces(snapshot, actions?.activeDocumentTabId) }));
+  if (announced.snapshot !== snapshot) {
+    setAnnounced({ snapshot, byNotice: noticeAnnounces(snapshot, actions?.activeDocumentTabId) });
+  }
 
   if (!meta) {
     return null;
@@ -48,9 +61,9 @@ export function AutosaveProtectionIndicator() {
 
   return (
     <>
-      <span aria-label={meta.ariaLabel} aria-live="polite" className="sr-only" role="status">
+      {announced.byNotice ? null : <span aria-label={meta.ariaLabel} aria-live="polite" className="sr-only" role="status">
         {meta.ariaLabel}
-      </span>
+      </span>}
       <Tooltip content={meta.tooltip} side="top">
         <button
           aria-label={meta.ariaLabel}

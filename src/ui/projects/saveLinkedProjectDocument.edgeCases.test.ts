@@ -2,7 +2,8 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
-import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { saveStorageFullPolicy, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -10,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { clearProjectDocumentLinks, getProjectDocumentLink } from './projectDocumentLinkage';
+import { useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { saveCurrentDocument } from './saveLinkedProjectDocument';
 
@@ -105,6 +107,11 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     const [message, tone] = showToast.mock.calls[0] as [string, string];
     expect(tone).toBe('error');
     expect(message).toContain('Storage is full, so this photo was not saved. Your photo is unchanged.');
+    const [, , action, , policy] = showToast.mock.calls[0] as unknown as [string, string, NotificationAction, undefined, NotificationPolicy];
+    expect(policy).toEqual(saveStorageFullPolicy(doc.id));
+    expect([action.label, action.second?.label]).toEqual([OPEN_PROJECTS_FOR_STORAGE, COPY.saveProjectAs]);
+    action.second?.run();
+    expect(useProjectDocumentLinkStore.getState().fileCopyRequest).toBe(doc);
   });
 
   // DEFECT D8b: In saveStandaloneProjectDocument (saveLinkedProjectDocument.ts:103), the finally
@@ -151,7 +158,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     const ok = await saveCurrentDocument(actions);
     expect(createProject).toHaveBeenCalledTimes(1);
     expect(ok).toBe(false);
-    expect(showToast).toHaveBeenCalledWith(quotaError.message, 'error');
+    expect(showToast).toHaveBeenCalledWith(quotaError.message, 'error', expect.objectContaining({ label: OPEN_PROJECTS_FOR_STORAGE }), undefined, saveStorageFullPolicy(doc.id));
   });
 
   it('refuses a concurrent second standalone save while the first save holds the project work lease', async () => {

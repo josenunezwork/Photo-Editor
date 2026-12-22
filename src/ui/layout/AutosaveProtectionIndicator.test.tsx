@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openProjectsForStorageMock = vi.hoisted(() => vi.fn());
-const canvasActionsMock = vi.hoisted(() => ({ value: null as { saveProject: ReturnType<typeof vi.fn> } | null }));
+const canvasActionsMock = vi.hoisted(() => ({ value: null as { saveProject: ReturnType<typeof vi.fn>; activeDocumentTabId?: string } | null }));
 
 vi.mock('@/ui/primitives', () => ({
   Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
@@ -113,6 +113,19 @@ describe('AutosaveProtectionIndicator', () => {
       expect(openProjectsForStorageMock).not.toHaveBeenCalled();
     },
   );
+
+  it('leaves a full storage in the photo on screen to the notice, and announces one in another tab', () => {
+    canvasActionsMock.value = { saveProject: vi.fn(), activeDocumentTabId: 'tab-1' };
+    render(<AutosaveProtectionIndicator />);
+
+    act(() => { reportAutosaveOutcome('tab-1', 'quota'); });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: /out of storage in 1 tab/ })).not.toBeNull();
+
+    act(() => { reportAutosaveOutcome('tab-1', 'saved'); });
+    act(() => { reportAutosaveOutcome('tab-2', 'quota'); });
+    expect(screen.getByRole('status', { name: /out of storage in 1 tab/ })).not.toBeNull();
+  });
 
   it('pluralizes affected tabs and disappears when protection returns', () => {
     reportAutosaveOutcome('tab-1', 'quota');
