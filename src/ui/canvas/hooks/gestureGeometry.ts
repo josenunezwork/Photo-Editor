@@ -10,7 +10,7 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
-import { layerContentBounds, layerContentCorners, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
@@ -23,14 +23,13 @@ import {
 } from '@/lib/layer/layerTransform';
 import { guideSnapTargets, type GuideSnapTarget } from '@/lib/shell/guideSnap';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
-import { measureTextInkBounds } from '@/lib/text/text';
-import { textToSelection } from '@/lib/text/textSelection';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { textSourceInkBounds } from '@/ui/canvas/inlineTextDraftBounds';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
 /** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
@@ -121,11 +120,7 @@ function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolea
     && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
   // Measured, not rendered: a hover asks this on every move, and rendering the
   // words into a document-sized mask would stall a large photo.
-  const ink = measureTextInkBounds(layer.text);
-  const sourceSize = layerSourceSize(layer);
-  const bounds = ink
-    ? ink.right > ink.left ? { x: ink.left, y: ink.top, w: ink.right - ink.left, h: ink.bottom - ink.top } : null
-    : textToSelection(layer.text, sourceSize.w, sourceSize.h).bounds;
+  const bounds = textSourceInkBounds(layer.text, layerSourceSize(layer));
   const padding = Math.max(4, layer.text.fontSize * 0.15);
   return Boolean(
     bounds
@@ -146,22 +141,23 @@ export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoin
       || !layerContainsDocumentPoint(layer, point)
       || (layer.text && !textLayerContainsDocumentPoint(layer, point))
       || (layer.vector && !shapeContainsDocumentPoint(layer, point))
+      || (!layer.text && !layer.vector && !paintContainsDocumentPoint(layer, point))
     ) continue;
     matches.push(layer);
   }
   return matches;
 }
 export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layerHasLockedAncestry(document, layer)) ?? null;
 }
 /**
  * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
- * that no edit can open. It is consulted only when the editable lookup found
+ * that no edit can open, for its own lock or a parent group's. It is consulted only when the editable lookup found
  * nothing, so a locked headline over an editable caption still opens the
  * caption exactly as before.
  */
 export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layerHasLockedAncestry(document, layer)) ?? null;
 }
 export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);
