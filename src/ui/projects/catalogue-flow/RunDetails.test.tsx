@@ -13,8 +13,8 @@ const MADE_HERE = 'Made on this computer. Nothing was sent. Nothing was paid for
 const FULL_SIZE = 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.';
 /** The whole list, in the order and the words the person reads. */
 const ALL_19 = [
-  'Whether the whole product is still there', 'small text on the product', 'true colour', 'the picture’s size',
-  'the space around the product', 'whether the product is centred', 'the background’s colour', 'bits of the old background',
+  'Whether the whole product is still there', 'small text on the product', 'true color', 'the picture’s size',
+  'the space around the product', 'whether the product is centered', 'the background’s color', 'bits of the old background',
   'a pale fringe around the product', 'gaps in the product that got filled in', 'changes to the product itself',
   'traces of a removed logo', 'text that should have gone', 'lost detail in the lightest and darkest parts', 'the shadow',
   'stray specks', 'whether it found the right thing', 'softness after enlarging', 'what the image engine changed',

@@ -34,7 +34,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   differenceReason: {
     'backdrop:darker': 'Backdrop is darker than the rest',
     'backdrop:lighter': 'Backdrop is lighter than the rest',
-    'backdrop:tinted': 'Backdrop is a different colour from the rest',
+    'backdrop:tinted': 'Backdrop is a different color from the rest',
     'backdrop:greyer': 'Backdrop is greyer than the rest',
     'horizontal-margin:left': 'Sits further left than the rest',
     'horizontal-margin:right': 'Sits further right than the rest',
@@ -58,7 +58,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   referenceDifferenceReason: {
     'backdrop:darker': 'Backdrop is darker than the reference',
     'backdrop:lighter': 'Backdrop is lighter than the reference',
-    'backdrop:tinted': 'Backdrop is a different colour from the reference',
+    'backdrop:tinted': 'Backdrop is a different color from the reference',
     'backdrop:greyer': 'Backdrop is greyer than the reference',
     'horizontal-margin:left': 'Sits further left than the reference',
     'horizontal-margin:right': 'Sits further right than the reference',

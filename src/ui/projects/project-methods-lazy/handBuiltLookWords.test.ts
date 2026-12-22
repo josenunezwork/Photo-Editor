@@ -139,7 +139,7 @@ describe('reviseHandBuiltLook', () => {
   it('steps along the greys and says when there is no lighter one', () => {
     expect(change(revise('lighter grey', { ...base, background: '#d9d9d9' })).settings.background).toBe('#e6e6e6');
     expect(change(revise('darker grey', { ...base, background: '#d9d9d9' })).settings.background).toBe('#bfbfbf');
-    expect(revise('lighter grey', { ...base, background: '#f2f2f2' })).toMatchObject({ kind: 'refusal', reply: 'That is already the lightest grey.' });
+    expect(revise('lighter grey', { ...base, background: '#f2f2f2' })).toMatchObject({ kind: 'refusal', reply: 'That is already the lightest gray.' });
     expect(change(revise('lighter background', { ...base, background: '#f2f2f2' })).settings.background).toBe('#ffffff');
     expect(change(revise('darker background', { ...base, background: '#2f6fd6' })).settings.background).toBe('#2353a1');
   });

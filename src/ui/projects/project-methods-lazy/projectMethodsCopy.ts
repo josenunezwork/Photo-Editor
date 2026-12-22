@@ -337,9 +337,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   background: 'Background',
   whiteBackgroundBrief: 'This project’s instructions for Ask say to keep the background white.',
   white: 'White', lightGrey: 'Light grey',
-  pickBackground: 'Pick a background colour',
-  backgroundHex: 'Hex colour',
-  backgroundInvalid: 'Enter a six-digit hex colour, such as #F2F2F2.',
+  pickBackground: 'Pick a background color',
+  backgroundHex: 'Hex color',
+  backgroundInvalid: 'Enter a six-digit hex color, such as #F2F2F2.',
   shadow: 'Contact shadow',
   keepShadow: 'Keep', removeShadow: 'Remove', addShadow: 'Add soft shadow',
   referenceToneLabel: 'Match lighting to a photo',
@@ -1012,7 +1012,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'no-product-found': {
     title: 'No single product found',
-    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+    fix: 'Open in the editor if it belongs in the catalog, or select in the project to set aside.',
   },
   'person-or-animal': {
     title: 'May show a person or animal',
