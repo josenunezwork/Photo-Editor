@@ -93,7 +93,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
     <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
   </>;
-  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
+  // Neutral on purpose: the accent marks the checked rows and Restore, not every document.
+  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-panel text-secondary"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
   return (
     <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
       <div className="space-y-3">
