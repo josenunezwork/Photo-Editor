@@ -1,18 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  MAX_SAVED_COLORS,
   loadSavedColors,
+  MAX_SAVED_COLORS,
   normalizeSavedColors,
-  savedPaletteActionMeta,
-  savedPaletteCapacityMeta,
+  savedColorsMoved,
   savedColorsWith,
   savedColorsWithMany,
   savedColorsWithout,
   savedPaletteCssTokensText,
-  savedColorsMoved,
   sortSavedColorsByHue,
 } from './savedColors';
+import { savedPaletteActionMeta, savedPaletteCapacityMeta } from './savedPaletteCopy';
 
 describe('saved colors', () => {
 

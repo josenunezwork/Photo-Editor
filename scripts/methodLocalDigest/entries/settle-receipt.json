@@ -1,15 +1,15 @@
 {
-  "base": "1bf749e7dd5eb91d42c153da970a57b53c687d77db0973a54985838459bc97d2",
-  "accepted": "d9632981dbc118ed6cb5e61a983435575d53b184d31def5a191131677f2b0af7",
+  "base": "d1dc9e061c16429231bd3736e432cebde4ff68d0ffb6e85ece4b142c1607396b",
+  "accepted": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
   "declarations": [
     {
-      "lane": "mb-testcull-all",
+      "lane": "revert-f3f07dc65",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/marketplace/morphology.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/methodWorker.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Comment text only: citations of deleted test files were removed. No statement changed, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "Automatic revert of f3f07dc65 (Merge branch cx/bat-enlarge) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

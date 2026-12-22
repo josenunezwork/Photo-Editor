@@ -207,7 +207,7 @@ export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSn
   if (!Number.isFinite(strength) || strength < 0 || strength > 1
     || offer.effects.some((effect, index) => Math.abs((nodes[index]!.opacity ?? 1) - effect.opacity * strength) > 1e-8)) return null;
   const strengthPercent = Math.round(strength * 100);
-  return { strengthPercent, valueText: 'Opacity ' + strengthPercent.toString() + '%', canLess: strengthPercent > FLOOR_PERCENT, canMore: strengthPercent < 100 };
+  return { strengthPercent, valueText: 'Strength ' + strengthPercent.toString() + '%', canLess: strengthPercent > FLOOR_PERCENT, canMore: strengthPercent < 100 };
 }
 
 /** The strength one press of Less or More moves to, on the step grid, as 0..1. */

@@ -7,7 +7,8 @@ import {
   type ToneTriple as Triple,
 } from '@/lib/automation/recipe/tonePolicySchema';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { autoCorrection, type PhotoStatistics } from './photoStatistics';
+import { type PhotoStatistics } from './photoStatistics';
+import { autoCorrection } from './photoCorrection';
 
 export { parseTonePolicy, type ToneCorrection, type TonePolicy };
 export interface ToneReport {

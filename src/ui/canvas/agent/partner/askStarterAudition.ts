@@ -1,4 +1,5 @@
-import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { expandLightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';

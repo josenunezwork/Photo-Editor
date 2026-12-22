@@ -25,7 +25,7 @@ import {
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { Children, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Children, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -1475,12 +1475,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     finishDiscard();
   }
-  function undoDiscard() {
-    if (!discardPending) return;
+  // `discardStop` is set exactly while the wait runs, so this and Finish each work once and never after the other.
+  const undoDiscard = useCallback(() => {
+    if (!discardStop.current) return;
     discardStop.current = null;
     refocusAfterUndo.current = true;
     setDiscardPending(false);
-  }
+  }, []);
   function undoKeep() {
     keptUndo.undo();
   }
@@ -1997,6 +1998,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       live: <GeneralImageThreadLiveLine source={liveLineSource} /> });
     return () => onLiveTurn(null);
   }, [onLiveTurn, runLive, liveLineSource]);
+  const onDiscardWaiting = threadSeat?.onDiscardWaiting;
+  useEffect(() => {
+    if (!onDiscardWaiting || !discardPending) return undefined;
+    // `discardStop` is cleared by Finish and by Undo, so a second call in the same frame does nothing.
+    onDiscardWaiting({ finish: () => { if (discardStop.current) latestFinishDiscard.current?.(); }, undo: undoDiscard });
+    return () => onDiscardWaiting(null);
+  }, [onDiscardWaiting, discardPending, undoDiscard]);
   const composerHoldsWords = threadSeat?.composerHoldsWords ?? false;
   useLayoutEffect(() => {
     const current = state.view;

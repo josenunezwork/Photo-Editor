@@ -1,4 +1,5 @@
 import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, Lock, MapPin, Save, ScanSearch, Signpost, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { requestProjectRunAutomation } from '@/ui/projects/projectMethodsRequest';
 import { ListX } from '@/ui/icons/moreIcons';
 import { Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
@@ -438,8 +439,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     if (linkedProjectId === null || !appSaved) return;
     const automationId = (draft as { id: string }).id;
     onClose();
-    void Promise.all([import('@/lib/shell/projectHub'), import('@/ui/projects/projectMethodsRequest')]).then(([hub, request]) => {
-      hub.openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => request.requestProjectRunAutomation(linkedProjectId, automationId) });
+    void import('@/lib/shell/projectHub').then((hub) => {
+      hub.openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => requestProjectRunAutomation(linkedProjectId, automationId) });
     });
   };
   // The question takes focus on its safe answer, and a second Escape gives that answer too.

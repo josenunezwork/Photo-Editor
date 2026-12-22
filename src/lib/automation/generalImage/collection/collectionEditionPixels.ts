@@ -1,12 +1,12 @@
 /** Capacity-backed ordinary replacement PNGs; immutable metadata does not imply byte availability. */
+import { runImageCollectionTransaction, imageCollectionEditionPixelWindow } from '@/lib/library/imageCollectionAccess';
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionSourceKey, collectionSpoolKey, collectionForgetKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_EDITION_PIXEL_TAG,
-  imageCollectionUsage, imageCollectionEditionPixelWindow, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+  imageCollectionUsage, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { sharedImageQuotaUsage, SHARED_IMAGE_QUOTA_BYTES, SHARED_IMAGE_QUOTA_ID } from '@/lib/library/sharedImageQuota';
 import { collectionEpoch, collectionRowsFor, headerEnvelope, readStoredCollectionHeader, readStoredCollectionItems, sameCollectionFence } from './collectionStoredRecords';
 import { isCollectionReviewPreviewThumbnailOnly } from './collectionReviewPreview';

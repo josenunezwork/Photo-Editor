@@ -3,20 +3,23 @@ import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { DesktopErrorCode, DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  createHotFolder,
-  HOT_FOLDER_BATCH,
-  HOT_FOLDER_DEFAULT_OUTPUT,
-  HOT_FOLDER_WRITTEN_FLUSH_MS,
-  hotFolderOutputName,
-  isHotFolderCandidate,
-  readSavedHotFolder,
-  saveHotFolder,
   type HotFolderAddResult,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderRunResult,
 } from './hotFolder';
-import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from './hotFolderLedger';
+import {
+  HOT_FOLDER_BATCH,
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  HOT_FOLDER_WRITTEN_FLUSH_MS,
+  hotFolderOutputName,
+  isHotFolderCandidate,
+  createHotFolder,
+  readSavedHotFolder,
+  saveHotFolder,
+} from './hotFolderRun';
+import { parseHotFolderLedger } from './hotFolderLedger';
+import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 const OUT = HOT_FOLDER_DEFAULT_OUTPUT;
@@ -910,12 +913,13 @@ describe('who can switch a hot folder on', () => {
         if (!/\.(ts|tsx)$/u.test(name) || /\.test\.tsx?$/u.test(name)) continue;
         const source = readFileSync(full, 'utf8');
         // A type-only import cannot call anything; any value import or dynamic import counts.
-        const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder['"]/mu;
+        const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder(?:Run)?['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder(?:Run)?['"]/mu;
         if (valueImport.test(source)) importers.push(relative(root, full));
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(['ui/projects/HotFolderPanel.tsx', 'ui/projects/away/watchRuntime.ts']);
+    // `hotFolderRun.ts` is the other half of the same module; it reads the shared registry.
+    expect(importers.sort()).toEqual(['lib/automation/project/hotFolder/hotFolderRun.ts', 'ui/projects/HotFolderPanel.tsx', 'ui/projects/away/watchRuntime.ts']);
   });
 });
 

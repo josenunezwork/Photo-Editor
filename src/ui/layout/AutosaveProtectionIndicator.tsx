@@ -3,10 +3,9 @@ import { useSyncExternalStore } from 'react';
 import { ShieldAlert } from 'lucide-react';
 
 import {
-  autosaveProtectionMeta,
-  autosaveProtectionSnapshot,
   subscribeAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
+import { autosaveProtectionSnapshot, autosaveProtectionMeta } from '@/lib/platform/autosaveProtection';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';

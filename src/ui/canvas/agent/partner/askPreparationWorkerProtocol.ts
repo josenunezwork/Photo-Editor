@@ -1,9 +1,9 @@
 import {
   analyseLightBackground,
-  lightBackgroundLookMaskV1,
   type LightBackgroundMask,
   type LightBackgroundReference,
 } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { lightBackgroundLookMaskV1 } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import {
   analysePhotoStatistics,
   type PhotoStatistics,

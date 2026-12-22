@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import type { NotificationAction, NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -54,6 +55,20 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     expect(document!.layers[0].name).toBe('Product');
   });
 
+  it('leaves the photo alone while text is being edited on it, and works again once that ends', () => {
+    seed();
+    const notify = vi.fn(), refuseDocumentUndo = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const action = lastAction(notify);
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step: vi.fn(), refuseDocumentUndo } });
+    action.run();
+    expect(refuseDocumentUndo).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('First');
+    useCanvasDraftHistoryStore.setState({ draft: null });
+    action.run();
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
+  });
+
   it('predecessor branch: Undo removes exactly the published command', () => {
     seed();
     const before = useEditorStore.getState();
@@ -63,6 +78,17 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     lastAction(notify).run();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
+  });
+
+  it('still undoes its edit after a layer was hidden, and leaves the layer hidden', () => {
+    const layerId = seed().layers[0].id;
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    useEditorStore.getState().setLayerVisibility(layerId, false);
+    lastAction(notify).run();
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack).toHaveLength(0);
+    expect(document!.layers[0]).toMatchObject({ name: 'Product', visible: false });
   });
 
   it('does nothing once another edit landed on top', () => {

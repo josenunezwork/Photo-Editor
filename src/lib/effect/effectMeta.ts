@@ -1,5 +1,5 @@
 import { isSupportedOpPresetNode } from '@/engine/ops/presets';
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
@@ -221,7 +221,7 @@ export function emptyEffectQuickStartOptions(): EffectQuickStartOption[] {
 
     return {
       category: definition.category,
-      label: definition.label,
+      label: opDisplayLabel(definition.type),
       type,
     };
   });

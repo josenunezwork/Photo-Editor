@@ -85,7 +85,7 @@ export function projectMethodArrivalPhotoIds(
   return arrivals;
 }
 
-const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
+export const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
 
 interface PhotoReplacementLineageState {
   readonly activeEpoch: number;
@@ -163,7 +163,7 @@ function itemCoverage(
 }
 
 /** Uses only saved Job metadata. Samples, detached pixels, and source files are never loaded here. */
-async function readProjectMethodStates(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[] | null,
+export async function readProjectMethodStates(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[] | null,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>, signal?: AbortSignal) {
   const photos = projectMethodPhotos(project);
   const states = new Map<string, Map<string, number>>();
@@ -249,34 +249,9 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodQ
   }));
 }
 
-export async function readProjectMethodKeptPhotoIds(
-  project: LibraryProject,
-  methodId: string,
-  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-): Promise<readonly string[]> {
-  const { photos, states } = await readProjectMethodStates(project, [methodId], database);
-  const coverage = states.get(methodId);
-  if (!coverage) return [];
-  return photos.filter(ref => coverage.get(ref.id) === KEPT).map(ref => ref.id);
-}
-
-export async function readProjectKeptLooks(project: LibraryProject, database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-  signal: AbortSignal): Promise<ReadonlyMap<string, readonly string[]>> {
-  const { states } = await readProjectMethodStates(project, null, database, signal);
-  const kept = new Map<string, string[]>();
-  for (const [methodId, photos] of states) {
-    for (const [refId, state] of photos) {
-      if (state !== KEPT) continue;
-      const looks = kept.get(refId);
-      if (looks) looks.push(methodId); else kept.set(refId, [methodId]);
-    }
-  }
-  return kept;
-}
-
 export type ProjectPhotoLookState = 'kept' | 'ready' | 'needs-check' | 'none';
 
-const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
+export const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
 const RANK_TO_LOOK_STATE: readonly ProjectPhotoLookState[] = ['none', 'needs-check', 'ready', 'kept'];
 
 function itemLookStateRank(
@@ -311,7 +286,7 @@ function itemLookStateRank(
  * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLookStates` gives it.
  * One walk for both readers below, so "held" means the same photo in the grid and in a fix recorded from Ask.
  */
-async function visitProjectItemRanks(
+export async function visitProjectItemRanks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal: AbortSignal | undefined,
@@ -371,34 +346,6 @@ export interface ProjectHeldPhotoRun {
   readonly jobId: string;
   readonly ordinal: number;
   readonly recordedHead: { readonly tileDocumentId: string | null; readonly revisionAtAdd: number | null; readonly versionCount: number };
-}
-
-/**
- * The run that holds `documentRefId` (its look state is `needs-check`), or null when the photo is not held: kept,
- * ready, untried or unreadable. The recorded head is the one Review's Fix ledger records for that result.
- */
-export async function readProjectHeldPhotoRun(
-  project: LibraryProject,
-  documentRefId: string,
-  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-): Promise<ProjectHeldPhotoRun | null> {
-  let best = 0;
-  let held: (ProjectHeldPhotoRun & { readonly createdAt: number }) | null = null;
-  await visitProjectItemRanks(project, database, undefined, (job, item, target, rank) => {
-    if (item.documentRefId !== documentRefId) return;
-    best = Math.max(best, rank);
-    if (rank !== LOOK_STATE_RANK['needs-check'] || (held && held.createdAt >= job.createdAt)) return;
-    const head = item.methodResult?.sourceHead ?? item.methodFailureSourceHead;
-    const recordedHead = head
-      ? { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount }
-      : target?.headTileDocumentId !== undefined
-        ? { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
-        : null;
-    if (recordedHead) held = { jobId: job.id, ordinal: item.ordinal, recordedHead, createdAt: job.createdAt };
-  });
-  const found = held as (ProjectHeldPhotoRun & { readonly createdAt: number }) | null;
-  return best === LOOK_STATE_RANK['needs-check'] && found
-    ? { jobId: found.jobId, ordinal: found.ordinal, recordedHead: found.recordedHead } : null;
 }
 
 const CONTENT_DIGEST_HEX = /^[a-f0-9]{64}$/;

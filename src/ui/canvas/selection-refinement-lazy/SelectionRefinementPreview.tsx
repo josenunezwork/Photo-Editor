@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { createSelectionRefinementPreview } from '@/engine/gl/selectionRefinementPreview';
-import { refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
+import { refinementMask } from '@/lib/selection/refinementMask';
+import { screenRefinementSource } from '@/lib/selection/edgeRefinementMask';
 import type { Selection } from '@/model/Selection';
 import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';

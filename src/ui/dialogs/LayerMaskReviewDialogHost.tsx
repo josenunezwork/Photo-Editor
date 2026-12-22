@@ -6,9 +6,17 @@ import { CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_OVERLAY_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
-import { admitLayerMaskReviewPresentation, bindLayerMaskReviewContent, captureLayerMaskReviewFocus,
-  closeLayerMaskReview, confirmLayerMaskReview, focusLayerMaskReviewAction, hasLayerMaskConsequences,
-  reviewCurrentLayerMask, useLayerMaskReviewStore, type LayerMaskReview } from './layerMaskReviewStore';
+import { 
+  closeLayerMaskReview, hasLayerMaskConsequences,
+  useLayerMaskReviewStore, type LayerMaskReview } from './layerMaskReviewStore';
+import {
+  admitLayerMaskReviewPresentation,
+  bindLayerMaskReviewContent,
+  focusLayerMaskReviewAction,
+  reviewCurrentLayerMask,
+  captureLayerMaskReviewFocus,
+  confirmLayerMaskReview,
+} from './layerMaskReviewConfirm';
 
 function visible(node: HTMLElement): boolean {
   const view = node.ownerDocument.defaultView;

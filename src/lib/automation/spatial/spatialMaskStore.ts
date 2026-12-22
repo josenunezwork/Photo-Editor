@@ -1,4 +1,7 @@
+import { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_DIMENSION, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskLimits';
 import { SpatialMaskReferences } from './spatialMaskReferences';
+
+export { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_DIMENSION, SPATIAL_MASK_MAX_PIXELS };
 
 /**
  * Local-only, content-addressed persistence for full-resolution alpha8 masks.
@@ -16,11 +19,8 @@ export const SPATIAL_MASK_DB_VERSION = 1;
 export const SPATIAL_MASK_OBJECTS_STORE = 'masks';
 
 export const SPATIAL_MASK_ENCODING = 'alpha8-row-major-v1' as const;
-export const SPATIAL_MASK_MAX_DIMENSION = 8_192;
-export const SPATIAL_MASK_MAX_PIXELS = 16 * 1024 * 1024;
 export const SPATIAL_MASK_MAX_BYTES = SPATIAL_MASK_MAX_PIXELS;
 export const SPATIAL_MASK_MAX_SELECTED_PIXELS = SPATIAL_MASK_MAX_PIXELS / 2;
-export const SPATIAL_MASK_MAX_COVERAGE = 0.5;
 export const SPATIAL_MASK_MAX_STORED_BYTES = 256 * 1024 * 1024;
 export const SPATIAL_MASK_UNREFERENCED_RETENTION_MS = 24 * 60 * 60 * 1_000;
 export const SPATIAL_MASK_HASH_DOMAIN = 'gimpshop-web:spatial-mask-content:v1\0';
