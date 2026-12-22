@@ -5,7 +5,7 @@
  */
 import { deleteRecentAsset } from '@/lib/library/libraryDb';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
-import { forgetRecentFile, loadRecentFiles } from '@/lib/recent/recent';
+import { forgetRecentFile, isUnstoredRecentFile, loadRecentFiles } from '@/lib/recent/recent';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -34,10 +34,10 @@ export async function removeRecentFile(id: string): Promise<boolean> {
 
       const stored = forgetRecentFile(id, timestamp);
       if (!stored) return false;
-      // The session list can hold entries the browser refused to store; they stay.
+      // Entries the browser refused to store stay; ones another tab removed go.
       useEditorStore.setState((state) => {
         const storedIds = new Set(stored.map((entry) => entry.id));
-        const sessionOnly = state.recentFiles.filter((entry) => entry.id !== id && !storedIds.has(entry.id));
+        const sessionOnly = state.recentFiles.filter((entry) => entry.id !== id && !storedIds.has(entry.id) && isUnstoredRecentFile(entry.id));
         return { recentFiles: [...stored, ...sessionOnly].sort((a, b) => b.timestamp - a.timestamp) };
       });
       return true;

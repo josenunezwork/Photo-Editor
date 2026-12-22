@@ -55,6 +55,8 @@ export interface RecentFilesOverviewMeta {
 
 const RECENT_FILES_KEY = 'gimpshop.recentFiles.v1';
 const MAX_RECENT_FILES = 12;
+/** Entries this session lists but the browser refused to store. */
+const unstoredIds = new Set<string>();
 
 export function loadRecentFiles(): RecentFileEntry[] {
   try {
@@ -103,11 +105,18 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   // failures must not turn that irreversible side effect into a thrown error.
   try {
     window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+    unstoredIds.delete(nextEntry.id);
   } catch {
+    unstoredIds.add(nextEntry.id);
     // Keep the freshly computed list for the current session even when the
     // browser refuses persistent storage.
   }
   return next;
+}
+
+/** Tells a listed entry that was never stored from one another tab has since removed. */
+export function isUnstoredRecentFile(id: string): boolean {
+  return unstoredIds.has(id);
 }
 
 /**

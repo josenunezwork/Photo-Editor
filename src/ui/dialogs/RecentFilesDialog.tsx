@@ -383,29 +383,31 @@ export function RecentFilesDialog({
                       <>
                         {retainedOutsideSearch ? <p className="text-secondary">{recentFileReopenCopy.retainedOutsideSearch}</p> : null}
                         {busy ? <p className="text-secondary">{recentFileReopenCopy.pendingLifetime}</p> : (
-                          <button
-                            aria-label={recentFilePickAgainLabel(entry.name)}
-                            className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
-                            data-recent-action="pick-again"
-                            onClick={reopenWorkflow.pickAgain}
-                            type="button"
-                          >
-                            <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
-                            {recentFileReopenCopy.pickAgain}
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              aria-label={recentFilePickAgainLabel(entry.name)}
+                              className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
+                              data-recent-action="pick-again"
+                              onClick={reopenWorkflow.pickAgain}
+                              type="button"
+                            >
+                              <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
+                              {recentFileReopenCopy.pickAgain}
+                            </button>
+                            {gone ? (
+                              <button
+                                aria-disabled={removalHere !== null && !removalHere.failed}
+                                aria-label={recentFileRemoveLabel(entry.name)}
+                                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center rounded px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
+                                data-recent-action="remove"
+                                onClick={() => void removeFromList(attempt.entry)}
+                                type="button"
+                              >
+                                {recentFileReopenCopy.removeFromList}
+                              </button>
+                            ) : null}
+                          </div>
                         )}
-                        {gone ? (
-                          <button
-                            aria-disabled={removalHere !== null && !removalHere.failed}
-                            aria-label={recentFileRemoveLabel(entry.name)}
-                            className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} ml-2 inline-flex items-center rounded px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
-                            data-recent-action="remove"
-                            onClick={() => void removeFromList(attempt.entry)}
-                            type="button"
-                          >
-                            {recentFileReopenCopy.removeFromList}
-                          </button>
-                        ) : null}
                       </>
                     ) : null}
                   </div>

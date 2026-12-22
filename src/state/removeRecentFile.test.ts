@@ -81,8 +81,9 @@ describe('removeRecentFile', () => {
     expect(listed()).toEqual(['b', 'd']);
     expect(await saved(one)).toEqual(['image:b', 'image:d']);
     expect(locks.stats).toMatchObject({ requests: 2, most: 1 });
-    expect(one.shown()).not.toContain('a');
-    expect(two.shown()).not.toContain('c');
+    // The second to finish also drops the row the first tab removed.
+    expect(one.shown()).toEqual(['b', 'c', 'd']);
+    expect(two.shown()).toEqual(['b', 'd']);
   });
 
   it('two tabs removing the same entry both succeed and nothing else goes', async () => {
