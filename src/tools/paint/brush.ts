@@ -419,6 +419,69 @@ export function forkBrushStroke(
   return stroke;
 }
 
+/** A finished stroke's coverage, read-only: what a line joined onto that stroke builds on. */
+export interface StrokeCoverageStore {
+  readonly flat: Float32Array | null;
+  readonly tiles: ReadonlyMap<number, Float32Array> | null;
+}
+
+export function strokeCoverageStore(stroke: BrushStroke): StrokeCoverageStore | null {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing) return null;
+  flushDeferredCpuDabs(backing);
+  return { flat: backing.flat, tiles: backing.tiles };
+}
+
+/**
+ * Start `stroke` on a copy of the coverage an earlier stroke ended with, so its dabs
+ * build up exactly as if the pointer had never lifted. The buffer then also holds the
+ * earlier stroke: call `settleJoinedStroke` before compositing it.
+ */
+export function joinBrushStroke(stroke: BrushStroke, earlier: StrokeCoverageStore): boolean {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing || Boolean(backing.flat) !== Boolean(earlier.flat)) return false;
+  if (earlier.flat) backing.flat = earlier.flat.slice();
+  else backing.tiles = new Map([...earlier.tiles ?? []].map(([key, tile]) => [key, tile.slice()]));
+  return true;
+}
+
+/**
+ * Turn a joined stroke's coverage into what must be painted over the earlier stroke's
+ * pixels for the two to look like one. With earlier coverage e, joined coverage u and
+ * opacity o, one stroke leaves (1 - o·u) of the photo showing and the earlier one already
+ * left (1 - o·e), so the rest is (u - e) / (1 - o·e). Returns the joined coverage, for the
+ * next line to build on.
+ */
+export function settleJoinedStroke(stroke: BrushStroke, earlier: StrokeCoverageStore, opacity: number): StrokeCoverageStore {
+  const backing = strokeCoverageBackings.get(stroke)!;
+  const joined = strokeCoverageStore(stroke)!;
+  const remainder = (now: Float32Array, before: Float32Array | null | undefined): Float32Array | null => {
+    if (!before) return now.slice();
+    let out: Float32Array | null = null;
+    for (let i = 0; i < now.length; i += 1) {
+      const e = before[i]!;
+      const added = now[i]! - e;
+      if (added > 0) (out ??= new Float32Array(now.length))[i] = added / (1 - opacity * e);
+    }
+    return out;
+  };
+  if (joined.flat) {
+    const rest = remainder(joined.flat, earlier.flat);
+    backing.flat = rest ?? new Float32Array(joined.flat.length);
+    backing.hasNonZero = rest?.some((value) => value > 0) ?? false;
+  } else {
+    backing.tiles = new Map();
+    backing.hasNonZero = false;
+    for (const [key, tile] of joined.tiles ?? []) {
+      const rest = remainder(tile, earlier.tiles?.get(key));
+      if (!rest) continue;
+      backing.tiles.set(key, rest);
+      backing.hasNonZero ||= rest.some((value) => value > 0);
+    }
+  }
+  return joined;
+}
+
 // ── 3. Coverage Reading ─────────────────────────────────────────────────────
 
 export function strokeHasCoverage(stroke: BrushStroke): boolean {

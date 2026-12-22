@@ -25,6 +25,9 @@ export class HealStrokeSpacing {
     this.remaining = this.spacing;
   }
 
+  /** The last pointer position taken in, which may lie past the last dab. */
+  get last(): HealPoint { return this.point; }
+
   extend(end: HealPoint, dab: (point: HealPoint) => void): void {
     let from = this.point;
     let distance = Math.hypot(end.x - from.x, end.y - from.y);
