@@ -3303,6 +3303,8 @@ export function CanvasView() {
   }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection, libraryProjects, projectSaveEpoch]);
 
   useEffect(() => {
+    // Not `registerUnloadGuard`: that one stops refusing once the desktop "photos are being worked on" sheet is
+    // answered, and only this refusal makes the desktop app then ask about unsaved edits.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const state = useEditorStore.getState();
       const projects = useLibraryStore.getState().projects;

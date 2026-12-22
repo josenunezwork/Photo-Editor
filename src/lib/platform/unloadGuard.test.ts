@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -146,4 +148,12 @@ describe('registerUnloadGuard', () => {
     expect(fireBeforeUnload().defaultPrevented).toBe(true);
     second();
   });
+});
+
+it('leaves unsaved edits out: the desktop quit answer is about running work, so the canvas keeps its own prompt', () => {
+  // main.ts asks about unsaved edits only when the page still refuses the unload after "Photos are still being
+  // worked on" was answered. Registered here, the canvas would stop refusing and the edits would go without a word.
+  const canvasView = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
+  expect(canvasView).toContain("window.addEventListener('beforeunload', onBeforeUnload);");
+  expect(canvasView).not.toContain('registerUnloadGuard');
 });
