@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { REPEAT_LAST_FILTER_COPY } from '@/lib/shell/repeatLastFilter';
+import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter } from '@/lib/shell/repeatLastFilter';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -114,6 +114,32 @@ describe('Filter > Repeat', () => {
     expect(store().history.undoStack).toHaveLength(steps + 1);
     act(() => store().undo('press'));
     expect(effects()).toHaveLength(1);
+  });
+});
+
+describe('Filter > Repeat after a filter dialog', () => {
+  it('names the dialog, runs it again with its settings, and needs an unlocked photo layer', () => {
+    render(<MenuBar />);
+    act(() => recordAppliedPhotoAction('surfaceBlur', 'Surface Blur', { radius: 5, rangeSigma: 40 }));
+    const top = () => menus.get('Filter')![0]!;
+    expect(top()).toMatchObject({ label: 'Repeat Surface Blur', disabled: false });
+
+    const surfaceBlur = vi.fn();
+    const showToast = vi.fn();
+    expect(repeatLastFilter({ showToast, surfaceBlur } as never)).toBe(true);
+    expect(surfaceBlur).toHaveBeenCalledExactlyOnceWith(undefined, { radius: 5, rangeSigma: 40 }, 'selection');
+    expect(effects()).toEqual([]);
+
+    act(() => store().setLayerLocked(store().document!.activeLayerId!, true));
+    expect(top()).toMatchObject({ disabled: true, disabledReason: REPEAT_LAST_FILTER_COPY.noPhotoLayer });
+    expect(repeatLastFilter({ showToast, surfaceBlur } as never)).toBe(false);
+    expect(surfaceBlur).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(REPEAT_LAST_FILTER_COPY.noPhotoLayer, 'info');
+
+    // An effect filter applied afterwards takes the row back.
+    act(() => store().setLayerLocked(store().document!.activeLayerId!, false));
+    act(() => store().addEffectToActiveLayer('gaussian-blur'));
+    expect(top()).toMatchObject({ label: 'Repeat Gaussian Blur', disabled: false });
   });
 });
 
