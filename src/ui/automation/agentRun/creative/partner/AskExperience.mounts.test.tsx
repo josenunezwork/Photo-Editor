@@ -75,6 +75,28 @@ describe('job list', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it('leaves Context and Requests their room until Ideas is pressed', () => {
+    for (const activeBody of ['context', 'activity'] as const) {
+      render(<AskExperience {...props({ activeBody, context: <p>Room to read</p>, activity: <p>Room to read</p> })} />);
+      expect(rows()).toHaveLength(0);
+      fireEvent.click(document.querySelector('[data-ask-composer-ideas]')!);
+      expect(rows().length).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+
+  it('gives the box focus on the way back when the view switcher cannot take it', () => {
+    const view = render(<AskExperience {...props({ activeBody: 'context' })} />);
+    const original = HTMLElement.prototype.focus;
+    // A closed More Options refuses focus, as the browser does.
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+      if (!this.closest('details:not([open])')) original.call(this, options);
+    });
+    view.rerender(<AskExperience {...props({ activeBody: 'conversation' })} />);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    focus.mockRestore();
+  });
+
   it('stays shut for words no job matches, so Esc still clears the box at once', () => {
     const onDraftChange = vi.fn();
     render(<AskExperience {...props({ onDraftChange, draft: { text: 'Preserve the original shadows and texture.', context: null } })} />);

@@ -274,7 +274,12 @@ export function AskExperience(props: AskExperienceProps) {
           || focused === document.body && handoff.priorFocus === handoff.owner)) input.focus({ preventScroll: true });
     } else if (returning) (decisionId ? decisionHeadingRef.current : input)?.focus({ preventScroll: true });
     else if (priorBody.current !== activeBody) {
-      if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
+      if (activeBody === 'conversation') {
+        const button = conversationButtonRef.current;
+        button?.focus({ preventScroll: true });
+        // Back to Conversation is pressed with More Options closed, where that button takes no focus: the box does.
+        if (!button || button.ownerDocument.activeElement !== button) input?.focus({ preventScroll: true });
+      }
       else bodyHeadingRef.current?.focus({ preventScroll: true });
     }
     priorBody.current = displayBody; priorPresentation.current = presentation;
@@ -976,9 +981,10 @@ export function AskExperience(props: AskExperienceProps) {
   const jobListMode = setJobListSeated ? 'set' as const : 'photo' as const;
   const jobEngine = props.onOpenEngineStarter && props.engineConnected !== false ? 'on' as const : 'off' as const;
   const jobListRecent = recentKinds(suggestionStack);
-  const jobListAutoOpen = jobListMode === 'set'
+  // Context and Requests are read in the room above the box, so the list takes none of it there until it is asked for.
+  const jobListAutoOpen = activeBody === 'conversation' && (jobListMode === 'set'
     ? (setSelectedCount > 0 && !hasRequests) || draft.text.trim().length > 0
-    : !hasRequests || draft.text.trim().length > 0;
+    : !hasRequests || draft.text.trim().length > 0);
   const jobListFits = (text: string) => askJobList({
     text,
     area: jobListMode === 'photo' ? areaStarters : false,
