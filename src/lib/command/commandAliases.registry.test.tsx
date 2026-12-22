@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import type { ReactNode } from 'react';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +9,7 @@ import type { PaletteCommand } from './commandPaletteCore';
 import { COMMAND_ALIASES, COMMAND_PHRASES } from './commandAliases';
 
 const registered = vi.hoisted(() => new Set<string>());
+const paletteTitles = vi.hoisted(() => new Set<string>());
 vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -25,20 +25,26 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     },
   }),
 }));
-vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+// The registry leaves out rows only a person may run (File > Revert to Saved, Browse Effect Presets); Search Commands lists them.
+vi.mock('@/ui/layout/CommandPalette', () => ({
+  CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => {
+    for (const command of commands) paletteTitles.add(command.title.toLowerCase());
+    return null;
+  },
+}));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
 
 afterEach(() => cleanup());
 
-/** Rows MenuBar pushes straight to the palette, so the registry never sees them. */
-const PALETTE_ONLY_TITLES = ['Browse Effect Presets'];
-
-it('resolves every alias and exact phrase key to a command registered by the live menus', () => {
+it('resolves every alias and exact phrase key to a command registered by the live menus', async () => {
   registered.clear();
+  paletteTitles.clear();
   const original = useEditorStore.getState();
   const doc = createBlankDocument(20, 20);
   const { rerender } = render(<MenuBar />);
+  fireEvent.keyDown(window, { key: 'k', metaKey: true });
+  await waitFor(() => expect(paletteTitles.size).toBeGreaterThan(0), { timeout: 10_000 });
   for (const enabled of [false, true]) {
     act(() => useEditorStore.setState({
       document: { ...doc, layers: doc.layers.map(layer => ({ ...layer, visible: enabled, locked: enabled, hasMask: true, maskEnabled: enabled })) },
@@ -51,11 +57,7 @@ it('resolves every alias and exact phrase key to a command registered by the liv
     rerender(<MenuBar />);
   }
   act(() => useEditorStore.setState(original));
-  const menuBarSource = readFileSync('src/ui/layout/MenuBar.tsx', 'utf8');
-  for (const title of PALETTE_ONLY_TITLES) {
-    expect(menuBarSource).toContain(`title: '${title}'`);
-    registered.add(title.toLowerCase());
-  }
+  for (const title of paletteTitles) registered.add(title);
   expect(Object.keys(COMMAND_ALIASES).filter(title => !registered.has(title))).toEqual([]);
   expect(Object.keys(COMMAND_PHRASES).filter(title => !registered.has(title))).toEqual([]);
 });
