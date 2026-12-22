@@ -81,8 +81,9 @@ const sharedBlocks = (a: readonly AgyPromptBlock[], b: readonly AgyPromptBlock[]
 
 /** Main (28c1189629): digests of each projected request's (systemAppend + ordered blocks), multiset of blocks, and previews. */
 const MAIN: Record<Name, { ordered: string; multiset: string; previews: string }> = {
-  plan: { ordered: '779e55ba393d5a0f', multiset: '359d76740ed2ecc6', previews: '7ea428e288d70c4d' }, // plan re-pinned by ag-partialdecline2 (optional declined list in schema + hint), then ag-mirrorplan (frame mirror keys in schema)
-  repair: { ordered: '841d1384f377ba3c', multiset: 'a8a95dd587e9d891', previews: '7ea428e288d70c4d' },
+  plan: { ordered: '77ae59bf9e920480', multiset: '359d76740ed2ecc6', previews: '7ea428e288d70c4d' }, // plan re-pinned by ag-partialdecline2 (optional declined list in schema + hint), then ag-mirrorplan (frame mirror keys in schema)
+  // plan and repair re-pinned for the overlay-strokes query (5ef5db8170): without its schema branch, removal hint and query-list words both requests hash to the earlier digests.
+  repair: { ordered: 'cba2ff99661b3ebc', multiset: 'a8a95dd587e9d891', previews: '7ea428e288d70c4d' },
   nonLayerPlanner: { ordered: 'e16bec246bf6f750', multiset: '56ab7bf333fdeb5d', previews: '9e9d085f10a3f2ba' },
   nonLayerCritic: { ordered: '22d711b29914f1cc', multiset: '4c7b0a21e143121b', previews: 'be64550b5e56cd02' },
   critic1: { ordered: 'ddfe200c7e5afcc8', multiset: 'f12d96185602c854', previews: 'be64550b5e56cd02' },

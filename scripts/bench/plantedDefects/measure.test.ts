@@ -370,5 +370,6 @@ describe('plantedDefects harness helpers', () => {
     expect(noLimitRun.offsetPlanted).toBe(0);
     expect(noLimitRun.scalePlanted).toBe(0);
     expect(noLimitRun.pass).toBe(false);
-  }, 30000);
+  // 100 full planted renders and judgements: about 30 s on a busy machine or a CI runner.
+  }, 120_000);
 });
