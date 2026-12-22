@@ -54,7 +54,7 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   const steps = recorded?.steps ?? null;
   const [contexts, setContexts] = useState<RecordedStepContextsV1>(() => new Map());
   const [refusal, setRefusal] = useState<RecordedStopRefusalV1 | null>(null);
-  const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId));
+  const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId, useEditorStore.getState().history.undoStack.slice(0, session.startIndex)));
   const actions = useCanvasActions();
   const [raster, setRaster] = useState<RecordedRasterV1 | null>(null);
   const firstRaster = useRef<RecordedRasterV1 | null>(null);

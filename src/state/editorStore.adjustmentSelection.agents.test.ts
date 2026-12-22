@@ -11,7 +11,7 @@ import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHis
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { createFullSelection, createSelectionFromMask } from '@/model/Selection';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
 import { useEditorStore } from './editorStore';
@@ -144,13 +144,13 @@ function classifyWithAutopilot(
 }
 
 describe('agent goals that name the selected area after it was cleared', () => {
-  function makeStatus(activeType: 'adjustment' | 'raster', withSelection = false) {
+  function makeStatus(activeType: 'adjustment' | 'raster', withSelection = false, mask: Partial<Pick<Layer, 'maskEnabled' | 'maskProperties'>> = {}) {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 });
     const adj = createAdjustmentLayer({ id: 'adj', name: 'Exposure', width: 8, height: 8, effects: [] });
     const doc = {
       ...createDocument({
         id: 'doc-1', name: 'Document', width: 8, height: 8,
-        layers: activeType === 'adjustment' ? [base, { ...adj, hasMask: true }] : [base],
+        layers: activeType === 'adjustment' ? [base, { ...adj, hasMask: true, ...mask }] : [base],
         activeLayerId: activeType === 'adjustment' ? 'adj' : 'base',
       }),
       revision: 4,
@@ -215,6 +215,23 @@ describe('agent goals that name the selected area after it was cleared', () => {
     const approvedPlanStep = { tool: 'gimpshop.manage_effect', targetKind: 'active-layer', operation: 'vibrance' } as const;
     expect(classifyWithAutopilot(call, makeStatus('adjustment'), 'Brighten the selection.', { approvedPlanStep }).disposition).toBe('reversible-recipe-auto-executable');
     expect(classifyWithAutopilot(call, makeStatus('raster'), 'Brighten the selection.', { approvedPlanStep }).disposition).not.toBe('reversible-recipe-auto-executable');
+  });
+
+  it.each([
+    ['switched off', { maskEnabled: false }],
+    ['at density 0', { maskProperties: { density: 0 } }],
+    ['at half density', { maskProperties: { density: 0.5 } }],
+    ['inverted', { maskProperties: { inverted: true } }],
+  ])('asks when the mask is %s, because the edit would reach past the area', (_name, mask) => {
+    const call = { name: 'gimpshop.manage_effect', arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.2 } } };
+    const approvedPlanStep = { tool: 'gimpshop.manage_effect', targetKind: 'active-layer', operation: 'vibrance' } as const;
+    expect(classifyWithAutopilot(call, makeStatus('adjustment', false, mask), 'Brighten the selection.', { approvedPlanStep }).disposition).toBe('local-region-review-required');
+  });
+
+  it.each(['area', 'region', 'part', 'portion', 'section', 'spot', 'pixel'])('reads "%s" as an area in every phrasing', (word) => {
+    for (const goal of [`Brighten the selected photo ${word}.`, `Brighten the selected image ${word}s.`, `Brighten the selected ${word}.`, `Brighten this ${word}.`]) {
+      expect(classifyWithAutopilot(adjust('document'), makeStatus('raster'), goal).disposition, goal).toBe('local-region-review-required');
+    }
   });
 
   it('still allows the selected photo, image or document', () => {

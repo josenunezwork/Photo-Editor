@@ -10,8 +10,8 @@
  * - A selection produces no step of its own; the next adjustment or effect
  *   becomes one `role-layer` step whose area comes from the selection active
  *   in its before-document ("select the product, then brighten it").
- * - A new adjustment layer turns that selection into its mask and clears it, so when the layer is tuned later the
- *   step still points at the add: the tuning's own before-document has no selection, only the add's does.
+ * - A new adjustment layer turns that selection into its mask and clears it, so a look on an adjustment layer takes
+ *   its area from the layer's add, found by the layer's id in the witnesses, not from the selection while tuning.
  * - Paint strokes and moves are kept as "can't be repeated" steps (D11).
  * - Commands with no witness at all are listed in `unrecorded`, as the mint
  *   lists them as `missing-exact-step`.
@@ -21,15 +21,16 @@
 import type { GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerProgramTypes';
-import { historyRecordedWitnessV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { historyRecordedWitnessV1, readHistoryRecipeMintTransitionV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { layerMaskInEffect } from '@/lib/layer/maskProperties';
+import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
-import type { RecordedStepContextV1 } from './recordedStepContext';
 
 export interface RecordedFromHistoryOptionsV1 {
   /** Local lookup of a kept LayerProgram by the digest its Keep witness retained. */
@@ -103,10 +104,32 @@ function textStep(
   return { type: 'add-text-layer', text };
 }
 
-/** Tells the add from a later tuning of the same node, whose witness is alike: only the add grows the layer stack. */
-function addsLayerOverSelection(before: RecordedStepContextV1 | undefined, after: RecordedStepContextV1 | undefined): boolean {
-  return Boolean(before?.selection && after
-    && after.layers.length + after.moreLayers === before.layers.length + before.moreLayers + 1);
+/** The adjustment layer this command added, read from the command's own before and after documents. */
+export function adjustmentLayerAddedByV1(command: Command): Layer | null {
+  const transition = readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command);
+  return transition?.successor.layers.find((layer) => layer.type === 'adjustment'
+    && !transition.before.layers.some((earlier) => earlier.id === layer.id)) ?? null;
+}
+
+/**
+ * Which History entry's context says where a look applies. A look on an adjustment layer applies through that layer's
+ * mask, whatever is selected while it is tuned, and the mask came from the selection when the layer was added.
+ * `whole-photo`: the layer has no mask in effect now. A look anywhere else keeps its own entry.
+ */
+function areaOfLook(
+  command: Command,
+  historyIndex: number,
+  key: string | null,
+  added: ReadonlyMap<string, Readonly<{ historyIndex: number; layer: Layer }>>,
+): number | 'whole-photo' {
+  const layer = key ? readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command)?.successor.layers
+    .find((candidate) => candidate.type === 'adjustment' && candidate.effects.some((effect) => effect.id === key)) : undefined;
+  if (!layer) return historyIndex;
+  const masked = layerMaskInEffect(layer);
+  const add = added.get(layer.id);
+  if (add && layerMaskInEffect(add.layer) === masked) return add.historyIndex;
+  // Masked with no add to read (a layer from a saved file, or a mask made later): only this entry's selection is known.
+  return masked ? historyIndex : 'whole-photo';
 }
 
 export function recordedFromHistoryV1(
@@ -120,7 +143,13 @@ export function recordedFromHistoryV1(
   const unrecorded: { historyIndex: number; label: string }[] = [];
   const seen = new Set<Command>();
   const lastSupersessionOffset = new Map<string, number>();
-  const maskedAddIndex = new Map<string, number>();
+  // The whole stack, not only the range: a recording may tune a look that was added before it started.
+  const added = new Map<string, Readonly<{ historyIndex: number; layer: Layer }>>();
+  undoStack.slice(0, range.endIndex + 1).forEach((command, historyIndex) => {
+    const layer = adjustmentLayerAddedByV1(command);
+    if (layer && !added.has(layer.id)) added.set(layer.id, { historyIndex, layer });
+  });
+  const stepContexts = new Map(contexts);
   let counter = 0;
   const nextId = (): string => 's' + (++counter).toString();
 
@@ -128,9 +157,6 @@ export function recordedFromHistoryV1(
     const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
     const key = minted?.lineage.supersedesKey;
     if (!key) return;
-    const historyIndex = range.startIndex + offset;
-    if (!lastSupersessionOffset.has(key) && minted.lineage.producer === 'operator-add-adjustment'
-      && addsLayerOverSelection(contexts.get(historyIndex), contexts.get(historyIndex + 1))) maskedAddIndex.set(key, historyIndex);
     lastSupersessionOffset.set(key, offset);
   });
 
@@ -151,7 +177,10 @@ export function recordedFromHistoryV1(
         const id = nextId();
         const literal = roleLayerFromMinted(id, step);
         const binding = { kind: 'role', where: { role: 'full-frame' } } as const;
-        steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex: (key ? maskedAddIndex.get(key) : undefined) ?? historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
+        const area = areaOfLook(command, historyIndex, key, added);
+        const own = contexts.get(historyIndex);
+        if (area === 'whole-photo' && own) stepContexts.set(historyIndex, { ...own, selection: null });
+        steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex: area === 'whole-photo' ? historyIndex : area, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
         return;
       }
       const id = nextId();
@@ -203,7 +232,7 @@ export function recordedFromHistoryV1(
 
   const truncated = steps.length > RECORDED_AUTOMATION_LIMITS.maxSteps;
   return {
-    steps: generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), contexts),
+    steps: generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts),
     unrecorded,
     truncated,
   };

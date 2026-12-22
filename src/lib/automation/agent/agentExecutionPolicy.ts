@@ -1597,24 +1597,26 @@ function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCal
     : result('rejected', 'malformed_call', call);
 }
 
+/** One list for both patterns below, so a word cannot count as an area in one and not in the other. */
+const AREA_WORD = String.raw`(?:area|region|part|portion|section|spot|pixel)s?`;
+
 /** "The selected layer / photo" names a whole target, unless an area word follows ("the selected photo area"). */
-const SELECTED_WHOLE_TARGET = /\bselected\s+(?:\p{L}+\s+)?(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?\b(?!\s+(?:area|region|part|portion|section|pixel)s?\b)/gu;
+const SELECTED_WHOLE_TARGET = new RegExp(String.raw`\bselected\s+(?:\p{L}+\s+)?(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?\b(?!\s+${AREA_WORD}\b)`, 'gu');
 
 /** Words for a chosen area. A wrong match only asks the person; a miss could edit the whole photo. */
-const NAMES_AN_AREA = /\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|(?:this|that|these|those|highlighted|marked|outlined|circled)\s+(?:area|region|part|portion|section|spot|pixel)s?)\b/u;
+const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|(?:this|that|these|those|highlighted|marked|outlined|circled)\s+${AREA_WORD})\b`, 'u');
 
 /**
  * A goal that names the selected area never authorizes a wider edit once no area is selected. Adding an adjustment
  * layer over a selection clears it (for agents as for people), and that clearing also ends the refusal every active
  * selection gives. Read before plan and Autopilot proof, which would otherwise stand in for the goal. The
- * answer is to ask (local review), not to refuse. A masked
- * adjustment layer is confined to its area, so tuning it stays allowed; another masked layer needs the approved plan
- * step that put it there.
+ * answer is to ask (local review), not to refuse. An adjustment layer whose mask really keeps it to its area may be
+ * tuned; another masked layer needs the approved plan step that put it there.
  */
 function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target: 'document' | 'layer', planProven: boolean): boolean {
   if (options.status.selection?.active || typeof options.goal !== 'string') return false;
   const layer = options.status.activeLayer;
-  if (target === 'layer' && layer?.hasMask && (layer.type === 'adjustment' || planProven)) return false;
+  if (target === 'layer' && layer?.maskConfines && (layer.type === 'adjustment' || planProven)) return false;
   const goal = options.goal.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[-_\u2010\u2011]/gu, ' ');
   return NAMES_AN_AREA.test(goal.replace(SELECTED_WHOLE_TARGET, ' '));
 }

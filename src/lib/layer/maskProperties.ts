@@ -10,6 +10,19 @@ export interface MaskProperties {
   offset?: { x: number; y: number };
 }
 
+/** Whether the layer's mask changes anything at all: switched on, and not at density 0. */
+export function layerMaskInEffect(layer: Layer): boolean {
+  return layer.hasMask && layer.maskEnabled && (layer.maskProperties?.density ?? 1) > 0;
+}
+
+/**
+ * Whether the mask fully keeps the layer to the area it was made from: at a lower density it lets the rest through,
+ * and inverted it shows only the rest. Its pixels are not read here, so a mask painted all white still counts.
+ */
+export function layerMaskConfinesToArea(layer: Layer): boolean {
+  return layerMaskInEffect(layer) && (layer.maskProperties?.density ?? 1) === 1 && !layer.maskProperties?.inverted;
+}
+
 export function maskGeometry(layer: Layer): Layer {
   const offset = layer.maskProperties?.offset;
   if (!offset || (offset.x === 0 && offset.y === 0)) return layer;

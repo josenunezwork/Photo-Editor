@@ -7,6 +7,7 @@
  */
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { adjustmentLayerAddedByV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -22,8 +23,28 @@ export interface RecordedContextCaptureV1 {
   readonly atlases: Map<number, PartAtlas>;
 }
 
-export function startRecordedContextCaptureV1(documentId: string): RecordedContextCaptureV1 {
-  return { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+/**
+ * `entries`: the undo stack when the recording starts. Looks already in it may be tuned while recording, and where they
+ * apply was set when they were added, so those entries get their context now.
+ */
+export function startRecordedContextCaptureV1(documentId: string, entries: readonly Command[] = []): RecordedContextCaptureV1 {
+  const capture: RecordedContextCaptureV1 = { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+  entries.forEach((entry, index) => {
+    if (!adjustmentLayerAddedByV1(entry)) return;
+    const before = readHistoryRecipeMintTransitionV1(entry.recipeMintWitness, entry)?.before;
+    if (before?.id === documentId) captureContext(capture, index, before);
+  });
+  return capture;
+}
+
+function captureContext(capture: RecordedContextCaptureV1, index: number, document: Document): void {
+  try {
+    const context = buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null);
+    capture.inputs.set(context, { document, revision: document.revision });
+    capture.contexts.set(index, context);
+  } catch {
+    // A document the context builder refuses leaves the step as recorded.
+  }
 }
 
 /** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
@@ -86,13 +107,7 @@ export function observeRecordedTransitionV1(
   } else if (after.length !== before.length + 1) return;
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;
-  try {
-    const context = buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null);
-    capture.inputs.set(context, { document, revision: document.revision });
-    capture.contexts.set(before.length, context);
-  } catch {
-    // A document the context builder refuses leaves the step as recorded.
-  }
+  captureContext(capture, before.length, document);
 }
 
 /** The layer facts the context reads, in its own size convention. */

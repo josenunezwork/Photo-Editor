@@ -1,4 +1,5 @@
 import { documentSaveStatusText, documentStructureStatusText, estimateDocumentMemoryBytes, formatBytes } from '@/lib/document/documentStats';
+import { layerMaskConfinesToArea } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
@@ -19,6 +20,8 @@ export interface AutomationStatusLayer {
   blendMode: string;
   effectCount: number;
   hasMask: boolean;
+  /** Only with a mask: whether it fully keeps the layer to its area (`layerMaskConfinesToArea`). Absent means not known. */
+  maskConfines?: boolean;
   id: string;
   locked: boolean;
   name: string;
@@ -132,6 +135,7 @@ function layerStatus(layer: Layer | null): AutomationStatusLayer | null {
     blendMode: layer.blendMode,
     effectCount: layer.effects.length,
     hasMask: layer.hasMask,
+    ...(layer.hasMask ? { maskConfines: layerMaskConfinesToArea(layer) } : {}),
     id: layer.id,
     locked: layer.locked,
     name: layer.name,
