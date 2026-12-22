@@ -34,6 +34,6 @@ describe('LocalImageReview', () => {
     const dialog = screen.getByRole('dialog', { name: COPY.title });
     expect(dialog.className).toContain('w-[min(1100px,calc(100vw-24px))]');
     expect(dialog.className).not.toContain('92vh');
-    expect(screen.getByRole('region', { name: COPY.title }).className).toContain('max-h-[calc(100vh-200px)]');
+    expect(screen.getByRole('region', { name: COPY.title }).className).toContain('max-h-[calc(100vh-220px)]');
   });
 });

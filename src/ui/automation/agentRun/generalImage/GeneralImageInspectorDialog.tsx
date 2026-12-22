@@ -23,7 +23,7 @@ export function GeneralImageInspectorDialog({ source, candidate, candidateId, ca
       </div>
       <p className="text-[12px] leading-5 text-secondary">{capture?.scaledPhoto?.downscaled ? COPY.nativeDimensions(capture.scaledPhoto.documentWidth, capture.scaledPhoto.documentHeight) : COPY.resolution}</p>
       <Checkbox rowClassName="min-h-11" className="w-fit" inputRef={focus} checked={fit} label={COPY.fit} onChange={event => setFit(event.target.checked)} />
-      <div className="max-h-[calc(100vh-200px)] min-w-0 overflow-auto pb-2">
+      <div className="max-h-[calc(100vh-300px)] min-w-0 overflow-auto pb-2">
         {native ? <GeneralImageNativeInspection capture={native} candidate={candidate} /> : <GeneralImageCompareView source={source} candidate={candidate} candidateId={candidateId} mask={null} size="native" fit={fit} />}
       </div>
     </div>
