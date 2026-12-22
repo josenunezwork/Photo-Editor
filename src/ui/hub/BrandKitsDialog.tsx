@@ -449,6 +449,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
     <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
   </> : <>
+    {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
+    {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
   </>;
@@ -460,7 +462,6 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
         {atLimit && !form ? <p className="text-[12px] text-secondary" id={limitId}>{COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits)}</p> : null}
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
-        {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
           {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
