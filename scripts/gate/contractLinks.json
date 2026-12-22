@@ -8,6 +8,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/theme/askLiving.contract.test.ts",
+      "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
+      "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/motionFocusScan.contract.test.ts",
       "reason": "Scans UI sources and stylesheets for one-off motion, motion with no reduced form, and hidden focus outlines with no ring.",
       "include": ["^src/ui/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],

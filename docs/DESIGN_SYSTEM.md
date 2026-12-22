@@ -452,14 +452,15 @@ Ask feels alive because it answers what a person or the work just did, never bec
 
 - **One drawing.** Ask's spark, ring, tick, cross and bar come from `src/ui/primitives/askSpark.ts`; no component writes
   their path again. The spark is where Ask acts, a ring is a state, a tick is settled, a bar across the ring is refused or
-  discarded, a dash is not there yet. Shape tells states apart; the Ask hue only says "now".
+  discarded, a dash is not there yet. On Ask's own mark the top-right seat says what waits: a small spark is a draft, a dot is
+  a question for the person, a level bar is a request Ask cannot do. Shape tells states apart; the Ask hue only says "now".
 - **Real states only.** A mark reads a fact already on screen: idle, listening, thinking, done (a draft waits), needs you,
   refused, held. No clock stands in for progress, and nothing looks sent, kept or charged before it is.
 - **Steps are a track** (`AskStepTrack`): finished dots, one wide live dot, open dots, and a line that fills when the next
   step starts. A measured share fills a ring or a bar; an unmeasured one never shows a share.
 - **One loop per place.** Only work in progress loops, at `--mo-tempo`. Arrivals and settles play once: a draft opens over
   the photo, a tick draws itself, a kept item swells no more than 1.06.
-- **Touch answers.** A row that offers a picture lifts the picture (`ask-lift`), not the row; a press dips with `mo-press`. A tool that
+- **Touch answers.** A row that offers a picture lifts the picture (`ASK_LIFT_CLASS`), not the row; a press dips with `mo-press`. A tool that
   is on carries the Ask tint alone, so the box's own focus line stays the only Ask outline.
 - **Still form.** Under reduced motion every state above reads by shape and colour with nothing moving.
 
