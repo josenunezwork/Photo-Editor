@@ -486,6 +486,13 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const quickLookIndex = quickLookId === null ? -1
     : quickLookSelection ? quickLookPhotos.findIndex(photo => photo.id === quickLookId) : allIndexById.get(quickLookId) ?? -1;
   const quickLook = quickLookIndex >= 0 ? quickLookPhotos[quickLookIndex] ?? null : null;
+  const lastQuickLookIndex = useRef(0);
+  if (quickLook) lastQuickLookIndex.current = allIndexById.get(quickLook.id) ?? 0;
+  // A mark can take the photo out of a filtered grid; Quick Look goes on to the photo that took its place.
+  else if (quickLookId !== null && allShown.length > 0) {
+    const next = allShown[Math.min(lastQuickLookIndex.current, allShown.length - 1)]!;
+    if (next.id !== quickLookId) setQuickLookId(next.id);
+  }
   const info = infoId ? allShown[allIndexById.get(infoId) ?? -1] ?? null : null;
   const beginRename = (photo: LibraryDocumentRef, targets: readonly LibraryDocumentRef[]) => {
     const active = document.activeElement instanceof HTMLElement && !document.activeElement.closest('[role="menu"], [data-radix-menu-content]')
@@ -607,7 +614,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
   // being looked at, so closing never leaves the actions on another one; a wider selection stays as it is. Selected
   // photos may lie anywhere in the grid, so Up and Down step through them one by one.
   const stepQuickLook = (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => {
-    if (ports.busy || quickLookIndex < 0) return;
+    if ((ports.busy && !ports.savingMarks()) || quickLookIndex < 0) return;
     const nextIndex = gridArrowIndex(quickLookIndex, key, quickLookSelection ? 1 : gridColumns(), quickLookPhotos.length);
     const nextPhoto = quickLookPhotos[nextIndex];
     if (!nextPhoto || nextPhoto.id === quickLookId) return;

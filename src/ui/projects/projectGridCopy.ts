@@ -45,6 +45,7 @@ export const PROJECT_GRID_COPY = {
   quickLookNext: 'Next photo',
   quickLookHint: 'Arrows browse photos · Esc closes',
   quickLookCompareHint: 'Arrows browse photos · B shows Before · Esc closes',
+  quickLookActualSize: 'Actual size', quickLookFit: 'Fit',
   quickLookBefore: 'Before',
   quickLookAfter: 'After',
   quickLookBeforeImage: (title: string) => `Before: ${title}`,
