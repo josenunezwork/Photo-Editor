@@ -7,6 +7,7 @@ import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
 import { InlineTextBoxControls } from './InlineTextBoxControls';
+import { inlineTextCaretCasing, inlineTextFrameCasing } from './inlineTextInk';
 import { useInlineTextInput } from './InlineTextInput';
 
 interface Props {
@@ -125,6 +126,9 @@ type Granularity = 'char' | 'word' | 'line';
 const CARET_BLINK_MS = 1060;
 /** With focus elsewhere (a size field) the caret only marks the place, and stays still. */
 const CARET_RESTING_OPACITY = 0.4;
+/** The wash lies over the letters, so it is as strong as they can be read through; panels' 18 % veil is lost on a photo. */
+const SELECTION_OPACITY = 0.4;
+const SELECTION_RESTING_OPACITY = 0.2;
 
 function reducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
@@ -396,11 +400,11 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     onPointerUp={(event) => endPointerSelection(event, true)}
     style={{ left: hitLeft * zoom, width: hitWidth * zoom, height: height * zoom }}
   >
-    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)'), boxShadow: `0 0 0 ${(2 / safeScreenScale).toString()}px var(--mark-casing)` } : {}) }}>
+    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)'), boxShadow: inlineTextFrameCasing(1 / safeScreenScale) } : {}) }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
-      {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
+      {selectionRects.map((rect, index) => <span className="absolute bg-accent" data-inline-text-selection="true" key={'selection-' + index.toString()} style={{ opacity: inputFocused ? SELECTION_OPACITY : SELECTION_RESTING_OPACITY, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? (
         <span
           className="absolute"
@@ -413,7 +417,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
             height: caret.height,
             width: Math.max(1, 2 / safeScreenScale),
             backgroundColor: text.color,
-            boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px var(--bg-canvas)`,
+            boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px ${inlineTextCaretCasing(text.color)}`,
           }}
         />
       ) : null}

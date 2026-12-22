@@ -260,7 +260,7 @@ describe('InlineTextEditor deferred mount', () => {
         onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'right', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
-      const selection = document.querySelector('.bg-accent-veil') as HTMLElement;
+      const selection = document.querySelector('[data-inline-text-selection]') as HTMLElement;
       expect(selection.style.left).toBe('-60px');
       expect(selection.style.width).toBe('60px');
     } finally { getContext.mockRestore(); }
@@ -830,7 +830,7 @@ describe('InlineTextEditor deferred mount', () => {
       expect(caret).toBeTruthy();
       expect(caret.style.width).toBe('8px');
       expect(caret.style.backgroundColor).toBe('rgb(17, 17, 17)');
-      expect(caret.getAttribute('style')).toContain('0 0 0 3px var(--bg-canvas)');
+      expect(caret.getAttribute('style')).toContain('0 0 0 3px rgba(255');
       unmount();
 
       // InlineTextEditorPlane multiplies viewport.zoom by the layer display scale (layer.size.w / layer.sourceSize.w).
