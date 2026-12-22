@@ -370,7 +370,8 @@ export function DocumentTabStrip() {
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={active}
-                className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
+                // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
+                className="focus-ring scroll-ml-8 scroll-mr-14 flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
                 disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
                 onAuxClick={(event) => {
