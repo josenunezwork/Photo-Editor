@@ -314,9 +314,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
 
   // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
   const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
-  const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true" id={formId}
+  // The dialog takes the form's title, so the one heading on screen names what is being done.
+  const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : null;
+  const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
     onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.nameLabel}
       <input className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
@@ -364,14 +365,14 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   </>;
 
   return <>
-    <Dialog description={COPY.description} dismissable={!busy} footer={footer} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.title}>
-      <div className="grid gap-3" data-brand-kits-dialog="true">
+    <Dialog description={form ? COPY.formDescription : COPY.description} dismissable={!busy} footer={footer} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={formTitle ?? COPY.title}>
+      <div className="mt-4 grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
         {error ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error}</p> : null}
         {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
-          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.empty} /> : null}
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
             {kits.map(kit => <li className={`${SECTION} grid-cols-[1fr_auto] items-center`} data-brand-kit-id={kit.id} key={kit.id}>
               <div className="grid min-w-0 gap-1">

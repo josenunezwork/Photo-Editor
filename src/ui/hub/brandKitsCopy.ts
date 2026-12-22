@@ -3,8 +3,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const BRAND_KITS_COPY = Object.freeze({
   open: 'Brand Kits',
   title: 'Brand Kits',
-  description: 'A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.',
-  empty: 'No brand kits yet. Make one from a look you saved in any project.',
+  description: 'One saved look plus your brand colors, to start from in Looks… in any project. Kits stay on this device.',
+  /** Under the form's title, where only the fact that still matters is left. */
+  formDescription: 'Kits stay on this device.',
+  empty: 'No brand kits yet',
+  emptyHelp: 'Make one from a look you saved in any project.',
   unreadable: 'The editor couldn’t read your saved brand kits, so it won’t change them.',
   skipped: (count: number) => `${countNoun(count, 'kit')} from a newer version ${count === 1 ? 'is' : 'are'} kept but not shown.`,
   lookLabel: (name: string) => `Look: ${name}`,
