@@ -70,7 +70,7 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
-            <Dialog.Title className="min-w-0 truncate text-[15px] font-semibold leading-5">{COPY.title(title)}</Dialog.Title>
+            <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
           </div>
           {native ? <ProjectMethodInspectorViewControls mode={mode} side={side} onMode={setMode} onSide={setSide} /> : <span />}
           <span />

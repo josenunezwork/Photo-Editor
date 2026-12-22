@@ -262,7 +262,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
-            <Dialog.Title className="min-w-0 truncate text-[15px] font-semibold leading-5">{COPY.title(title)}</Dialog.Title>
+            <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
             {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
             {/* Previous and Next sit by the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
             <Tooltip content={COPY.previous} side="bottom">
