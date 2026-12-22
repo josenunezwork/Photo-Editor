@@ -5,13 +5,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isEditableTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 
+import { announceAreaWhenAskIsReady, announceAskArea } from './canvasContextMenu';
 import { LayerPickerMenu } from './CanvasView';
 import type { LayerPickerState } from './hooks/interactionTypes';
 
 /**
- * GR2 — the "Layers under pointer" picker declares menu semantics, so it has to
+ * GR2 — the photo's right-click menu declares menu semantics, so it has to
  * implement them. These are behavioural tests at the component boundary with
  * real key events and `document.activeElement` assertions, because the defect
  * this file guards was precisely a surface whose markup claimed a keyboard
@@ -37,13 +39,15 @@ interface HarnessProps {
   onClose: () => void;
   onSelectLayer: (layerId: string) => void;
   picker: LayerPickerState | null;
+  commands?: readonly EditorCommandSource[];
+  onRunCommand?: (command: EditorCommandSource, picker: LayerPickerState) => void;
 }
 
 /**
  * Stands in for the canvas workspace: a focusable `tabindex="-1"` host that
  * owns the context-menu gesture, exactly as `#canvas-workspace` does.
  */
-function Harness({ layers, onCanvasPointerDown, onClose, onSelectLayer, picker }: HarnessProps): ReactNode {
+function Harness({ commands, layers, onRunCommand, onCanvasPointerDown, onClose, onSelectLayer, picker }: HarnessProps): ReactNode {
   const openerRef = useRef<HTMLElement | null>(null);
 
   return (
@@ -55,7 +59,9 @@ function Harness({ layers, onCanvasPointerDown, onClose, onSelectLayer, picker }
       tabIndex={-1}
     >
       <LayerPickerMenu
+        getCommands={commands ? () => commands : undefined}
         layers={layers}
+        onRunCommand={onRunCommand}
         onClose={onClose}
         onSelectLayer={onSelectLayer}
         openerRef={openerRef}
@@ -140,7 +146,7 @@ describe('LayerPickerMenu', () => {
     const layers = makeLayers();
     renderPicker(layers, pickerFor(layers));
 
-    const menu = await screen.findByRole('menu', { name: 'Layers under pointer' });
+    const menu = await screen.findByRole('menu', { name: 'Select Layer' });
     const items = await menuItems();
 
     expect(menu.contains(items[0])).toBe(true);
@@ -317,5 +323,70 @@ describe('LayerPickerMenu', () => {
     // still arrives.
     fireEvent.pointerDown(screen.getByTestId('opener'));
     expect(onCanvasPointerDown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the photo right-click menu', () => {
+  const source = (id: string, title: string, shortcut?: string): EditorCommandSource =>
+    ({ id, title, group: 'Edit', enabled: true, run: vi.fn(), ...(shortcut ? { shortcut } : {}) });
+  const commands = [
+    source('editor.select.all', 'All', 'Cmd+A'), source('editor.select.none', 'None', 'Cmd+D'), source('editor.select.subject', 'Subject'),
+    source('editor.edit.copy-composite', 'Copy Composite', 'Cmd+C'), source('editor.edit.paste-place-image', 'Paste Photo', 'Cmd+V'),
+    source('editor.window.agent-run', 'Ask'),
+  ];
+  const rows = ['Select Subject', 'Select All', 'Deselect', 'Copy', 'Paste', 'Ask About This Area…'];
+  const open = (layers: readonly Layer[], list = commands) => {
+    const onRunCommand = vi.fn();
+    const picker: LayerPickerState = { ...pickerFor(layers), point: { documentId: 'doc', x: 3, y: 4 } };
+    render(<Harness commands={list} layers={layers} onCanvasPointerDown={vi.fn()} onClose={vi.fn()} onRunCommand={onRunCommand} onSelectLayer={vi.fn()} picker={picker} />);
+    return { onRunCommand, picker };
+  };
+  const names = () => screen.getAllByRole('menuitem').map((item) => item.firstElementChild?.textContent);
+
+  it('offers the next steps and no layer list when one layer is there', async () => {
+    const { onRunCommand, picker } = open(makeLayers().slice(0, 1));
+    expect(await screen.findByRole('menu', { name: 'Photo' })).toBeTruthy();
+    expect(names()).toEqual(rows);
+    expect(screen.queryByText('Select Layer')).toBeNull();
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
+    expect(screen.getByRole('menuitem', { name: /^Select All/u }).textContent).toMatch(/A$/u);
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Copy/u }));
+    expect(onRunCommand).toHaveBeenCalledWith(commands[3], picker);
+  });
+
+  it('adds the layers under Select Layer when there are several', async () => {
+    open(makeLayers());
+    await screen.findByRole('menu', { name: 'Photo' });
+    expect(names()).toEqual([...rows, 'Background', 'Middle', 'Caption']);
+    expect(screen.getByText('Select Layer')).toBeTruthy();
+  });
+
+  it('leaves Ask out of a build without it', async () => {
+    open(makeLayers().slice(0, 1), commands.slice(0, 5));
+    await screen.findByRole('menu', { name: 'Photo' });
+    expect(names()).toEqual(rows.slice(0, 5));
+  });
+
+  it('offers the area each frame until Ask takes it, and gives up at the next press', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => { frames.length = 0; });
+    const step = () => frames.splice(0).forEach((callback) => callback(0));
+    const detail = { documentId: 'doc', x: 3, y: 4, layerIds: ['a'], pickLayer: vi.fn() };
+    const announce = vi.fn(() => announceAskArea(detail) ? 'taken' as const : 'waiting' as const);
+
+    announceAreaWhenAskIsReady(announce);
+    step(); step();
+    expect(announce).toHaveBeenCalledTimes(2);
+    const take = (event: Event) => event.preventDefault();
+    window.addEventListener('gimpshop:ask-area-context', take);
+    step(); step();
+    window.removeEventListener('gimpshop:ask-area-context', take);
+    expect(announce).toHaveBeenCalledTimes(3);
+
+    announceAreaWhenAskIsReady(announce);
+    fireEvent.pointerDown(window);
+    step();
+    expect(announce).toHaveBeenCalledTimes(3);
   });
 });

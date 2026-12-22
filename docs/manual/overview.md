@@ -174,7 +174,7 @@ choice starts in Pro so its previously visible surface is preserved. Invalid or 
 storage also falls back to Pro.
 
 Asking Essentials to show or focus **Scopes** or **Navigator** switches to Pro first, then opens the
-requested panel — those menu entries say so, for example **Window ▸ Panels ▸ Open Scopes in Pro**
+requested panel — those menu entries say so, for example **Window ▸ Panels ▸ Scopes in Pro**
 (registered in the command palette as **Open Scopes Panel in Pro Workspace**).
 
 ## The app shell, region by region
@@ -214,7 +214,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   collapsed/expanded accordion state persist independently, so switching workspaces restores the
   exact panel context each one had. In Essentials the selected panel gets its own scroll area for
   the full dock height, and panel
-  searches and drafts stay mounted while you switch tabs; **Window ▸ Panels ▸ Open Layers Panel**
+  searches and drafts stay mounted while you switch tabs; **Window ▸ Panels ▸ Layers**
   (and the matching entries for Adjust, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
   **Window ▸ Go to Panel** moves keyboard focus to a panel header while preserving other open panels,
@@ -274,7 +274,7 @@ shown by a checkerboard only inside the document, not across the surrounding wor
 
 ## Ask
 
-Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. Describe a change or choose a starting point, inspect the draft on your photo, and choose **Keep** to apply it. Native **Undo** reverses the kept edit. Ask opens beside the canvas without rearranging the editor dock. See [Ask](ask.md) for its routes, sharing choices and limits.
+Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands. Describe a change or choose a starting point, inspect the draft on your photo, and choose **Keep** to apply it. Native **Undo** reverses the kept edit. Ask opens beside the canvas without rearranging the editor dock. See [Ask](ask.md) for its routes, sharing choices and limits.
 
 ## Three ways to inspect without changing pixels
 

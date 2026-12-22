@@ -79,7 +79,7 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ All Panels** rather than Preferences):
+One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
@@ -247,7 +247,7 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Share Details ▸ Copy Full Editor Report** (Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
+- **Edit ▸ Share Details ▸ Copy Full Editor Report** (Pro menu; Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
@@ -299,7 +299,7 @@ copying the same report to the clipboard and closes the dialog if it succeeds.
 
 ### Smaller status copies
 
-When the whole pack is more than you need, three commands in **Edit ▸ Share Details** copy one
+When the whole pack is more than you need, three commands in **Edit ▸ Share Details** (Pro menu; Search Commands in Essentials) copy one
 section each:
 
 - **Edit ▸ Share Details ▸ Copy Document Status** (search `doc stats handoff`) — the active

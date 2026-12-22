@@ -18,7 +18,7 @@ and unsent words stay available for this session. Opening **Ask** yourself resto
 it and turns the preference on again. You can also change the preference without
 changing the current layout.
 
-Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Panels → Ask…**,
+Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a
 photo; **Open File…** and **Create Document** let you choose what to work on without losing your words.
 

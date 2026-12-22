@@ -363,6 +363,7 @@ describe('image clipboard scale commands', () => {
     canvasActionsMock.current = { copyCompositeToClipboard, cutPixelsToClipboard, previewSelectionOverlay: vi.fn() };
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'Clipboard scale'),
+      experienceMode: 'pro', // Essentials leaves the At Scale submenus to Search Commands.
       hubOpen: false,
     });
     const user = userEvent.setup();
@@ -686,7 +687,7 @@ describe('File on the Project Hub', () => {
       const file = capturedMenu('File');
       expect(file.map(item => item.label)).toEqual([
         'New Project…', 'Import Folder…', '-',
-        'New…', 'Open…', 'Open Recent…', 'Review Recovery Copies…', 'Open Folder in Tabs…',
+        'New…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…',
         'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
       ]);
       file[0]!.onSelect!();
@@ -1477,11 +1478,14 @@ describe('menu information architecture', () => {
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
   });
 
-  it('offers replacement directly beside subject and background selection', () => {
+  it('keeps Replace Background apart, just under the rows that select a subject, background or sky', () => {
     renderMenusWithDocument();
     const items = capturedMenu('Select');
-    const index = items.findIndex(item => item.commandId === 'editor.select.background');
-    expect(items[index + 1]).toMatchObject({
+    const index = items.findIndex(item => item.commandId === 'editor.select.replace-background');
+    expect(items[index - 1]?.label).toBe('-');
+    expect(items[index + 1]?.label).toBe('-');
+    expect(items.findIndex(item => item.commandId === 'editor.select.sky')).toBeLessThan(index);
+    expect(items[index]).toMatchObject({
       commandId: 'editor.select.replace-background',
       disabled: false,
       onSelect: expect.any(Function),
@@ -1557,7 +1561,7 @@ describe('menu information architecture', () => {
     expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
   });
 
-  it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+  it('folds Image into short groups: Auto, the op categories, geometry in four parts, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
     expect(capturedMenu('Image').map(menuRowShape)).toEqual([
@@ -1571,12 +1575,15 @@ describe('menu information architecture', () => {
       'Image Size…',
       'Content-Aware Scale…',
       'Canvas Size…',
+      '-',
       'Flip Horizontal',
       'Flip Vertical',
-      'Rotate 90° CW',
-      'Rotate 90° CCW',
+      'Rotate 90° Right',
+      'Rotate 90° Left',
       'Rotate 180°',
+      '-',
       'Crop to Selection',
+      '-',
       'Flatten Image',
       '-',
       'Repair & Detail ▸11',
@@ -1727,14 +1734,19 @@ describe('menu information architecture', () => {
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'New Group…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
-      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom',
+      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
+    expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
+    expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
+    expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
-      'Text', 'Smart Object', 'Vector', 'Handoff',
+      'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);
     expect(layer.find(item => item.label === 'Visibility & Locking')?.children).toHaveLength(4);
     expect(capturedMenu('View').find(item => item.label === 'Guides')?.children).toHaveLength(4);
@@ -1832,7 +1844,8 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     for (const on of [true, false]) {
       cleanup();
       render_({ [key]: on });
-      expect(row('View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
+      // All Panels sits in Window with the other panel rows; its command stays View's.
+      expect(row(id === 'editor.view.toggle-panels' ? 'Window' : 'View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
       expect(title(id)).toBe(on ? onTitle : offTitle);
     }
   });
@@ -1846,7 +1859,7 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     for (const item of panelRows) {
       expect(item.label, item.commandId).not.toMatch(/^(Show|Hide) /);
       expect(typeof item.checked, item.commandId).toBe('boolean');
-      expect(title(item.commandId ?? ''), item.commandId).toBe((item.checked ? 'Hide ' : 'Show ') + item.label);
+      expect(title(item.commandId ?? ''), item.commandId).toBe((item.checked ? 'Hide ' : 'Show ') + item.label + ' Panel');
     }
   });
 });
@@ -1895,6 +1908,14 @@ describe('disabled selection and mask commands name their own blocker', () => {
     return row;
   }
 
+  /** A row Layer ▸ Masks leaves out for this layer still answers in Search Commands, with the same reason. */
+  function hiddenMaskRow(title: string) {
+    expect(capturedMenu('Layer').find((item) => item.label === 'Masks')?.children?.some((item) => item.label === title), title).toBe(false);
+    const command = registeredCommands.current.find((item) => item.title === title);
+    if (!command) throw new Error(`"${title}" is not registered`);
+    return { disabled: !command.enabled, disabledReason: command.disabledReason };
+  }
+
   it('tells Luminosity to pick a pixel layer instead of claiming no document is open', () => {
     // The Select menu's catch-all answers every reasonless row with the
     // document sentence, but Luminosity is gated on the ACTIVE LAYER's type —
@@ -1912,17 +1933,17 @@ describe('disabled selection and mask commands name their own blocker', () => {
     useEditorStore.setState({ document: null, hubOpen: false });
     render(<MenuBar />);
 
-    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document before selecting luminosity');
+    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document first');
   });
 
-  it('gives Mask to Selection the same sentence as the three rows beneath it', () => {
+  it('gives Mask to Selection the same sentence as Delete Layer Mask', () => {
     // 'Mask to Selection' is the one row in this submenu whose title says
     // "Mask" without "Layer Mask", so it missed the dispatcher's mask branch
     // and fell through to the Layer-menu generic.
     renderWith(createRasterLayer({ height: 12, id: 'plain', name: 'Plain', width: 16 }));
 
-    const maskToSelection = menuRow('Layer', ['Masks', 'Mask to Selection']);
-    const deleteMask = menuRow('Layer', ['Masks', 'Delete Layer Mask']);
+    const maskToSelection = hiddenMaskRow('Mask to Selection');
+    const deleteMask = hiddenMaskRow('Delete Layer Mask');
 
     expect(maskToSelection.disabled).toBe(true);
     expect(maskToSelection.disabledReason).toBe('Add a layer mask first');
@@ -1936,7 +1957,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', name: 'Masked', width: 16 });
     renderWith(masked);
 
-    const fromSelection = menuRow('Layer', ['Masks', 'Reveal Selection']);
+    const fromSelection = hiddenMaskRow('Reveal Selection');
     const expected = layerMaskCreateOptions(masked, false).find((option) => option.fill === 'selection');
 
     expect(fromSelection.disabled).toBe(true);
@@ -1955,7 +1976,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     render(<MenuBar />);
 
     for (const label of ['Feather Mask…', 'Mask Density…', 'Disable Layer Mask', 'Invert Mask', 'Unlink Mask', 'Delete Layer Mask', 'Add Mask']) {
-      const row = menuRow('Layer', ['Masks', label]);
+      const row = label === 'Add Mask' ? hiddenMaskRow(label) : menuRow('Layer', ['Masks', label]);
       expect(row.disabled, label).toBe(true);
       expect(row.disabledReason, label).toBe(reason);
     }
@@ -2129,7 +2150,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° CW', 'Rotate 90° CCW']) {
+    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2146,7 +2167,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
     await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° CCW' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);
@@ -2295,8 +2316,8 @@ describe('every mask gesture has a command', () => {
   it('declares every new command and names the missing mask, clipboard, destination or selection', () => {
     const rows = maskRows(false);
     for (const id of newIds) {
-      const row = rows.find(row => row.commandId === 'editor.layer.' + id);
-      expect(row, id).toBeDefined(); expect(row?.disabled, id).toBe(true); expect(row?.disabledReason, id).toBeTruthy(); expect(row?.sideEffect, id).toBeTruthy();
+      const row = registeredCommands.current.find(row => row.id === 'editor.layer.' + id);
+      expect(row, id).toBeDefined(); expect(row?.enabled, id).toBe(false); expect(row?.disabledReason, id).toBeTruthy(); expect(row?.automation?.sideEffect, id).toBeTruthy();
     }
     expect(rows[0]?.label).toBe('Add Mask');
     expect(rows[0]?.disabled).toBe(false);
@@ -2312,7 +2333,29 @@ describe('every mask gesture has a command', () => {
     }
     expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
-    expect(rows[0]?.disabled).toBe(true);
+  });
+
+  it('shows the rows that start a mask, or the rows that work on one, and registers all of them either way', () => {
+    const start = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…'];
+    const work = [
+      'Disable Layer Mask', 'Unlink Mask', 'Invert Mask', '-',
+      'Mask to Selection', 'Add Mask to Selection', 'Subtract Mask from Selection', 'Intersect Mask with Selection', '-',
+      'Copy Mask', 'Paste Mask', 'Copy Mask to Layer…', '-',
+      'Feather Mask…', 'Mask Density…', 'Feather Selection…', 'Show Mask Alone', 'Show Mask Overlay', '-',
+      'Apply Layer Mask', 'Delete Layer Mask',
+    ];
+    const titles = () => registeredCommands.current.map(command => command.title);
+    expect(maskRows(false).map(row => row.label)).toEqual(start);
+    const bare = titles();
+    cleanup();
+    expect(maskRows(true).map(row => row.label)).toEqual(work);
+    const masked = titles();
+    for (const label of [...start, ...work]) {
+      if (label === '-') continue;
+      const title = label === 'Feather Selection…' ? 'Select and Mask' : label.replace('…', '');
+      expect(bare, title).toContain(title);
+      expect(masked, title).toContain(title);
+    }
   });
 
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {
@@ -2501,25 +2544,23 @@ describe('File and View task regrouping', () => {
     };
 
     const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(4);
+    expect(fileSections).toHaveLength(6);
     expect(fileSections[0]).toEqual([
       'New…',
       'Open…',
       'Open Recent…',
-      'Review Recovery Copies…',
       'Open Folder in Tabs…',
-      'Place as Layer…',
-      'Replace Contents…',
-      'Close Document',
     ]);
-    expect(fileSections[1]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
-    expect(fileSections[2]).toEqual([
+    expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
+    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
+    expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[4]).toEqual([
       'Quick Export',
       'Quick Export PNG',
       EXPORT_IMAGE_COPY.menu,
-      'Layered Interchange',
+      'Export Layered File',
     ]);
-    expect(fileSections[3]?.slice(0, 3)).toEqual([
+    expect(fileSections[5]?.slice(0, 3)).toEqual([
       'Prepare Image Sizes…',
       'Make Marketplace-Ready Images…',
       'Samples',
@@ -2533,7 +2574,7 @@ describe('File and View task regrouping', () => {
     ]);
 
     const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(3);
+    expect(viewSections).toHaveLength(4);
     expect(viewSections[0]).toEqual([
       'Zoom In',
       'Zoom Out',
@@ -2551,13 +2592,15 @@ describe('File and View task regrouping', () => {
       'Before and After',
     ]);
     expect(viewSections[2]).toEqual([
-      'All Panels',
       'Zen Mode',
       'Performance HUD',
       'Inspect Pixel Provenance',
       'Copy Navigator View Summary',
-      'Appearance',
     ]);
+    expect(viewSections[3]).toEqual(['Appearance']);
+    const windowLabels = capturedMenu('Window').map((item) => item.label);
+    expect(windowLabels.indexOf('All Panels')).toBe(windowLabels.indexOf('Collapse All Panels') - 1);
+    expect(registeredCommands.current.filter((command) => command.id === 'editor.view.toggle-panels')).toMatchObject([{ group: 'View', title: 'Hide Panels' }]);
     // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
     expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
     for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
@@ -2591,10 +2634,10 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
     render(<MenuBar />);
 
     const fileItems = capturedMenu('File');
-    const recentIndex = fileItems.findIndex((item) => item.label === 'Open Recent…');
-    expect(recentIndex).toBeGreaterThanOrEqual(0);
-    expect(fileItems[recentIndex + 1]).toMatchObject({
-      commandId: 'editor.file.review-recovery-checkpoints',
+    // After the Open rows, never between them.
+    const reviewIndex = fileItems.findIndex((item) => item.commandId === 'editor.file.review-recovery-checkpoints');
+    expect(reviewIndex).toBeGreaterThan(fileItems.findIndex((item) => item.label === 'Open Folder in Tabs…'));
+    expect(fileItems[reviewIndex]).toMatchObject({
       label: 'Review Recovery Copies…',
       sideEffect: 'view',
     });
@@ -2620,7 +2663,7 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
 
     act(() => { reviewEntry()!.run(); });
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
-    expect(capturedMenu('File')[recentIndex + 1]!.disabled).toBe(false);
+    expect(capturedMenu('File')[reviewIndex]!.disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: /^Review Recovery Copies…/ }));
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });
@@ -2746,10 +2789,10 @@ describe('Reset Workspace is enabled exactly when the layout differs from the de
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
       act(() => persistAutomationPanelCollapsed(false));
       expect(windowRow('Reset Workspace')?.disabled).toBe(false);
-      expect(windowRow('Automation Panel')?.checked).toBe(true);
+      expect(windowRow('Automation')?.checked).toBe(true);
       act(() => useEditorStore.getState().resetWorkspace());
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
-      expect(windowRow('Automation Panel')?.checked).toBe(false);
+      expect(windowRow('Automation')?.checked).toBe(false);
     } finally {
       restore();
     }
@@ -2789,7 +2832,7 @@ describe('Window ▸ Panels checks a panel only while it is visible', () => {
       showPanels,
     });
     render(<MenuBar />);
-    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History Panel')!;
+    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History')!;
     return { history, restore: () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); } };
   }
 

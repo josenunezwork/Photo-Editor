@@ -40,8 +40,8 @@ It is row 1; the first retained command is row 2.
 
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
-| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History Panel** (checkable toggle) |
-| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
+| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History** (checkable toggle) |
+| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ History**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
 To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In the
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches

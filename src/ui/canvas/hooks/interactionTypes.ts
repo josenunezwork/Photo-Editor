@@ -21,6 +21,7 @@ import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry
 import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
 import type { PixelBuffer } from '@/lib/export/encode';
+import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
 
@@ -249,6 +250,8 @@ export interface LayerPickerState {
   x: number;
   y: number;
   layerIds: string[];
+  /** Set by a right-click on the photo, which adds the photo's own rows; absent when Ask asks for the layers alone. */
+  point?: CanvasContextPoint;
 }
 
 export interface InlineTextEditState {

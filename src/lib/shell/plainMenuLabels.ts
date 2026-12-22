@@ -1,3 +1,4 @@
+import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 
 /**
@@ -19,6 +20,8 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Copy Automation Recipe Pack': 'Copy Recipes',
   'Copy LLM Automation Prompt': 'Copy AI Prompt',
   'Download Automation Recipe Pack': 'Download Recipes',
+  'Rotate 90° CW': 'Rotate 90° Right',
+  'Rotate 90° CCW': 'Rotate 90° Left',
   'Rotate Layer 90° CCW': 'Rotate Layer 90° Left',
   'Rotate Layer 90° CW': 'Rotate Layer 90° Right',
   'Median Filter…': 'Remove Specks…',
@@ -29,6 +32,10 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
   'Command Palette…': 'Search Commands…',
   'Toggle Quick Mask': 'Quick Mask',
+  // It opens Select ▸ Feather…, from the Masks submenu.
+  'Select and Mask…': 'Feather Selection…',
+  // What the row does, not the model that does it.
+  [samSelectionEntryCopy.menu]: 'Select Object…',
   // Layer ▸ Labels and Layer ▸ New Adjustment Layer: the submenu already says what the row is.
   'Label: None': 'None',
   'Label: Red': 'Red',

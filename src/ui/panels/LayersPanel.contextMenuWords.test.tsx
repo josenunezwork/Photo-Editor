@@ -81,7 +81,7 @@ describe('Layers row context menu words', () => {
 
   it('names rotation by direction and the clipping toggle in title case, like the menus', () => {
     const labels = flatten(menuFor(pixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Clip to Layer Below']));
+    expect(labels).toEqual(expect.arrayContaining(['Rotate Layer 90° Left', 'Rotate Layer 90° Right', 'Create Clipping Mask']));
     expect(labels).not.toContain('Create clipping mask');
   });
 
@@ -183,7 +183,7 @@ describe('Layers row context menu words', () => {
     });
     const items = flatten(layerContextMenuItems(document, group, false, true, 2, false));
     expect(items.find((item) => item.action === 'group')?.label).toBe('Group 2 Selected Layers');
-    expect(items.find((item) => item.action === 'ungroup')?.label).toBe('Ungroup');
+    expect(items.find((item) => item.action === 'ungroup')?.label).toBe('Ungroup Layer');
     expect(items.filter((item) => item.action === 'group')).toHaveLength(1);
   });
 
@@ -222,7 +222,7 @@ describe('Layers row context menu words', () => {
     expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
     expectShortcut('Merge Down', SHORTCUTS.mergeDown);
     expectShortcut('Delete', 'Delete');
-    expectShortcut('Clip to Layer Below', SHORTCUTS.toggleClippingMask);
+    expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
 
     const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });
     groupsTrigger.focus();
@@ -231,15 +231,25 @@ describe('Layers row context menu words', () => {
     expectShortcut('Group Layer', SHORTCUTS.groupLayer);
   });
 
+  it('gives a command the same words as its row in the Layer menu', () => {
+    const labels = flatten(menuFor(maskedPixels)).map((item) => item.label);
+    expect(labels).toEqual(expect.arrayContaining(['Disable Layer Mask', 'Apply Layer Mask', 'Delete Layer Mask']));
+    expect(flatten(menuFor(text)).map((item) => item.label)).toContain('Rasterize Text Layer');
+    expect(menuFor(pixels).find((item) => item.label === 'Labels')?.children?.map((item) => item.label))
+      .toEqual(['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Gray']);
+    expect(menuFor(adjustment).find((item) => item.label === 'Adjustment Scope')?.children?.map((item) => item.label))
+      .toEqual(['Backdrop', 'Parent Group', 'Clipping Base']);
+  });
+
   describe('Masks submenu follows the mask state', () => {
     const masksOf = (layer: Layer, hasSelection = false) => menuFor(layer, hasSelection).find((item) => item.label === 'Masks')?.children ?? [];
 
     it('lists only what can start a mask when the layer has none', () => {
       expect(masksOf(pixels, true).map((item) => item.label)).toEqual([
-        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Paste Mask', 'Select and Mask…',
+        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…',
       ]);
       expect(masksOf(pixels).map((item) => item.action)).toEqual([
-        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine',
+        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', undefined, 'mask-paste', 'mask-refine',
       ]);
     });
 
@@ -260,13 +270,13 @@ describe('Layers row context menu words', () => {
     });
   });
 
-  it('says clipping one way: Clip to Layer Below / Release Clip, a Clipping submenu and Review Clipping…', () => {
+  it('says clipping the way the Layer menu does: Create / Release Clipping Mask, an Adjustment Scope submenu and Review Clipping…', () => {
     const clipped = { ...pixels, id: 'words-clipped', clipToBelow: true } satisfies Layer;
     const labelOf = (layer: Layer) => flatten(menuFor(layer)).find((item) => item.action === 'clipping-toggle')?.label;
-    expect(labelOf(pixels)).toBe('Clip to Layer Below');
-    expect(labelOf(clipped)).toBe('Release Clip');
+    expect(labelOf(pixels)).toBe('Create Clipping Mask');
+    expect(labelOf(clipped)).toBe('Release Clipping Mask');
     const topLevel = menuFor(adjustment).map((item) => item.label);
-    expect(topLevel).toContain('Clipping');
+    expect(topLevel).toContain('Adjustment Scope');
     expect(topLevel).not.toContain('Clipping & Scope');
     expect(LAYER_CLIPPING_WORKFLOW_COPY.launcher).toBe('Review Clipping…');
   });

@@ -45,7 +45,7 @@ export const PROJECT_GRID_COPY = {
   quickLookBeforeLoading: 'Reading the before photo…',
   quickLookBeforeNoAccess: 'Before needs access to the original file.',
   quickLookBeforeUnavailable: 'The before photo can’t be read on this device.',
-  /** The photo right-click menu; Rename keeps `rename` / `renameOne` above. */
+  /** The photo right-click menu; Rename uses `renameMenu` / `renameMenuOne` above, as the selection toolbar does. */
   menu: {
     open: 'Open', pick: 'Pick', reject: 'Reject', clearFlag: 'Clear Flag',
     rating: 'Rating', noRating: 'No Rating', stars: (count: number) => `${count.toString()} Star${count === 1 ? '' : 's'}`,

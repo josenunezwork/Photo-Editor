@@ -53,13 +53,15 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
+import { commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File',
   'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
+  'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ];
 const ALGORITHM_IN_PARENS = /\([^)]*\b[A-Z]{3,}\b[^)]*\)|\((?:Non-Local Means|Anisotropic Kuwahara)\)/u;
 
@@ -85,11 +87,29 @@ describe('MenuBar workspace jargon', () => {
 
     expect(ESSENTIALS_HIDDEN.filter((label) => essentials.labels.includes(label))).toEqual([]);
     expect(ESSENTIALS_HIDDEN.filter((label) => label !== 'Try Sample: Handoff' && !pro.labels.includes(label))).toEqual([]);
-    expect(essentials.labels).toContain('Select Object…');
-    expect(essentials.rows.find((row) => row.label === 'Select Object…')?.disabledReason ?? '').not.toMatch(/SAM/u);
+    for (const { labels, rows } of [essentials, pro]) {
+      expect(labels).toContain('Select Object…');
+      expect(labels).not.toContain('SAM 3.1 Object…');
+      expect(rows.find((row) => row.label === 'Select Object…')?.disabledReason ?? '').not.toMatch(/SAM/u);
+    }
+    expect(commandPaletteDisplayTitle({ title: 'SAM 3.1 Object' })).toBe('Select Object');
     // The rows leave the menus, not the catalog: saved recipes, Ask and search still reach every command.
     expect(essentials.commands).toEqual(pro.commands);
     expect(essentials.commands).toEqual(expect.arrayContaining(['editor.select.sam2', 'editor.view.toggle-performance-hud', 'editor.layer.stamp-visible', 'editor.image.canny-edges']));
+  });
+
+  it('keeps Essentials ▸ Edit to the everyday rows, with every row that left still registered', () => {
+    const { rows, commands } = renderMenus('essentials');
+    const edit = captured.filter((menu) => menu.label === 'Edit').at(-1)!.items.map((item) => item.label);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(edit.map((label) => label.replace(/^(Undo|Redo) .+$/u, '$1'))).toEqual([
+      'Search Commands…', '-', 'Undo', 'Redo', 'Clear History', '-', 'Cut Pixels', 'Copy Composite', 'Paste Photo', '-',
+      'Content-Aware Fill', 'Smooth Fill', 'Remove Red-eye', '-', 'Free Transform', '-', 'Preferences…',
+    ]);
+    expect(commands).toEqual(expect.arrayContaining([
+      'editor.edit.cut-pixels-at-50-percent', 'editor.edit.copy-composite-at-50-percent',
+      'editor.edit.copy-editor-handoff-pack', 'editor.edit.clear-recent-colors',
+    ]));
   });
 
   it('names the palette row Search Commands… and the checked mask row Quick Mask, keeping both registered ids', () => {
@@ -112,6 +132,21 @@ describe('MenuBar workspace jargon', () => {
     expect(titles).toEqual(expect.arrayContaining(['Label: Red', 'Label: None', 'New Curves Adjustment Layer', 'New White Balance Adjustment Layer']));
   });
 
+  it('names Window ▸ Panels rows by the panel alone, with Ask… above them as the menu\'s first row', () => {
+    for (const [mode, expected, title] of [
+      ['essentials', ['Layers', 'Adjust', 'History', 'Color', 'Automation in Pro', 'Scopes in Pro', 'Navigator in Pro', 'Channels in Pro', 'Project in Pro'], 'Open Layers Panel'],
+      ['pro', ['Layers', 'Adjust', 'History', 'Color', 'Automation', 'Scopes', 'Navigator', 'Channels', 'Project'], 'Hide Layers Panel'],
+    ] as const) {
+      renderMenus(mode);
+      const items = captured.filter((menu) => menu.label === 'Window').at(-1)!.items;
+      const titles = registered.map((command) => command.title);
+      cleanup();
+      expect(items[0]?.commandId, mode).toBe('editor.window.agent-run');
+      expect(items.find((item) => item.label === 'Panels')?.children?.map((item) => item.label), mode).toEqual(expected);
+      expect(titles.some((item) => item === title || item === 'Show Layers Panel'), mode).toBe(true);
+    }
+  });
+
   it('shows no parenthesised algorithm name in any menu label, in either workspace', () => {
     for (const mode of ['essentials', 'pro'] as const) {
       const { labels, commands } = renderMenus(mode);
@@ -131,10 +166,11 @@ describe('MenuBar workspace jargon', () => {
       expect(labels.filter((label) => /\bLayer 90° C?CW\b|Handoff Pack|Recipe Pack|\bLLM\b|Panel in Pro Workspace|Anisotropic|Voronoi|Total Variation|Retinex/u.test(label)), mode).toEqual([]);
       expect(labels, mode).toEqual(expect.arrayContaining([
         'Rotate Layer 90° Left', 'Rotate Layer 90° Right',
-        'Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes',
+        // Edit ▸ Share Details is a Pro submenu; Essentials finds these four in Search Commands.
+        ...(mode === 'pro' ? ['Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes'] : []),
         'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Even Out Lighting…',
       ]));
-      if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Open Scopes in Pro', 'Open Automation in Pro', 'Go to Scopes in Pro']));
+      if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Scopes in Pro', 'Automation in Pro', 'Go to Scopes in Pro']));
       // Registered titles are what saved recipes, Ask and the automation catalog read; they keep the old words.
       expect(titles, mode).toEqual(expect.arrayContaining([
         'Rotate Layer 90° CCW', 'Rotate Layer 90° CW',
@@ -157,11 +193,13 @@ describe('MenuBar workspace jargon', () => {
   });
 
   // u-menuwords4: three filter names and the Handoff sample read plainly; titles and ids do not move. (The Image
-  // rotate rows keep CW/CCW for now: the Ask phrasing survey builds its command list from the menu pin's shown rows.)
+  // rotate rows say Right and Left as the Layer rows do.)
   const PLAIN_ROWS: ReadonlyArray<readonly [label: string, title: string, id: string]> = [
     ['Remove Specks…', 'Median Filter', 'editor.image.median-filter'],
     ['Reduce Colors…', 'Quantize Colors', 'editor.image.quantize-colors'],
     ['Cell Mosaic…', 'Superpixel Mosaic', 'editor.image.superpixel-mosaic'],
+    ['Rotate 90° Right', 'Rotate 90° CW', 'editor.image.rotate-90-cw'],
+    ['Rotate 90° Left', 'Rotate 90° CCW', 'editor.image.rotate-90-ccw'],
     ['Local Contrast…', 'Adaptive Equalize (CLAHE)', 'editor.image.adaptive-equalize-clahe'],
   ];
 
@@ -170,7 +208,7 @@ describe('MenuBar workspace jargon', () => {
       const { rows, labels } = renderMenus(mode);
       const commands = registered;
       cleanup();
-      expect(labels.filter((label) => /^Median Filter|^Quantize Colors|^Superpixel Mosaic|^Adaptive Equalize|^Try Sample: Handoff$/u.test(label)), mode).toEqual([]);
+      expect(labels.filter((label) => /^Rotate 90° C|^Median Filter|^Quantize Colors|^Superpixel Mosaic|^Adaptive Equalize|^Try Sample: Handoff$/u.test(label)), mode).toEqual([]);
       for (const [label, title, id] of PLAIN_ROWS) {
         const row = rows.find((item) => item.label === label);
         expect(row?.menuOnly, `${mode} ${label}`).toBe(true);

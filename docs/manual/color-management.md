@@ -38,12 +38,12 @@ canvas pick and the saved-pick and saved-color counts beside it, and the entry s
 line stays outside it. Inside **More**, an empty saved-picks, saved-colors or recent section
 is one line. In Pro the panel shows every section as before.
 
-**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Open Scopes in Pro**
+**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes in Pro**
 (registered in the command palette as **Open Scopes Panel in Pro Workspace**) switches to Pro
 and reveals the panel. Nothing about the open document changes.
 
-To open any of them in Pro: **Window ▸ Panels ▸ Color Panel** / **Scopes Panel** (in Essentials:
-**Window ▸ Panels ▸ Open Color Panel** / **Open Scopes in Pro**), or
+To open any of them in Pro: **Window ▸ Panels ▸ Color** / **Scopes** (in Essentials:
+**Window ▸ Panels ▸ Color** / **Scopes in Pro**), or
 **Window ▸ Go to Panel** for the same panels with focus moved into them. From
 the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
@@ -106,7 +106,7 @@ copy HEX, copy CSS token.
   single custom property for that swatch. **Paste** accepts a HEX value or a CSS
   colour token snippet.
 
-The same actions exist as menu commands:
+The same actions exist as menu commands (Pro menu; Search Commands in Essentials):
 **Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
 **Edit ▸ Color Palette ▸ Copy Background CSS Token**, and
 **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** (both at once). Palette searches:
@@ -211,7 +211,7 @@ contrast ratio between the current foreground and background.
   class for the pair, review both colours for the Saved palette, and set a readable
   foreground. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
-- Menu equivalents, all under the new **Color Palette** submenu:
+- Menu equivalents, all under the **Color Palette** submenu (Pro menu; Search Commands in Essentials):
   **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
   **Edit ▸ Color Palette ▸ Copy Color CSS Tokens**,
   **Edit ▸ Color Palette ▸ Save Contrast Pair**,
@@ -286,7 +286,7 @@ Recent colours are **session-only**: they start empty every time the app loads
 and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
 save them all into the palette, or clear them.
 
-Menu equivalents live on the **Edit ▸ Color Palette** submenu: **Paste Saved
+Menu equivalents live on the **Edit ▸ Color Palette** submenu (Pro menu; Search Commands in Essentials): **Paste Saved
 Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,
 **Copy Recent Colors**, **Copy Recent Colors CSS Tokens**, **Save Recent Colors
 to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
@@ -310,7 +310,7 @@ Controls:
 
 The canvas previews the match live while the dialog is open. **Select Colors** commits
 it as one undoable step. The command is disabled with no document open
-("Open or create a document before selecting a color range").
+("Open or create a document first").
 
 ## The document's colour settings
 
@@ -478,7 +478,7 @@ Navigator panel follows the same rule.
 
 ## The Channels panel (Pro)
 
-**Window ▸ Panels ▸ Channels Panel** (in Essentials: **Window ▸ Panels ▸ Open Channels in Pro**) does the two things a retoucher reaches a Channels
+**Window ▸ Panels ▸ Channels** (in Essentials: **Window ▸ Panels ▸ Channels in Pro**) does the two things a retoucher reaches a Channels
 panel for: looking at one channel, and painting into one channel.
 
 Click a channel row and the canvas shows that channel as greyscale — the raw
@@ -677,8 +677,8 @@ over 16 MiB is rejected the same way.
 | Restore default colours | `D` |
 | Color Picker tool | `I` |
 | Sample into the opposite swatch | Alt-click with the Color Picker |
-| Open the Color panel | **Window ▸ Panels ▸ Color Panel** (Essentials: **Open Color Panel**); palette `focus color panel` |
-| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes Panel** (Essentials: **Open Scopes in Pro**); palette `focus scopes panel` |
+| Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
+| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes** (Essentials: **Scopes in Pro**); palette `focus scopes panel` |
 | Read the colour pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |

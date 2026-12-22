@@ -447,7 +447,7 @@ The class name is derived from the layer name: lowercased, non-alphanumeric runs
 `.hero-headline`.
 
 The same five formats are available as **Copy Text Content**, **Copy Text CSS**, **Copy Text
-HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Specialist Tools ▸ Handoff** (Pro menu; Command Palette in Essentials — below the
+HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Specialist Tools ▸ Copy as Code** (Pro menu; Command Palette in Essentials — below the
 **Copy Layer Position …** entries), in the command palette, and on the text-layer context menu
 in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
@@ -460,7 +460,7 @@ exactly this workflow.
 
 ## Rasterizing text
 
-**Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Command Palette in Essentials — also *Rasterize text* on the Layers panel context
+**Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Command Palette in Essentials — also *Rasterize Text Layer* on the Layers panel context
 menu, and the last Adjust quick action) drops the text sidecar and keeps the pixels. The
 layer keeps its id, its type, and everything else about it.
 

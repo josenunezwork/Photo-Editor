@@ -160,7 +160,7 @@ There is no scroll-to-pan: the wheel is always zoom.
 
 When a command cannot run it stays visible and explains itself:
 
-- *Open or create a document before fitting the view to a selection*
+- *Open or create a document first*
 - *Make a selection before fitting the view to it*
 - *Select a non-group layer before fitting the view to it*
 
@@ -191,9 +191,9 @@ left behind.
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Adjust and tools** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
+- **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
-- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Open Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
+- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
   Navigator in Pro** (registered in the command palette as **Open Navigator Panel in Pro Workspace**
   and **Go to Navigator Panel in Pro Workspace**). Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
@@ -329,7 +329,7 @@ available if the optional guide workspace cannot load.
 
 ### Visibility and persistence
 
-**View ▸ Guides ▸ Show Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
+**View ▸ Guides ▸ Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
 anything, and also disables snapping and ruler-drag creation while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
@@ -469,7 +469,7 @@ pointer events, so empty canvas between pins still paints, selects, and drags no
 ### Visibility
 
 **View ▸ Annotations** hides every pin without touching the document or
-its history. It is disabled with *Open or create a document before showing annotations* when nothing
+its history. It is disabled with *Open or create a document first* when nothing
 is open. Annotations are shown by default.
 
 ### What annotations do and do not touch
@@ -506,7 +506,7 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Panels and the performance HUD.** **View ▸ All Panels** collapses or restores the dock; **View ▸
+**Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
@@ -548,7 +548,7 @@ line with the current percentage.
 higher. The button tooltip says so: *…- appears at 800%+*.
 
 **"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Guides ▸ Show Guides** is off, the ruler drag does nothing.
+visible. If **View ▸ Guides ▸ Guides** is off, the ruler drag does nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.

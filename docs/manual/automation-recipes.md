@@ -431,7 +431,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 ### Opening the Automation panel
 
-- **Window ▸ Panels ▸ Automation Panel** (a checkable menu item in Pro; toggled on when expanded).
+- **Window ▸ Panels ▸ Automation** (a checkable menu item in Pro; toggled on when expanded).
 - The command palette entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
 - In the command palette (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
@@ -444,7 +444,7 @@ Pro panel layout.
 ### Essentials versus Pro
 
 The Automation panel is genuinely Pro-only. In the Essentials workspace **Window ▸ Panels** shows
-**Open Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
+**Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
 Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
 Choosing either switches the workspace and announces *Pro workspace on, for the Automation
 panel*. Use the top-bar workspace control, **Search Commands (Cmd+K) → Use Essentials Workspace**, or Preferences to
@@ -1120,7 +1120,7 @@ API, Runtime.*).
 | **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
-Three menu items cover the same ground without opening the panel.
+Three menu items (Pro menu; Search Commands in Essentials) cover the same ground without opening the panel.
 **Edit ▸ Share Details ▸ Copy Recipes** and
 **Edit ▸ Share Details ▸ Download Recipes** (registered in Search Commands as **Copy Automation
 Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
