@@ -20,6 +20,9 @@ import type {
 
 import type { ArchiveLimits } from '@/lib/platform/archiveLimits';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { PROJECT_ARCHIVE_RECEIPT_COPY, projectArchiveExcludedReason } from '@/ui/projects/projectArchiveReceiptCopy';
+
+import { DocumentFileRefusal } from './documentFileRefusal';
 
 import {
   buildProjectArchiveWithManifest,
@@ -145,6 +148,27 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     const result = await buildProjectArchiveWithManifest(makeProject({ documents: [snapshotRef()] }), buildDeps());
 
     expect(JSON.parse(readManifestJson(new Uint8Array(await result.archive.arrayBuffer())))).toEqual(result.manifest);
+  });
+
+  it('leaves out and explains a photo no file could hold, and still backs up the rest', async () => {
+    const refused = (id: string) => snapshotRef({ id, title: id, source: { kind: 'snapshot', tileDocumentId: id } });
+    const deps = buildDeps();
+    const built = await buildProjectArchiveWithManifest(makeProject({ documents: [refused('huge'), refused('twice'), snapshotRef()] }), {
+      ...deps,
+      loadSnapshot: async (id) => {
+        if (id === 'huge') throw new DocumentFileRefusal('size', 'Nothing was saved. Save again.');
+        const snapshot = oneLayerSnapshot('Sunset');
+        if (id !== 'twice') return snapshot;
+        const layer = snapshot.document.layers[0]!;
+        return { ...snapshot, document: { ...snapshot.document, layers: [layer, layer] } };
+      },
+    });
+    expect(built.manifest.documents.map((entry) => entry.title)).toEqual(['Sunset']);
+    expect(built.manifest.excluded.map((entry) => entry.title)).toEqual(['huge', 'twice']);
+    // The project screen turns each stored reason into one with a way out; a changed reason would fall to "unknown".
+    expect(built.manifest.excluded.map((entry) => projectArchiveExcludedReason(entry.reason)))
+      .toEqual([PROJECT_ARCHIVE_RECEIPT_COPY.excludedTooLarge, PROJECT_ARCHIVE_RECEIPT_COPY.excludedDetails]);
+    await expect(openProjectArchive(built.archive)).resolves.toBeDefined();
   });
 
   it('opens an archive whose project and photo have empty names', async () => {

@@ -43,7 +43,7 @@ import {
   resolveArchiveLimits,
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
-import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
+import { DocumentFileRefusal, type DocumentFileRefusalReason } from '@/lib/project/documentFileRefusal';
 import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
@@ -98,6 +98,12 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
  * after reading; this only stops an absurd entry from being inflated at all.
  */
 const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
+
+/** Matched by `projectArchiveExcludedReason`, which adds the way out; also shown as they are when the file is imported. */
+const UNWRITABLE_DOCUMENT_REASONS = {
+  size: 'It is too large for a file that opens again.',
+  content: 'It has details a file could not be opened with again.',
+} as const satisfies Record<DocumentFileRefusalReason, string>;
 
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
@@ -232,8 +238,8 @@ function finishProjectArchive(
  * document is exported at full fidelity — snapshot sources as a `.gimpshop`
  * archive (per-layer pixels, independent of cloud-object limits), handle sources as their
  * original bytes verbatim — and placeholder or unreadable documents are
- * excluded and recorded in `manifest.excluded`. A document read failure remains
- * an exclusion, but an archive policy limit rejects the entire export: silently
+ * excluded and recorded in `manifest.excluded`. A document read failure, or a
+ * document too large for a `.gimpshop` file of its own, is an exclusion, but an archive policy limit rejects the entire export: silently
  * dropping a readable document because the project budget is full would produce
  * an incomplete portable project. The returned bytes always meet the supplied
  * parser limits.
@@ -316,11 +322,13 @@ export async function buildProjectArchiveWithManifest(
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
       }
     } catch (error) {
-      if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError
-        || (error instanceof DocumentFileRefusal && error.reason === 'size')) {
+      if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError) {
         throw error;
       }
-      excluded.push({ title: ref.title, reason: messageOf(error) });
+      // One photo that cannot be written as a file that opens again must not cost the person the rest of the project:
+      // it is named with its own reason. The writer's sentence is about saving an open document, so it is not used here.
+      const reason = error instanceof DocumentFileRefusal ? UNWRITABLE_DOCUMENT_REASONS[error.reason] : messageOf(error);
+      excluded.push({ title: ref.title, reason });
     }
   }
 
