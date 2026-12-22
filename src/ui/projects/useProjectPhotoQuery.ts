@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type { ProjectStageIds } from './overview/projectOverview';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
   EMPTY_PROJECT_PHOTO_QUERY, PROJECT_PHOTO_TITLE_LIMIT, searchProjectPhotos,
-  projectPhotoCameraOptions, projectPhotoDateError, projectStageOfFilter, projectPhotoQueryActive,
+  projectPhotoCameraOptions, projectPhotoDateError, projectPhotoQueryActive,
   type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
@@ -23,9 +22,7 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   /** Ids of the photos the person left out of the look; read only by the `left-alone` look filter. */
   leftAlone?: ReadonlySet<string>,
   /** Ids of the photos changed or added since the last export; read only by `changed-since-export`. */
-  changedIds?: ReadonlySet<string>,
-  /** The overview's photos per stage; read only by the `stage-` look filters. */
-  stageIds?: ProjectStageIds) {
+  changedIds?: ReadonlySet<string>) {
   const initialScope = () => ({ projectId, ...readProjectGridView(projectId),
     ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
   const [scope, setScope] = useState(initialScope);
@@ -65,19 +62,18 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   });
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
   /** The photos any query would show, unsorted: what the chips' counts and the empty message count. */
-  const matching = useCallback((other: ProjectPhotoQuery) => searchProjectPhotos(documents, other, lookStates, leftAlone, changedIds, stageIds),
-    [changedIds, documents, leftAlone, lookStates, stageIds]);
+  const matching = useCallback((other: ProjectPhotoQuery) => searchProjectPhotos(documents, other, lookStates, leftAlone, changedIds),
+    [changedIds, documents, leftAlone, lookStates]);
   // Only the set the chosen look filter reads: a run changes the others about once a second, and with no such filter on
   // that would filter and sort every photo again to the same list. `matchesPhoto` is what decides which filter reads which.
   const changedRead = query.lookState === 'changed-since-export' ? changedIds : undefined;
-  const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' || query.lookState === 'destination' ? leftAlone : undefined;
-  const stageRead = projectStageOfFilter(query.lookState) ? stageIds : undefined;
-  const statesRead = query.lookState === 'any' || stageRead || changedRead || leftAloneRead ? undefined : lookStates;
+  const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' ? leftAlone : undefined;
+  const statesRead = query.lookState === 'any' || changedRead || leftAloneRead ? undefined : lookStates;
   // Sorted once, then narrowed: filtering keeps the order, so a keystroke never sorts the project again.
   const sortedDocuments = useMemo(() => sortDocuments(documents, sort), [documents, sort]);
   const matches = useMemo(
-    () => searchProjectPhotos(sortedDocuments, query, statesRead, leftAloneRead, changedRead, stageRead),
-    [changedRead, stageRead, sortedDocuments, leftAloneRead, statesRead, query],
+    () => searchProjectPhotos(sortedDocuments, query, statesRead, leftAloneRead, changedRead),
+    [changedRead, sortedDocuments, leftAloneRead, statesRead, query],
   );
   // A letter that changes nothing keeps the earlier list, so the grid does not order and lay out the same photos again.
   const shownRef = useRef(matches);

@@ -10,7 +10,6 @@ import {
   fontBrowserListKeyboardAction,
   groupFontCatalog,
   primaryFontFamily,
-  type FontCatalogSource,
 } from '@/lib/shell/fontCatalog';
 import {
   canLoadSessionLocalFonts,
@@ -23,18 +22,13 @@ import { SearchInput } from '@/ui/primitives';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { useBrandKitFonts } from '@/ui/primitives/useBrandKitColors';
 
 interface FontBrowserProps {
   align?: 'start' | 'end';
   disabled?: boolean;
-  /** What this font is for, when a surface has more than one. */
-  label?: string;
   /** The letters this sets use different fonts: the trigger shows "—" and no font is marked as chosen. */
   mixed?: boolean;
   onChange: (fontFamily: string) => void;
-  /** Shown while `value` is empty. */
-  placeholder?: string;
   triggerClassName?: string;
   value: string;
 }
@@ -96,31 +90,24 @@ function fallbackInUse(value: string, installedFamilies: ReadonlySet<string>): s
 function fontRowDetail(
   availableLocally: boolean,
   faceCount: number,
-  source: FontCatalogSource,
-  note: string | undefined,
+  source: 'current' | 'fallback' | 'local',
   styles: readonly string[],
   missingFallback: string | null,
 ): string {
-  if (note && !missingFallback) {
-    return note;
-  }
-
   if (availableLocally) {
     const faces = faceCount === 1 ? '1 face' : faceCount.toString() + ' faces';
     const styleSummary = styles.slice(0, 2).join(', ');
     return styleSummary ? faces + ' · ' + styleSummary : faces + ' · Installed';
   }
 
-  if (source === 'current' || source === 'brand') {
+  if (source === 'current') {
     return missingFallback ? 'Not installed · using ' + missingFallback : 'Stored with this document';
   }
 
   return 'Built in';
 }
 
-const BRAND_FONT_USE = { heading: 'Heading', body: 'Body' } as const;
-
-export function FontBrowser({ align = 'end', disabled = false, label = 'Font', mixed = false, onChange, placeholder, triggerClassName, value }: FontBrowserProps) {
+export function FontBrowser({ align = 'end', disabled = false, mixed = false, onChange, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
   // The popover mounts its content after `open` commits, so the list itself says when it is there. It opens with the
@@ -147,11 +134,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
   const discovery = session;
   const previousStatusRef = useRef(discovery.status);
   const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
-  const brandFonts = useBrandKitFonts();
-  const catalog = useMemo(
-    () => buildFontCatalog(localFaces, value, brandFonts.map(font => ({ value: font.value, note: font.kit + ' · ' + BRAND_FONT_USE[font.use] }))),
-    [brandFonts, localFaces, value],
-  );
+  const catalog = useMemo(() => buildFontCatalog(localFaces, value), [localFaces, value]);
   const filteredCatalog = useMemo(() => filterFontCatalog(catalog, query), [catalog, query]);
   const groups = useMemo(() => groupFontCatalog(filteredCatalog), [filteredCatalog]);
   const optionIds = useMemo(() => groups.flatMap((group) => group.entries.map((entry) => entry.id)), [groups]);
@@ -165,7 +148,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
     ?? optionIds[0]
     ?? null;
   const selectedEntry = catalog.find((entry) => entry.value === value);
-  const selectedLabel = mixed ? '—' : selectedEntry?.label ?? (value === '' && placeholder ? placeholder : primaryFontFamily(value));
+  const selectedLabel = mixed ? '—' : selectedEntry?.label ?? primaryFontFamily(value);
   const canRequestLocalFonts = canLoadSessionLocalFonts(discovery.status);
   const installedFamilies = useMemo(
     () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))),
@@ -174,7 +157,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
   const localFamilyCount = installedFamilies.size;
   // A document font is only called missing once the browser has shared a real
   // installed list; idle, denied or an empty share would make it a false alarm.
-  const missingFallback = !mixed && discovery.status === 'loaded' && localFamilyCount > 0 && (selectedEntry?.source === 'current' || selectedEntry?.source === 'brand') && !selectedEntry.availableLocally
+  const missingFallback = !mixed && discovery.status === 'loaded' && localFamilyCount > 0 && selectedEntry?.source === 'current' && !selectedEntry.availableLocally
     ? fallbackInUse(value, installedFamilies)
     : null;
 
@@ -292,7 +275,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
     <Popover.Root onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger asChild>
         <button
-          aria-label={label + ': ' + (mixed ? 'Mixed' : selectedLabel)}
+          aria-label={'Font: ' + (mixed ? 'Mixed' : selectedLabel)}
           className={clsx(
             'btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover',
             triggerClassName,
@@ -426,7 +409,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {
                       const selected = !mixed && entry.value === value;
-                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.note, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
+                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
 
                       return (
                         <Popover.Close asChild key={entry.id}>

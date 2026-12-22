@@ -1,8 +1,7 @@
 import { tieHistoryRecordingTab, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
 import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -19,7 +18,6 @@ import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
-import type { DocumentTabMenuVisit } from './DocumentTabMenu';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
@@ -30,8 +28,6 @@ import { useDocumentTabDrag } from './useDocumentTabDrag';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
 const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
-
-const DocumentTabMenu = lazy(async () => ({ default: (await import('./DocumentTabMenu')).DocumentTabMenu }));
 
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
@@ -100,7 +96,6 @@ export function DocumentTabStrip() {
   const tabViewportRef = useRef<HTMLDivElement | null>(null);
   const tabDrag = useDocumentTabDrag(tabViewportRef, tabRowRef);
   const [movedNotice, setMovedNotice] = useState('');
-  const [tabMenu, setTabMenu] = useState<DocumentTabMenuVisit | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   const tabsRef = useRef(tabs);
   const operationInFlightRef = useRef(false);
@@ -133,8 +128,6 @@ export function DocumentTabStrip() {
 
   activeTabIdRef.current = activeTabId;
   tabsRef.current = tabs;
-  const latestRef = useRef({ actions, tabUnsaved });
-  latestRef.current = { actions, tabUnsaved };
 
   useEffect(() => {
     // Strict Mode replays effects during development. Re-arm the guard on every
@@ -257,17 +250,8 @@ export function DocumentTabStrip() {
     });
   }, []);
 
-  const openTabMenuRef = useRef<(tabId: string, x: number, y: number) => void>(() => undefined);
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-        const tab = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-document-tab]') : null;
-        if (!tab?.dataset.documentTab) return;
-        event.preventDefault();
-        const box = tab.getBoundingClientRect();
-        openTabMenuRef.current(tab.dataset.documentTab, box.left + 8, box.bottom);
-        return;
-      }
       if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
@@ -342,12 +326,11 @@ export function DocumentTabStrip() {
       && (link.projectCreatedAt === undefined || candidate.createdAt === link.projectCreatedAt));
     return project && { project, photo: linkedProjectPhoto(project, link) };
   };
-  const tabDocumentId = (tabId: string) => tabId === activeTabId ? activeDocumentId
-    : useDocumentTabsStore.getState().tabs.find((tab) => tab.id === tabId)?.session?.document?.id;
   const linkedProject = projectOf(activeDocumentId)?.project;
   // Two projects can each hold a "Front", and a photo renamed in its project keeps its file name on the tab.
   const projectPlace = (tabId: string, tabTitle: string) => {
-    const place = projectOf(tabDocumentId(tabId));
+    const place = projectOf(tabId === activeTabId ? activeDocumentId
+      : useDocumentTabsStore.getState().tabs.find((tab) => tab.id === tabId)?.session?.document?.id);
     if (!place?.photo) return '';
     const photoName = withoutExtension(place.photo.title);
     return DOCUMENT_TAB_STRIP_COPY.inProject(place.project.name,
@@ -356,41 +339,6 @@ export function DocumentTabStrip() {
   const closeTab = (tabId: string, origin?: HTMLElement | null) => {
     if (!actions || transitionBusy) return;
     void runStripOperation(() => recovery.run('close', tabId, (observer) => actions.closeDocumentTab(tabId, observer)), origin);
-  };
-  /**
-   * Closes several tabs one at a time, each through the same close (and the same question) as its ×. A cancelled or
-   * refused close stops the rest. The active tab goes last, so the canvas changes photo once.
-   */
-  const closeTabs = (tabIds: readonly string[], origin: HTMLElement | null, onlySaved = false) => {
-    if (!actions || transitionBusy) return;
-    const queue = [...tabIds.filter((id) => id !== activeTabId), ...tabIds.filter((id) => id === activeTabId)];
-    void runStripOperation(async () => {
-      for (const id of queue) {
-        const { actions: current, tabUnsaved: unsaved } = latestRef.current;
-        const tab = useDocumentTabsStore.getState().tabs.find((candidate) => candidate.id === id)
-          ?? tabsRef.current.find((candidate) => candidate.id === id);
-        if (!current || !tab || !mountedRef.current) return;
-        if (onlySaved && unsaved(tab)) continue;
-        let closed = false;
-        await recovery.run('close', id, (observer) => current.closeDocumentTab(id, (observation) => {
-          if (observation.phase === 'settled') closed = observation.outcome.disposition === 'completed';
-          observer?.(observation);
-        }));
-        if (!closed) return;
-      }
-    }, origin);
-  };
-  const openTabMenu = (tabId: string, x: number, y: number) => {
-    if (transitionBusy || !actions) return;
-    recovery.dismiss();
-    setTabMenu({ tabId, x, y });
-  };
-  openTabMenuRef.current = openTabMenu;
-  const dismissTabMenu = () => {
-    const tab = tabMenu && tabRefs.current.get(tabMenu.tabId);
-    setTabMenu(null);
-    // Only the active tab is in the Tab order; focus on another would strand the arrow keys there.
-    if (tab && tabMenu.tabId === activeTabId) tab.focus({ preventScroll: true });
   };
   const returnText = linkedProject
     ? shortenName(linkedProject.name, 18)
@@ -460,8 +408,8 @@ export function DocumentTabStrip() {
           const suffix = tab.title.slice(baseTitle.length);
           const label = tab.title + (tabDirty ? ', unsaved changes' : '');
           const { drag } = tabDrag;
-          // Nothing over the row while a tab is held or its menu is open.
-          const tabTip = drag || tabMenu ? null : [tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
+          // Nothing over the row while a tab is held.
+          const tabTip = drag ? null : [tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
           const dropHere = drag !== null && drag.beforeId === tab.id;
           const dropLast = drag !== null && drag.beforeId === null && index === tabs.length - 1;
 
@@ -476,10 +424,6 @@ export function DocumentTabStrip() {
                 if (event.button !== 1) return;
                 event.preventDefault();
                 closeTab(tab.id, tabRefs.current.get(tab.id));
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                openTabMenu(tab.id, event.clientX, event.clientY);
               }}
               onMouseDown={(event) => {
                 // A middle press closes on release; without this the browser starts autoscroll first.
@@ -608,7 +552,7 @@ export function DocumentTabStrip() {
         </Tooltip>
         {/* A disabled native button takes no focus and opens no tooltip, so an unavailable
             New button is aria-disabled on the same focusable button (as the view bar's 100%). */}
-        <Tooltip content={actions?.canAddDocumentTab === false ? documentTabLimitMessage() : DOCUMENT_TAB_STRIP_COPY.newTab} shortcut={newTabUnavailable ? undefined : SHORTCUTS.newDocument} side="bottom">
+        <Tooltip content={actions?.canAddDocumentTab === false ? DOCUMENT_TAB_STRIP_COPY.newTabLimit : DOCUMENT_TAB_STRIP_COPY.newTab} shortcut={newTabUnavailable ? undefined : SHORTCUTS.newDocument} side="bottom">
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
@@ -637,23 +581,6 @@ export function DocumentTabStrip() {
               visit={navigator.visit} onClose={navigator.closeDocumentNavigator} />
           </Suspense>
         </DocumentNavigatorLoadBoundary>
-      ) : null}
-      {tabMenu ? (
-        <Suspense fallback={null}>
-          <DocumentTabMenu canAdd={actions?.canAddDocumentTab ?? false} key={`${tabMenu.tabId}:${tabMenu.x.toString()}`}
-            onClose={(ids, onlySaved) => closeTabs(ids, tabRefs.current.get(tabMenu.tabId) ?? null, onlySaved)}
-            onDismiss={dismissTabMenu}
-            onDuplicate={actions?.duplicateDocumentTab && (() => {
-              void runStripOperation(() => actions.duplicateDocumentTab!(tabMenu.tabId), tabRefs.current.get(tabMenu.tabId));
-            })}
-            onShowProject={(projectId) => {
-              const target = { section: 'projects' as const, projectId };
-              if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(target);
-              else openProjectHub(target);
-            }}
-            project={projectOf(tabDocumentId(tabMenu.tabId))?.project}
-            tabs={labeledDocumentTabs(tabs)} unsaved={tabUnsaved} visit={tabMenu} />
-        </Suspense>
       ) : null}
       {navigator.loadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={navigator.dismissDocumentNavigatorLoadFailure} /> : null}
       <DocumentTabRecovery view={recovery.view}

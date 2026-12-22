@@ -154,7 +154,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     let current = true;
     void readSavedProjectMethods(project.id).then(result => {
       if (!current) return;
-      const available = Boolean(result && result.methods.length === 0 && !result.unavailableCount && !result.unreadableMethodIds);
+      const available = Boolean(result && result.methods.length === 0 && !result.unavailableCount);
       setAvailability(available ? 'available' : 'unavailable');
       hostCallbacks.current.onAvailability?.(available);
     }, () => {

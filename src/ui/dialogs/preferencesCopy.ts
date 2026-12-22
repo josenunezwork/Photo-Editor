@@ -1,5 +1,3 @@
-import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
-
 export const PREFERENCES_COPY = Object.freeze({
   title: 'Preferences',
   generalHeading: 'General',
@@ -16,10 +14,10 @@ export const PREFERENCES_COPY = Object.freeze({
   advanced: 'Advanced',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
-  storage: LIBRARY_STORAGE_COPY.used,
-  storageDescription: LIBRARY_STORAGE_COPY.usedDescription,
+  storage: 'Storage used',
+  storageDescription: 'Projects, recovery copies and app files, not exported photos.',
   /** Same words as the storage line in a project's footer. */
-  storageUsage: LIBRARY_STORAGE_COPY.usage,
+  storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
   layout: 'Panels and view',
   resetWorkspace: 'Reset Workspace',

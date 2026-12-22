@@ -8,10 +8,8 @@ import { chromium, type BrowserContext, type CDPSession, type Page } from '@play
 
 import type {} from '@/driver/driverApi';
 import { driverAnchorSelector } from '@/driver/driverAnchors';
-import type { StoredRunResult } from '../page/storedRuns';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 import { egressArgs, startEgressProxy, watchEgress, withoutUrlQueries } from './egress';
-import { DriveFaults, answerPickers, applyLimits, probePage, watchAnnouncements, type DriveLimits } from './faults';
 import { readNetLog } from './netLog';
 import { installDriveCursor } from './pointer';
 import type { Box, DriverCalls, DrivePage, FrameMark, RunEvents, SeedFile } from './runner';
@@ -66,10 +64,6 @@ export interface DriveBrowserOptions {
   readonly cursor: boolean;
   readonly headed: boolean;
   readonly browser: 'chrome' | 'chromium';
-  /** Lower size limits served to the page (dev server only). */
-  readonly limits?: DriveLimits;
-  /** Stops the stand-in engine the take started. */
-  readonly stopEngine?: () => Promise<void>;
 }
 
 export interface DriveBrowser {
@@ -224,13 +218,10 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   });
 
   await context.addInitScript(refuseNativePickers);
-  await context.addInitScript(watchAnnouncements);
-  if (o.limits) await applyLimits(context, o.limits);
   if (o.cursor) await context.addInitScript(installDriveCursor);
   if (!fresh) await cleanReusedProfile(page, origin, log);
 
   const screencast = new Screencast(page, o);
-  const faults = new DriveFaults({ page, stopEngine: o.stopEngine ?? null });
   const drivePage: DrivePage = {
     mouse: page.mouse,
     driver: driverCalls(page),
@@ -256,24 +247,6 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
       const selector = driverAnchorSelector(anchor);
       if (selector) await page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => undefined);
     },
-    // As text: vite-node rewrites an `import()` written in this file into a helper the page does not have.
-    seedStoredRun: (request, projectId) => page.evaluate<StoredRunResult>(`import('/scripts/drive/page/storedRuns.ts')
-        .catch(() => { throw new Error('a stored run needs a dev server: a build serves no /scripts/ page'); })
-        .then((seed) => seed.seedStoredRun(${JSON.stringify(request)}, ${JSON.stringify(projectId)}))`),
-    answerPickers: (folder, files) => page.evaluate(answerPickers, { folder, files: files.map((file) => ({ name: file.name, bytes: file.bytes })) }),
-    setFault: (fault, on) => faults.set(fault, on),
-    reload: async (timeoutMs) => {
-      await page.reload({ waitUntil: 'domcontentloaded', timeout: timeoutMs });
-      await page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: timeoutMs });
-      await page.evaluate((t) => window.__gimpshopDriver!.ready!({ timeoutMs: t }), timeoutMs);
-    },
-    probe: () => page.evaluate(probePage),
-    setView: async (view) => {
-      await page.setViewportSize(view ?? { width: o.width, height: o.height });
-      await page.emulateMedia({ colorScheme: view?.scheme ?? o.scheme });
-    },
-    waitForText: (text, present, timeoutMs) => page.getByText(text).locator('visible=true').first()
-      .waitFor({ state: present ? 'visible' : 'hidden', timeout: timeoutMs }).then(() => true, () => false),
     viewport: () => page.viewportSize() ?? { width: o.width, height: o.height },
     screenshot: async (file, clip) => {
       await page.screenshot({ path: file, scale: 'device', animations: 'allow', ...(clip ? { clip: clip as Box } : {}) });

@@ -2,8 +2,10 @@ import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/lib
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import type { RunningProjectExport } from '@/ui/projects/runningProjectExports';
-import { ACTIVITY_EXPORT_WINDOW_MS } from './activityExportWindow';
 import { ACTIVITY_COPY } from './automationJobsCopy';
+
+/** Activity lists exports from the last day; Recents keeps the full receipt list. */
+export const ACTIVITY_EXPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface ActivityExportRowBase {
   readonly key: string;
@@ -12,15 +14,8 @@ interface ActivityExportRowBase {
   readonly line: string;
 }
 export type ActivityExportRow =
-  | (ActivityExportRowBase & { readonly kind: 'running'; readonly done: number; readonly total: number;
-    readonly stopping: boolean; readonly stop: () => void })
-  | (ActivityExportRowBase & { readonly kind: 'finished'; readonly at: number;
-    /** Photos to check or not exported; empty for a complete export. */
-    readonly detail: string;
-    /** The export did not come out as asked, and nobody stopped it: the row carries a dot. */
-    readonly attention: boolean });
-export type RunningActivityExportRow = Extract<ActivityExportRow, { kind: 'running' }>;
-export type FinishedActivityExportRow = Extract<ActivityExportRow, { kind: 'finished' }>;
+  | (ActivityExportRowBase & { readonly kind: 'running'; readonly stopping: boolean; readonly stop: () => void })
+  | (ActivityExportRowBase & { readonly kind: 'finished'; readonly at: number });
 
 function exportedProject(projects: readonly LibraryProject[], projectId: string, createdAt: number) {
   return projects.find(entry => entry.id === projectId && entry.createdAt === createdAt && entry.deletedAt === undefined) ?? null;
@@ -41,21 +36,16 @@ export function activityExportRows(
   const runningIds = new Set(running.map(entry => entry.id));
   const runningRows: ActivityExportRow[] = running.filter(entry => inScope(entry.projectId)).map(entry => ({
     kind: 'running', key: entry.id, project: exportedProject(projects, entry.projectId, entry.projectCreatedAt),
-    line: ACTIVITY_COPY.exporting(entry.processed, entry.total), done: entry.processed, total: entry.total, stopping: entry.stopping, stop: entry.stop,
+    line: ACTIVITY_COPY.exporting(entry.processed, entry.total), stopping: entry.stopping, stop: entry.stop,
   }));
   const finishedRows: ActivityExportRow[] = receipts
     .filter(receipt => inScope(receipt.projectId) && !runningIds.has(receipt.id)
       && now - receipt.at < ACTIVITY_EXPORT_WINDOW_MS)
     .sort((a, b) => b.at - a.at)
-    .map(receipt => {
-      const status = projectExportReceiptStatus(receipt);
-      return {
-        kind: 'finished', key: receipt.id, at: receipt.at,
-        project: exportedProject(projects, receipt.projectId, receipt.projectCreatedAt),
-        line: PROJECT_EXPORT_ACTIVITY_COPY.summary(receipt, status),
-        detail: PROJECT_EXPORT_ACTIVITY_COPY.detail(receipt, status),
-        attention: status !== 'complete' && status !== 'stopped',
-      };
-    });
+    .map(receipt => ({
+      kind: 'finished', key: receipt.id, at: receipt.at,
+      project: exportedProject(projects, receipt.projectId, receipt.projectCreatedAt),
+      line: PROJECT_EXPORT_ACTIVITY_COPY.summary(receipt, projectExportReceiptStatus(receipt)),
+    }));
   return [...runningRows, ...finishedRows];
 }

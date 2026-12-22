@@ -46,8 +46,6 @@ export interface EncodeOptions {
   squareSize?: number;
   /** Center the prepared pixels on a square canvas without resampling them. */
   padToSquare?: number;
-  /** As `padToSquare`, on a canvas of exactly this size. */
-  padToCanvas?: { readonly width: number; readonly height: number };
   /** Internal nested streams use their enclosing container’s profile. */
   omitColorProfile?: boolean;
   preset?: ExportPreset;
@@ -226,7 +224,6 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     resize: options.resize,
     squareSize: options.squareSize,
     padToSquare: options.padToSquare,
-    padToCanvas: options.padToCanvas ? { width: options.padToCanvas.width, height: options.padToCanvas.height } : undefined,
     omitColorProfile: options.omitColorProfile,
     preset: options.preset,
     metadataPolicy: options.metadataPolicy,

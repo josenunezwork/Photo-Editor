@@ -20,7 +20,6 @@ const fake = vi.hoisted(() => ({
   failRead: false,
   /** The saved looks answer null: the record could not be read. */
   unreadable: false,
-  unreadableIds: null as readonly string[] | null,
   busy: false,
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
   submit: vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-s' } })),
@@ -49,7 +48,7 @@ vi.mock('@/lib/automation/project/schedule/runSchedule', async (importOriginal) 
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: async () => {
     if (fake.failRead) throw new Error('read failed');
-    return fake.unreadable ? null : { methods: fake.looks, ...(fake.unreadableIds ? { unreadableMethodIds: fake.unreadableIds } : {}) };
+    return fake.unreadable ? null : { methods: fake.looks };
   },
   projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, progress: (done: number) => void, policy: unknown, signal: AbortSignal) => {
     fake.policies.push(policy);
@@ -125,7 +124,6 @@ beforeEach(async () => {
   fake.looks = [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }];
   fake.failRead = false;
   fake.unreadable = false;
-  fake.unreadableIds = null;
   fake.busy = false;
   fake.login = null;
 });
@@ -529,8 +527,6 @@ describe('a scheduled run', () => {
   it.each([
     ['the project is gone for good', 'project-deleted', () => { fake.projects = []; }],
     ['the saved looks cannot be read', 'project-unreadable', () => { fake.unreadable = true; }],
-    ['a version of the look cannot be read', 'project-unreadable', () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }],
-    ['a version becomes unreadable while its photos are read', 'project-unreadable', () => { fake.whileReading = async () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }; }],
     ['the look is no longer saved', 'look-missing', () => { fake.looks = []; }],
     ['the look is deleted while its photos are read', 'look-missing', () => { fake.whileReading = async () => { fake.looks = []; }; }],
     ['the look is from an earlier editor', 'look-outdated', () => { fake.looks = [{ ...SAVED_LOOK, versions: [{ ...SAVED_LOOK.versions[0], stale: true }] }]; }],
@@ -540,15 +536,7 @@ describe('a scheduled run', () => {
     await tickSchedule();
     arrange();
     expect(await startScheduledRun(entry)).toBe(cause);
-    if (cause === 'look-missing' || cause === 'project-unreadable') expect(fake.submit).not.toHaveBeenCalled();
-  });
-
-  it('says once that a scheduled run could not be read, beside the runs that could', async () => {
-    cleanup();
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'waiting', at: 1e300 }, { ...entry, state: 'started' }]));
-    await openDialog();
-    expect(screen.getAllByText(COPY.unreadableRuns(1))).toHaveLength(1);
-    expect(screen.getByText(COPY.earlierRuns(1))).toBeTruthy();
+    if (cause === 'look-missing') expect(fake.submit).not.toHaveBeenCalled();
   });
 
 });

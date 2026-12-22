@@ -29,7 +29,7 @@ export function focusFindField(root: ParentNode | null, fallback: HTMLInputEleme
 }
 
 /** The `/` at the right edge of an empty search field that is not in use; the field needs `peer`. */
-export function FindFieldKeyCap({ className = '' }: { readonly className?: string }) {
+export function FindFieldKeyCap() {
   return <span aria-hidden="true" data-find-field-key="true"
-    className={`${KEY_CAP} pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 peer-focus:hidden [@media(pointer:coarse)]:hidden ${className}`}>/</span>;
+    className={`${KEY_CAP} pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 peer-focus:hidden [@media(pointer:coarse)]:hidden`}>/</span>;
 }

@@ -68,7 +68,7 @@ describe('PRODUCT_FAMILY_COPY', () => {
     expect(PRODUCT_FAMILY_COPY.looseEmptyHint).toBe('Drag a photo onto another to start a product, or use its menu.');
     expect(PRODUCT_FAMILY_COPY.looseEmptyHint.length).toBeLessThanOrEqual(75);
     expect(PRODUCT_FAMILY_COPY.looseEmptyHint).not.toMatch(/above/i);
-    expect(PRODUCT_FAMILY_COPY.looseHint).toBe('Drag a photo onto a product to add it, or here to set it apart.');
+    expect(PRODUCT_FAMILY_COPY.looseHint).toBe('Drag a photo onto a product above, or a variant here to set it apart.');
   });
 
   it('uses the Unicode ellipsis consistently: kept on dialogs and progress, omitted on the Move to submenu', () => {

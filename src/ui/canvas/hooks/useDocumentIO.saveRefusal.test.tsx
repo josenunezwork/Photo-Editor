@@ -223,36 +223,4 @@ describe('saveProject refusals', () => {
     expect(useEditorStore.getState().dirty).toBe(true);
   });
 
-  it('says what is too large and touches neither the opened file nor the downloads', async () => {
-    const document = armedDocument();
-    const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
-    const { downloadBlob } = await import('@/lib/export/encode');
-    const { DocumentFileRefusal } = await import('@/lib/project/documentFileRefusal');
-    const tooLarge = 'This document is too large to save as a project file that opens again.';
-    vi.mocked(downloadBlob).mockClear();
-    const createWritable = vi.fn();
-    const handle = {
-      kind: 'file' as const, name: 'poster.gimpshop', createWritable,
-      queryPermission: async () => 'granted', requestPermission: async () => 'granted',
-    } as unknown as FileSystemFileHandle;
-
-    for (const saveAs of [undefined, 'copy.gimpshop']) {
-      vi.mocked(createGimpshopArchive).mockRejectedValueOnce(new DocumentFileRefusal('size', tooLarge));
-      const ports = lifecyclePorts(document);
-      ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
-      ports.documentFileHandlesRef.current.set('source', handle);
-      ports.documentFileHandleDocumentsRef.current.set('source', document);
-      const { result } = renderHook(() => useDocumentLifecycle(ports));
-      const reported: string[] = [];
-
-      await expect(result.current.saveProject(saveAs, undefined, (reason) => reported.push(reason))).resolves.toBe(false);
-
-      expect(ports.showToast).toHaveBeenCalledWith(tooLarge, 'error');
-      expect(reported).toEqual([tooLarge]);
-      expect(ports.documentFileHandlesRef.current.get('source')).toBe(handle);
-    }
-    expect(createWritable).not.toHaveBeenCalled();
-    expect(downloadBlob).not.toHaveBeenCalled();
-    expect(useEditorStore.getState().dirty).toBe(true);
-  });
 });

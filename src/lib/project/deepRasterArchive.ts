@@ -161,7 +161,6 @@ export function zipWithDeepRasterAssets<M extends { readonly id: string; deepRas
 function readDeepRasterHeader(
   bytes: Uint8Array,
   expected?: { readonly width: number; readonly height: number; readonly format?: DeepProjectRasterFormat },
-  assetByteLength = bytes.byteLength,
 ): { format: DeepProjectRasterFormat; width: number; height: number; payloadBytes: number } {
   if (
     bytes.byteLength < DEEP_RASTER_HEADER_BYTES
@@ -184,7 +183,7 @@ function readDeepRasterHeader(
   const width = view.getUint32(8, true);
   const height = view.getUint32(12, true);
   const payloadBytes = checkedRgba16BufferByteLength(width, height, 'Deep project raster');
-  if (assetByteLength !== DEEP_RASTER_HEADER_BYTES + payloadBytes) {
+  if (bytes.byteLength !== DEEP_RASTER_HEADER_BYTES + payloadBytes) {
     throw new Error('This .gimpshop deep raster asset payload length does not match its header.');
   }
   if (expected) {
@@ -245,8 +244,6 @@ export function validateDeepLayerAsset(
   files: Record<string, Uint8Array>,
   manifestVersion: number,
   deepRasterManifestVersion: number,
-  /** The entry's whole size, for a reader that holds only its first bytes. */
-  entrySize?: (entryName: string) => number,
 ): void {
   if (layer.deepRasterAsset === undefined) return;
   if (manifestVersion < deepRasterManifestVersion) {
@@ -257,7 +254,7 @@ export function validateDeepLayerAsset(
   }
   const bytes = files[layer.deepRasterAsset];
   if (!bytes) throw new Error('Project asset "' + layer.deepRasterAsset + '" is missing.');
-  readDeepRasterHeader(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat }, entrySize?.(layer.deepRasterAsset));
+  readDeepRasterHeader(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat });
 }
 
 export function readProjectDeepRasterAsset(

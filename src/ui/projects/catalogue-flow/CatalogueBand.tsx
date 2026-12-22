@@ -57,8 +57,6 @@ export interface CatalogueDelivery {
   readonly record: LastExport | null;
   /** Each photo's last written file names per export directory from this device's record. */
   readonly writtenNames?: ExportWrittenNames;
-  /** Photos that would come out the same as they were last written. */
-  readonly sameContent?: ReadonlySet<string>;
 }
 
 /**
@@ -78,11 +76,9 @@ export function useCatalogueDelivery(
   const exportRecord = useExportRecord(project, documents);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, lookStates, exportRecord.sameContent]);
-  // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
-  const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
-  const { sameContent } = exportRecord;
+  const record = exportRecord.last;
   const writtenNames = exportRecord.writtenNames;
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}), ...(sameContent.size ? { sameContent } : {}) } : null, [changed, receipt, record, sameContent, writtenNames]);
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}) } : null, [changed, receipt, record, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.

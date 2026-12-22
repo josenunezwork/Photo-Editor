@@ -5,7 +5,7 @@ import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
 export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], sizeNames: ['Small', 'Medium', 'Large'], square: 'Square crop',
-  byProduct: 'By Product', products: 'Products', groupByProduct: 'Group by product',
+  byProduct: 'By Product', groupByProduct: 'Group by product',
   /** The View popover's first row: how the photos are laid out. */
   arrange: 'Arrange', arrangeGrid: 'Grid', viewGrouped: 'View: By Product',
   lookStates: {
@@ -17,7 +17,7 @@ export const PROJECT_GRID_COPY = {
   },
   /** A photo settled without a new picture says which way, not "Fixed": nothing about it was repaired. */
   settledStates: { original: 'Original', 'left-out': 'Left out' },
-  runStates: { waiting: 'Waiting', working: 'Working', measuring: 'Measuring' },
+  runStates: { waiting: 'Waiting', working: 'Working' },
   /** After the state word on a result a remembered choice made (the same words as `USUAL_CHOICE_CAPTION`). */
   usualChoice: 'Your usual choice',
   /** The caption of a held photo whose reason the grid can't name in a few words. */
@@ -46,7 +46,6 @@ export const PROJECT_GRID_COPY = {
   quickLookNext: 'Next photo',
   quickLookHint: 'Arrows browse photos · Esc closes',
   quickLookCompareHint: 'Arrows browse photos · B shows Before · Esc closes',
-  quickLookActualSize: 'Actual size', quickLookFit: 'Fit',
   quickLookBefore: 'Before',
   quickLookAfter: 'After',
   quickLookBeforeImage: (title: string) => `Before: ${title}`,
@@ -66,13 +65,10 @@ export const PROJECT_GRID_COPY = {
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
-    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click, ⇧-arrows', 'Select a range'], ['⌘-click', 'Add or remove one'],
-    ['Drag', 'Select with a box, from empty space'], ['⌘A, Esc', 'Select all shown, clear'],
+    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['Drag', 'Select with a box, from empty space'], ['⌘A', 'Select all shown'],
     ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
-    ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'], ['⌘Z', 'Undo'],
+    ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
   ],
-  /** Added to them in By Product. */
-  keyboardByProduct: [['G', 'Make a product from the selection']],
 };
 
 /** The word for a photo's look state: the grid's caption and Photo Info say the same one. */

@@ -30,16 +30,6 @@ describe('ProjectDocumentOpenStatus', () => {
     expect(retryButton().getAttribute('aria-disabled')).toBe('false');
   });
 
-  it('leaves a refusal to the notice that says its reason, and reads every other state itself', () => {
-    const props = { busy: false, onRetry: vi.fn(), onDismiss: vi.fn() };
-    const view = render(<ProjectDocumentOpenStatus {...props} status={status('refused')} />);
-    expect(screen.getByRole('status').getAttribute('aria-live')).toBe('off');
-    for (const phase of ['pending', 'not-opened', 'unavailable'] as const) {
-      view.rerender(<ProjectDocumentOpenStatus {...props} status={status(phase)} />);
-      expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite');
-    }
-  });
-
   it('refocuses Retry when the pending attempt ends with focus lost to the page', () => {
     const props = { busy: false, onRetry: vi.fn(), onDismiss: vi.fn() };
     const view = render(<ProjectDocumentOpenStatus {...props} status={status('pending')} />);

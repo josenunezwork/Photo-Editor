@@ -7,12 +7,11 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { HubStorageButton } from './HubStorageButton';
 import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, Copy, FolderInput, FolderPlus, LayoutGrid, Pin } from 'lucide-react';
+import { Cloud, FolderInput, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -35,21 +34,17 @@ import {
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
 import { onProjectsKeptAfterSave } from '@/lib/library/storagePersistence';
-import { pinnedFirst, projectIsPinned, readProjectPins, readProjectsView, setProjectPinned, subscribeProjectPins, writeProjectsView } from '@/lib/library/projectsHomePrefs';
-import { foldSearchText } from '@/lib/library/searchFold';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select, Tooltip } from '@/ui/primitives';
-import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress, type ProjectCardMenuExtra } from '@/ui/projects/ProjectCard';
+import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY, projectColorOptionLabel } from '@/ui/projects/projectCardCopy';
 import { useProjectDuplicateWorkflow } from '@/ui/projects/useProjectDuplicateWorkflow';
 import { ProjectDuplicateDialog } from '@/ui/projects/ProjectDuplicateDialog';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
-import { useProjectsHome } from '@/ui/projects/useProjectsHome';
 import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
@@ -67,6 +62,7 @@ import {
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
@@ -193,8 +189,6 @@ export function filterProjectsByStatus(
   });
 }
 
-/** More projects than one screen of tiles shows: from here the list gets its own search field. */
-const FIND_FROM_PROJECTS = 8;
 /**
  * The hub sort Select options (`data-project-sort`). "Needs you first" sits ahead
  * of Last edited so typeahead from Last edited still jumps forward to Name.
@@ -456,17 +450,6 @@ export function ProjectsSection() {
     return () => cancelAnimationFrame(frame);
   }, [hydrated, creation, creationRequests]);
   const importResults = useProjectImportResults();
-  // A long list: found by name, pinned first, shown as tiles or rows, archived several at a time (`home-lazy/`).
-  const pins = useSyncExternalStore(subscribeProjectPins, readProjectPins);
-  const [chosenView, setChosenView] = useState(readProjectsView);
-  const [find, setFind] = useState('');
-  const [selecting, setSelecting] = useState<ReadonlySet<string> | null>(null);
-  const selectAnchor = useRef<string | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [setupFrom, setSetupFrom] = useState<LibraryProject | null>(null);
-  // A search in use keeps its field: archiving most of a list must not leave the rest hidden with nothing to say why.
-  const longList = projects.length > FEW_PROJECTS || find !== '';
-  const { home, failed: homeFailed } = useProjectsHome(longList || templatesOpen || setupFrom !== null);
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
   // Session only: the sort order, color filter, status chips and place in the list come back after
@@ -507,7 +490,7 @@ export function ProjectsSection() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [persistOutcome, setPersistOutcome] = useState('');
   const persistRequestInFlightRef = useRef(false);
-  const focusAfterFailedLandingRef = useRef(false);
+  const focusAfterPersistGrantRef = useRef(false);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -917,10 +900,6 @@ export function ProjectsSection() {
     let publishedId: string | null = null;
     let switchedToTabs = false;
     const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
-    const landingFailed = () => {
-      focusAfterFailedLandingRef.current = true;
-      clearLanding();
-    };
     const openInTabs = () => {
       if (switchedToTabs) return;
       switchedToTabs = true;
@@ -997,7 +976,7 @@ export function ProjectsSection() {
     } catch {
       await abandon();
       if (switchedToTabs) return;
-      landingFailed();
+      clearLanding();
       projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
@@ -1010,7 +989,7 @@ export function ProjectsSection() {
     summary = mergePreSkippedSummary(summary, dropPreSkipped);
     if (staged.length === 0) {
       await abandon();
-      landingFailed();
+      clearLanding();
       if (controller.signal.aborted && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
@@ -1028,7 +1007,7 @@ export function ProjectsSection() {
     } catch (error) {
       const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
-      landingFailed();
+      clearLanding();
       projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailedLead} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
@@ -1132,18 +1111,13 @@ export function ProjectsSection() {
   // probes and project actions always read the full active `projects` list.
   const sortOrder = effectiveProjectSortOrder(chosenSortOrder, summary);
   const statusRank = useMemo(() => projectStatusRankMap(projects, statuses), [projects, statuses]);
-  const findOffered = projects.length > FIND_FROM_PROJECTS || find !== '';
-  const nameFound = useMemo(() => {
-    const words = foldSearchText(find).split(' ').filter(Boolean);
-    return (name: string) => words.every(word => foldSearchText(name).includes(word));
-  }, [find]);
   const visibleProjects = useMemo(
-    () => pinnedFirst(filterProjectsByStatus(
+    () => filterProjectsByStatus(
       filterProjectsByColor(sortProjects(projects, sortOrder, statusRank), colorFilter),
       statuses,
       statusFilter,
-    ), pins).filter(project => nameFound(project.name)),
-    [projects, sortOrder, statusRank, colorFilter, statuses, statusFilter, pins, nameFound],
+    ),
+    [projects, sortOrder, statusRank, colorFilter, statuses, statusFilter],
   );
   const colorFilterActive = colorFilter.size > 0;
   // One label among a few projects is already plain on its card; a row holding a single dot only pushed the cards down.
@@ -1352,7 +1326,6 @@ export function ProjectsSection() {
   const clearAllFilters = () => {
     setColorFilter(new Set());
     setStatusFilter(new Set());
-    setFind('');
   };
 
   // Roving 2D keyboard navigation across project cards: one Tab stop for the grid,
@@ -1386,36 +1359,6 @@ export function ProjectsSection() {
   const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
   const ingestUnloadGuarded = Object.keys(ingestState).length > 0 || landingInFlight || importingFolder;
   useEffect(() => (ingestUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [ingestUnloadGuarded]);
-  const asList = longList && chosenView === 'list' && !homeFailed;
-  const stopSelecting = () => {
-    setSelecting(null);
-    selectAnchor.current = null;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (active === null || active === document.body) document.querySelector<HTMLElement>('[data-projects-select], button[data-project-card][tabindex="0"], [data-project-create]')?.focus();
-    });
-  };
-  /** Shift extends from the last one pressed, over what the list shows now. */
-  const toggleSelected = (projectId: string, range: boolean) => {
-    const next = new Set(selecting);
-    const ids = visibleProjects.map((project) => project.id);
-    const from = range && selectAnchor.current !== null ? ids.indexOf(selectAnchor.current) : -1;
-    const to = ids.indexOf(projectId);
-    if (from >= 0 && to >= 0) for (const id of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(id);
-    else if (next.has(projectId)) next.delete(projectId);
-    else next.add(projectId);
-    selectAnchor.current = projectId;
-    setSelecting(next);
-  };
-  const cardExtras = (project: LibraryProject): ProjectCardMenuExtra[] => {
-    const pinned = projectIsPinned(pins, project);
-    return [
-      ...(longList || pinned ? [{ key: 'pin', icon: Pin, label: pinned ? PROJECT_CARD_COPY.unpin : PROJECT_CARD_COPY.pin,
-        onSelect: () => { if (!setProjectPinned(project, !pinned)) actions?.showToast(PROJECT_CARD_COPY.pinFailed, 'error'); } }] : []),
-      { key: 'duplicate-setup', icon: Copy, label: PROJECT_CARD_COPY.duplicateSetup, opensDialog: true,
-        onSelect: (opener) => { rememberDialogOpener(opener); setSetupFrom(project); } },
-    ];
-  };
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
@@ -1436,15 +1379,18 @@ export function ProjectsSection() {
     onClick: event => creation.begin(event.currentTarget),
     title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
   });
-  // The photos landing take the page over, so the button that chose them is gone; a failure gives focus to its successor.
+  // Granting persistence unmounts the Keep button; hand focus to New Project once it commits,
+  // unless the person moved focus elsewhere while the browser decided.
   useLayoutEffect(() => {
-    if (dropLanding !== null || !focusAfterFailedLandingRef.current) return;
-    focusAfterFailedLandingRef.current = false;
+    if (!focusAfterPersistGrantRef.current || persisted !== true) return;
+    focusAfterPersistGrantRef.current = false;
     const sectionRoot = sectionRootRef.current;
-    const active = sectionRoot?.ownerDocument.activeElement;
-    if (!sectionRoot || active && active !== sectionRoot.ownerDocument.body) return;
-    sectionRoot.querySelector<HTMLButtonElement>('[data-project-import-folder-first], [data-project-import-folder], [data-project-create]:not(:disabled)')?.focus();
-  }, [dropLanding]);
+    if (!sectionRoot?.isConnected) return;
+    const ownerDocument = sectionRoot.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+    sectionRoot.querySelector<HTMLButtonElement>('[data-project-create]:not(:disabled)')?.focus();
+  }, [persisted]);
   const keepOnDevice = () => {
     if (persistRequestInFlightRef.current) return;
     persistRequestInFlightRef.current = true;
@@ -1452,6 +1398,7 @@ export function ProjectsSection() {
     void requestBrowserStoragePersistence()
       .then((granted) => {
         if (!isMountedRef.current) return;
+        if (granted) focusAfterPersistGrantRef.current = true;
         setPersisted(granted);
         setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
       })
@@ -1478,15 +1425,14 @@ export function ProjectsSection() {
       ? PROJECTS_SECTION_COPY.projectCountLabel(lifecycleCount, lifecycleCount, 0)
       : null;
   useReportHubProjectsCount(projectsHeaderCount);
-  const showLifecycleView = (view: ProjectLifecycleView) => {
-    if (archivedSearchId) selectHubProject(null);
-    lifecycleViewRef.current = view;
-    setLifecycleView(view);
-  };
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
       {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={showLifecycleView} /> : null}
+      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+        if (archivedSearchId) selectHubProject(null);
+        lifecycleViewRef.current = view;
+        setLifecycleView(view);
+      }} /> : null}
       {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
       {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
         <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-secondary" data-hub-drop-hint="true">
@@ -1496,8 +1442,6 @@ export function ProjectsSection() {
       ) : null}
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {longList && home ? <home.ProjectsHomeControls find={findOffered ? find : null} onFind={setFind}
-            onSelect={() => setSelecting(new Set())} onView={view => { writeProjectsView(view); setChosenView(view); }} view={chosenView} /> : null}
           {projects.length + remoteProjects.length > 1 ? <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
             <span aria-hidden="true" data-project-sort-label="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
@@ -1522,10 +1466,22 @@ export function ProjectsSection() {
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
           <BrandKitsButton />
-          {/* Keep on This Device is offered only on `false`: on `true` there is nothing to ask for, and on `null` the
-              API is absent so the request would fail silently. */}
-          <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
-            onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
+          {/* Offered only when the browser has not granted persistence: on `true` there is nothing
+              to ask for, and on `null` the API is absent so the request would fail silently. One
+              direct icon control with its name in the tooltip, not a menu of one item. */}
+          {persisted === false ? (
+            <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
+              <button
+                aria-label={LIBRARY_STORAGE_COPY.keepLabel}
+                className={BUTTON_ICON}
+                data-project-keep-on-device="true"
+                onClick={keepOnDevice}
+                type="button"
+              >
+                <HardDrive aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          ) : null}
           <BrowserRefreshButton />
         </div>
       ) : null}
@@ -1607,8 +1563,7 @@ export function ProjectsSection() {
     <div className="relative flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
       <ProjectDeletionNotice floating />
-      {!selectedProject ? selecting && home && lifecycleView === 'active' ? <home.ProjectSelectBar actions={actions} isBusy={id => ingestOwnersRef.current.has(id)}
-        onDone={stopSelecting} onSelected={setSelecting} selected={selecting} shownIds={visibleProjects.map(project => project.id)} /> : pageHeader : null}
+      {!selectedProject ? pageHeader : null}
       {!selectedProject ? importNotices : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}
         result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
@@ -1772,13 +1727,7 @@ export function ProjectsSection() {
             {hasNothing ? (
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
-                extraActions={<>
-                  <button className={GHOST} data-project-create-template="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {PROJECTS_SECTION_COPY.startFromTemplate}
-                  </button>
-                  <HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />
-                </>}
+                extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
                 spot="projectFolder"
                 primary={hasDirectoryPicker
                   ? {
@@ -1797,16 +1746,14 @@ export function ProjectsSection() {
             ) : (
               <div className="flex flex-col gap-5">
               {landingInFlight && landingInView ? <DropLandingGrid landing={landingInView} /> : null}
-              {asList && !home ? null : visibleProjects.length > 0 ? (
-                <div>
-                {asList && home ? <home.ProjectListHeader onSort={setChosenSortOrder} sort={sortOrder} /> : null}
+              {visibleProjects.length > 0 ? (
                 <div
                   aria-label={PROJECTS_SECTION_COPY.projectGridName}
-                  className={asList ? 'flex flex-col' : 'grid gap-x-5 gap-y-6'}
+                  className="grid gap-x-5 gap-y-6"
                   data-project-grid="true"
                   ref={projectGridRef}
                   role="list"
-                  style={asList ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
                   <ListMotion of={projectGridRef} order={visibleProjects.map((project) => project.id)} />
                   {visibleProjects.map((project) => (
@@ -1831,10 +1778,6 @@ export function ProjectsSection() {
                           : undefined
                       }
                       hubStatus
-                      menuExtras={cardExtras(project)}
-                      pinned={projectIsPinned(pins, project)}
-                      row={asList && home ? marks => <home.ProjectRowBody marks={marks} project={project} /> : undefined}
-                      selection={selecting ? { on: selecting.has(project.id), onToggle: range => toggleSelected(project.id, range) } : undefined}
                       project={project}
                       rovingActive={project.id === rovingProjectId}
                       sortedBy={sortOrder}
@@ -1842,11 +1785,10 @@ export function ProjectsSection() {
                     />
                   ))}
                 </div>
-                </div>
               ) : projects.length > 0 ? (
                 <div className="flex flex-col items-center p-6 text-center text-[12px] text-secondary" data-project-filter-empty="true">
                   <Spot name="searchMiss" />
-                  <p className="mt-3">{find ? PROJECTS_SECTION_COPY.findEmpty(find) : colorFilterActive || statusFilterActive
+                  <p className="mt-3">{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
                       HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),
@@ -1863,7 +1805,7 @@ export function ProjectsSection() {
                 </div>
               ) : null}
 
-              {remoteProjects.some(remote => nameFound(remote.name)) ? (
+              {remoteProjects.length > 0 ? (
                 <section aria-label="Projects in the cloud" data-remote-project-section="true">
                   <h2 className={`${DIALOG_SECTION_LABEL_CLASS} mb-2`}>
                     In cloud
@@ -1873,7 +1815,7 @@ export function ProjectsSection() {
                     className="grid gap-x-5 gap-y-6"
                     style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                   >
-                    {remoteProjects.filter(remote => nameFound(remote.name)).map((remote) => (
+                    {remoteProjects.map((remote) => (
                       <div
                         className="flex flex-col"
                         data-remote-project-card={remote.id}
@@ -1925,15 +1867,7 @@ export function ProjectsSection() {
 
       {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}
 
-      {creation.view ? <ProjectCreateDialog nameId="project-create-name" workflow={creation}
-        onImportFolder={canImportFolder && !importingFolder ? () => void importFolder() : undefined} onManageTemplates={() => setTemplatesOpen(true)} /> : null}
-      {templatesOpen && home ? <home.TemplatesDialog onClose={() => setTemplatesOpen(false)} onUse={start => {
-        setTemplatesOpen(false);
-        const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create], [data-project-create-template]');
-        if (opener) creation.begin(opener, start);
-      }} /> : null}
-      {setupFrom && home ? <home.ProjectSetupDialog mode="project" onClose={() => setSetupFrom(null)}
-        onCreated={project => { setSetupFrom(null); creationFocusProject.current = project.id; selectHubProject(project.id); }} onSaved={() => undefined} project={setupFrom} /> : null}
+      {creation.view ? <ProjectCreateDialog nameId="project-create-name" workflow={creation} /> : null}
     </div>
   );
 }

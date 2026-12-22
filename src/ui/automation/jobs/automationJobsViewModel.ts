@@ -19,7 +19,6 @@ import {
   AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY,
   AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY,
   AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY,
-  ACTIVITY_COPY,
   automationJobsBatchOutcomeSummary,
 } from './automationJobsCopy';
 
@@ -295,9 +294,6 @@ export function automationJobInterruptedMessage(
   return `This run stopped during ${names}. Its effects are not confirmed and it will not restart automatically.`;
 }
 
-/** What to do before another run when this one's effects are not confirmed. */
-export const AUTOMATION_JOB_REVIEW_FIRST_COPY = 'Review the project before starting another run.';
-
 /** Uncertainty applies equally to failed/cancelled runs: an external export may already exist. */
 export function automationJobUncertaintyMessage(
   job: Pick<AutomationJobRecord, 'steps'>,
@@ -307,7 +303,7 @@ export function automationJobUncertaintyMessage(
   );
   if (uncertainSteps.length === 0) return null;
   const names = uncertainSteps.map((step) => step.label).join(', ');
-  return `Effects or exports from ${names} are not confirmed. ${AUTOMATION_JOB_REVIEW_FIRST_COPY}`;
+  return `Effects or exports from ${names} are not confirmed. Review the project before starting another run.`;
 }
 
 export function automationJobProgress(
@@ -357,14 +353,12 @@ export function automationJobBatchProgressLabel(
 /**
  * This deliberately uses only durable wall-clock boundaries. It describes
  * observed serial browser throughput, never a provider or parallelism claim.
- * Only a running job has a time left: a paused or stopped one is not getting any closer.
  */
 export function automationJobThroughput(
-  job: Pick<AutomationJobRecord, 'attempts' | 'status'>,
+  job: Pick<AutomationJobRecord, 'attempts'>,
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'total'>,
   now = Date.now(),
 ): AutomationJobThroughput | null {
-  if (job.status !== 'running') return null;
   if (progress.completed < 1 || progress.total <= progress.completed)
     return null;
   const elapsedMs = automationJobActiveElapsedMs(job, now);
@@ -604,16 +598,15 @@ export function automationJobLiveStatus(
   );
 }
 
-/** A project in Recently deleted is still in the list but its page cannot open, so it is not available. */
 export function automationJobProjectIdentity(
   job: Pick<AutomationJobRecord, 'plan'>,
-  projects: readonly Pick<LibraryProject, 'id' | 'name' | 'deletedAt'>[],
+  projects: readonly Pick<LibraryProject, 'id' | 'name'>[],
 ): { name: string; id: string; available: boolean } | null {
   const target = job.plan.target;
   if (target.kind !== 'project') return null;
   const current = projects.find((project) => project.id === target.projectId);
   return current
-    ? { name: current.name, id: current.id, available: current.deletedAt === undefined }
+    ? { name: current.name, id: current.id, available: true }
     : {
         name: target.projectName ?? 'Deleted Project',
         id: target.projectId,
@@ -849,22 +842,6 @@ export function automationJobEndedAt(job: Pick<AutomationJobRecord, 'outcome' | 
   return job.outcome?.completedAt ?? job.updatedAt;
 }
 
-/**
- * The time a row shows, and the word that says what happened then (none for an ended run). `updatedAt` moves on every
- * photo, pin and acknowledgement, so a run that has not ended reads its attempts, the only durable clock.
- */
-export function automationJobRowTime(
-  job: Pick<AutomationJobRecord, 'status' | 'outcome' | 'updatedAt' | 'createdAt' | 'attempts'>,
-): { at: number; word: string | null } {
-  switch (job.status) {
-    case 'running': return { at: job.attempts[0]?.startedAt ?? job.createdAt, word: ACTIVITY_COPY.rowTime.running };
-    case 'queued': return { at: job.createdAt, word: ACTIVITY_COPY.rowTime.queued };
-    case 'paused':
-    case 'interrupted': return { at: job.attempts.at(-1)?.endedAt ?? job.updatedAt, word: ACTIVITY_COPY.rowTime[job.status] };
-    default: return { at: automationJobEndedAt(job), word: null };
-  }
-}
-
 /** Queue ordering is execution ordering: oldest submitted job is next. */
 export function automationJobSections(
   jobs: readonly AutomationJobRecord[],
@@ -908,8 +885,6 @@ export interface AutomationJobStatCounts {
   readonly processed: number;
   readonly skipped: number;
   readonly needsCheck: number;
-  /** Photos the run left to the person that they have since resolved; absent when there are none. */
-  readonly resolved?: number;
   readonly exported: number;
 }
 
@@ -917,11 +892,9 @@ export interface AutomationJobStatCounts {
  * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
  * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
  * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
- * `openChecks` is how many of those checks are still open (`useLookRunOpenChecks`); without it all of them are.
  */
 export function automationJobStatCounts(
   job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
-  openChecks?: number,
 ): AutomationJobStatCounts | null {
   if (job.status === 'queued') return null;
   const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
@@ -931,9 +904,6 @@ export function automationJobStatCounts(
     return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
   const counts = job.batchSummary ?? metrics;
   if (!counts) return null;
-  const recorded = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  const needsCheck = Math.min(recorded, openChecks ?? recorded);
-  const resolved = recorded - needsCheck;
-  return { processed: counts.processed, skipped: counts.skipped - recorded, needsCheck,
-    ...(resolved > 0 ? { resolved } : {}), exported: counts.exported };
+  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
+  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
 }

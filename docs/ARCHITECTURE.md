@@ -303,7 +303,7 @@ point, returning the capped page and the uncapped match total from one scan; `se
 it, so the twenty-result cap is applied in exactly one place and the announced total can never be measured
 against a different scan than the rendered rows. `src/lib/project/projectArchive.ts` (pillar 5)
 is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (metadata including
-`rating`/`flag`, and the optional parts named in `projectArchiveDetails.ts`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
+`rating`/`flag`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
 document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
 placeholder docs are excluded (placeholders reported in `manifest.excluded`), and import routes through
 `openFileByMode` (dispatched before `.gimpshop` so its sniff can't be shadowed) to mint a fresh Local project
@@ -553,12 +553,8 @@ src/ui/automation/shared/                      cross-lane navigation and present
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
 src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
-src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
-src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
-src/ui/projects/overview-lazy/                 the project page's stage row, what happened while away, and delivery problems
-src/ui/projects/products-lazy/                 products table, product list import, shot list, and renaming from product data
 src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port

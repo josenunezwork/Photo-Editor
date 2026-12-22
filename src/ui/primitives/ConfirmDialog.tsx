@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
@@ -32,8 +32,6 @@ interface ConfirmDialogProps {
   body: string;
   /** Consequences as glyph rows instead of the paragraph. */
   facts?: readonly DialogFact[];
-  /** Detail under the consequence sentence, for a dialog that needs both. */
-  children?: ReactNode;
   /** Header tile glyph. A destructive confirmation shows a warning glyph when none is given. */
   icon?: LucideIcon;
   /** Intent; `danger` (the default) keeps the destructive primary, any other tone uses the action primary. */
@@ -69,7 +67,6 @@ export const CONFIRM_DIALOG_BUSY_LABEL = 'Working…';
 
 export function ConfirmDialog({
   body,
-  children,
   facts,
   icon: iconProp,
   subtitle,
@@ -177,7 +174,7 @@ export function ConfirmDialog({
       }
       title={title}
     >
-      {facts && facts.length > 0 ? <DialogChecklist facts={facts} label={title} /> : children}
+      {facts && facts.length > 0 ? <DialogChecklist facts={facts} label={title} /> : null}
     </Dialog>
   );
 }

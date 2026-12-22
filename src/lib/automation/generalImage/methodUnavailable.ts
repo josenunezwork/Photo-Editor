@@ -19,24 +19,12 @@ export interface GeneralImageUnavailableMethodRow {
   readonly bytes: string;
   readonly definitionBytes: string;
 }
-/** Every key a saved-look row may carry beside its required ones, shared by the readable and the unavailable reader. */
-export const OPTIONAL_METHOD_ROW_KEYS = ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl',
-  'markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityVerificationBundles', 'savedAt', 'capabilityUpdatedAt'] as const;
-const RECIPE_ONLY_ROW_KEYS = ['markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityVerificationBundles', 'savedAt', 'capabilityUpdatedAt'] as const;
-
-/**
- * Whether a look has a stored version that could not be read. That version may be its newest, so a caller about to
- * treat a readable version as the current one, or a missing look as deleted, must refuse instead.
- */
-export const lookHasUnreadableVersion = (list: { readonly unreadableMethodIds?: readonly string[] }, methodId: string): boolean =>
-  list.unreadableMethodIds?.includes(methodId) ?? false;
-
 const budget = { maxDepth: 16, maxNodes: 5000, maxStringCodeUnits: 80000, maxUtf8Bytes: 200000 };
 /** Only unknown grammar is quarantined here; malformed known artifacts still fail storage validation. */
 export function readUnavailableMethodRow(value: unknown, projectId: string): GeneralImageUnavailableMethodRow | null {
   try {
     const bytes = canonicalStableJson(value, budget);
-    const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: OPTIONAL_METHOD_ROW_KEYS });
+    const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl'] });
     const version = row && readExactDataRecord(row.version, { required: ['methodId', 'version', 'contentDigest', 'parentDigest', 'definition', 'provenance'] });
     const definition = version && readExactDataRecord(version.definition, { required: ['schema', 'name', 'purpose', 'appliesWhen', 'excludes', 'guidance', 'parameters', 'referenceSlots', 'artifact'], optional: ['regionPreparation'] });
     if (!row || row.projectId !== projectId || !version || !definition || typeof definition.schema !== 'string' || !/^general-image-method-v[1-9][0-9]{0,3}$/.test(definition.schema)) return null;
@@ -46,8 +34,6 @@ export function readUnavailableMethodRow(value: unknown, projectId: string): Gen
     if (!head || typeof head.kind !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(head.kind)) return null;
     const unknownSchema = Number(definition.schema.slice('general-image-method-v'.length)) > 6;
     const localRecipe = definition.schema === 'general-image-method-v6' && head.kind === 'recipe';
-    // A recipe with these members was saved with its proof by a build that runs recipes: `parseRow` judges it.
-    if (localRecipe && RECIPE_ONLY_ROW_KEYS.some(key => Object.hasOwn(row, key))) return null;
     if (localRecipe && readExactDataRecord(row.evidence, { required: ['basis', 'requirementCount', 'sampleProof'] })) return null;
     if (localRecipe ? !parseStoredGeneralImageMethodVersion(row.version) : !unknownSchema && ['python', 'composition', 'image-service', 'recipe'].includes(head.kind)) return null;
     const { regionPreparation: _preparation, ...base } = definition;

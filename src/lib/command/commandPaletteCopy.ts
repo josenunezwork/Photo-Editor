@@ -14,17 +14,11 @@ export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
  * title stays the automation identity (AGENTS.md rule 6): ids, pins, recents
  * and Ask read it.
  */
-export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    Object.entries(PLAIN_MENU_LABEL_WORDS)
-      .filter(([registered]) => !plainMenuWordsNeedSubmenu(registered))
-      .map(([registered, plain]) => [stripMenuCommandTitle(registered), stripMenuCommandTitle(plain)]),
-  ),
-  // View › Appearance prints one word each; alone in a list of results that word says nothing.
-  System: 'Follow System Appearance',
-  Light: 'Light Appearance',
-  Dark: 'Dark Appearance',
-};
+export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PLAIN_MENU_LABEL_WORDS)
+    .filter(([registered]) => !plainMenuWordsNeedSubmenu(registered))
+    .map(([registered, plain]) => [stripMenuCommandTitle(registered), stripMenuCommandTitle(plain)]),
+);
 
 export function commandPaletteDisplayTitle(command: { readonly title: string }): string {
   return Object.hasOwn(COMMAND_PALETTE_DISPLAY_TITLES, command.title)
@@ -59,20 +53,6 @@ export function commandPaletteHiddenReasonLine(count: number, reason: string): s
     ? (count === 1 ? 'works in the editor' : 'work in the editor')
     : (count === 1 ? 'needs an open document' : 'need an open document');
   return `${countNoun(count, 'more command')} ${what}. Type to find one.`;
-}
-
-/** Where a row's command lives in the menus. Under that menu's own heading or chip only the submenu is news; null when nothing is. */
-export function commandPaletteRowPlace(command: Pick<PaletteCommand, 'group' | 'menuLocation' | 'menuPath'>, groupNamed: boolean): string | null {
-  const place = command.menuLocation ?? command.menuPath ?? command.group;
-  if (!groupNamed || command.menuLocation !== undefined) return place;
-  const under = command.group + ' › ';
-  return place.startsWith(under) ? place.slice(under.length) : null;
-}
-
-/** Said when Enter or a click lands on a row that cannot run, so the press is never silent. */
-export function commandPaletteRefusalLine(command: PaletteCommand): string {
-  const reason = command.disabledReason?.trim().replace(/\.$/, '');
-  return `“${commandPaletteDisplayTitle(command)}” can’t run now${reason ? `: ${reason}` : ''}.`;
 }
 
 /** Under the search field when the typed words found nothing and a near spelling did. */

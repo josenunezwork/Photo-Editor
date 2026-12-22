@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createRef } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -15,7 +15,7 @@ const photo: LibraryDocumentRef = { id: 'p1', title: 'Photo one.png', width: 8, 
 function renderTile({ working = false, targets = 1 }: { working?: boolean; targets?: number } = {}) {
   const host = {
     current: {
-      open: vi.fn(), quickLook: vi.fn(), flagFromMenu: vi.fn(), rateFromMenu: vi.fn(), renameFromMenu: vi.fn(), removeFromMenu: vi.fn(),
+      open: vi.fn(), flagFromMenu: vi.fn(), rateFromMenu: vi.fn(), renameFromMenu: vi.fn(), removeFromMenu: vi.fn(),
       menuTargets: vi.fn(() => targets),
     } as unknown as ProjectGridTileHost,
   };
@@ -37,8 +37,6 @@ describe('photo right-click menu on a grid tile', () => {
     const open = async () => user.pointer({ target: tile, keys: '[MouseRight]' });
     await open(); await user.click(await item(COPY.menu.open));
     expect(host.open).toHaveBeenCalledWith(photo, target);
-    await open(); await user.click(await item(COPY.quickLook));
-    await waitFor(() => expect(host.quickLook).toHaveBeenCalledExactlyOnceWith(photo));
     await open(); await user.click(await item(COPY.menu.pick));
     expect(host.flagFromMenu).toHaveBeenLastCalledWith(photo, 'pick');
     await open(); await user.click(await item(COPY.menu.reject));

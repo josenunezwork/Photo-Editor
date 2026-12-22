@@ -1,6 +1,4 @@
 import type { ProjectArchiveManifest } from '@/lib/project/projectArchive';
-import type { ProjectBackupExtras } from './projectBackupDetails';
-import { backupContentsLines, PROJECT_BACKUP_COPY } from './projectBackupCopy';
 import { PROJECT_ARCHIVE_EXTENSION, sanitizeFileName } from '@/lib/project/projectFileKinds';
 
 export type ProjectArchiveRequestStatus = 'ready' | 'requested' | 'uncertain';
@@ -19,9 +17,6 @@ export interface ProjectArchiveReceipt {
   originalFileCount: number;
   detailsAvailable: boolean;
   rows: readonly ProjectArchiveReceiptRow[];
-  /** What the file holds besides the photos, and the looks it could not hold, as sentences. */
-  contents: readonly string[];
-  leftOut: readonly string[];
   requestStatus: ProjectArchiveRequestStatus;
 }
 
@@ -38,8 +33,7 @@ export function projectArchiveReceiptFilename(manifest: ProjectArchiveManifest):
 }
 
 /** Keeps every captured row or none; visible rows never supply the native totals. */
-export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, byteCount: number,
-  extras: Pick<ProjectBackupExtras, 'looksLeftOut' | 'looksUnread'> & { readonly fieldsLeftOut?: boolean } = { looksLeftOut: [], looksUnread: false }): ProjectArchiveReceipt {
+export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, byteCount: number): ProjectArchiveReceipt {
   const filename = projectArchiveReceiptFilename(manifest);
   let textUnits = RECEIPT_VOCABULARY_UNITS + filename.length + manifest.project.name.length;
   let snapshotCount = 0;
@@ -62,8 +56,5 @@ export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, b
       ? manifest.project.name : null,
     filename, byteCount, includedCount: manifest.documents.length, excludedCount: manifest.excluded.length,
     snapshotCount, originalFileCount, detailsAvailable, rows, requestStatus: 'ready',
-    contents: backupContentsLines(manifest),
-    leftOut: [...extras.looksLeftOut.map(PROJECT_BACKUP_COPY.lookLeftOut), ...(extras.looksUnread ? [PROJECT_BACKUP_COPY.looksUnread] : []),
-      ...(extras.fieldsLeftOut ? [PROJECT_BACKUP_COPY.fieldsLeftOut] : [])],
   };
 }

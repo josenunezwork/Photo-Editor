@@ -289,17 +289,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       return null;
     }
     void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
-    // Its destinations and what each was sent go with it; a removal that fails is queued by the store.
-    try {
-      await (await import('./deliverables/deliveryStore')).removeProjectDeliveries({ projectId: project.id, projectCreatedAt: project.createdAt });
-    } catch {
-      // The store did not load: queue under the key it drains, without importing it.
-      try {
-        const pendingKey = 'gimpshop.projectDeliveriesRemovalPending.v1';
-        const pending: unknown = JSON.parse(globalThis.localStorage.getItem(pendingKey) ?? '[]');
-        globalThis.localStorage.setItem(pendingKey, JSON.stringify([...(Array.isArray(pending) ? pending : []), { projectId: project.id, projectCreatedAt: project.createdAt }]));
-      } catch { /* Storage refused too: the rows hold no picture or file name and stay until a later removal. */ }
-    }
     // The project's record goes with it (never at the soft delete, which can be restored). It retries once, then queues.
     try {
       const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');

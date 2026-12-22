@@ -67,24 +67,23 @@ function visibleRect(document: PasteTarget, viewport: Viewport, canvasSize: Canv
 }
 
 /**
- * Centres an image on `area`, scaled down to fit inside the photo (or `within` that share of it) and kept within its edges.
+ * Centres an image on `area`, scaled down to fit inside the photo and kept within its edges.
  * Only the display size changes: the layer keeps every source pixel.
  */
 export function centredPlacement(
   document: Pick<PasteTarget, 'width' | 'height'>,
   image: { readonly w: number; readonly h: number },
   area: RectShape = { x: 0, y: 0, w: document.width, h: document.height },
-  within = 1,
 ): PastePlacement {
-  const scale = Math.min(1, document.width * within / image.w, document.height * within / image.h);
+  const scale = Math.min(1, document.width / image.w, document.height / image.h);
   const w = scale < 1 ? Math.max(1, Math.round(image.w * scale)) : image.w;
   const h = scale < 1 ? Math.max(1, Math.round(image.h * scale)) : image.h;
-  const inside = (position: number, limit: number) => Math.max(0, Math.min(limit, Math.round(position)));
+  const within = (position: number, limit: number) => Math.max(0, Math.min(limit, Math.round(position)));
   return {
     size: { w, h },
     offset: {
-      x: inside(area.x + (area.w - w) * 0.5, document.width - w),
-      y: inside(area.y + (area.h - h) * 0.5, document.height - h),
+      x: within(area.x + (area.w - w) * 0.5, document.width - w),
+      y: within(area.y + (area.h - h) * 0.5, document.height - h),
     },
     scale,
   };

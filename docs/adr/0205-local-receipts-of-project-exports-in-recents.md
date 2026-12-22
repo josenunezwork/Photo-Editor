@@ -19,11 +19,6 @@ in a versioned envelope. There is no time-based expiry. Erasing local workspace 
 with the other `gimpshop.` keys. A record with any field outside the schema, an invalid count or a
 wrong envelope version is dropped, never repaired. Absent data reads as an empty list.
 
-**A running export** also keeps one record of the same scalars in `gimpshop.projectExportsInFlight.v1` (at most 50,
-erased with the other `gimpshop.` keys). It is taken away when the export ends in any way. If the tab closes first,
-the next page to read Activity files it as an `interrupted` receipt. A Web Lock held by the exporting tab tells the
-two apart; without Web Locks nothing is recorded. A list stored by a newer version of the app is never overwritten.
-
 The receipt is written once per attempt when the export settles, before the view's departure
 check, so leaving the project during an export still records what was actually requested. It does
 not change what the export returns, stops or shows.

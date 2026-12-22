@@ -9,11 +9,19 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
 import { PROJECT_CHANGE_STILL_FINISHING, refusedProjectControlName } from './refusedProjectControlCopy';
-import { isCleanMarkResult, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
+import { isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
+}
+
+function isMarkOperation(operation: ProjectDocumentBatchResult['operation']): boolean {
+  return operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product';
+}
+
+function isCleanMarkOutcome(outcome: ProjectDocumentOutcome): boolean {
+  return outcome.status === 'changed' || outcome.status === 'no-op' || outcome.status === 'absent';
 }
 
 function operationLabel(operation: ProjectDocumentBatchResult['operation']): string {
@@ -46,16 +54,13 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-/**
- * The photo list behind a one-line result. Its heading stays in the line and only the open list takes a row of its own:
- * beside the sentence, the status band's Details is too narrow for it.
- */
+/** The photo list behind a one-line result, on its own row: beside the sentence, the status band's Details is too narrow for it. */
 function ResultDetails({ summary, children }: { summary: string; children: ReactNode }) {
-  return <details className="group min-w-0 open:basis-full" data-details-inline>
+  return <details className="group min-w-0 basis-full">
     <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [&::-webkit-details-marker]:hidden">
       <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro group-open:rotate-90" />{summary}
     </summary>
-    <div>{children}</div>
+    <div className="mt-2">{children}</div>
   </details>;
 }
 
@@ -119,7 +124,8 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
     && !manifestIssue
     && result.outcomes.every(wasExported);
-  const compactMark = result !== null && isCleanMarkResult(result);
+  const compactMark = result !== null && isMarkOperation(result.operation) && result.outcomes.length > 0
+    && result.outcomes.every(isCleanMarkOutcome);
   const compact = compactExport || compactMark;
   const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
   const retryRefusal = !retryAvailable && !busy ? COPY.retryUnavailable : null;

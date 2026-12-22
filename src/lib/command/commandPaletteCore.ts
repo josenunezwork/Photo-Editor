@@ -14,12 +14,7 @@ export interface PaletteCommand {
   group: string;
   actionKey?: string;
   aliasIds?: readonly string[];
-  /** Titles of the commands folded into this row by `uniquePaletteActions`; each still finds it. */
-  aliasTitles?: readonly string[];
-  /** Set only on a row that stands for commands in more than one menu. */
   menuLocation?: string;
-  /** Where the menus keep it, submenus included: "Image › Adjustments". Absent when no menu shows it. */
-  menuPath?: string;
   shortcut?: string;
   keywords?: string;
   enabled: boolean;
@@ -44,10 +39,7 @@ export function uniquePaletteActions(commands: readonly PaletteCommand[]): Palet
       continue;
     }
     const locations = [...new Set([...(previous.menuLocation ?? previous.group).split(' · '), command.menuLocation ?? command.group])];
-    const aliasTitles = [...new Set([...(previous.aliasTitles ?? []), command.title, ...(command.aliasTitles ?? [])])].filter((title) => title !== previous.title);
-    results.set(key, { ...previous, aliasIds: [...new Set([...(previous.aliasIds ?? []), command.id, ...(command.aliasIds ?? [])])],
-      ...(aliasTitles.length > 0 ? { aliasTitles } : {}),
-      ...(locations.length > 1 ? { menuLocation: locations.join(' · ') } : {}),
+    results.set(key, { ...previous, aliasIds: [...new Set([...(previous.aliasIds ?? []), command.id, ...(command.aliasIds ?? [])])], menuLocation: locations.join(' · '),
       keywords: joinCommandKeywords(previous.keywords, command.group + ' ' + (command.keywords ?? '')) });
   }
   return [...results.values()];

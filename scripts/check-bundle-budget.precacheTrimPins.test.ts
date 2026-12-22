@@ -25,6 +25,7 @@ const PINS: Readonly<Record<string, readonly [chunk: string, emitted: string]>> 
   // Precache orphans: only first-use chunks (Ask, the Jobs dialog, Project Automation, Cull) import these.
   'src/ui/automation/jobs/AutomationJobLiveRegion.tsx': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/jobs/automationJobNarration.ts': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
+  'src/ui/hooks/useScrollViewportPan.ts': ['review-viewport', 'cull-lazy/[name]-[hash].js'],
   'src/ui/primitives/modalFocusTrap.ts': ['review-viewport', 'cull-lazy/[name]-[hash].js'],
   'src/lib/selection/groundedContactShadow.ts': ['set-photo-math', 'marketplace-batch-lazy/[name]-[hash].js'],
   'src/state/projectPhotoKeepHistory.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],

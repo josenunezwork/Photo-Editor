@@ -128,23 +128,6 @@ async function saveLook(projectId: string, context: MethodProofContext, proof: M
   return { version, proof: stored.summary.sampleProof };
 }
 
-/**
- * A project of `count` pictures the seed look finishes, and the submission Apply would send for that look over all of
- * them: the drive seed's stored look runs (scripts/drive/page/storedRuns.ts) start here.
- */
-export async function provenLookSubmission(name: string, count: number, given?: SeedHeldRunPorts): Promise<{ readonly project: LibraryProject; readonly submission: AutomationJobSubmission }> {
-  const ports = given ?? await pagePorts();
-  const pictures = Array.from({ length: count }, (_, index) => drawStandInPicture(index, 'fits'));
-  const project = await ports.createProject(name, await Promise.all(pictures.map(async picture => ({ name: picture.name, bytes: await ports.encode(picture) }))));
-  const refIds = project.documents.map(ref => ref.id);
-  const samples = await Promise.all(refIds.slice(0, SEED_MIN_READY).map(async refId => ({ refId, source: await ports.readSource(project, refId) })));
-  const { context, proof: issued } = await proveLook(await sampleTestVersion(SEED_LOOK_EDGE), samples);
-  const { version, proof } = await saveLook(project.id, context, issued);
-  const { submission } = await projectMethodRunSubmission(project, version, proof, refIds, ports.readSource, undefined,
-    { browserOnly: true, reviewDrafts: true });
-  return { project, submission };
-}
-
 /** The seed against any stores; `seedHeldRun` binds the page's. Exported for the test. */
 export async function seedHeldRunWith(ports: SeedHeldRunPorts, options: SeedHeldRunOptions): Promise<SeedHeldRunResult> {
   checkOptions(options);

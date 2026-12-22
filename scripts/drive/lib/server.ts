@@ -45,10 +45,10 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-export async function startDevServer(repoRoot: string, log: (line: string) => void = () => undefined, env: Readonly<Record<string, string>> = {}): Promise<DevServer> {
+export async function startDevServer(repoRoot: string, log: (line: string) => void = () => undefined): Promise<DevServer> {
   const port = await freeLoopbackPort();
   const { command, args } = devServerCommand(port);
-  const child = spawn(command, args, { cwd: repoRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', ...env } });
+  const child = spawn(command, args, { cwd: repoRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none' } });
   let output = '';
   const keep = (chunk: Buffer): void => {
     output = (output + chunk.toString()).slice(-4000);

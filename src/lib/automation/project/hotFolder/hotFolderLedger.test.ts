@@ -31,7 +31,7 @@ describe('hot folder ledger', () => {
     expect(parseHotFolderLedger(new Uint8Array())).toEqual(emptyHotFolderLedger());
   });
 
-  it('refuses damaged or unsupported bytes, and a list with no readable entry, instead of forgetting them', () => {
+  it('refuses damaged or unsupported bytes and malformed entries instead of forgetting them', () => {
     const good = { size: 1, modified: 2, state: 'done', updatedAt: 3 };
     for (const damaged of [
       bytes('{not json'),
@@ -39,30 +39,12 @@ describe('hot folder ledger', () => {
       bytes({ version: 2, entries: {} }),
       bytes({ version: 1 }),
       bytes({ version: 1, entries: [] }),
-      bytes({ version: 1, entries: { only: { ...good, state: 'maybe' } } }),
+      bytes({ version: 1, entries: { good, badState: { size: 1, modified: 2, state: 'maybe', updatedAt: 3 } } }),
+      bytes({ version: 1, entries: { good, badSize: { size: -1, modified: 2, state: 'done', updatedAt: 3 } } }),
+      bytes({ version: 1, entries: { good, badSubmitted: { size: 1, modified: 2, state: 'queued', submitted: 'yes', updatedAt: 3 } } }),
     ]) {
       expect(() => parseHotFolderLedger(damaged)).toThrow(HotFolderLedgerDamagedError);
     }
-  });
-
-  it.each([
-    ['an unknown state', { size: 1, modified: 2, state: 'maybe', updatedAt: 3 }],
-    ['a size below zero', { size: -1, modified: 2, state: 'done', updatedAt: 3 }],
-    ['a time that is not a number', { size: 1, modified: null, state: 'done', updatedAt: 3 }],
-    ['an odd submitted mark', { size: 1, modified: 2, state: 'queued', submitted: 'yes', output: 'o/bad.png', updatedAt: 3 }],
-    ['nothing in it', null],
-  ])('sets aside one entry with %s: never run, never its own output, and written back unchanged', (_name, bad) => {
-    const good = { size: 1, modified: 2, state: 'done', updatedAt: 9e15 };
-    const ledger = parseHotFolderLedger(bytes({ version: 1, entries: { 'good.jpg': good, 'bad.jpg': bad } }));
-    expect(ledger.entries).toEqual({ 'good.jpg': good });
-    expect(isNewToHotFolderLedger(ledger, 'bad.jpg', 1, 2)).toBe(false);
-    expect(isNewToHotFolderLedger(ledger, 'bad.jpg', 7, 8)).toBe(false);
-    expect(isNewToHotFolderLedger(ledger, 'new.jpg', 1, 2)).toBe(true);
-    expect(isHotFolderOwnOutput(ledger, 'o/bad.png')).toBe(false);
-    const later = withHotFolderLedgerEntry(ledger, 'new.jpg', { size: 1, modified: 2, state: 'queued', updatedAt: 4 });
-    const saved = JSON.parse(new TextDecoder().decode(serializeHotFolderLedger(later))) as { entries: Record<string, unknown> };
-    expect(saved.entries['bad.jpg']).toEqual(bad);
-    expect(Object.keys(saved.entries).sort()).toEqual(['bad.jpg', 'good.jpg', 'new.jpg']);
   });
 
   it('treats a new path, size or modified time as new', () => {

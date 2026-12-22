@@ -3,8 +3,7 @@ import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/lib
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import type { RunningProjectExport } from '@/ui/projects/runningProjectExports';
-import { activityExportRows } from './activityExports';
-import { ACTIVITY_EXPORT_WINDOW_MS } from './activityExportWindow';
+import { ACTIVITY_EXPORT_WINDOW_MS, activityExportRows } from './activityExports';
 
 const NOW = 1_800_000_000_000;
 const project: LibraryProject = { id: 'p1', name: 'Catalogue', createdAt: 7, updatedAt: 7, documents: [] };

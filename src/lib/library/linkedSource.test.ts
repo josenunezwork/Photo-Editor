@@ -34,7 +34,6 @@ vi.mock('@/lib/project/projectArchive', () => ({
     await seam.inBuild?.(deps.resolveHandleFile);
     throw new Error('stop after the read');
   },
-  projectRecordFieldsLeftOut: () => false,
 }));
 
 afterEach(() => { cleanup(); seam.calls = []; seam.askRead = null; seam.inBuild = null; });
@@ -131,8 +130,7 @@ async function withArchiveReader(during: (read: (ref: LibraryDocumentRef) => Pro
   const hook = renderHook(() => useProjectArchiveWorkflow('p', 1, ports));
   let ran = false;
   seam.inBuild = async read => { ran = true; await during(read); };
-  await act(async () => { await hook.result.current.begin(document.createElement('button')); });
-  await act(async () => { await hook.result.current.start(project); });
+  await act(async () => { await hook.result.current.begin(project, document.createElement('button')); });
   expect(ran).toBe(true);
 }
 

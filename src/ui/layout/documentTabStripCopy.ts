@@ -19,30 +19,16 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   overflowHint: 'More open documents are available in this row.',
   previous: 'Show previous document tabs',
   next: 'Show more document tabs',
-  /** The New button: one name for its accessible name and tooltip (the File menu's own words); at the cap the tooltip is `documentTabLimitMessage`. */
+  /** The New button: one name for its accessible name and tooltip (the File menu's own words); at the cap the tooltip says what to do. */
   newTabLabel: 'New Canvas',
   newTab: 'New Canvas',
   /** Read aloud after a keyboard move; on screen the tab shows where it went. */
   moved: (position: number, count: number) => `Moved to position ${position.toString()} of ${count.toString()}`,
+  newTabLimit: 'Close a document before opening another.',
   /** The tab's close button uses the File menu's name for the same action ("Close Document"). */
   closeTab: (unsaved: boolean) => (unsaved ? 'Close Document (unsaved changes)' : 'Close Document'),
   busyStatus: 'Changing open documents.',
   status: (memoryLabel: string) => memoryLabel,
   recording: 'Recording',
   recordingAction: 'Recording: show History to stop or cancel',
-} as const;
-
-/** A tab's right-click menu. "Close Document" is the File menu's name for the same action. */
-export const DOCUMENT_TAB_MENU_COPY = {
-  label: (title: string) => 'Document menu for ' + title,
-  close: 'Close Document',
-  closeOthers: 'Close Others',
-  closeRight: 'Close to the Right',
-  closeSaved: 'Close Saved',
-  duplicate: 'Duplicate',
-  showInProject: (projectName: string) => `Show in “${projectName}”`,
-  noOthers: 'No other documents are open',
-  noneRight: 'No documents to the right',
-  noneSaved: 'Every open document has unsaved changes',
-  duplicateFailed: (title: string) => `Could not duplicate “${title}”. The original is unchanged.`,
 } as const;

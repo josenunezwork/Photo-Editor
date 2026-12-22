@@ -137,7 +137,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
       { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
-      { action: 'Open the focused document tab’s menu', shortcut: 'Shift+F10' },
     ],
   },
   {
