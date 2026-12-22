@@ -715,7 +715,7 @@ Other refusals you may meet at this boundary:
 
 The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
 reports, and export metadata.* Its accessible name changes with state, for example *Open activity,
-2 active* or *Open activity, 1 needs attention*.
+2 active* or *Open activity, 1 needs you*.
 
 In the Project Hub, **Activity** shows current or stopped work and offers **Open Project** and
 **Review Results** when available. The project itself shows what is waiting for review.

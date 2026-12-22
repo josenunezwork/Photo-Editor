@@ -219,9 +219,9 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 1,
       attentionCount: 2,
       badge: 'attention',
-      ariaLabel: 'Open activity, 2 need attention',
+      ariaLabel: 'Open activity, 2 need you',
     });
-    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open activity, 1 needs attention');
+    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open activity, 1 needs you');
   });
 
   it('retains the active badge when no record needs attention', () => {

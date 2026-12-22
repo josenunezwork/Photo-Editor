@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-import { Activity, BriefcaseBusiness } from 'lucide-react';
+import { Activity } from 'lucide-react';
 
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -105,7 +105,7 @@ export function automationJobsLauncherSummary(
       activeCount,
       attentionCount,
       badge: 'attention',
-      ariaLabel: `Open activity, ${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention`,
+      ariaLabel: `${ACTIVITY_COPY.open}, ${ACTIVITY_COPY.attentionCount(attentionCount)}`,
     };
   }
   if (activeCount > 0) {
@@ -492,7 +492,7 @@ export function AutomationWorkspaceHost() {
               ) : null}
             </>
           ) : <>
-            <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
+            <Activity aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
             {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
             <span className={launcherSummary.badge ? undefined : 'sr-only'}>Activity</span>
             {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}

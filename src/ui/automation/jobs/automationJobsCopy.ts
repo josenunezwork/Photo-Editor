@@ -24,6 +24,8 @@ export const ACTIVITY_COPY = {
   learnMore: 'Learn more',
   runningCount: (count: number) => `${count} running`,
   queuedCount: (count: number) => `${count} queued`,
+  /** Spoken when the last run settles; the counts above speak otherwise. */
+  idle: 'Nothing running.',
   attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
   jobFailed: 'This run couldn’t finish. Some photos may already be done. Review the results before trying again.',
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',

@@ -17,6 +17,7 @@ import {
 
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Activity,
   AlertTriangle,
   ChevronRight,
   CircleAlert,
@@ -24,7 +25,6 @@ import {
   Copy,
   Download,
   FileOutput,
-  ListChecks,
   Pause,
   Pin,
   Play,
@@ -3240,7 +3240,7 @@ export function AutomationJobsDialog({
         >
           <header className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 pb-1 pl-4 pr-3 pt-3 sm:pl-5">
             <div className="flex min-w-0 items-center gap-3">
-              <DialogIconTile icon={ListChecks} tone="tool" />
+              <DialogIconTile icon={Activity} tone="tool" />
               <div className="min-w-0">
               <Dialog.Title className="truncate text-[15px] font-semibold leading-5">
                 {ACTIVITY_COPY.title}
@@ -3300,7 +3300,7 @@ export function AutomationJobsDialog({
                 ? 'Loading activity.'
                 : error
                   ? 'Some activity needs attention.'
-                  : `${activeCount} running, ${queuedCount} queued, and ${attentionCount} needing attention.`}
+                  : activityCounts.length > 0 ? `${activityCounts.join(', ')}.` : ACTIVITY_COPY.idle}
             </div>
             {healthPresentation ? (
               <section
