@@ -177,7 +177,11 @@ describe('the sample project, with a counted network', () => {
       const own = new Map<string, unknown>(mixed ? new Map([...photos].map(([id, photo]) => [id, id === 'd5' ? photoThatNeedsTheModel() : photo])) : photos);
       vi.stubGlobal('Worker', class {
         onmessage: ((event: { data: unknown }) => void) | null = null;
-        postMessage({ id }: { id: string }) { queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(own.get(id) as LocalMethodSource, true) })); }
+        postMessage({ id }: { id: string }) {
+          // The model client's own worker messages name no photo.
+          const photo = own.get(id) as LocalMethodSource | undefined;
+          if (photo) queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(photo, true) }));
+        }
         terminate() { /* Nothing runs. */ }
       });
       const project = projectOf(6);
