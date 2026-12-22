@@ -1258,7 +1258,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
-          <ProjectCleanupNotice />
+          <ProjectCleanupNotice className="mx-4 mt-2" />
 
           {hubSection === 'projects' ? (
             <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
