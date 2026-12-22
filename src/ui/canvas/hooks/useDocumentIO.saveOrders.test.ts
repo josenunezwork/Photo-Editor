@@ -35,7 +35,6 @@ interface Step { readonly wait: number; readonly turns: number; readonly event: 
 
 const BASES: readonly Base[] = ['first save', 'save in place', 'save as', 'save over itself', 'cancelled save as', 'failed save over itself', 'another document takes F', 'close'];
 const EVENTS: readonly Event[] = ['empties F', 'writes F', 'empties G', 'edit', 'close'];
-const WAITS = 8;
 
 const channels = new Set<FakeChannel>();
 class FakeChannel {
@@ -63,6 +62,7 @@ function reset() {
   useEditorStore.setState({ history: createHistoryState(), dirty: false, savedProjectName: null });
 }
 
+let waits = 0;
 let reached = 0;
 let copiedOrders = 0;
 
@@ -178,9 +178,10 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
     if (base === 'close') { running.push(Promise.resolve(at())); await result.current.closeDocumentTab('source'); await at(); await at(); }
     else await result.current.saveProject(requested);
     while (running.length > 0) { const waiting = running; running = []; await Promise.allSettled(waiting); }
+    waits = wait;
     wait = -1;
-    // Work that waits for a finished tab change polls every 50 ms, and copies are written behind the scenes.
-    await new Promise((done) => { setTimeout(done, 70); });
+    // Work that waits for a finished tab change polls, and copies are written behind the scenes.
+    await new Promise((done) => { setTimeout(done, 15); });
     const copy = await loadRecoverySession('source');
     const copied = copy !== null && copy.name === String(version);
     const open = tabOpen();
@@ -197,25 +198,34 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
   } finally { stopWatching(); unmount(); unregister(); }
 }
 
-const orders = (base: Base): (readonly Step[])[] => {
+const orders = (base: Base, waitCount: number): (readonly Step[])[] => {
   const single: Step[] = [];
-  for (let wait = 0; wait < WAITS; wait += 1) for (const turns of [0, 3]) for (const event of EVENTS) single.push({ wait, turns, event });
+  for (let wait = 0; wait < waitCount; wait += 1) for (const turns of [0, 3]) for (const event of EVENTS) single.push({ wait, turns, event });
   // Pairs are too many to run all of, so a fixed sequence picks the same ones every time.
   let seed = 7 + BASES.indexOf(base);
   const next = (limit: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * limit); };
   const pairs = Array.from({ length: 60 }, () => [single[next(single.length)]!, { ...single[next(single.length)]!, turns: next(12) }]);
-  return [[], ...single.map((step) => [step]), ...pairs];
+  return [...single.map((step) => [step]), ...pairs];
 };
 
 describe('every order of saves, closes and other windows leaves the work in a file or a recovery copy', () => {
-  beforeEach(() => { reached = 0; copiedOrders = 0; });
-  afterEach(() => { reset(); delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker; vi.unstubAllGlobals(); });
+  beforeEach(() => {
+    reached = 0; copiedOrders = 0;
+    // The editor polls every 50 ms for a finished tab change; hundreds of orders need not wait that long.
+    const realTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => realTimeout(run, ms === 50 ? 1 : ms)) as typeof setTimeout);
+  });
+  afterEach(() => { vi.restoreAllMocks(); reset(); delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker; vi.unstubAllGlobals(); });
 
   it.each(BASES)('%s', async (base) => {
     const wrong: string[] = [];
-    for (const steps of orders(base)) {
+    expect(await run(base, [])).toBeNull();
+    // The save's own waits; each gets every event.
+    const waitCount = waits;
+    expect(waitCount).toBeGreaterThan(2);
+    for (const steps of orders(base, waitCount)) {
       const problem = await run(base, steps);
-      if (problem) wrong.push(`${steps.map((step) => `${step.event} at wait ${step.wait}+${step.turns}`).join(', ') || 'nothing else'}: ${problem}`);
+      if (problem) wrong.push(`${steps.map((step) => `${step.event} at wait ${step.wait}+${step.turns}`).join(', ')}: ${problem}`);
     }
     // The orders really interfere, and some of them really depend on the copy.
     expect(reached).toBeGreaterThan(20);
