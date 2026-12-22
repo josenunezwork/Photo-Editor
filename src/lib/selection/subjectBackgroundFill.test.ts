@@ -479,7 +479,7 @@ describe('subjectBackgroundFill', () => {
     expect(glassReplaced.shadowStrokeDetected).toBeFalsy();
   });
 
-  it('keeps non-look callers (Ask replace/frame and direct background fill) bit-identical to merge base on six real photos including full-res Smirnoff', async () => {
+  it('keeps non-look callers (Ask replace/frame and direct background fill) at their recorded pixels on six real photos including full-res Smirnoff', async () => {
     const photoRoot = [
       resolve(process.cwd(), 'tests/fixtures/photos'),
       devPhotosPath(),
@@ -495,6 +495,8 @@ describe('subjectBackgroundFill', () => {
     // `localMethodWorkingSource` of each photo (plus full-resolution 3352x5363 Smirnoff below) with
     // `deriveLocalSubjectEvidence`, `estimateStudioSweepField`, `shadow: 'keep'`, white background, and
     // `askSetFrameLayout(..., margin: 0.08)` without `filterStudioShadowStrokes`.
+    // Smirnoff and the locker still match that merge base. The other four were recorded again for 4cc52d1288
+    // ("Keep name plates and clear backdrop left at the edges"); each changed pixel count below is on the working grid.
     const expected = [
       {
         rel: 'open/product/smirnoff-vodka-bottle-front.jpg',
@@ -506,33 +508,37 @@ describe('subjectBackgroundFill', () => {
       {
         // The one off-white backdrop of the six (border about 239, 237, 234). Its digests were recorded again
         // when the rim band began to be re-measured on backdrops that differ from the new background: 828 of
-        // 393,216 working-grid pixels moved, all on the product outline. The other five still match the merge base.
+        // 393,216 working-grid pixels moved, all on the product outline. 4cc52d1288 then moved 25 more: the backdrop
+        // darkens to about 221 under the bottle, so the grey flecks its outline kept there show on white and are cleared.
         rel: 'open/product/bottle-of-emros-groundnuts-from-nigeria.jpg',
-        repRgba: '495ac49f1f009b807a96347079e9aeb0a5a9e67467133d7983d082eb0df819f7',
+        repRgba: 'ee42b80184e1559b80dfacc9dae011ae646944fc99a09e9ab6839ab632e9128c',
         repShadow: 'dca9964a52442273fe2445b9f8794492e167f88f34e6d85d855d7fb06c48a6aa',
-        frmRgba: '48293f146a7a9ef4166a2808f38a6be77c3e8c997a1ebb5db86a2c4cd8a03513',
-        frmShadow: '03799edf1911e23168c102868a32ed58581ceba9ba850dd42dc361a042ba2678',
+        frmRgba: '3391555faf3ccd05982aa827340ced0f6964bcfcbb6bdb60c78a9193419c6e64',
+        frmShadow: '0671837233d096f1e921d599d774ceac42f6cfa98565ea3dc750ab5895d84119',
       },
       {
+        // 4cc52d1288 gives enclosed pale patches back to the product: 105 pixels, each now the photo's own.
         rel: 'open/product/chaussure-moisie-1.jpg',
-        repRgba: '9c94e7f8ba84de005d5249c389dfca4829668b65a9736032e9b6634a1e81191f',
+        repRgba: 'd645ab97204e0cc11a7c5152274c48ecd020ef6ec0073414c59306db6ec27b4b',
         repShadow: '0b37a63e54aec8245a5da61a87a8e877dfc715afbe03b0169444dd1df5ff1128',
-        frmRgba: '8aa4b36edf163ed4e776e3e11a81bc2a6e16b3d9222f16d68f351a7694211e06',
+        frmRgba: '884ce7074ec490b7a551863f028c30de77accfc71807cbefe2e0a9316c801bb9',
         frmShadow: '8dd666f53bd369ee3557551818f40233d60d35474138356cc88ad0f5f49e75ec',
       },
       {
+        // 4cc52d1288 gives a name plate back: 40 pixels, each now the photo's own.
         rel: 'smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg',
-        repRgba: 'd75cfbd5aa235edf62e7e82b701987239422362954e989a1209c219a91a0731a',
+        repRgba: '536b041defa90536af8d4e5ead9b0b118040e9d2ef4d5f32a51cfbf4835d3f40',
         repShadow: '48e8ee009709612cd8fb46bedf7a283af3330f561566fb6fd4550702e4275300',
-        frmRgba: 'a90452b0054a381eb229a8f8bce2f5cd92ce2982a3ae2f782c03e8409e1917b7',
+        frmRgba: 'b2734fd8db35a0178a96924571b27e89e6b3b54fa10dba7e5f04096dc5ef4a87',
         frmShadow: 'd42b65b26f534ea3ec06e757fbbedd2251cebb31b471d43b63038c83ddfe50e7',
       },
       {
+        // 4cc52d1288 gives name plates back: 81 pixels, each now the photo's own.
         rel: 'smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg',
-        repRgba: 'af7ab4707b889c29766726825c972005db403c8399ded28096283afaa2efdfec',
-        repShadow: '43c3213f3974428337815847ffcd3738d6c69cb60e41c9167c3712f2d27b4b6d',
-        frmRgba: '0c3d892b863bcff01e288aaef0779a8385cb21f57d4dc9a1324095a43260e6d7',
-        frmShadow: '0a0668f944715c7a21e966e9fb8323a104dedddfecaba45044679e8699fb919d',
+        repRgba: '464cb1886908da65ded4c8c2bf3caaa4e526ffb5c8ff8cca93a0f03da137ff66',
+        repShadow: '4987e44bacc60bf8980b75236521be18fe1d2c38ec61af8fcd977b95bbf6de01',
+        frmRgba: '699216b3c08eb16329e3fa8c53923cdceac7e30984ff53cba4bf91d894199bf5',
+        frmShadow: 'd2d7867d2a640cc549804cf292d33116d4776d2393d50b10ee78d85521f9bd0a',
       },
       {
         rel: 'smb/lockers/01-61362GY-A_f1.jpg',
