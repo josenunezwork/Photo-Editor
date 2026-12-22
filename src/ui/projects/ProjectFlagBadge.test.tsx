@@ -12,8 +12,8 @@ describe('ProjectFlagBadge', () => {
     expect(badge.classList).toContain('h-4');
     expect(badge.classList).toContain('w-4');
     expect(badge.classList).toContain('rounded-full');
-    expect(badge.classList).toContain('border-accent');
-    expect(badge.classList).toContain('bg-accent');
+    expect(badge.classList).toContain('border-action-border');
+    expect(badge.classList).toContain('bg-action');
     expect(badge.querySelector('svg')).not.toBeNull();
     expect(badge.querySelector('.sr-only')?.textContent).toBe('Pick');
     expect(badge.textContent).toBe('Pick');

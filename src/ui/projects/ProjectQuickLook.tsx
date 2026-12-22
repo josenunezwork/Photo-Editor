@@ -152,10 +152,10 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
   const stored = useLibraryThumbnailSource(photo.thumbnail);
   const source = currentLoaded?.url ?? stored;
   const unavailable = currentLoaded?.unavailable ?? false;
-  const pictureShown = Boolean(source ?? beforeImage);
+  const canZoom = Boolean(source ?? beforeImage) && !unavailable;
   // Zoom and place carry over from photo to photo, to compare the same detail.
   const [zoom, setZoom] = useState(false);
-  const zoomed = zoom && pictureShown && !unavailable;
+  const zoomed = zoom && canZoom;
   const viewport = useRef<HTMLDivElement>(null);
   const zoomAnchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const pan = useScrollViewportPan(viewport, zoomed);
@@ -178,7 +178,7 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
     viewport.current.scrollTop = zoomed && anchor ? anchor.y * latestPhoto.current.height - anchor.top : 0;
   }, [zoomed]);
   const onPictureClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!pan.consumeClick() && pictureShown && !unavailable) toggleZoom(event);
+    if (!pan.consumeClick() && canZoom) toggleZoom(event);
   };
 
   useEffect(() => {
@@ -214,7 +214,7 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
       } else if (event.key.toLowerCase() === 'z') {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat && pictureShown && !unavailable) toggleZoom();
+        if (!event.repeat && canZoom) toggleZoom();
       } else if (event.key === ' ') {
         // Leave Space activation to the focused button before preventing the default.
         if (event.target instanceof Element && event.target.closest('button, [role="button"]')) return;
@@ -231,7 +231,7 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [beforeRequested, beginBeforePeek, canCompare, infoOpen, onClose, onFlag, onNavigate, onRate, pictureShown, shortcutsOpen, showBefore, toggleZoom, unavailable]);
+  }, [beforeRequested, beginBeforePeek, canCompare, canZoom, infoOpen, onClose, onFlag, onNavigate, onRate, shortcutsOpen, showBefore, toggleZoom]);
 
   const versionLabel = canCompare && (beforeImage || source) ? (beforeImage ? COPY.quickLookBefore : COPY.quickLookAfter) : null;
   const status = beforeRequested && readingBefore ? COPY.quickLookBeforeLoading
@@ -258,8 +258,8 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
           </button>
         </Tooltip>
         <Tooltip content={zoomed ? COPY.quickLookFit : COPY.quickLookActualSize} shortcut="Z" side="top">
-          <button aria-keyshortcuts="Z" aria-label={COPY.quickLookActualSize} aria-pressed={zoomed} className={ICON_GHOST} disabled={!pictureShown || unavailable}
-            onClick={() => toggleZoom()} onMouseDown={event => event.preventDefault()} type="button">
+          <button aria-keyshortcuts="Z" aria-disabled={!canZoom || undefined} aria-label={COPY.quickLookActualSize} aria-pressed={zoomed} className={ICON_GHOST}
+            onClick={() => { if (canZoom) toggleZoom(); }} onMouseDown={event => event.preventDefault()} type="button">
             {zoomed ? <ZoomOut aria-hidden="true" className="h-4 w-4" /> : <ZoomIn aria-hidden="true" className="h-4 w-4" />}
           </button>
         </Tooltip>
@@ -317,7 +317,7 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
       tone="tool"
     >
       <div className="relative flex h-[calc(100dvh-196px)] min-h-40 items-center justify-center overflow-hidden rounded-floating bg-control-fill" data-project-quick-look="true">
-        <div className={'absolute inset-0 ' + (zoomed ? 'cursor-grab overflow-auto active:cursor-grabbing' : pictureShown && !unavailable ? 'cursor-zoom-in' : '')}
+        <div className={'absolute inset-0 ' + (zoomed ? 'cursor-grab overflow-auto active:cursor-grabbing' : canZoom ? 'cursor-zoom-in' : '')}
           data-quick-look-zoom={zoomed ? '100' : 'fit'} onClick={onPictureClick} onPointerCancel={pan.onPointerCancel} onPointerDown={pan.onPointerDown}
           onPointerMove={pan.onPointerMove} onPointerUp={pan.onPointerUp} ref={viewport}>
           <div className={zoomed ? 'grid min-h-full w-max min-w-full place-items-center' : 'h-full w-full'}>
