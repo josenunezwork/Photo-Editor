@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4ed98029a6dcdd2b21737efbd49e63fe132782d4",
-  "editorRevision": "4ed98029a6dcdd2b21737efbd49e63fe132782d4",
+  "qualifiedBase": "27fdfcd39e12092b60eec83bf13a5022ca05f957",
+  "editorRevision": "27fdfcd39e12092b60eec83bf13a5022ca05f957",
   "files": [
     {
       "path": "index.html",
@@ -5891,7 +5891,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "b7ff3a49fe9a8b7f6fe114daababad299e76e496d21f15cec95cc95391dea726",
+      "sha256": "cd964e0930ddc339cf1a77887fda4d71fbdf1e205b71ad97eae95d69c48bd484",
       "bytes": 20587
     },
     {
@@ -13266,8 +13266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askDiscardWords.ts",
-      "sha256": "ccf99b39094b153319846789c5f9e138ae213b7d917b2d79147637503c728e09",
-      "bytes": 3221
+      "sha256": "8ad446d8e2b22df61989d68247503590a6a23d0744fc7516e4a97f13f517f3bd",
+      "bytes": 3488
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askDraftBarCopy.ts",
