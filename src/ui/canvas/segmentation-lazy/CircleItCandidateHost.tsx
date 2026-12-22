@@ -11,6 +11,7 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -634,10 +635,7 @@ export function CircleItCandidateHost({
                         className="block h-1.5 w-full overflow-hidden rounded-full bg-control-track"
                         data-circle-it-coverage-bar=""
                       >
-                        <span
-                          className={'block h-full rounded-full transition-[width,background-color] duration-150 ease-pro ' + (selected ? 'bg-accent' : 'bg-secondary')}
-                          style={{ width: `${coveragePct.toString()}%` }}
-                        />
+                        <ProgressFill percent={coveragePct} tone={selected ? 'bg-accent' : 'bg-secondary'} />
                       </span>
                     ) : null}
                   </span>

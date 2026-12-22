@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -247,8 +248,7 @@ function SavedLookPreview({ src }: { readonly src: string | undefined }) {
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
     className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
-    <div className="h-full rounded-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
-      style={{ width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%` }} />
+    <ProgressFill percent={(done / Math.max(1, total)) * 100} />
   </div>;
 }
 

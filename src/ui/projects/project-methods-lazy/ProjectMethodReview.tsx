@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
@@ -2805,11 +2806,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <div
-                className="h-full rounded-full bg-ask transition-[width] duration-150"
-                data-energy-progress="known"
-                style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
-              />
+              <ProgressFill data-energy-progress="known" percent={(activity.done / Math.max(1, activity.total)) * 100} tone="bg-ask" />
             </div>
             <button
               className={BUTTON}

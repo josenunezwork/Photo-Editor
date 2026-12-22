@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -2418,10 +2419,7 @@ export function ExportDialog({
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (
                     <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
-                      <div
-                        className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                        style={{ width: `${exportBatchProgress.percent}%` }}
-                      />
+                      <ProgressFill percent={exportBatchProgress.percent} />
                     </div>
                   ) : null}
                 </div>

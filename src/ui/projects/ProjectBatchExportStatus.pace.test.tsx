@@ -62,7 +62,7 @@ describe('export status pace line', () => {
     const { container } = render(<ProjectBatchExportStatus view={{ ...base, total: 40, processed: 12, pace }} onStop={vi.fn()} />);
     const bar = container.querySelector('section > div[aria-hidden="true"]')!;
     expect(bar.className).toContain('h-1 ');
-    expect((bar.firstElementChild as HTMLElement).style.width).toBe('30%');
+    expect((bar.firstElementChild as HTMLElement).style.transform).toBe('translateX(-70%)');
     expect(bar.nextElementSibling!.textContent).toBe('12 of 40 photos · about 7 min left');
     expect(screen.getByText('Preparing “Front view”…').className).toContain('text-muted');
     expect(bar.nextElementSibling!.textContent).not.toContain('Exporting…');

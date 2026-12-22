@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -141,13 +142,9 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
               role="progressbar"
             >
               {percent !== null ? (
-                <div
-                  className="relative h-full overflow-hidden rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                  data-geometry-progress-fill="true"
-                  style={{ width: `${Math.max(MIN_PROGRESS_FILL_PERCENT, percent)}%` }}
-                >
+                <ProgressFill data-geometry-progress-fill="true" percent={Math.max(MIN_PROGRESS_FILL_PERCENT, percent)}>
                   <SkeletonSheen />
-                </div>
+                </ProgressFill>
               ) : (
                 <div className="relative h-full w-full rounded-full bg-[color-mix(in_srgb,var(--accent)_40%,transparent)]" data-geometry-progress-waiting="true">
                   <SkeletonSheen />

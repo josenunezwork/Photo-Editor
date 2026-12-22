@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
@@ -661,10 +662,7 @@ export function ProjectCard({
                 role="progressbar"
               >
                 <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                    style={{ width: `${progressPercent}%` }}
-                  />
+                  <ProgressFill percent={progressPercent} />
                 </div>
               </div>
               <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>

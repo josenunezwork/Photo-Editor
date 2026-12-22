@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -1282,12 +1283,7 @@ function JobRow({
           className="mt-1 h-1.5 overflow-hidden rounded-full bg-control-track"
           role="progressbar"
         >
-          <div
-            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
-            style={{
-              width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
-            }}
-          />
+          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
         </div>}
       </div>
 
@@ -1484,12 +1480,7 @@ function JobRow({
           className="mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"
           role="progressbar"
         >
-          <div
-            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
-            style={{
-              width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
-            }}
-          />
+          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
         </div>
       ) : null}
       {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" /></div> : null}

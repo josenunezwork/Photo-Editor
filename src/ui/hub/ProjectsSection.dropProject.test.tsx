@@ -329,7 +329,7 @@ describe('several photos dropped on the hub', () => {
     expect(tiles().map((tile) => tile.dataset.hubDropTile)).toEqual(['waiting', 'waiting', 'read', 'read']);
     expect(tiles().map((tile) => tile.querySelector('img')?.style.opacity ?? 'grey')).toEqual(['grey', '0.4', '1', '1']);
     expect([rail().dataset.done, rail().dataset.total]).toEqual(['2', '4']);
-    expect((rail().firstElementChild as HTMLElement).style.width).toBe('50%');
+    expect((rail().firstElementChild as HTMLElement).style.transform).toBe('translateX(-50%)');
     expect(screen.getByText(START_SECTION_COPY.dropProjectCount(2, 4))).toBeTruthy();
     expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
       .toBe(START_SECTION_COPY.dropProjectAdding(2, 4, 'Studio'));

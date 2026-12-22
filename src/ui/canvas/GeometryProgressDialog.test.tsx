@@ -58,14 +58,15 @@ describe('geometry progress outside isolated editor chrome', () => {
 
   it('keeps the focused Cancel name still, and the bar never shrinks, as the work moves on', () => {
     const at = (percent: number) => ({ label: geometryEditProgressMessage({ kind: 'flip-horizontal' }, percent), cancel: vi.fn() });
-    const fill = () => document.querySelector<HTMLElement>('[data-geometry-progress-fill]')?.style.width;
+    const fill = () => document.querySelector<HTMLElement>('[data-geometry-progress-fill]')?.style.transform;
     const { rerender, unmount } = render(<GeometryProgressDialog work={at(0)} />);
     const widths = [0, 1, 5, 60].map((percent) => {
       rerender(<GeometryProgressDialog work={at(percent)} />);
       expect(screen.getByRole('button').getAttribute('aria-label')).toBe(cancelName);
       return fill();
     });
-    expect(widths).toEqual(['4%', '4%', '5%', '60%']);
+    // What is left of the track: 4%, 4%, 5% and 60% filled.
+    expect(widths).toEqual(['translateX(-96%)', 'translateX(-96%)', 'translateX(-95%)', 'translateX(-40%)']);
     unmount();
   });
 
