@@ -39,6 +39,10 @@ export function recentFileRemoveLabel(name: string): string {
   return `Remove “${name}” from the list`;
 }
 
+export function recentFileRemoveFailedMessage(name: string): string {
+  return `“${name}” could not be removed from the list. Try again.`;
+}
+
 export function recentFilePickAgainLabel(name: string): string {
   return `Choose “${name}” again`;
 }

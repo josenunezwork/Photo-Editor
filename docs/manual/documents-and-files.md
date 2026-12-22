@@ -130,7 +130,9 @@ if the tab limit is reached partway through, the rest stay unopened with
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
 the attempt is pending or needs attention. **Try Again** retries that same handle;
-**Choose Again…** lets you locate a file yourself when access is unavailable.
+**Choose Again…** lets you locate a file yourself when access is unavailable. When the file has been
+moved or deleted, **Remove from List** takes it off this list, along with its thumbnail and saved
+access. It never deletes the file itself.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.

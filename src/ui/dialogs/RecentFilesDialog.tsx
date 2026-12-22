@@ -25,6 +25,7 @@ import {
   type RecentFilesEmptyState,
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
+import { removeRecentFile } from '@/state/removeRecentFile';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { RECENT_FILE_KIND_ICON } from '@/ui/hub/recentFileKindIcon';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
@@ -36,7 +37,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
-import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenLabel, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFilePickAgainLabel, recentFileRemoveFailedMessage, recentFileRemoveLabel, recentFileReopenLabel, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
 
 /** Below this the whole list is in view at once, and a search field only stands between the person and the newest file. */
@@ -48,7 +49,6 @@ export function RecentFilesDialog({
   onOpenChange,
   onOpenFile,
   onPickFile,
-  onRemoveEntry,
   open,
 }: {
   entries: RecentFileEntry[];
@@ -58,8 +58,6 @@ export function RecentFilesDialog({
   onOpenFile: (file: File, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Fallback: reopen the generic picker so the user re-selects the file. */
   onPickFile: () => void;
-  /** Drops one entry from the list; offered only for a file that is gone. */
-  onRemoveEntry?: (entry: RecentFileEntry) => void;
   open: boolean;
 }) {
   const [searchText, setRecentSearch] = useState('');
@@ -125,6 +123,24 @@ export function RecentFilesDialog({
       openActionRef.current?.focus();
     }
   }, [entries.length, clearPresentation]);
+
+  // Matched to the attempt by identity, so a failure never shows on a later attempt.
+  const [removal, setRemoval] = useState<{ entry: RecentFileEntry; failed: boolean } | null>(null);
+  const removeFromList = async (entry: RecentFileEntry): Promise<void> => {
+    if (removal?.entry === entry && !removal.failed) return;
+    setRemoval({ entry, failed: false });
+    if (!(await removeRecentFile(entry.id))) {
+      setRemoval((current) => current?.entry === entry ? { entry, failed: true } : current);
+      return;
+    }
+    // The row leaves with its notice, and focus with it unless the person has moved on.
+    const rows = rowButtons();
+    const index = rows.findIndex((button) => button.dataset.recentRow === entry.id);
+    const hadFocus = rows[index]?.closest('li')?.contains(document.activeElement) ?? false;
+    if (reopenWorkflow.retireEntry(entry) && hadFocus) {
+      (rows[index + 1] ?? rows[index - 1] ?? openActionRef.current)?.focus();
+    }
+  };
 
   // The match Enter opens; a retained row outside the search stays on top of the list but is not a match.
   const topMatchId = recentSearch.trim() ? filteredEntries[0]?.id ?? null : null;
@@ -271,6 +287,7 @@ export function RecentFilesDialog({
               const retained = attempt?.entry.id === entry.id && attempt.entry.timestamp === entry.timestamp;
               // A file that is gone cannot be reopened from its old place: the row chooses it again.
               const gone = retained && attempt.phase === 'not-found';
+              const removalHere = gone && removal?.entry === attempt.entry ? removal : null;
               const retry = retained && !busy && !gone;
               const canReopen = !gone && Boolean(handle || link || retained);
               const relativeTime = formatRecentWhen(entry.timestamp);
@@ -360,7 +377,7 @@ export function RecentFilesDialog({
                     }
                   >
                     <div aria-atomic="true" className="break-words" role="status">
-                      {retained && attempt ? recentFileReopenMessage(entry.name, attempt.phase) : null}
+                      {retained && attempt ? (removalHere?.failed ? recentFileRemoveFailedMessage(entry.name) : recentFileReopenMessage(entry.name, attempt.phase)) : null}
                     </div>
                     {retained && attempt ? (
                       <>
@@ -377,15 +394,13 @@ export function RecentFilesDialog({
                             {recentFileReopenCopy.pickAgain}
                           </button>
                         )}
-                        {gone && onRemoveEntry ? (
+                        {gone ? (
                           <button
+                            aria-disabled={removalHere !== null && !removalHere.failed}
                             aria-label={recentFileRemoveLabel(entry.name)}
                             className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} ml-2 inline-flex items-center rounded px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
                             data-recent-action="remove"
-                            onClick={() => {
-                              reopenWorkflow.clearPresentation();
-                              onRemoveEntry(entry);
-                            }}
+                            onClick={() => void removeFromList(attempt.entry)}
                             type="button"
                           >
                             {recentFileReopenCopy.removeFromList}
