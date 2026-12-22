@@ -1,15 +1,12 @@
 import type { ScheduledRunState } from '@/lib/automation/project/schedule/runSchedule';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 // Words for the project page's schedule dialog (desktop app only).
 export const SCHEDULE_RUN_COPY = {
   launch: 'Schedule…',
   launchScheduled: (count: number) => `Scheduled (${count})`,
   title: 'Schedule a run',
-  subtitle: (projectName: string, photoCount: number): string =>
-    photoCount > 0
-      ? `${projectName} · ${countNoun(photoCount, 'photo')}`
-      : 'Runs a saved Look locally while the app is open',
+  /** The name goes last: the line is cut at its end when it does not fit. */
+  subtitle: (projectName: string): string => `Runs on photos that don’t have the Look yet · ${projectName}`,
   onDevice: 'Photos stay on this device. Nothing is uploaded.',
   close: 'Close schedule dialog',
   cancel: 'Close',
@@ -41,8 +38,6 @@ export const SCHEDULE_RUN_COPY = {
   scheduledHeading: 'Scheduled',
   savedLookFallback: 'Saved Look',
   detailsSummary: 'How scheduled runs work',
-  detailLocalLabel: 'Photos stay on this device',
-  detailLocalValue: 'Nothing uploaded',
   detailOpenLabel: 'App stays open at run time',
   detailOpenValue: 'Or use catch-up',
   supportIdsHeading: 'Schedule references',

@@ -161,7 +161,7 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
-  it('lists waiting runs first, puts the reason under the tick, and keeps the subtitle to the photo count', async () => {
+  it('lists waiting runs first, puts the reason under the tick, and says which photos a run takes', async () => {
     localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
       { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
     ]));
@@ -175,10 +175,10 @@ describe('ScheduleRunDialog', () => {
     expect(before(tick, reason)).toBe(true);
     expect(before(reason, catchUp)).toBe(true);
     expect(scheduled.className).not.toContain('border-t');
-    expect(COPY.subtitle('Shop', 24)).toBe('Shop · 24 photos');
+    expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the Look yet · Shop');
     const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
     expect(onDevice.closest('details')).toBeNull();
-    expect(before(screen.getByText(COPY.subtitle(project.name, project.documents.length)), onDevice)).toBe(true);
+    expect(before(screen.getByText(COPY.subtitle(project.name)), onDevice)).toBe(true);
   });
 
   it('shows no Scheduled section when nothing is scheduled', async () => {

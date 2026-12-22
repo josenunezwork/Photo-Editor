@@ -407,7 +407,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
 
   // No "every photo" fact: a scheduled run takes only photos without the look, as the tick's own line says.
   const detailFacts: readonly DialogFact[] = useMemo(() => [
-    { label: COPY.detailLocalLabel, value: COPY.detailLocalValue, tone: 'success' },
     { label: COPY.detailOpenLabel, value: COPY.detailOpenValue, tone: 'muted', glyph: Clock },
   ], []);
 
@@ -478,7 +477,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
               <div className="flex min-w-0 flex-1 flex-col">
                 <h2 className={DIALOG_RICH_TITLE_CLASS} id={titleId}>{COPY.title}</h2>
                 <p className={DIALOG_SUBTITLE_CLASS} id={subtitleId}>
-                  {COPY.subtitle(project.name, project.documents.length)}
+                  {COPY.subtitle(project.name)}
                 </p>
                 <p className={DIALOG_SUBTITLE_CLASS}>{COPY.onDevice}</p>
               </div>
