@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "90bbf20a34ba727a59c12315c08ad4853a0dbf4a",
-  "editorRevision": "90bbf20a34ba727a59c12315c08ad4853a0dbf4a",
+  "qualifiedBase": "58fa494b1529c812573f37f17a6b91404716d6b6",
+  "editorRevision": "58fa494b1529c812573f37f17a6b91404716d6b6",
   "files": [
     {
       "path": "index.html",
@@ -5861,7 +5861,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "ff3ebd1b29a1554085d696261685014c4269eef1f8ec88e865421c5228311eb5",
+      "sha256": "cd964e0930ddc339cf1a77887fda4d71fbdf1e205b71ad97eae95d69c48bd484",
       "bytes": 20587
     },
     {
@@ -9156,8 +9156,8 @@
     },
     {
       "path": "src/lib/image/colorProfile.ts",
-      "sha256": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc",
-      "bytes": 13987
+      "sha256": "90f4efc49b6ef4e42ee2bb80bda66c9448d391df2ff35b0cad2678aff5961170",
+      "bytes": 13734
     },
     {
       "path": "src/lib/image/decode.worker.ts",
@@ -9236,8 +9236,8 @@
     },
     {
       "path": "src/lib/image/imageOpenCopy.ts",
-      "sha256": "ac4510e41b28b1916e79c8fccc953770640b60c6a5c35fc2df48e44a6d5b9543",
-      "bytes": 2929
+      "sha256": "78556083fd7c50eba8926c9e869751d2bf8643907b02805d9531d4d3211170d3",
+      "bytes": 3160
     },
     {
       "path": "src/lib/image/imageSubject.ts",
@@ -9251,8 +9251,8 @@
     },
     {
       "path": "src/lib/image/jpegXmpOrientation.ts",
-      "sha256": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074",
-      "bytes": 7973
+      "sha256": "37d6e03c70cab2e72afe72aaf24475267e586c2787c368314c28a6b591c5dc0e",
+      "bytes": 9800
     },
     {
       "path": "src/lib/image/libheifWasm.ts",
@@ -9266,13 +9266,13 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
-      "bytes": 40255
+      "sha256": "117d13a41b789aaad7419af8336c822c3172da92dd36abb43f2154752cec8308",
+      "bytes": 40539
     },
     {
       "path": "src/lib/image/openDiagnosis.ts",
-      "sha256": "08a0ee981721d66e4775a0935308a695f0577eb2f9b4b8932c5c744b95e74775",
-      "bytes": 6474
+      "sha256": "4fffdf195002e6d583ba59f1cbb5b64c77ad39a5d61cc382386bb3bc3c15c796",
+      "bytes": 6624
     },
     {
       "path": "src/lib/image/openableImageFile.ts",
@@ -10566,8 +10566,8 @@
     },
     {
       "path": "src/lib/platform/archiveLimits.ts",
-      "sha256": "30867298cdd37f6b9f22c1c53501ea9c3d7470c4f14d7e39bea58e975848d149",
-      "bytes": 21208
+      "sha256": "07b8eeece6acace56c035af6b1a7af1471ee89a0e765b88f462f1ef60c067996",
+      "bytes": 21585
     },
     {
       "path": "src/lib/platform/autosaveProtection.ts",
@@ -10578,6 +10578,11 @@
       "path": "src/lib/platform/autosaveStatus.ts",
       "sha256": "a82e3b431e722c55767181ebb35da449b27c815f1d3b2a8e8252188738917a43",
       "bytes": 10514
+    },
+    {
+      "path": "src/lib/platform/boundedInflate.ts",
+      "sha256": "dd7c87ae8bba507f6fb52e4f4e3b517bf66a0af198041d162de4dfe9c520e405",
+      "bytes": 1562
     },
     {
       "path": "src/lib/platform/desktopDragOut.ts",
@@ -10871,8 +10876,8 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "60e1b1868c92f7f41655239bc3ea0eabfa93ad62c0cc6e1b6f54dca8cd80bbfe",
-      "bytes": 137101
+      "sha256": "9a1321c92d72a3f45a56e4d7cd492fb3e228a9a6f6e3e86d58ae60a2f1571ff7",
+      "bytes": 137202
     },
     {
       "path": "src/lib/project/photoshopAdjustmentImport.ts",
@@ -10956,8 +10961,8 @@
     },
     {
       "path": "src/lib/project/psdCompressionAdapter.ts",
-      "sha256": "acac5ca09398de5db81d572b6e3901ed9f656c7fd48789c5c3a1313231c5e6b3",
-      "bytes": 553
+      "sha256": "e1ddf4483fc0dff12b51e7743f05d04c14227ad4da4385ba13f1e2aa9578777d",
+      "bytes": 1546
     },
     {
       "path": "src/lib/project/warningSummaryLine.ts",
@@ -11001,8 +11006,8 @@
     },
     {
       "path": "src/lib/referenceImages/encodedImage.ts",
-      "sha256": "dc599f7efff95235471978bafcbb926f42fb7d94bb5c6ce6bbe64c4a024c6ebd",
-      "bytes": 18829
+      "sha256": "3e001a3daccf4514f60f4c20d9644e8ce93e69bc0ec6c0c5fda7302ad978e818",
+      "bytes": 18929
     },
     {
       "path": "src/lib/referenceImages/index.ts",
@@ -11376,8 +11381,8 @@
     },
     {
       "path": "src/lib/shell/brushTipImages.ts",
-      "sha256": "b8fd3eb651d40a3346c4f9cdf991f3f558564352997454eeb8e001329075a2b5",
-      "bytes": 3679
+      "sha256": "f979532daa402a26f34fc666bf132d66478dda59787fcf8148152885b1cdbfb5",
+      "bytes": 3964
     },
     {
       "path": "src/lib/shell/brushTipLibrary.ts",
@@ -12636,8 +12641,8 @@
     },
     {
       "path": "src/types/pako-internals.d.ts",
-      "sha256": "ddcc90d1b61f886e19e3f545107c723517bb6afcd3b4a5a181842247813b88f4",
-      "bytes": 197
+      "sha256": "eaa2409f30054327e4bd5d3554cc66708eaf56545dd922ef5a050bf4cead747d",
+      "bytes": 301
     },
     {
       "path": "src/types/react-refresh-runtime.d.ts",
