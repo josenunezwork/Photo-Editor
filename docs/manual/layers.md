@@ -75,7 +75,8 @@ Each row is a five-cell grid:
 2. **Thumbnail** — a thumbnail of the layer's own pixels, and the button that makes those pixels the
    edit target. Group rows show a folder icon; adjustment layers, which have no pixels of their own,
    show a placeholder icon. When it is the active target the border turns accent-colored and the
-   tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
+   tooltip reads "Layer pixels selected: <name>". A text layer shows a **T** until it is rasterized;
+   double-click the T to edit the text on the canvas. Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
 3. **Name** — click to select, double-click (or press **Enter** or **F2** with the row focused) to rename.
    A pencil button at the right end of the row starts the same rename; it appears when you hover
@@ -218,7 +219,7 @@ before reviewing it. A changed selection or document requires a fresh review.
 - **New layer** (plus icon) — adds an empty raster layer immediately.
 - **New group** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
-- **Duplicate layer** (copy icon).
+- **Duplicate layer** (copy icon): copies the whole layer, even when pixels are selected.
 - **Delete layer** (trash icon) — always asks for confirmation.
 
 From the **Layer** menu, with more options:
@@ -232,7 +233,9 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
-- **Layer ▸ Duplicate Layer** (**Cmd/Ctrl+J**) duplicates straight away with no dialog and is set-aware;
+- **Layer ▸ Duplicate Layer** duplicates the whole layer straight away with no dialog and is set-aware;
+  **Layer ▸ Layer via Copy** (**Cmd/Ctrl+J**) copies only the selected pixels to a new layer, or duplicates
+  the layer when nothing is selected.
   **Layer ▸ Duplicate Layer With Options…** opens a naming dialog. **Layer ▸ Selected Layers ▸ Duplicate Selected Layers** duplicates a whole
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
@@ -1077,7 +1080,7 @@ original layers, masks, and effects are not independently editable in it.
 | Action | Shortcut |
 | --- | --- |
 | New Layer… | **Shift+Cmd/Ctrl+N** |
-| Duplicate layer or selection, with no dialog | **Cmd/Ctrl+J** |
+| Layer via Copy (duplicates the layer when nothing is selected) | **Cmd/Ctrl+J** |
 | Group Selected Layers | **Cmd/Ctrl+G** |
 | Ungroup Layer | **Shift+Cmd/Ctrl+G** |
 | Move Layer Down / Up | **Cmd/Ctrl+[** / **Cmd/Ctrl+]** |

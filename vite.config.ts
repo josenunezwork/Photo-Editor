@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
@@ -90,7 +90,8 @@ import { RETIRED_OFFLINE_CACHE_NAME } from './src/lib/hosted/retiredOfflineCache
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
-import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
+import { parseHeaderRules } from './scripts/check-isolation-headers';
+import { minifyLiteRtRuntime, withoutIsolation } from './scripts/minify-litert-runtime';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
@@ -206,6 +207,30 @@ function hostedArtifactBoundary() {
         );
     },
   };
+}
+
+/** The page's `Cross-Origin-*` headers as the host sends them; a hosted build drops the embedder one (see `withoutIsolation`). */
+export function localIsolationHeaders(hosted: boolean): [name: string, value: string][] {
+  const text = readFileSync(resolve(import.meta.dirname, 'public/_headers'), 'utf8');
+  return (parseHeaderRules(hosted ? withoutIsolation(text) : text).get('/*') ?? [])
+    .map((line): [string, string] => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim()])
+    .filter(([name]) => name.startsWith('Cross-Origin-'));
+}
+
+/**
+ * Isolates the page under `npm run dev` and `npm run preview`, so on-device models use several threads there too.
+ * Middleware, not `server.headers`: Vite leaves those off its 304 answers, and a worker script a browser stored before
+ * this existed would then stay without the policy and not start.
+ */
+export function localIsolation(hosted: boolean): Plugin {
+  const send = (server: Pick<ViteDevServer | PreviewServer, 'middlewares'>) => {
+    const headers = localIsolationHeaders(hosted);
+    server.middlewares.use((_request, response, next) => {
+      for (const [name, value] of headers) response.setHeader(name, value);
+      next();
+    });
+  };
+  return { name: 'gimpshop-local-isolation', configureServer: send, configurePreviewServer: send };
 }
 
 // The WRITE half of the artifact boundary: everything that mutates the emitted
@@ -510,6 +535,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
@@ -2727,7 +2754,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [localIsolation(hostedBuild), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,
