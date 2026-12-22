@@ -24,8 +24,7 @@ export { AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS
  * `task` alone admits the per-call exact-call proof. `each-mutation`,
  * `marked-region` and `checked-local` refuse it outright, because under those
  * three rungs a human gesture on an exact preview — not the model — is what
- * mints the authority to mutate. Per-rung ceilings live in
- * `run/agentAutopilotProofRuleCeilings.ts`.
+ * mints the authority to mutate.
  */
 export type AgentAutopilotProofRuleV1 = 'task' | 'each-mutation' | 'marked-region' | 'checked-local';
 

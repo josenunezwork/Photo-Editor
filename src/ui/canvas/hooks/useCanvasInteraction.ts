@@ -347,7 +347,7 @@ import type {
 //   4. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
 //   5. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
 //   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
-// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, useCanvasInteraction.circleIt.test.ts, wandPreviewReadbackCache.test.ts, sessionMachineWiring.test.ts, ../manualDocumentGeometryHistory.test.ts, ../pixelOps/pickerSample.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts, @/lib/shell/toolHints.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, useCanvasInteraction.circleIt.test.ts, wandPreviewReadbackCache.test.ts, sessionMachineWiring.test.ts, ../manualDocumentGeometryHistory.test.ts, ../pixelOps/pickerSample.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
 // useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
 // useCanvasInteractionState.ts (the last re-exported here under the name CanvasView imports);

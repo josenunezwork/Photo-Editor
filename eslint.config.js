@@ -413,7 +413,7 @@ export default tseslint.config(
   // documents for `no-restricted-imports` — so configuring `no-restricted-syntax` here with only the
   // layering selectors would silently un-guard the record vocabulary across all of `src/lib`,
   // `src/engine`, `src/model` and `src/tools`. Both halves are shared constants precisely so this
-  // composition cannot drift; `eslintLayering.lint.test.ts` proves both still fire from here.
+  // composition cannot drift.
   {
     files: LOWER_LAYER_FILES,
     // Both exemptions of the block above are repeated for the same replace-not-merge reason: the

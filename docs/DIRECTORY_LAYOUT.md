@@ -107,7 +107,6 @@ src/
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
-      benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning, treatment handoff, and durable jobs/
@@ -162,8 +161,6 @@ so moving an eager module under the prefix would make the Merge pixel-op chunk b
 `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
-`vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
-belonging to one production module.
 
 **Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
 hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.

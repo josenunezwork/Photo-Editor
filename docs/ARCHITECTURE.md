@@ -583,7 +583,6 @@ src/lib/automation/agent/review/               observations, verification, and r
 src/lib/automation/agent/run/                  conversations, checkpoints, replay, continuation
 src/lib/automation/agent/selection/            selection proposals, bindings, execution
 src/lib/automation/agent/trust/                authority, consent, policy, graduation
-src/lib/automation/benchmark/                  provider-free task-success fixtures and predicates
 src/lib/automation/core/                       canonical data, parsers, digests, budgets, witnesses
 src/lib/automation/procedure/                  reviewed Procedure V1/V2/V3 contracts
 src/lib/automation/project/                    project planning, memory, and durable jobs

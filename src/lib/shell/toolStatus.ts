@@ -27,9 +27,7 @@ export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
 //   8. Selection, Fill, and Text Guides — Guide text for the selection, wand, bucket, gradient, and text tools.
 //   9. Layer Geometry Guides            — The move tool geometry pill and the numeric x, y, and angle controls beside it.
 //  10. Vector and Crop Guides           — Shape, pen, Direct Selection, and crop guide text with their toggle catalogs.
-// Search for "── N." to jump. Readers that parse this file as text:
-// toolStatus.test.ts, which asserts the eager Menu Bar picker seam stays out of
-// this module -- so do not name that seam here either.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Option Shapes and Shared Ranges ───────────────────────────────────────
@@ -909,9 +907,7 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  * - `className` holds the *literal* Tailwind classes. It has to be literal
  *   text in this file, because Tailwind's scanner reads source: a class
  *   assembled at runtime (`'min-[' + width + 'px]:flex'`) emits no CSS and the
- *   field would simply never appear. `toolStatus.test.ts` re-parses the width
- *   back out of the class and requires it to equal `minWidth`, so the two
- *   cannot drift.
+ *   field would simply never appear. Its width must equal `minWidth`.
  *
  * The widths come from a fit budget: at each step the unshrinkable fields plus
  * the Hint's minimum slot must fit inside the

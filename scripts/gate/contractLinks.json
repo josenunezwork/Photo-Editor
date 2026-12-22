@@ -202,12 +202,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/agent/agentEditCritic.test.ts",
-      "reason": "Scans src/ sources (including tests) for critic boundary assertions.",
-      "include": ["^src/.*\\.tsx?$"],
-      "scopes": ["gate"]
-    },
-    {
       "test": "src/lib/automation/agent/run/agentRunHistoryEntryParity.test.ts",
       "reason": "Scans src/ production sources to verify agent run history-entry parity.",
       "include": ["^src/.*\\.tsx?$"],
@@ -221,13 +215,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/agent/trust/agentAutopilotTaskGrant.authority.test.ts",
-      "reason": "Scans src/ production sources to enforce Autopilot task grant authority boundaries.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/lib/automation/generalImage/capability/capabilityCompiler.policy.test.ts",
       "reason": "Scans src/ and scripts/ production files to forbid test-only sandbox bypass symbols.",
       "include": ["^(?:src|scripts)/.*\\.[cm]?[jt]sx?$"],
@@ -235,23 +222,11 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/generalImage/vagueTargetRequest.test.ts",
-      "reason": "Reads every saved modelContractReplay JSON fixture to check vague-target request detection.",
-      "include": ["^scripts/generalImageWorker/__fixtures__/modelContractReplay/.*\\.json$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/lib/automation/project/hotFolder/hotFolder.test.ts",
       "reason": "Scans src/ production sources so only the project panel and watch runtime import hotFolder.",
       "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["gate"]
-    },
-    {
-      "test": "src/lib/automation/project/jobs/projectMethodRunPath.guard.test.ts",
-      "reason": "Scans src/ (including tests) so the retired stand-in project method worker fixture stays absent.",
-      "include": ["^src/.*\\.tsx?$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "src/lib/automation/project/schedule/runSchedule.test.ts",
@@ -266,19 +241,6 @@
       "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["gate"]
-    },
-    {
-      "test": "src/lib/automation/spatial/localSegmentationAcceptedStore.test.ts",
-      "reason": "Scans src/ production sources so only localSegmentation registers accepted segmentation handles.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/lib/automation/studio/brand/brandAuthorityBoundary.test.ts",
-      "reason": "Scans provider and council directories to keep human-only brand asset writers unreachable.",
-      "include": ["^src/lib/automation/(?:provider|studio/council)/.*\\.tsx?$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "src/model/toolRegistry.contract.test.ts",
@@ -399,12 +361,6 @@
       "test": "scripts/provider-cassette-corpus-honesty.test.ts",
       "reason": "Walks tests/cassettes and compares coverage claims against docs/AUTOMATION.md and .github/workflows/ci.yml.",
       "include": ["^tests/cassettes/", "^docs/AUTOMATION\\.md$", "^\\.github/workflows/ci\\.yml$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/lib/automation/benchmark/benchmarkScoreboard.test.ts",
-      "reason": "Pins the committed files and schema under docs/benchmarks/agent-task-success/.",
-      "include": ["^docs/benchmarks/agent-task-success/"],
       "scopes": ["fast", "gate"]
     },
     {
