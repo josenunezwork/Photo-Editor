@@ -208,7 +208,7 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
           );
         })}
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center" style={{ padding: 54 }}>
-          <span className="max-w-full truncate text-[10px] text-muted" data-hue-name="">{selectedName}</span>
+          <span className="pointer-events-auto max-w-full truncate text-[11px] text-muted" data-hue-name="" title={selectedName}>{selectedName}</span>
           <span className="pointer-events-auto flex items-center text-[13px] text-primary">
             <EffectNumberInput createGesture={entryGesture(selected)} inline label={label + ' ' + selectedName + ' value'}
               max={maxDeg} min={minDeg} onSet={next => oneShot(selected, next)} step={step} value={Math.round(selectedShift * 10) / 10 || 0} />
