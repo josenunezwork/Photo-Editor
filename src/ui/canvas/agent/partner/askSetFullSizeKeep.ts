@@ -323,12 +323,17 @@ export async function applyAskSetFullSizeToActiveDocument(
   });
   const masked = stageAskSetToneMasks(renderer, resized, regions, width, height);
   const topLayer = adjustmentLayer ?? masked.layers.at(-1) ?? rasterLayer;
+  // The cutout is the whole picture: a source layer left visible would fill its clear pixels with the old background.
+  // Hidden, not removed, so the original pixels stay in the file. Every other fill is opaque and covers them.
+  const sourceLayers = request.backgroundFill.transparent
+    ? before.layers.map(layer => (layer.parentId === null && layer.visible ? { ...layer, visible: false } : layer))
+    : before.layers;
   const after: Document = {
     ...before,
     width,
     height,
     activeLayerId: topLayer.id,
-    layers: [...before.layers, rasterLayer, ...masked.layers, ...(adjustmentLayer ? [adjustmentLayer] : [])],
+    layers: [...sourceLayers, rasterLayer, ...masked.layers, ...(adjustmentLayer ? [adjustmentLayer] : [])],
   };
 
   return commitAskSetResources(

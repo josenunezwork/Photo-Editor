@@ -20,6 +20,15 @@ describe('Activity evidence projections', () => {
     expect(projectAssignmentActivity(view, identity)).toMatchObject({ section: 'attention', partial: true, status: COPY.kept });
     expect(projectAssignmentActivity({ ...view, publication: 'uncertain' }, identity)).toMatchObject({ section: 'attention', status: COPY.unknown });
   });
+  it('offers Stop only while a request has something left to stop', () => {
+    const canStop = (change: Parameters<typeof creativeAssignmentViewFixtureV1>[0]) => projectAssignmentActivity(creativeAssignmentViewFixtureV1(change), identity).canStop;
+    const kept = creativeAssignmentViewFixtureV1({ publication: 'committed' });
+    // The lifecycle still allows Stop after a Keep; the card must not offer it.
+    expect(kept.actions.stop.enabled).toBe(true);
+    expect(canStop({ publication: 'committed' })).toBe(false);
+    expect(canStop({ publication: 'uncertain' })).toBe(kept.actions.stop.enabled);
+    expect(canStop({})).toBe(creativeAssignmentViewFixtureV1({}).actions.stop.enabled);
+  });
   it('shows series drafts and missing outcomes without inventing saved versions or a live controller', async () => {
     const initial = seriesPreparationStateFixtureV1();
     const state = { ...initial, status: 'settled' as const, targets: [

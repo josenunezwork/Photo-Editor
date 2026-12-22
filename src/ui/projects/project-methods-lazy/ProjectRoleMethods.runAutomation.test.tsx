@@ -74,14 +74,16 @@ describe('Run Automation… matches saved methods by the automation itself', () 
     expect(screen.getByRole('button', { name: 'Darken B' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('opens the method saved from this automation, with its button still shown', async () => {
+  it('opens the method saved from this automation, named as this screen’s title', async () => {
     const savedB = savedFrom(darkenB, 'mB');
     store.read = storeWith(savedB);
     open('Darken B', [darkenB]);
-    const select = await screen.findByRole('combobox');
-    await waitFor(() => expect(select.textContent).toBe(COPY.method(savedB.program.name, savedB.version)));
+    expect(await screen.findByRole('button', { name: COPY.run })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Darken B' })).toBeTruthy();
     expect(screen.queryByText(COPY.samples)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Darken B' }).getAttribute('aria-pressed')).toBe('false');
+    // A choice of one is no choice: neither the button nor the list is offered.
+    expect(screen.queryByRole('button', { name: 'Darken B' })).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('picks this automation\'s method when another automation\'s method is also saved', async () => {
@@ -100,7 +102,7 @@ describe('Run Automation… when the saved-methods store is unavailable', () => 
     open('Darken B', [darkenB]);
     await vi.waitFor(() => expect(store.list).toBe(1));
     expect(await screen.findByText(COPY.samples)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Darken B' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Darken B' })).toBeTruthy();
   });
 
   it('still opens the automation when the store fails to read', async () => {
@@ -108,6 +110,6 @@ describe('Run Automation… when the saved-methods store is unavailable', () => 
     open('Darken B', [darkenB]);
     await vi.waitFor(() => expect(store.list).toBe(1));
     expect(await screen.findByText(COPY.samples)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Darken B' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Darken B' })).toBeTruthy();
   });
 });

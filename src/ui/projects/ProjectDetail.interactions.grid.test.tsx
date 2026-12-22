@@ -966,8 +966,8 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'locker-1' } });
   const shownButton = document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!;
   expect(shownButton.textContent).toBe('Export Shown…');
-  // In the toolbar, not on a row of its own that would push the photos down.
-  expect(shownButton.closest('[data-project-photo-query]')).not.toBeNull();
+  // On the floating bar at the foot, not on a row that would push the photos down.
+  expect(shownButton.closest('[data-project-selection-floating]')).not.toBeNull();
   expect(shownButton.className).toContain('min-h-7');
   expect(shownButton.className).not.toContain('min-h-8');
   await user.click(shownButton);

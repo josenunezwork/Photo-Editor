@@ -73,7 +73,8 @@ describe('SavedSelectionLoadWorkflowHost', () => {
     expect(applyButton.className).toContain('bg-action');
     expect(applyButton.className).toContain('text-on-action');
 
-    await waitFor(() => expect(document.activeElement).toBe(doneButton));
+    // Enter loads: the loading dialog's focus on Done moves to Apply when it arrives.
+    await waitFor(() => expect(document.activeElement).toBe(applyButton));
 
     // Focusing and clicking Apply in the pinned footer must not retire the visit.
     applyButton.focus();

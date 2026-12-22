@@ -15,9 +15,10 @@ export interface LeftAloneLineProps {
   /**
    * `under-strip` is the 28 px row under the suggested look: `BAND_LINE`, whose height is the one `lookProposalLayout`
    * sets aside for it. `in-strip` is the same line inside the strip's action column, in place of its small line, for a
-   * window too short for the row. `compact` is the count beside the ready heading after a run.
+   * window too short for the row. `compact` is the count beside the ready heading after a run. `bar` is Leave Alone
+   * alone, on the selection bar, which already says how many are selected.
    */
-  readonly variant: 'under-strip' | 'in-strip' | 'compact';
+  readonly variant: 'under-strip' | 'in-strip' | 'compact' | 'bar';
   readonly onLeaveAlone: () => void;
   readonly onShow: () => void;
   readonly onShowAll: () => void;
@@ -86,6 +87,12 @@ export function LeftAloneLine(props: LeftAloneLineProps) {
   }
   const view = leftAloneLineView(props);
   if (!view) return null;
+  if (variant === 'bar') {
+    const leave = view.controls.find(control => control.id === 'leave-alone');
+    // The bar counts the selection; the button counts only when it acts on fewer.
+    return leave ? <button aria-label={leave.name} className={SECONDARY} data-left-alone-control={leave.id} data-left-alone-line="bar" onClick={leave.run}
+      title={props.selectedWithResult > 0 ? view.text : undefined} type="button">{props.selectedWithResult > 0 ? leave.label : COPY.leaveAloneShort}</button> : null;
+  }
   const inStrip = variant === 'in-strip';
   return <div className={inStrip ? IN_STRIP_LINE : BAND_LINE} data-left-alone-line={variant}>
     <p className="min-w-0 tabular-nums" role="status">{view.text}</p>
