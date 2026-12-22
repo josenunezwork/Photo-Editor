@@ -1,4 +1,5 @@
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
+import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { readBareExcludedPartV1, readLookExclusionBesideLookV1, splitLookExclusionV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
@@ -13,7 +14,9 @@ export interface CreativeAssignmentCompoundStepsV1 {
   readonly exclusion?: Readonly<{ wording: string; target: LookExclusionTargetV1 }>;
 }
 
-const isLook = (step: string): boolean => canDraftCreativeAssignmentInRegionV1(step);
+/** A crop or turn moves the whole frame, so no part can be left out of it. */
+const isLook = (step: string): boolean => readCropIntentV1(step) === null && !isStraightenRequestV1(step)
+  && canDraftCreativeAssignmentInRegionV1(step);
 
 /** Keep qualifications bound to the edit they constrain; apply no edit whose protection cannot be expressed. */
 export function readCreativeAssignmentCompoundStepsV1(
