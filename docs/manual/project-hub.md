@@ -163,11 +163,12 @@ a prepared look to a photo.
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
-or **Export**), and how long ago you last touched it. The section header reads *"Recent
-activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
+or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
+card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
+file use **Open File** in the hub header.
 With nothing to show, the empty state reads *"No recent files yet"* and offers
 **Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
-*"Choose again to open"* after its time.
+*"Choose again to open"* under its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
 behaviour to expect:

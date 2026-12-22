@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -35,11 +35,10 @@ it('shows the action for each recent file before the user hovers or opens it', (
   // One button per card: the card itself is the pick-again control and its meta line says so.
   expect(choose).toBe(chooseCard);
   expect(container.querySelectorAll('[data-recents-grid="true"] button')).toHaveLength(2);
-  expect(chooseCard.querySelector('[data-recent-card-meta]')?.textContent).toMatch(/ · Choose again to open$/);
-  expect(reopen.querySelector('[data-recent-card-meta]')?.textContent).not.toContain('Choose again');
+  expect(chooseCard.querySelector('[data-recent-card-note]')?.textContent).toBe(COPY.pickAgainNote);
+  expect(reopen.textContent).not.toContain('Choose again');
   expect(screen.queryByText('Choose File Again…')).toBeNull();
-  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
-  expect(screen.getByText('Cards marked “Choose again to open” ask you to pick the file once more.')).toBeTruthy();
+  expect(screen.queryByText(/Cards marked/)).toBeNull();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
   fireEvent.click(choose);
@@ -81,10 +80,10 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hours ago · Choose again to open');
+  expect(meta.textContent).toBe('Image · 6 hours ago');
   expect(meta.className).not.toContain('uppercase');
-  // The last words say what a click does, so a narrow card wraps the line instead of cutting them off.
-  expect(meta.className.split(/\s+/u)).not.toContain('truncate');
+  // What a click asks for has its own line, so a narrow card never cuts it off or leaves a trailing dot.
+  expect(meta.nextElementSibling?.textContent).toBe(COPY.pickAgainNote);
 });
 
 it('says open rather than pick in the unavailable-folder tooltip copy', () => {
@@ -115,11 +114,8 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
 
   const open = screen.getByRole('button', { name: 'Open Shop.gimpshop' });
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.queryByText(/file picker/i)).toBeNull();
   expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
-  const heading = screen.getByText(COPY.activityHeading);
-  expect(heading.parentElement?.children).toHaveLength(1);
   fireEvent.click(open);
   fireEvent.click(reopen);
   expect(onOpenRecent.mock.calls).toEqual([[savedProject], [source]]);

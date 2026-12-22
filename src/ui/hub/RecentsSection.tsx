@@ -173,14 +173,9 @@ export function RecentsSection({
     );
   }
 
-  const activityDescription = RECENTS_SECTION_COPY.activityDescription;
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div>
-        <div className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</div>
-        {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
-      </div>
+      <div className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</div>
       <div
         className="mt-3 grid gap-x-6 gap-y-8"
         data-recents-grid="true"
@@ -191,7 +186,8 @@ export function RecentsSection({
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
           const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
           const isRovingActive = entry.id === rovingRecentId;
-          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
+          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
+          const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
 
           return (
             <div
@@ -233,13 +229,12 @@ export function RecentsSection({
                     <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
                       {entry.name}
                     </span>
-                    {/* Wraps rather than truncates: "Choose again to open" is the part a person needs, and it comes last. */}
                     <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
                       {metaLine}
                     </span>
-                    {projectName ? (
-                      <span className="min-w-0 truncate text-[11px] text-muted" data-recent-card-note={entry.id}>
-                        {recentFileProjectLabel(projectName)}
+                    {note ? (
+                      <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id}>
+                        {note}
                       </span>
                     ) : null}
                   </span>
