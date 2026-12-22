@@ -127,8 +127,10 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
             <ChevronRight size={12} strokeWidth={1.5} absoluteStrokeWidth className={`shrink-0 transition-transform duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} /></span></button>
         : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
     </div>
-    {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[12px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
+    {/* The small lines share one size and one left edge (the words'), in this order: stand-in, keep working, then the
+        route line the thread draws under the row. */}
     {standIn ? <p data-ask-live-stand-in="true" className="pl-5 text-[11px] leading-4 text-secondary">{COPY.standIn}</p> : null}
+    {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[11px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
     {open && canOpen ? <div ref={body} id={bodyId} role="group" aria-label={COPY.steps} data-ask-live-body="true" className="mt-1 grid min-w-0 gap-2 pl-5">{children}</div> : null}
   </div>;
 }

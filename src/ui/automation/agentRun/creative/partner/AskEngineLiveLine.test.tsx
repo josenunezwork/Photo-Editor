@@ -6,6 +6,8 @@ import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_PROGRESS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { resetGeneralImageStepTracks } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 
+import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from '@/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine';
+
 import { AskEngineLiveLine, AskEngineTaskLiveLine } from './AskEngineLiveLine';
 import { ASK_LIVE_LINE_COPY as COPY } from './askLiveLineCopy';
 
@@ -185,6 +187,23 @@ describe('AskEngineTaskLiveLine', () => {
   it('draws nothing once the task is no longer working', () => {
     render(<AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} />);
     expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
+  });
+});
+
+describe('the small lines under the engine row', () => {
+  it('share one size and one left edge, in the order stand-in, keep working, route', () => {
+    const source = createGeneralImageThreadLiveLineSource();
+    source.write({ view: view({ activeRequest: { kind: 'experiment', startedAt: 0 }, phase: 'experimenting', startedAt: 0 }), worker: null, standIn: true, now: () => 700_000, routeLine: 'Runs on this device' });
+    render(<GeneralImageThreadLiveLine source={source} />);
+    const lines = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-live-stand-in], [data-ask-live-keep-working], [data-ask-turn-route]'));
+    expect(lines.map(line => line.hasAttribute('data-ask-live-stand-in') ? 'stand-in' : line.hasAttribute('data-ask-live-keep-working') ? 'keep-working' : 'route'))
+      .toEqual(['stand-in', 'keep-working', 'route']);
+    for (const line of lines) expect(line.className).toMatch(/(^| )text-\[11px\] leading-4 text-secondary/u);
+    expect(lines[0]!.className).toContain('pl-5');
+    expect(lines[1]!.className).toContain('pl-5');
+    // The route line sits outside the row, so its edge is the row's px-1 plus pl-5.
+    expect(lines[2]!.className).toContain('pl-6');
+    expect(lines[2]!.className).not.toContain('px-1');
   });
 });
 

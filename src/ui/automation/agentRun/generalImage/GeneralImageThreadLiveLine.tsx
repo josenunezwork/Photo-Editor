@@ -37,6 +37,7 @@ export function GeneralImageThreadLiveLine({ source }: Readonly<{ source: Genera
   const { routeLine = null, ...row } = props;
   return <>
     <AskEngineTaskLiveLine {...row} />
-    {routeLine ? <p data-ask-turn-route="engine" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{routeLine}</p> : null}
+    {/* pl-6 is the row's px-1 plus its pl-5: the route line starts on the row's words, like the small lines above it. */}
+    {routeLine ? <p data-ask-turn-route="engine" className="min-w-0 break-words pl-6 pr-1 text-[11px] leading-4 text-secondary">{routeLine}</p> : null}
   </>;
 }
