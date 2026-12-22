@@ -251,7 +251,8 @@ one History step — **Brush stroke** or **Pencil stroke**.
   lives in the Layers panel and is a separate feature.)
 
 **Pressure.** Each dab's radius and its flow are both multiplied by the pointer's reported pressure,
-clamped to the 0.05–1 range. A device that reports no pressure is treated as full pressure. The
+clamped to the 0.05–1 range. **Pen pressure** in the options bar chooses size, flow, both or neither for
+Brush, Pencil and Eraser. A mouse paints at full pressure; a pen that reports zero makes the faintest mark. The
 on-canvas brush ring draws the displayed **Size** value, so a pressure-sensitive stylus paints
 inside the ring. Healing uses a fixed footprint without pressure scaling.
 

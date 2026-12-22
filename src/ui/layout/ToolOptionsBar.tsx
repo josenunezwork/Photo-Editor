@@ -781,7 +781,7 @@ export function ToolOptionsBar() {
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
-          {activeTool === 'brush' ? group('paint-pressure', (
+          {activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' ? group('paint-pressure', (
             <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
               <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}

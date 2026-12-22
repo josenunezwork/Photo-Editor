@@ -344,13 +344,14 @@ function strokeStartPoint(target: DrawableTarget, docPoint: LocalPoint): LocalPo
  * Pointer Events reports 0.5 for an active pointer whose device cannot measure
  * pressure. A mouse therefore always paints at the configured size/flow, while
  * touch keeps a non-sentinel reading from pressure-capable hardware. Pen 0.5 is
- * genuine pressure and passes through; only its existing zero fallback remains.
+ * genuine pressure and passes through. A pen reporting 0 is barely touching (the
+ * start or tip of a taper), so it paints at the lightest dab the stamper has.
  */
 export function pointerPressure(
   event: Pick<PointerEvent<HTMLElement>, 'pointerType' | 'pressure'>,
 ): number {
   if (event.pointerType === 'mouse') return 1;
-  if (event.pointerType === 'pen') return event.pressure === 0 ? 1 : event.pressure;
+  if (event.pointerType === 'pen') return event.pressure > 0 ? event.pressure : 0.05;
   return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
 }
 
