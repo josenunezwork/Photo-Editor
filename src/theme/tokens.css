@@ -58,6 +58,7 @@
   --on-action: #1c1c1e;
   /* Marks drawn over the photo (handles, region boxes, the navigator's view) stay blue: they must read on any photo. */
   --canvas-ink: #54a7ff;
+  --canvas-ink-casing: rgba(14, 14, 16, 0.6);
   --danger: #ff453a;
   --danger-action: #bd3028;
   --danger-action-hover: #c43128;
@@ -206,6 +207,7 @@
   --action-border: #2c2c2e;
   --on-action: #ffffff;
   --canvas-ink: #1d4ed8;
+  --canvas-ink-casing: rgba(255, 255, 255, 0.6);
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;

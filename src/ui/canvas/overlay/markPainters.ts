@@ -1,0 +1,143 @@
+/**
+ * The strokes, handles and plates every mark over the photo is made of (docs/DESIGN_SYSTEM.md, "Canvas cursors and
+ * marks"). Everything takes screen-space points; nothing here reads the viewport or the store.
+ */
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { HANDLE_FILL, inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+
+const CASING_ALPHA = 0.6;
+
+/** The light theme's ink is dark, so it needs the second pixel to hold its edge between pixel rows. */
+export function markWidth({ light }: CanvasInk): number {
+  return light ? 2 : 1;
+}
+
+interface CasedStyle {
+  readonly alpha?: number;
+  /** The casing is dashed with the ink: under open gaps it would read as a solid line on a photo of its own tone. */
+  readonly dash?: readonly number[];
+  readonly width?: number;
+}
+
+/** Strokes the current path twice: a casing, then the ink on it. Leaves the dash solid and the width at 1. */
+export function strokeCased(context: CanvasRenderingContext2D, ink: CanvasInk, { alpha = 1, dash, width = markWidth(ink) }: CasedStyle = {}): void {
+  context.setLineDash(dash ? [...dash] : []);
+  context.lineWidth = width + 2;
+  context.strokeStyle = inkCasing(ink, CASING_ALPHA * alpha);
+  context.stroke();
+  context.lineWidth = width;
+  context.strokeStyle = inkAlpha(ink.ink, alpha);
+  context.stroke();
+  if (dash) context.setLineDash([]);
+  context.lineWidth = 1;
+}
+
+export type HandleState = 'rest' | 'hover' | 'active';
+/** `corner` resizes, `side` stretches, `anchor` is a point of a path, `round` turns or bends. */
+export type HandleShape = 'corner' | 'side' | 'anchor' | 'round';
+
+const HANDLE_SIZE: Readonly<Record<HandleShape, number>> = { corner: 8, side: 6, anchor: 6, round: 8 };
+const HANDLE_GROWTH = 2;
+
+export function handleSize(shape: HandleShape, state: HandleState): number {
+  return HANDLE_SIZE[shape] + (state === 'rest' ? 0 : HANDLE_GROWTH);
+}
+
+/** The pixel centre nearest a screen point, where a 1 px line covers one row instead of half of two. */
+export function crisp(value: number): number {
+  return Math.round(value) + 0.5;
+}
+
+/** Where an upright `markWidth` line covers whole pixels: a 1 px one on a pixel's centre, a 2 px one between two. */
+export function crispLine(value: number, ink: CanvasInk): number {
+  return Math.round(value) + (markWidth(ink) % 2) / 2;
+}
+
+/**
+ * One handle: white in an ink outline, or ink in a white outline once held or selected. `angle` turns it with a
+ * rotated box; an upright one snaps to whole pixels.
+ */
+export function drawHandle(
+  context: CanvasRenderingContext2D,
+  shape: HandleShape,
+  at: LocalPoint,
+  ink: CanvasInk,
+  state: HandleState = 'rest',
+  angle = 0,
+): void {
+  const size = handleSize(shape, state);
+  const turn = angle + (shape === 'side' ? Math.PI / 4 : 0);
+  const active = state === 'active';
+  context.setLineDash([]);
+  context.fillStyle = active ? ink.ink : HANDLE_FILL;
+  if (shape === 'round') {
+    context.beginPath();
+    context.arc(at.x, at.y, size / 2, 0, Math.PI * 2);
+    context.lineWidth = 3;
+    context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+    context.stroke();
+    context.fill();
+    context.lineWidth = 1;
+    context.strokeStyle = active ? HANDLE_FILL : ink.ink;
+    context.stroke();
+    return;
+  }
+  let left = crisp(at.x) - size / 2;
+  let top = crisp(at.y) - size / 2;
+  if (turn !== 0) {
+    context.save();
+    context.translate(at.x, at.y);
+    context.rotate(turn);
+    left = top = -size / 2;
+  }
+  context.lineWidth = 3;
+  context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+  context.strokeRect(left, top, size, size);
+  context.fillRect(left, top, size, size);
+  context.lineWidth = 1;
+  context.strokeStyle = active ? HANDLE_FILL : ink.ink;
+  context.strokeRect(left, top, size, size);
+  if (turn !== 0) context.restore();
+}
+
+/** A ring with four arms and an open middle: where Clone samples from, or what a turn goes round. */
+export function drawTargetMark(context: CanvasRenderingContext2D, at: LocalPoint, ink: CanvasInk, radius: number): void {
+  const x = crisp(at.x);
+  const y = crisp(at.y);
+  const reach = radius * 1.8;
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+    context.moveTo(x + dx * radius * 0.5, y + dy * radius * 0.5);
+    context.lineTo(x + dx * reach, y + dy * reach);
+  }
+  // One pixel in both appearances: two would close the open middle.
+  strokeCased(context, ink, { width: 1 });
+}
+
+// ── Readouts ──────────────────────────────────────────────────────────────
+
+export const READOUT_FONT = "11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
+export const READOUT_TEXT = '#ececf0';
+export const READOUT_MUTED = '#a6a6b0';
+const READOUT_RADIUS = 5;
+
+/** A readout's text width with every digit as wide as the widest, so the plate holds still while the number runs. */
+export function readoutTextWidth(context: CanvasRenderingContext2D, text: string): number {
+  return context.measureText(text.replace(/\d/gu, '0')).width;
+}
+
+/** The dark plate behind a readout, the same in both appearances because it lies on the photo. */
+export function drawReadoutPlate(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
+  context.setLineDash([]);
+  context.lineWidth = 1;
+  context.fillStyle = 'rgba(31,31,34,0.94)';
+  context.beginPath();
+  context.roundRect(x, y, width, height, READOUT_RADIUS);
+  context.fill();
+  // Light, inside the edge: it draws the plate's outline where the photo is as dark as the plate.
+  context.strokeStyle = 'rgba(255,255,255,0.16)';
+  context.beginPath();
+  context.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, READOUT_RADIUS - 0.5);
+  context.stroke();
+}

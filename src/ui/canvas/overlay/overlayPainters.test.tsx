@@ -53,6 +53,7 @@ function recordingContext(): {
 
   const context = {
     arc: (...values: unknown[]) => record('arc', ...values),
+    translate: (...values: unknown[]) => record('translate', ...values),
     beginPath: () => record('beginPath'),
     closePath: () => record('closePath'),
     drawImage: (...values: unknown[]) => record('drawImage', ...values),
@@ -87,18 +88,6 @@ function recordingContext(): {
   } as unknown as CanvasRenderingContext2D;
 
   return { calls, context };
-}
-
-/** What `strokeInk` draws at line width 1: the casing, then the ink. */
-function inkStroke(alpha: number): DrawCommand[] {
-  return [
-    ['lineWidth', 3],
-    ['strokeStyle', inkCasing(INK, 0.7 * alpha)],
-    ['stroke'],
-    ['lineWidth', 1],
-    ['strokeStyle', inkAlpha(INK.ink, alpha)],
-    ['stroke'],
-  ];
 }
 
 function contentFromPaths(paths: readonly VectorPath[]): VectorContent {
@@ -137,6 +126,20 @@ describe('Liquify ring marks', () => {
   });
 });
 
+/** Every handle a painter drew, as shape, fill, centre and size. */
+function drawnHandles(calls: readonly DrawCommand[]): unknown[][] {
+  const handles: unknown[][] = [];
+  let fill: unknown;
+  let arc: readonly unknown[] = [];
+  for (const [name, ...values] of calls) {
+    if (name === 'fillStyle') fill = values[0];
+    if (name === 'arc') arc = values;
+    if (name === 'fill') handles.push(['round', fill, arc[0], arc[1], Number(arc[2]) * 2]);
+    if (name === 'fillRect') handles.push(['square', fill, Number(values[0]) + Number(values[2]) / 2, Number(values[1]) + Number(values[3]) / 2, values[2]]);
+  }
+  return handles;
+}
+
 describe('overlay painter command contracts', () => {
   it('strokes only drawable polylines, preserving transformed point order and closure', () => {
     const { calls, context } = recordingContext();
@@ -152,18 +155,22 @@ describe('overlay painter command contracts', () => {
       INK,
     );
 
-    expect(calls).toEqual([
+    // Each line twice: the casing, then the ink on it.
+    expect(calls.filter(([name]) => name !== 'setLineDash' && name !== 'lineWidth' && name !== 'strokeStyle')).toEqual([
       ['beginPath'],
       ['moveTo', 2, 12],
       ['lineTo', 6, 14],
-      ...inkStroke(1),
+      ['stroke'],
+      ['stroke'],
       ['beginPath'],
       ['moveTo', 10, 16],
       ['lineTo', 14, 18],
       ['lineTo', 18, 20],
       ['closePath'],
-      ...inkStroke(1),
+      ['stroke'],
+      ['stroke'],
     ]);
+    expect(calls.filter(([name]) => name === 'strokeStyle').slice(0, 2)).toEqual([['strokeStyle', 'rgba(14,14,16,0.6)'], ['strokeStyle', INK.ink + 'ff']]);
   });
 
   it('draws pen handles before anchors and highlights a valid closing target', () => {
@@ -180,35 +187,10 @@ describe('overlay painter command contracts', () => {
       INK,
     );
 
-    expect(calls).toEqual([
-      ['setLineDash', []],
-      ['lineWidth', 1],
-      ['beginPath'],
-      ['moveTo', 10, 20],
-      ['lineTo', 5, 15],
-      ...inkStroke(0.8),
-      ['fillStyle', INK.ink],
-      ['beginPath'],
-      ['arc', 5, 15, 2.5, 0, Math.PI * 2],
-      ['fill'],
-      ['setLineDash', []],
-      ['lineWidth', 1],
-      ['beginPath'],
-      ['moveTo', 10, 20],
-      ['lineTo', 15, 25],
-      ...inkStroke(0.8),
-      ['fillStyle', INK.ink],
-      ['beginPath'],
-      ['arc', 15, 25, 2.5, 0, Math.PI * 2],
-      ['fill'],
-      ['fillStyle', INK.ink],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 6, 16, 8, 8],
-      ['strokeRect', 6, 16, 8, 8],
-      ['fillStyle', '#1f1f22'],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 27, 37, 6, 6],
-      ['strokeRect', 27, 37, 6, 6],
+    // Round control points under the squares; the closing target is filled and a size up.
+    expect(drawnHandles(calls)).toEqual([
+      ['round', HANDLE_FILL, 5, 15, 8], ['round', HANDLE_FILL, 15, 25, 8],
+      ['square', INK.ink, 10.5, 20.5, 8], ['square', HANDLE_FILL, 30.5, 40.5, 6],
     ]);
   });
 
@@ -217,12 +199,7 @@ describe('overlay painter command contracts', () => {
 
     drawPenAnchors(single.context, (point) => point, [{ x: 10, y: 20 }], { x: 10, y: 20 }, INK);
 
-    expect(single.calls).toEqual([
-      ['fillStyle', '#1f1f22'],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 7, 17, 6, 6],
-      ['strokeRect', 7, 17, 6, 6],
-    ]);
+    expect(drawnHandles(single.calls)).toEqual([['square', HANDLE_FILL, 10.5, 20.5, 6]]);
 
     const far = recordingContext();
     drawPenAnchors(
@@ -233,16 +210,7 @@ describe('overlay painter command contracts', () => {
       INK,
     );
 
-    expect(far.calls).toEqual([
-      ['fillStyle', '#1f1f22'],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 7, 17, 6, 6],
-      ['strokeRect', 7, 17, 6, 6],
-      ['fillStyle', '#1f1f22'],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 27, 37, 6, 6],
-      ['strokeRect', 27, 37, 6, 6],
-    ]);
+    expect(drawnHandles(far.calls)).toEqual([['square', HANDLE_FILL, 10.5, 20.5, 6], ['square', HANDLE_FILL, 30.5, 40.5, 6]]);
   });
 
   it('draws committed vector handles and gives only the addressed anchor selected chrome', () => {
@@ -270,36 +238,16 @@ describe('overlay painter command contracts', () => {
       INK,
     );
 
-    expect(calls).toEqual([
-      ['setLineDash', []],
-      ['lineWidth', 1],
-      ['beginPath'],
-      ['moveTo', 10, 20],
-      ['lineTo', 5, 15],
-      ...inkStroke(0.8),
-      ['fillStyle', INK.ink],
-      ['beginPath'],
-      ['arc', 5, 15, 2.5, 0, Math.PI * 2],
-      ['fill'],
-      ['setLineDash', []],
-      ['lineWidth', 1],
-      ['beginPath'],
-      ['moveTo', 10, 20],
-      ['lineTo', 15, 25],
-      ...inkStroke(0.8),
-      ['fillStyle', INK.ink],
-      ['beginPath'],
-      ['arc', 15, 25, 2.5, 0, Math.PI * 2],
-      ['fill'],
-      ['fillStyle', INK.ink],
-      ['strokeStyle', '#ffffff'],
-      ['fillRect', 6, 16, 8, 8],
-      ['strokeRect', 6, 16, 8, 8],
-      ['fillStyle', '#1f1f22'],
-      ['strokeStyle', INK.ink],
-      ['fillRect', 27, 37, 6, 6],
-      ['strokeRect', 27, 37, 6, 6],
+    expect(drawnHandles(calls)).toEqual([
+      ['round', HANDLE_FILL, 5, 15, 8], ['round', HANDLE_FILL, 15, 25, 8],
+      ['square', INK.ink, 10.5, 20.5, 8], ['square', HANDLE_FILL, 30.5, 40.5, 6],
     ]);
+
+    // Under the pointer: a size up, still white. Only the part a press would take.
+    const over = recordingContext();
+    drawVectorEditAnchors(over.context, (point) => point, anchors, null, INK, { kind: 'vector', ref: anchors[0]!.ref, part: 'hOut' });
+    expect(drawnHandles(over.calls).map(([, fill, , , size]) => [fill, size]))
+      .toEqual([[HANDLE_FILL, 8], [HANDLE_FILL, 10], [HANDLE_FILL, 6], [HANDLE_FILL, 6]]);
   });
 });
 
@@ -313,6 +261,7 @@ describe('marching ants', () => {
 
     expect(calls).toEqual([
       ['save'],
+      ['translate', 0.5, 0.5],
       ['strokeStyle', 'rgba(0,0,0,0.9)'],
       ['lineWidth', 1],
       ['setLineDash', [4, 4]],
@@ -320,6 +269,7 @@ describe('marching ants', () => {
       ['stroke', path],
       ['restore'],
       ['save'],
+      ['translate', 0.5, 0.5],
       ['strokeStyle', 'rgba(255,255,255,0.95)'],
       ['lineWidth', 1],
       ['setLineDash', [4, 4]],
@@ -337,17 +287,19 @@ describe('marching ants', () => {
 
     expect(calls).toEqual([
       ['save'],
-      ['strokeStyle', 'rgba(14,14,16,0.35)'],
+      ['translate', 0.5, 0.5],
+      ['strokeStyle', 'rgba(14,14,16,0.7)'],
       ['lineWidth', 1],
       ['setLineDash', [3, 5]],
       ['lineDashOffset', -2],
       ['stroke', path],
       ['restore'],
       ['save'],
-      ['strokeStyle', '#54a7ffad'],
+      ['translate', 0.5, 0.5],
+      ['strokeStyle', '#54a7fff2'],
       ['lineWidth', 1],
-      ['setLineDash', [3, 5]],
-      ['lineDashOffset', 2],
+      ['setLineDash', [5, 3]],
+      ['lineDashOffset', 3],
       ['stroke', path],
       ['restore'],
     ]);
@@ -510,8 +462,8 @@ describe('guide overlays', () => {
     const active = guideStrokeStyle(true, INK);
 
     // The width carries the state; both share the one canvas ink.
-    expect(idle).toEqual({ lineWidth: 1, strokeStyle: INK.ink });
-    expect(active).toEqual({ lineWidth: 2, strokeStyle: INK.ink });
+    expect(idle).toMatchObject({ lineWidth: 1, strokeStyle: INK.ink });
+    expect(active).toMatchObject({ lineWidth: 2, strokeStyle: INK.ink });
   });
 
   it('paints a focused guide through the shared helper, on a real 2D context', () => {
@@ -940,7 +892,7 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
   });
 });
 
-import { DEFAULT_CANVAS_INK as INK, inkAlpha, inkCasing } from './canvasInk';
+import { DEFAULT_CANVAS_INK as INK, HANDLE_FILL } from './canvasInk';
 import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, drawMarchingAnts, extractScreenCoverageBoundaryEdges, selectionBoundary, type SelectionBoundary } from './selectionOutline';
 
 describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {
@@ -950,6 +902,6 @@ describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {
 
     drawPenAnchors(context, quarter, [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }], { x: 24, y: 0 }, INK);
 
-    expect(calls.slice(0, 1)).toEqual([['fillStyle', INK.ink]]);
+    expect(drawnHandles(calls)[0]![1]).toBe(INK.ink);
   });
 });

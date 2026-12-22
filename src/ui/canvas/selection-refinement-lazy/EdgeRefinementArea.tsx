@@ -5,6 +5,7 @@ import { SquareDashedMousePointer } from 'lucide-react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -102,7 +103,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
         </p>
       )}
       {host && view.ready && area && createPortal(
-        <div aria-hidden="true" className="pointer-events-none absolute z-[8] border-2 border-dashed border-accent"
+        <div aria-hidden="true" className="pointer-events-none absolute z-[8] border border-dashed border-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
           style={{ left: viewport.panX + area.x * viewport.zoom, top: viewport.panY + area.y * viewport.zoom, width: area.w * viewport.zoom, height: area.h * viewport.zoom }} />,
         host,
       )}
@@ -113,6 +114,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
           data-refine-edge-area
           ref={overlay}
           role="group"
+          style={{ cursor: canvasCursor('cursor-crosshair', { tool: 'marquee' }) }}
           tabIndex={0}
           onPointerDown={event => {
             if (event.button !== 0) return;
