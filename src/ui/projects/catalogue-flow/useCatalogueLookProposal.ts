@@ -304,9 +304,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     });
   }, [committing, allAccepted, proof, saving, save]);
 
-  const ready = step.kind === 'ready' && !committing;
+  // Without the model the authoring view is idle: a press would save nothing and never end.
+  const ready = step.kind === 'ready' && !committing && modelReady;
   // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
-  const canAdjust = !committing && Boolean(version) && samples.length > 0
+  const canAdjust = !committing && modelReady && Boolean(version) && samples.length > 0
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
   const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
   const undoChange = () => { if (canAdjust) chips.undo(); };

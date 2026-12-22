@@ -7,12 +7,12 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 export const OBJECT_MODEL_ASK_COPY = {
   /** The look on screen needs the model and it is not on this device yet. */
-  ask: (megabytes: number) => `To find the product in each photo, this look needs a one-time ${megabytes} MB download.`,
+  ask: (megabytes: number) => `To find the product in each photo, this look needs a one-time ${megabytes} MB download. It runs on this device.`,
   /** New photos arrived by themselves; the run waits for the person instead of downloading. */
   waiting: (count: number, megabytes: number) =>
     `${countNoun(count, 'new photo')} ${count === 1 ? 'is' : 'are'} waiting. The look needs a one-time ${megabytes} MB download first.`,
   download: 'Download',
-  failed: 'The download didn’t finish.',
-  offline: 'The download needs a connection.',
+  failed: 'The download didn’t finish. Make sure you’re online, then try again.',
+  offline: 'You’re offline. Connect to the internet, then try again.',
   tryAgain: 'Try Again',
 } as const;
