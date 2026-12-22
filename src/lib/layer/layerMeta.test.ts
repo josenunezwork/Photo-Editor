@@ -114,7 +114,7 @@ describe('layerListEmptyState', () => {
 
   it('names the failed layer search query in filter recovery', () => {
     expect(layerListEmptyState({ hasDocument: true, query: '  retouch  ' })).toEqual({
-      body: 'No layers match “retouch”. Clear search to show the full stack.',
+      body: 'No layers match “retouch”. Clear Search to show the full stack.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -135,7 +135,7 @@ describe('layerListEmptyState', () => {
 
   it('combines search and label context when both filters are active', () => {
     expect(layerListEmptyState({ colorLabel: 'purple', hasDocument: true, query: 'glow' })).toEqual({
-      body: 'No layers match “glow” within Purple labeled layers. Clear search or label filters to show the full stack.',
+      body: 'No layers match “glow” within Purple labeled layers. Clear Search or label filters to show the full stack.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });

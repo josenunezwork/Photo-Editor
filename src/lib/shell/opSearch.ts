@@ -321,8 +321,8 @@ export function opSearchEmptyState(query: string): OpSearchEmptyState | null {
   }
 
   return {
-    actionLabel: 'Clear search',
-    body: 'No filters or adjustments match “' + trimmed + '”. Clear search to show the full operation catalog.',
+    actionLabel: 'Clear Search',
+    body: 'No filters or adjustments match “' + trimmed + '”. Clear Search to show the full operation catalog.',
     title: 'No matching operations',
   };
 }

@@ -299,7 +299,7 @@ describe('HistoryRow visual scrub interaction', () => {
     await user.type(revealHistoryFind(), 'missing state');
 
     expect(screen.queryByRole('listbox', { name: 'History timeline' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Search' }));
     expect(screen.getByRole('listbox', { name: 'History timeline' })).toBeDefined();
   });
 

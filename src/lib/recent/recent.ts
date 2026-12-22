@@ -192,8 +192,8 @@ export function recentFilesEmptyState({
 
   if (trimmedQuery.length > 0) {
     return {
-      actionLabel: 'Clear search',
-      body: 'No recent files match “' + trimmedQuery + '”. Clear search to return to the full recent-file list.',
+      actionLabel: 'Clear Search',
+      body: 'No recent files match “' + trimmedQuery + '”. Clear Search to return to the full recent-file list.',
       kind: 'clear-search',
       title: 'No matching recent files',
     };

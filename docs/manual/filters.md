@@ -64,7 +64,7 @@ Any of these work:
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
   new **adjustment layer** instead of attaching it to the current layer. If nothing matches you get
-  *No matching operations* with a **Clear search** button.
+  *No matching operations* with a **Clear Search** button.
 - For one of the 61 menu/search operations, use the **Command palette** (`Cmd/Ctrl+K`) and search the
   operation name or a synonym. There is no 3D LUT palette command because choosing that asset
   requires the local picker. The palette knows a lot of aliases that the titles do not contain —

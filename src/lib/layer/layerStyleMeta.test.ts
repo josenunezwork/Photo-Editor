@@ -134,8 +134,8 @@ describe('layer style add option helpers', () => {
   it('builds an actionable empty state for active searches', () => {
     expect(layerStyleSearchEmptyState('   ')).toBeNull();
     expect(layerStyleSearchEmptyState('  chrome  ')).toEqual({
-      actionLabel: 'Clear search',
-      body: 'No layer effects match “chrome”. Clear search to show every style effect.',
+      actionLabel: 'Clear Search',
+      body: 'No layer effects match “chrome”. Clear Search to show every style effect.',
       title: 'No matching effects',
     });
   });
@@ -255,8 +255,8 @@ describe('filterLayerStylePresets', () => {
   it('builds an actionable empty state for active searches', () => {
     expect(layerStylePresetSearchEmptyState('   ')).toBeNull();
     expect(layerStylePresetSearchEmptyState('  pearl  ')).toEqual({
-      actionLabel: 'Clear search',
-      body: 'No layer effects presets match “pearl”. Clear search to show every FX preset.',
+      actionLabel: 'Clear Search',
+      body: 'No layer effects presets match “pearl”. Clear Search to show every FX preset.',
       title: 'No matching FX presets',
     });
   });

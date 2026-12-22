@@ -1404,7 +1404,7 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
     expect(screen.getByText('No matching layers')).toBeTruthy();
-    expect(screen.getByText('No layers match “background” within Red labeled layers. Clear search or label filters to show the full stack.')).toBeTruthy();
+    expect(screen.getByText('No layers match “background” within Red labeled layers. Clear Search or label filters to show the full stack.')).toBeTruthy();
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));

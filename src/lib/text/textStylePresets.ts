@@ -264,8 +264,8 @@ export function textStylePresetSearchEmptyState(query: string): TextStylePresetS
   }
 
   return {
-    actionLabel: 'Clear search',
-    body: 'No Type Styles match “' + trimmed + '”. Clear search to show every Type Style.',
+    actionLabel: 'Clear Search',
+    body: 'No Type Styles match “' + trimmed + '”. Clear Search to show every Type Style.',
     title: 'No matching Type Styles',
   };
 }

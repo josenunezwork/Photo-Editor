@@ -114,7 +114,7 @@ describe('SearchInput', () => {
     );
 
     act(() => { renderInput(inputRef); });
-    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]');
+    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear Search"]');
     if (!clear) throw new Error('SearchInput did not render its clear button.');
     act(() => { clear.focus(); });
     expect(document.activeElement).toBe(clear);
@@ -122,7 +122,7 @@ describe('SearchInput', () => {
     act(() => { clear.click(); });
 
     // The button unmounts with the text; focus lands on the field, never on <body>.
-    expect(container.querySelector('button[aria-label="Clear search"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Clear Search"]')).toBeNull();
     const input = container.querySelector<HTMLInputElement>('input[type="search"]');
     expect(document.activeElement).toBe(input);
     // The caller's object ref still points at the field.
@@ -172,7 +172,7 @@ describe('SearchInput', () => {
     // Hides the browser's own webkit search-cancel × while keeping SearchInput's own clear button.
     expect(input.className).toContain('[&::-webkit-search-cancel-button]:hidden');
     expect(input.className).toContain('[&::-webkit-search-cancel-button]:appearance-none');
-    expect(container.querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Clear Search"]')).not.toBeNull();
 
     // Plain countLabel branch renders at 11px (never 10px).
     const plainCount = container.querySelector<HTMLSpanElement>('span.numeric');

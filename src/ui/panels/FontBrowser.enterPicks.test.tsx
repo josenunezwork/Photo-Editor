@@ -85,15 +85,15 @@ describe('FontBrowser Enter in search picks the first match', () => {
   });
 });
 
-describe('FontBrowser "Clear search" keeps focus', () => {
+describe('FontBrowser "Clear Search" keeps focus', () => {
   it('moves focus to the search field when the empty state clears', () => {
     const onChange = vi.fn();
     const { search } = openBrowser(onChange);
     typeQuery(search, 'zzzz');
-    const clear = screen.getByRole('button', { name: 'Clear search' });
+    const clear = screen.getByRole('button', { name: 'Clear Search' });
     clear.focus();
     fireEvent.click(clear);
-    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear Search' })).toBeNull();
     expect(globalThis.document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search font families' }));
   });
 });

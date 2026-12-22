@@ -1176,9 +1176,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       {visibleOpCount}/{totalOpCount}
                     </span>
                     {opSearchActive ? (
-                      <Tooltip content="Clear search" side="bottom">
+                      <Tooltip content="Clear Search" side="bottom">
                         <button
-                          aria-label="Clear search"
+                          aria-label="Clear Search"
                           className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                           onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
                           type="button"

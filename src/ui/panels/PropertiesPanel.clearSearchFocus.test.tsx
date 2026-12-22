@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Clearing an Inspector search from a button that the clear itself unmounts (the picker ×,
- * or an empty state's "Clear search") must leave keyboard focus in that search field, not
+ * or an empty state's "Clear Search") must leave keyboard focus in that search field, not
  * drop it to <body> so the next Tab starts from the top of the page.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -113,26 +113,26 @@ describe('Inspector search clear buttons keep focus in their field', () => {
   it('adjustments picker ×', () => {
     renderInspector();
     const search = openAdjustmentPicker();
-    clearWith(search, () => within(search.parentElement!).getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => within(search.parentElement!).getByRole('button', { name: 'Clear Search' }));
   });
 
   it('adjustments picker empty state', () => {
     renderInspector();
     const search = openAdjustmentPicker();
     const results = section('[data-add-picker-results="adjustments"]');
-    clearWith(search, () => within(results).getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => within(results).getByRole('button', { name: 'Clear Search' }));
   });
 
   it('look presets empty state', () => {
     renderInspector();
     const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search look presets' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
   });
 
   it('Type Styles empty state', () => {
     renderInspector({ text: true });
     const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search Type Styles' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
   });
 
   it('layer styles picker ×', () => {
@@ -145,12 +145,12 @@ describe('Inspector search clear buttons keep focus in their field', () => {
     renderInspector();
     const search = openLayerStylePicker();
     const results = section('[data-add-picker-results="layer-styles"]');
-    clearWith(search, () => within(results).getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => within(results).getByRole('button', { name: 'Clear Search' }));
   });
 
   it('layer style presets empty state', () => {
     renderInspector();
     const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search layer style presets' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear search' }));
+    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
   });
 });

@@ -97,7 +97,7 @@ describe('ExportRecordSheet', () => {
     const find = screen.getByRole('searchbox', { name: 'Find' });
     fireEvent.change(find, { target: { value: 'mug 3' } });
     expect(bodyRows().length).toBeLessThan(30);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
     expect((find as HTMLInputElement).value).toBe('');
     expect(bodyRows()).toHaveLength(30);
   });

@@ -201,3 +201,14 @@ describe('hub status rollup helpers', () => {
     );
   });
 });
+
+describe('no-result wording is one pattern', () => {
+  it('says "No <things> match “q”." in the hub search and has one Projects filter sentence', async () => {
+    const { PROJECT_HUB_SEARCH_COPY } = await import('./projectHubSearchCopy');
+    expect(PROJECT_HUB_SEARCH_COPY.noMatches('zebra')).toBe('No projects or photos match “zebra”.');
+    expect(PROJECT_HUB_SEARCH_COPY.clearLabel).toBe('Clear Search');
+    const source = readFileSync('src/ui/hub/ProjectsSection.tsx', 'utf8');
+    expect(source).not.toContain("'No projects match the current filters.'");
+    expect(source).toContain('PROJECTS_SECTION_COPY.filteredEmpty([], [])');
+  });
+});

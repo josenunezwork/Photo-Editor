@@ -2094,7 +2094,7 @@ function HistoryEmptyState({
           onClick={onClearSearch}
           type="button"
         >
-          Clear search
+          Clear Search
         </button>
       ) : null}
     </div>
