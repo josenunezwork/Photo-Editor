@@ -78,7 +78,6 @@ import {
 import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 
 import { formatBytes } from '@/lib/document/documentStats';
-import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { HubProjectsCountContext } from './hubProjectsCountContext';
