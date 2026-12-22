@@ -74,7 +74,7 @@ See [Painting, filling, and retouching](painting.md).
 
 1. Press `T` or choose **Text**, then click the canvas and enter the text.
 2. Select the text layer and open the Adjust panel's **Text box** section.
-3. Set **Box W** and **Box H**. Box width wraps words.
+3. Set **Box width** and **Box height**. Box width wraps words.
 4. Choose **Visible**, **Clip**, or **Auto-fit** from **Text box overflow**. **Auto-fit** reduces the
    rendered size to keep lines inside the box.
 5. Use the layer-wide font, alignment, paragraph, decoration, and spacing controls as needed.

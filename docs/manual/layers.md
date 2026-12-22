@@ -55,7 +55,7 @@ the copyable active-layer status, the Adjust panel header and the status bar all
 layer* rather than *Raster layer*.
 
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
-operations (transform, mask, style). **Rasterize text** and **Rasterize vector layer** keep the
+operations (transform, mask, style). **Rasterize Text** and **Rasterize vector layer** keep the
 rendered pixels and stop treating the layer as editable type or geometry; both remain undoable from
 History.
 
