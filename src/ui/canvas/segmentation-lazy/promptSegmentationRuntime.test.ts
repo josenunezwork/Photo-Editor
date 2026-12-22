@@ -212,6 +212,51 @@ describe('the object selector runtime', () => {
     expect(math.resolved).toEqual([4, 1]);
   });
 
+  it('asks about points beside a click nothing answered, and only then', async () => {
+    const lite = fakeLiteRt(); const none = fakeMath('none');
+    const beside = [{ x: 9, y: 5 }, { x: 11, y: 5 }];
+    const resolveNudges = vi.fn((_click: { x: number; y: number }, decodes: readonly unknown[], width: number, height: number) => (decodes.length === 2 ? new Uint8Array(width * height).fill(255) : null));
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: { ...none, clickNudges: () => beside, resolveNudges }, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const mask = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect([mask.decodes, mask.alpha[0]]).toEqual([3, 255]);
+    await expect(runtime.decode('photo-a', [{ x: 10, y: 5 }], 'stroke', output)).rejects.toMatchObject({ reason: 'no-object' });
+    expect(resolveNudges).toHaveBeenCalledOnce();
+    const found = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: { ...fakeMath('mask'), clickNudges: () => beside, resolveNudges }, wasmUrl: 'litert-wasm/' });
+    await found.encode('photo-a', photo);
+    expect((await found.decode('photo-a', [{ x: 10, y: 5 }], 'click', output)).decodes).toBe(1);
+  });
+
+  it('refines a mark on the resident photo from its larger copy, frees every tensor, and stops at the next tile when aborted', async () => {
+    const S = 600;
+    // Up close the model fills the left half of whatever it is shown.
+    const planes = new Float32Array(3 * PLANE);
+    for (let i = 0; i < planes.length; i++) planes[i] = i % 256 < 128 ? 8 : -8;
+    const lite = fakeLiteRt({ planes });
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: fakeMath(), wasmUrl: 'litert-wasm/' });
+    const small = { width: 300, height: 300, rgba: new Uint8Array(300 * 300 * 4).fill(128) };
+    const large = { width: S, height: S, rgba: new Uint8Array(S * S * 4).fill(128) };
+    const mark = { width: 300, height: 300, alpha: Uint8Array.from({ length: 90_000 }, (_, i) => (i % 300 < 150 ? 255 : 0)) };
+    await expect(runtime.refine('photo-a', mark, [{ x: 50, y: 50 }])).rejects.toMatchObject({ reason: 'not-encoded' });
+    await runtime.encode('photo-a', small);
+    const resident = lite.live.size;
+    const readSource = vi.fn(async () => large);
+    const refined = await runtime.refine('photo-a', mark, [{ x: 50, y: 50 }], undefined, readSource);
+    expect(readSource).toHaveBeenCalledOnce();
+    expect([refined.width, refined.height, refined.alpha.length]).toEqual([S, S, S * S]);
+    expect(refined.tiles).toBeGreaterThan(0);
+    expect([refined.alpha[300 * S + 20], refined.alpha[300 * S + 580]]).toEqual([255, 0]);
+    expect(runtime.stats.refineEncodes).toBe(refined.tiles + 1);
+    expect(lite.live.size).toBe(resident);
+
+    const abort = new AbortController();
+    const before = lite.encoder.run.mock.calls.length;
+    lite.encoder.run.mockImplementationOnce(async () => { abort.abort(); return []; });
+    await expect(runtime.refine('photo-a', mark, [{ x: 50, y: 50 }], abort.signal)).rejects.toBeDefined();
+    expect(lite.encoder.run.mock.calls.length).toBe(before + 1);
+    expect((await runtime.decode('photo-a', [{ x: 50, y: 50 }], 'click', output)).decodes).toBe(1);
+  });
+
   it('re-encodes a window of the photo only when the zoom plan asks, maps prompts into it, and keeps two windows', async () => {
     const lite = fakeLiteRt(); const math = fakeMath();
     let windows = [{ x0: 0.5, y0: 0, x1: 1, y1: 1 }];

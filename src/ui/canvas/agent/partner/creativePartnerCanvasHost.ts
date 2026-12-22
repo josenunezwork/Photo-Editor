@@ -26,6 +26,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, rebindAskMarkedAreaAfterUndo, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { askAreaRefinementRunning, settleAskAreaRefinement } from '@/ui/automation/agentRun/creative/partner/area/askAreaMarkRefinement';
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -750,6 +751,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const readSample = () => request.attempt.origin === 'local' ? sampling ??= photoStatistics.get(signal) : null;
       const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
       const baseGraph = keptGraph()?.draft.graph ?? null;
+      // The mark's outline may still be settling (askAreaMarkRefinement.ts). The request binds to one exact mask below.
+      if (request.attempt.origin === 'local' && askAreaRefinementRunning()) {
+        await settleAskAreaRefinement(signal);
+        if (signal.aborted) return refused('cancelled');
+        if (!native || !environmentCurrent()) return refused('stale-source');
+      }
       const liveDoc = bound?.document ?? read()?.document ?? null;
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);

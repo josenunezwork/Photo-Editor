@@ -297,3 +297,63 @@ describe('review round 2b (cords, slate, split blobs)', () => {
     expect(mask[cy * w + cx + 67]).toBe(255);
   });
 });
+
+describe('a click on a table whose surroundings are several things', () => {
+  const w = 240, h = 180;
+  const rnd = noise(11);
+  const inside = (x: number, y: number) => x >= 40 && x < 200 && y >= 50 && y < 140;
+  // Grained wood runs on past three of the table's sides; a black radiator stands behind the fourth.
+  const room = photo(w, h, (x, y) => {
+    if (y < 50) return [4, 4, 4];
+    if (x >= 60 && x < 90 && y >= 70 && y < 90) return [255, 255, 255]; // a pale plate on it, where the click lands
+    const t = 12 * rnd();
+    return [140 + t, 100 + t, 70 + t];
+  });
+
+  it('keeps the whole table: a mixed ring cannot say that most of the mark is background', () => {
+    const mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x, y)) mask[y * w + x] = 255;
+    const before = mask.slice();
+    const check = checkMarkAgainstPhoto(mask, room, w, h, { x: 75, y: 80 });
+    expect(check).toEqual({ verdict: 'object', dropped: 0 });
+    expect(mask).toEqual(before);
+  });
+
+  it('keeps an object whose larger half has a colour of the room, and still refuses a whole surface', () => {
+    const verdict = (share: number) => {
+      // The mark's left part is the wood's colour, the rest dark blue; the click is on the wood-coloured part.
+      const split = 40 + 160 * share;
+      const px = photo(w, h, (x, y) => {
+        if (y < 50) return [4, 4, 4];
+        if (inside(x, y) && x >= split) return [0, 0, 255];
+        const t = 12 * rnd();
+        return [140 + t, 100 + t, 70 + t];
+      });
+      const mask = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x, y)) mask[y * w + x] = 255;
+      return checkMarkAgainstPhoto(mask, px, w, h, { x: 60, y: 95 });
+    };
+    expect(verdict(0.6)).toEqual({ verdict: 'object', dropped: 0 });
+    expect(verdict(1).verdict).toBe('background');
+  });
+
+  it('cuts out cloth carried in with a mug, and keeps a sole that ends on the floor', () => {
+    // A blue object (the click) and, right of it, a wood-coloured piece. The room beside the piece is the same wood
+    // (carried in) or, for its lower part, black (the piece's own edge).
+    const pick = (floor: number) => {
+      const px = photo(w, h, (x, y) => {
+        if (y < 50) return [4, 4, 4];
+        if (inside(x, y) && x < 120) return [0, 0, 255];
+        if (!inside(x, y) && y >= floor) return [4, 4, 4];
+        const t = 12 * rnd();
+        return [140 + t, 100 + t, 70 + t];
+      });
+      const mask = new Uint8Array(w * h);
+      for (let y = 60; y < 140; y++) for (let x = 40; x < 200; x++) mask[y * w + x] = 255;
+      const check = checkMarkAgainstPhoto(mask, px, w, h, { x: 80, y: 95 });
+      return { verdict: check.verdict, piece: mask[100 * w + 160], object: mask[95 * w + 80] };
+    };
+    expect(pick(h)).toEqual({ verdict: 'object', piece: 0, object: 255 });
+    expect(pick(130)).toEqual({ verdict: 'object', piece: 255, object: 255 });
+  });
+});

@@ -37,6 +37,32 @@ describe('a brush mark resolved to the object it points at', () => {
     expect(brushObjectHoldsMark(rect(4, 4, 9, 9), rect(0, 0, 20, 16))).toBe(false);
   });
 
+  it('hands out the object at once and the refined outline to requests; a newer stroke stops the refining', async () => {
+    const signal = new AbortController().signal;
+    const mark = rect(4, 4, 9, 9), object = rect(2, 2, 12, 12), better = rect(2, 2, 13, 12);
+    let finish = (_mask: Float32Array | null) => {};
+    const refine = vi.fn((_object: Float32Array, _signal: AbortSignal) => new Promise<Float32Array | null>(resolve => { finish = resolve; }));
+    noteAskAreaBrushStroke(mark, W, H, async () => object, null, refine);
+    const first = vi.fn();
+    const request = resolveAskAreaBrushObject(mark, signal, first);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledWith(object));
+    await vi.waitFor(() => expect(refine).toHaveBeenCalledOnce());
+    finish(better);
+    expect(await request).toBe(better);
+
+    // An outline that no longer holds the stroke, or none, keeps the object.
+    const again = rect(4, 4, 9, 9);
+    noteAskAreaBrushStroke(again, W, H, async () => object, null, async () => rect(15, 15, 18, 18));
+    expect(await resolveAskAreaBrushObject(again, signal)).toBe(object);
+
+    const stopped = rect(4, 4, 9, 9);
+    noteAskAreaBrushStroke(stopped, W, H, async () => object, null, refine);
+    void resolveAskAreaBrushObject(stopped, signal);
+    await vi.waitFor(() => expect(refine).toHaveBeenCalledTimes(2));
+    cancelAskAreaBrushObjectResolution();
+    expect(refine.mock.calls[1]![1].aborted).toBe(true);
+  });
+
   it('resolves only Brush marks, once per mark, and keeps the mark when the rule says so', async () => {
     const signal = new AbortController().signal;
     const mark = rect(4, 4, 9, 9);

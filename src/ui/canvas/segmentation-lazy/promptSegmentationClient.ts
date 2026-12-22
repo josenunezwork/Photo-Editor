@@ -2,7 +2,7 @@ import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import type {
-  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
+  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
 
 export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
@@ -182,6 +182,16 @@ export class PromptSegmentationClient {
     const { sampleKey, points, mode, output } = options;
     const reply = await this.request(id => ({ kind: 'decode', id, sampleKey, points, mode, output: { width: output.width, height: output.height }, ...(options.source ? { source: true } : {}) }), options);
     return reply.kind === 'mask' ? { ok: true, value: reply.mask } : failure(reply);
+  }
+
+  /**
+   * The outline of a mark already found on the resident photo, read again up close (about a second for a large
+   * object). It never encodes the photo first: one that is no longer resident answers `not-encoded` and the mark stays.
+   */
+  async refine(options: { sampleKey: string; mask: { width: number; height: number; alpha: Uint8Array }; points: readonly PromptPoint[]; signal?: AbortSignal; source?: PromptSourceRead }): Promise<PromptOutcome<PromptRefinedMask>> {
+    const { sampleKey, mask, points } = options;
+    const reply = await this.request(id => ({ kind: 'refine', id, sampleKey, mask, points, ...(options.source ? { source: true } : {}) }), options);
+    return reply.kind === 'refined' ? { ok: true, value: reply.mask } : failure(reply);
   }
 
   /**

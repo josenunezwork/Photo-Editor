@@ -505,6 +505,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },

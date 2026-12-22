@@ -4,7 +4,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import type { AskAreaPoint } from './askAreaBrushRaster';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
-import { noteAskAreaModelObject } from './askAreaBrushObject';
+import { isAskAreaModelObject, noteAskAreaModelObject } from './askAreaBrushObject';
 import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 
@@ -339,6 +339,37 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
   } finally {
     release();
     endAskAreaSelectorDownload(token);
+  }
+}
+
+export interface RefinePickedObjectOptions extends Pick<PickObjectAtPointOptions, 'sampleAt' | 'docWidth' | 'docHeight' | 'signal'> {
+  /** The mask {@link pickObjectAtPoint} returned. */
+  readonly mask: Float32Array;
+  /** The key of that pick: the photo must still be the one the selector holds. */
+  readonly sampleKey: string;
+  readonly mode: 'click' | 'stroke';
+  readonly points: readonly AskAreaPoint[];
+}
+
+/**
+ * The outline of a picked object read again up close by the on-device selector, about a second of work, so callers run
+ * it after the mark is on the photo. Null keeps the mark: a quick pick's mask, a photo the selector no longer holds,
+ * an abort, or a refined outline that is not the same thing. Never throws and never downloads.
+ */
+export async function refinePickedObject(options: RefinePickedObjectOptions): Promise<Float32Array | null> {
+  const { mask, docWidth, docHeight, points, mode, signal } = options;
+  if (signal.aborted || !isAskAreaModelObject(mask)) return null;
+  try {
+    const { refineAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+    const refined = await refineAskObject({
+      mask, docWidth, docHeight, points, signal, sampleKey: options.sampleKey,
+      ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
+    });
+    if (!refined || signal.aborted) return null;
+    const click = mode === 'click' ? points[0] : undefined;
+    return noteAskAreaModelObject(click ? keepClickedAskAreaPart(refined, docWidth, docHeight, click).mask : refined);
+  } catch {
+    return null;
   }
 }
 
