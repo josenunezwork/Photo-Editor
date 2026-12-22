@@ -212,6 +212,7 @@ import {
   initiateHistorySpills,
   planPushCommand,
   redoCommand,
+  registerCommandBottomEvictionResources,
   undoCommand,
   warmHistoryNearCursor,
   type Command,
@@ -664,6 +665,21 @@ export interface AutomationIsolationQuarantine {
   readonly reason: 'inverse-rollback-failed' | 'restore-integrity-failed';
 }
 
+export interface DocumentRevertResources {
+  /** The saved copy's stored selections; undefined keeps the current ones (its format does not hold any). */
+  readonly savedSelections?: readonly SavedSelection[];
+  readonly memoryBytes: number;
+  /** Frees one layer of the edited photo, once Undo can no longer reach it. */
+  readonly disposeBeforeLayer: (layerId: string) => void;
+  /** Frees every reloaded layer, once Redo can no longer reach them. */
+  readonly disposeReloaded: () => void;
+}
+
+/** After `stale` or `too-large` nothing changed and the reloaded layers still belong to the caller. */
+export type DocumentRevertResult =
+  | { readonly status: 'committed'; readonly witness: DocumentCommitWitness }
+  | { readonly status: 'stale' | 'too-large' | 'unconfirmed' };
+
 /**
  * Transient signal that the last edit was too large for the undo memory budget. The edit is still
  * applied and remains undoable (history keeps the newest entry rather than silently dropping it), but
@@ -946,6 +962,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     },
   ) => void;
   previewDocument: (document: Document) => void;
+  /** File ▸ Revert to Saved as one History entry. `reloaded` keeps the document id and brings fresh, already uploaded layers. */
+  commitDocumentRevert: (before: Document, reloaded: Document, resources: DocumentRevertResources) => DocumentRevertResult;
   commitDocumentChange: (
     label: string,
     before: Document,
@@ -1594,7 +1612,7 @@ interface SavedSelectionMetadataPublication {
   readonly documentId: string;
   readonly before: SavedSelection[];
   readonly after: SavedSelection[];
-  readonly kind: SavedSelectionMetadataKind;
+  readonly kind: SavedSelectionMetadataKind | 'revert';
   readonly request?: SavedSelectionDialogRequest;
 }
 
@@ -3292,6 +3310,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
+            if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
               buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3303,7 +3322,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             : null,
           historyMemoryWarning: options?.deferHistoryCleanup ? state.historyMemoryWarning : warningRef.warning ?? state.historyMemoryWarning,
           pendingInitialFit: false,
-          dirty: document !== null,
+          dirty: document !== null && savedSelectionMetadata?.kind !== 'revert',
         };
         if (completedEffectDraft && document) effectPublicationRef.witness = effectDraftWitness({ ...state, ...nextState });
         if (opacityPublicationRef && document) opacityPublicationRef.witness = layerOpacityWitness({ ...state, ...nextState });
@@ -3408,7 +3427,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
 
-  const replaySavedSelectionMetadata = (command: Command, direction: 'redo' | 'undo'): void => {
+  const replaySavedSelectionMetadata = (
+    command: Command,
+    direction: 'redo' | 'undo',
+    targetSelectedLayerIds?: readonly string[],
+  ): void => {
     const witness = savedSelectionHistory.witness(command);
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (!witness?.before || !witness.after || !nativeWitness) {
@@ -3445,7 +3468,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const savedSelections = savedSelectionHistory.plan(state.savedSelections, witness.documentId,
           targetEntries, savedSelectionRetentionSources(), command, false);
         if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
-        const patch = { ...setDocumentForLayerMutation(target, state), savedSelections, dirty: true };
+        const patch = {
+          ...setDocumentForLayerMutation(target, state, targetSelectedLayerIds),
+          ...(nativeWitness.refitViewport && (state.viewportFollowsCanvas || state.pendingInitialFit)
+            ? fitViewportForDocument(target, state) : {}),
+          savedSelections, dirty: true,
+        };
         prepared = true;
         return patch;
       });
@@ -3478,6 +3506,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (publicationError !== null) throw publicationError;
   };
 
+  const releaseDocumentSwapCommand = (command: Command): void => {
+    savedSelectionHistory.dispose(command);
+    const native = completedDocumentCommandWitnesses.get(command);
+    if (native) for (const published of [native.before, native.after, native.initialPublishedAfter]) {
+      if (published && publishedCommandsByDocument.get(published) === command) publishedCommandsByDocument.delete(published);
+    }
+    completedDocumentCommandWitnesses.delete(command);
+    command.retainedSelectionBuffers = undefined;
+  };
+
   const commitSavedSelectionMetadata = (
     document: Document,
     beforeEntries: SavedSelection[],
@@ -3491,15 +3529,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       label: savedSelectionCommandLabel(kind), icon: 'selection',
       do: () => replaySavedSelectionMetadata(command, 'redo'),
       undo: () => replaySavedSelectionMetadata(command, 'undo'),
-      dispose: () => {
-        savedSelectionHistory.dispose(command);
-        const native = completedDocumentCommandWitnesses.get(command);
-        if (native) for (const published of [native.before, native.after, native.initialPublishedAfter]) {
-          if (published && publishedCommandsByDocument.get(published) === command) publishedCommandsByDocument.delete(published);
-        }
-        completedDocumentCommandWitnesses.delete(command);
-        command.retainedSelectionBuffers = undefined;
-      },
+      dispose: () => releaseDocumentSwapCommand(command),
     };
     savedSelectionHistory.register(command, document.id, beforeEntries, afterEntries);
     if (!savedSelectionHistory.plan(get().savedSelections, document.id, afterEntries, savedSelectionRetentionSources(), command)) {
@@ -3530,6 +3560,70 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (state.document === document && (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS) === beforeEntries
         && error instanceof Error && error.message === SAVED_SELECTION_METADATA_COPY.capacity) return 'too-large';
       return 'unconfirmed';
+    }
+  };
+
+  /**
+   * File ▸ Revert to Saved: the whole document and its stored selections change places with the reloaded saved copy,
+   * as one entry on the existing timeline. Never route this through `setDocument`, which starts a new timeline and so
+   * would destroy the work Undo has to bring back. `after` arrives with its own layer ids and textures, and every
+   * texture of `before` stays resident until this entry leaves the bottom of History.
+   */
+  const commitDocumentRevert: EditorState['commitDocumentRevert'] = (before, reloaded, resources) => {
+    const beforeEntries = get().savedSelections[before.id] ?? EMPTY_SAVED_SELECTIONS;
+    const afterEntries = resources.savedSelections === undefined ? beforeEntries
+      : resources.savedSelections.length > 0 ? [...resources.savedSelections] : EMPTY_SAVED_SELECTIONS;
+    const admissionRefused = (): boolean => {
+      if (get().document !== before) return true;
+      try { assertHistoryTransactionIdle(); assertSavedSelectionMetadataAllowed(); return false; } catch { return true; }
+    };
+    if (reloaded.id !== before.id || admissionRefused()) return { status: 'stale' };
+    // A settled stroke is a new document, so the caller's `before` would no longer be what is on the canvas.
+    flushPendingRasterCommit();
+    if (admissionRefused()) return { status: 'stale' };
+    const after: Document = { ...reloaded, revision: bumpRevision(before).revision };
+    const beforeSelectedLayerIds = [...get().selectedLayerIds];
+    let applied = true;
+    const command: Command = {
+      label: 'Revert to Saved', icon: 'file', memoryBytes: resources.memoryBytes, structuralSnapshot: true,
+      do: () => { replaySavedSelectionMetadata(command, 'redo'); applied = true; },
+      undo: () => { replaySavedSelectionMetadata(command, 'undo', beforeSelectedLayerIds); applied = false; },
+      dispose: () => {
+        releaseDocumentSwapCommand(command);
+        // Applied, the reloaded layers belong to the photo and to every later step; undone, nothing else can reach them.
+        if (!applied) resources.disposeReloaded();
+      },
+    };
+    savedSelectionHistory.register(command, before.id, beforeEntries, afterEntries);
+    if (!savedSelectionHistory.plan(get().savedSelections, before.id, afterEntries, savedSelectionRetentionSources(), command)) {
+      releaseDocumentSwapCommand(command);
+      return { status: 'too-large' };
+    }
+    completedDocumentCommandWitnesses.set(command, {
+      before, after, initialPublishedAfter: null, resourceReplayPublication: null,
+      refitViewport: before.width !== after.width || before.height !== after.height,
+    });
+    try {
+      const witness = pushCompletedCommand(command, undefined, after, before, undefined, undefined, {
+        documentId: before.id, before: beforeEntries, after: afterEntries, kind: 'revert',
+      });
+      if (!witness) {
+        releaseDocumentSwapCommand(command);
+        return { status: 'stale' };
+      }
+      registerCommandBottomEvictionResources(command, before.layers.map((layer) => layer.id), (layerId) => {
+        if (!get().document?.layers.some((layer) => layer.id === layerId)) resources.disposeBeforeLayer(layerId);
+      });
+      return { status: 'committed', witness };
+    } catch {
+      const native = completedDocumentCommandWitnesses.get(command);
+      if (native?.initialPublishedAfter) {
+        resourceReplayQuarantinedCommands.add(command);
+        quarantineCompletedDocumentResourceReplay(before.id, get().history);
+        return { status: 'unconfirmed' };
+      }
+      releaseDocumentSwapCommand(command);
+      return { status: 'stale' };
     }
   };
 
@@ -5149,6 +5243,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return setDocumentForLayerMutation(document, state);
       });
     },
+    commitDocumentRevert,
     commitDocumentChange: (label, before, after, options) => {
       if (before === after) {
         return null;
