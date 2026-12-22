@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { CommandPalette } from './CommandPalette';
@@ -37,5 +39,12 @@ describe('CommandPalette search', () => {
     type('blur');
     expect(document.querySelector('[data-command-palette-corrected]')).toBeNull();
     expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+
+  it('spells a recent chip\'s shortcut as its row does', () => {
+    const save = command({ id: 'file.save', title: 'Save Project File', group: 'File', shortcut: 'Cmd+S' });
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([save.id]));
+    renderPalette([save]);
+    expect(document.querySelector('[data-command-palette-recent-command]')!.lastElementChild!.textContent).toBe(shortcutGlyphLabel('Cmd+S'));
   });
 });

@@ -148,6 +148,39 @@ function highlightTitle(title: string, ranges: MatchRange[]) {
   ));
 }
 
+interface CommandChipProps extends Omit<React.ComponentPropsWithoutRef<'button'>, 'aria-label' | 'onClick'> {
+  ariaLabel: string;
+  command: PaletteCommand;
+  onRun: (command: PaletteCommand) => void;
+}
+
+/** A pinned or recent command above the list. An unavailable one stays focusable so its reason can be read. */
+function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipProps) {
+  return (
+    <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} side="bottom">
+      <button
+        {...buttonProps}
+        aria-disabled={!command.enabled}
+        aria-label={ariaLabel}
+        className={clsx(
+          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
+          command.enabled
+            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
+            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
+        )}
+        onClick={() => onRun(command)}
+        onKeyDown={(event) => event.stopPropagation()}
+        type="button"
+      >
+        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
+        <span className="numeric shrink-0 text-[11px] leading-none text-muted">
+          {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
+        </span>
+      </button>
+    </Tooltip>
+  );
+}
+
 export function CommandPalette({
   open,
   commands,
@@ -811,27 +844,13 @@ export function CommandPalette({
                     Pinned
                   </span>
                   {favoriteQuickActions.map((command) => (
-                    <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} key={command.id} side="bottom">
-                      <button
-                        aria-disabled={!command.enabled}
-                        aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
-                        className={clsx(
-                          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-                          command.enabled
-                            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-                        )}
-                        data-command-palette-favorite-command={command.id}
-                        onClick={() => runCommand(command)}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        type="button"
-                      >
-                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
-                        <span className="numeric shrink-0 text-[11px] leading-none text-muted">
-                          {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
-                        </span>
-                      </button>
-                    </Tooltip>
+                    <CommandChip
+                      ariaLabel={commandPaletteFavoriteCommandAriaLabel(command)}
+                      command={command}
+                      data-command-palette-favorite-command={command.id}
+                      key={command.id}
+                      onRun={runCommand}
+                    />
                   ))}
                 </div>
               ) : null}
@@ -846,27 +865,13 @@ export function CommandPalette({
                     Recent
                   </span>
                   {recentQuickActions.map((item) => (
-                    <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
-                      <button
-                        aria-disabled={!item.command.enabled}
-                        aria-label={item.ariaLabel}
-                        className={clsx(
-                          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-                          item.command.enabled
-                            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-                        )}
-                        data-command-palette-recent-command={item.command.id}
-                        onClick={() => runCommand(item.command)}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        type="button"
-                      >
-                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(item.command)}</span>
-                        <span className="numeric shrink-0 text-[11px] leading-none text-muted">
-                          {item.caption}
-                        </span>
-                      </button>
-                    </Tooltip>
+                    <CommandChip
+                      ariaLabel={item.ariaLabel}
+                      command={item.command}
+                      data-command-palette-recent-command={item.command.id}
+                      key={item.command.id}
+                      onRun={runCommand}
+                    />
                   ))}
                   <Tooltip content="Clear recent commands" side="bottom">
                     <button
