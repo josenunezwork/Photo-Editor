@@ -30,7 +30,6 @@
 
 import { MAX_PROJECT_ARCHIVE_BYTES, projectArchiveSha256, remoteRowFromProject } from '@/lib/hosted/projectSync';
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
-import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import type {
   ProjectColorTag,
   ProjectSyncApi,
@@ -673,9 +672,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       } catch (error) {
         if (isSyncArchiveTooLargeCause(error)) {
           throw new Error(syncArchiveTooLargeErrorText(ref.title, error.actualBytes, error.maxBytes));
-        }
-        if (error instanceof DocumentFileRefusal && error.reason === 'size') {
-          throw new Error(`“${ref.title}” is too large to back up.`);
         }
         throw new Error(`“${ref.title}” could not be encoded for backup.`);
       }

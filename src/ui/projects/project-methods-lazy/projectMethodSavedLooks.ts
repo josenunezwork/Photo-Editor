@@ -1,7 +1,6 @@
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { readProjectMethods, type StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
-import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
@@ -32,18 +31,12 @@ export interface SavedProjectMethod {
  */
 export async function savedLookDeleted(projectId: string, methodId: string): Promise<boolean> {
   const list = await readProjectMethods(projectId);
-  return list.status === 'ready' && !lookHasUnreadableVersion(list, methodId) && !list.methods.some(version => version.methodId === methodId);
+  return list.status === 'ready' && !list.methods.some(version => version.methodId === methodId);
 }
 
-/**
- * The project's saved looks, each with its readable versions; null when none of them could be read. A look with a
- * version that could not be read is left out whole and named in `unreadableMethodIds`: that version may be its newest,
- * and a run on an older one would undo the person's change without a word.
- */
 export async function readSavedProjectMethods(projectId: string): Promise<{
   readonly methods: readonly SavedProjectMethod[];
   readonly unavailableCount?: number;
-  readonly unreadableMethodIds?: readonly string[];
 } | null> {
   const list = await readProjectMethods(projectId);
   if (list.status === 'empty') return { methods: [] };
@@ -51,7 +44,7 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
   const catalog = await installedLocalMethodCatalog();
   const groups = new Map<string, SavedProjectMethodVersion[]>();
   for (const version of list.methods) {
-    if (version.definition.schema !== 'general-image-method-v6' || lookHasUnreadableVersion(list, version.methodId)) continue;
+    if (version.definition.schema !== 'general-image-method-v6') continue;
     const evidenceSummary = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary;
     const proof = evidenceSummary?.sampleProof;
     if (!proof) continue;
@@ -84,9 +77,5 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const unavailableCount = list.unavailableMethods?.length ?? 0;
-  return {
-    methods,
-    ...(unavailableCount ? { unavailableCount } : {}),
-    ...(list.unreadableMethodIds ? { unreadableMethodIds: list.unreadableMethodIds } : {}),
-  };
+  return unavailableCount ? { methods, unavailableCount } : { methods };
 }

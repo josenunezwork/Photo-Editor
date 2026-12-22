@@ -66,31 +66,6 @@ describe('export preset inventory reads', () => {
     expect(readExportPresetInventory()).toEqual({ kind: 'unreadable', reason: 'incomplete' });
   });
 
-  it('lists the other presets when one record cannot be read, and every edit writes that record back', () => {
-    const bad = '{"name":"Later","format":"jpeg","quality":1e999,"addedLater":true}';
-    stored.set(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, `[${bad},${JSON.stringify(preset)}]`);
-    const inventory = readExportPresetInventory();
-    if (inventory.kind !== 'readable') throw new Error('expected a readable inventory');
-    expect(inventory.entries.map((entry) => entry.preset.name)).toEqual(['Delivery']);
-    expect(inventory.unreadable).toEqual([bad]);
-    const added: ScopedExportPreset = { ...preset, name: 'Second', scope: 'document' };
-    expect(editExportPresetInventory({ type: 'save', candidate: added }).kind).toBe('saved');
-    expect(editExportPresetInventory({ type: 'delete', expected: inventory.entries[0]! }).kind).toBe('deleted');
-    const raw = stored.get(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY)!;
-    expect(raw).toContain(bad);
-    expect(raw).not.toContain('Delivery');
-    expect(editExportPresetInventory({ type: 'save', candidate: { ...added, name: 'later' } }).kind).toBe('blocked');
-    expect(stored.get(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY)).toBe(raw);
-  });
-
-  it('offers neither of two records that share a name, nor one with a repeated member', () => {
-    const repeated = JSON.stringify({ ...preset, name: 'Twice' }).replace('{', '{"name":"Hidden",');
-    stored.set(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, `[${JSON.stringify(preset)},${JSON.stringify({ ...preset, name: 'delivery' })},${repeated},${JSON.stringify({ ...preset, name: 'Alone' })}]`);
-    const inventory = readExportPresetInventory();
-    expect(inventory.kind === 'readable' && inventory.entries.map((entry) => entry.preset.name)).toEqual(['Alone']);
-    expect(inventory.kind === 'readable' && inventory.unreadable).toHaveLength(3);
-  });
-
   it('keeps legacy records absent of delivery data until a deliberate write', () => {
     const { delivery: _delivery, ...legacy } = preset;
     store([legacy]);

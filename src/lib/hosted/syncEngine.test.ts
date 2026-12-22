@@ -26,7 +26,6 @@ import type {
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import { SyncArchiveTooLargeError } from '@/lib/library/syncArchive';
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
-import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
@@ -535,7 +534,6 @@ function createFakeSnapshots(opts: { missingTileIds?: Set<string>; savedFidelity
 
 function createFakeCodec(opts: {
   encodingFailureTileIds?: Set<string>;
-  unwritableTileIds?: Set<string>;
   oversizedTileIds?: Set<string>;
 } = {}) {
   const codec: SyncEngineCodec = {
@@ -544,7 +542,6 @@ function createFakeCodec(opts: {
       if (opts.oversizedTileIds?.has(id)) {
         throw new SyncArchiveTooLargeError(60 * 1024 * 1024, 50 * 1024 * 1024);
       }
-      if (opts.unwritableTileIds?.has(id)) throw new DocumentFileRefusal('size', 'Nothing was saved.');
       if (opts.encodingFailureTileIds?.has(id)) throw new Error('corrupt pixels');
       return new TextEncoder().encode(`archive:${id}`);
     },
@@ -563,7 +560,6 @@ interface HarnessOverrides {
   rows?: RemoteProjectRow[];
   oversizedTileIds?: Set<string>;
   encodingFailureTileIds?: Set<string>;
-  unwritableTileIds?: Set<string>;
   missingTileIds?: Set<string>;
   savedFidelity?: 'editable' | 'flattened';
   debounceMs?: number;
@@ -578,7 +574,6 @@ function createHarness(overrides: HarnessOverrides = {}) {
   });
   const codec = createFakeCodec({
     encodingFailureTileIds: overrides.encodingFailureTileIds,
-    unwritableTileIds: overrides.unwritableTileIds,
     oversizedTileIds: overrides.oversizedTileIds,
   });
   const engine = createSyncEngine({
@@ -1292,17 +1287,6 @@ describe('createSyncEngine — backupNow', () => {
     expect(last(state.metaUpdates)?.[1]).toMatchObject({
       lastError: syncArchiveTooLargeErrorText('big.png', 60 * 1024 * 1024, 50 * 1024 * 1024),
     });
-  });
-
-  it('says a photo no file could hold is too large, and uploads nothing', async () => {
-    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('huge')] });
-    const { engine, state, calls } = createHarness({ projects: [local], rows: [], unwritableTileIds: new Set(['tile-huge']) });
-
-    await engine.backupNow('p1');
-
-    expect(calls.begin).toEqual([]);
-    expect(calls.upload).toEqual([]);
-    expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '“huge.png” is too large to back up.' });
   });
 
   it('keeps unknown archive encoding failures generic', async () => {

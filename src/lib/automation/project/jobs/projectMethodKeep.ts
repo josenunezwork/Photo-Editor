@@ -7,7 +7,6 @@ import { MAX_PROJECT_METHOD_RUN_TARGETS, projectMethodResultSize, projectMethodS
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
-import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -347,8 +346,7 @@ async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: s
     latestVersion = await timed(() => ports.currentLookVersion!(projectId, version.methodId));
   } else {
     const stored = await timed(() => ports.readSavedLooks(projectId));
-    // An unreadable version of this look may be a newer one the person saved after this draft was made.
-    if (stored.status === 'corrupt' || stored.status === 'ready' && lookHasUnreadableVersion(stored, version.methodId)) return 'look-unreadable';
+    if (stored.status === 'corrupt') return 'look-unreadable';
     // 'unavailable' means IndexedDB threw: a newer saved Look cannot be ruled out, so refuse. Every browser and worker
     // defines indexedDB; only Node test runs without one keep passing through here.
     if (stored.status === 'unavailable' && typeof globalThis.indexedDB !== 'undefined') return 'look-unreadable';

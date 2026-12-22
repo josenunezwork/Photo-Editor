@@ -1,4 +1,4 @@
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The cleanup parsers live in `agent-project-lazy/`, which install precache excludes. */
@@ -83,21 +83,6 @@ describe('deferred Library maintenance residency', () => {
       expect.objectContaining({ tileDocumentId: 'library/photo', reason: 'project-delete' }),
     ]);
   });
-});
-
-it('deletes a project’s destinations and delivery rows with it, and no other project’s', async () => {
-  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
-  const library = await import('./libraryDb');
-  const { projectDeliveryStore } = await import('./deliverables/deliveryStore');
-  const { DESTINATION_STARTERS } = await import('./deliverables/destination');
-  const store = projectDeliveryStore();
-  const row = (projectId: string) => ({ v: 1 as const, projectId, projectCreatedAt: 1, id: 'shop', name: 'Shop', recipe: DESTINATION_STARTERS.shop, createdAt: 1, updatedAt: 1 });
-  await library.saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
-  await store.saveDestination(row('project'));
-  await store.saveDestination(row('other'));
-  await library.deleteProjectWithTileIntegrity('project', 10);
-  expect((await store.read({ projectId: 'project', projectCreatedAt: 1 })).destinations).toEqual([]);
-  expect((await store.read({ projectId: 'other', projectCreatedAt: 1 })).destinations).toHaveLength(1);
 });
 
 describe('offline project deletion with an unreachable cleanup chunk', () => {

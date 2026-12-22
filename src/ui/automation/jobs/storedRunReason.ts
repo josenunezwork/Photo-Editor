@@ -9,8 +9,6 @@
  * words never say photos were left unchanged: a cancel proves only that the run stopped.
  */
 
-import { exactTimeText } from '@/lib/shell/timeFormat';
-
 /**
  * What the text was stored against: one skipped photo, a photo the ledger holds as uncertain, the whole run (or one
  * step of it), or a note in its history. The coordinator stores any throw after `beginItem` as uncertain, with the same
@@ -354,12 +352,9 @@ interface CompiledRow {
   readonly row: PlainReason | null;
 }
 
-/** Matches the whole text, with each `*` captured. */
-const wholeText = (text: string): RegExp =>
-  new RegExp(`^${text.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('([\\s\\S]*?)')}$`, 'u');
 const compile = (texts: readonly string[], row: PlainReason | null): CompiledRow => ({
   texts, row,
-  matches: texts.map(wholeText),
+  matches: texts.map(text => new RegExp(`^${text.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('([\\s\\S]*?)')}$`, 'u')),
 });
 const ROWS: readonly CompiledRow[] = [compile(AS_STORED, null), ...IN_PLAIN_WORDS.map(row => compile(row.stored, row))];
 
@@ -418,70 +413,11 @@ const REPORT_REASONS = /^(Failed|Skipped reasons|Uncertain reasons): (.+)$/u;
 /** Written by projectBatchReport.ts in place of a reason, and already plain. */
 const REPORT_PLACEHOLDERS = new Set(['Reason unavailable', 'Failure reason unavailable', 'Additional reasons omitted.']);
 
-/**
- * Report lines projectBatchReport.ts and the coordinator write, for the screen. Each claims what its stored line does and
- * no more: a download was requested, not saved; a photo left over may have been started before; an uncertain one stays so.
- * In `stored`, `#` is a whole number and `*` any text. `says` answers null for a filled-in part it cannot read, and the
- * line then shows as saved: a later version may have meant something else by it.
- */
-export const REPORT_LINES: readonly { readonly stored: string; readonly says: (...filled: string[]) => string | null }[] = [
-  // The name may hold brackets of its own; only the last pair is the id.
-  { stored: 'Project: * (*)', says: (name, rest) => `Project: ${`${name!} (${rest!})`.replace(/ \([^()]*\)$/u, '')}` },
-  { stored: 'Cancelled outcome: # processed; # skipped; # remaining; # uncertain; browser download requests initiated: #.',
-    says: (processed, skipped, remaining, uncertain, downloads) => `When this run was canceled: ${[`${processed!} processed`, `${skipped!} skipped`,
-      `${remaining!} left`, ...(uncertain === '0' ? [] : [`${uncertain!} that may or may not be finished`])].join(', ')}. Downloads requested: ${downloads!}.` },
-  { stored: 'Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
-    says: cause => withCause('This run was canceled. Its photo and download counts are not available', cause!) },
-  { stored: 'Skipped and uncertain reasons are unavailable *.',
-    says: cause => withCause('Why photos were skipped or may not be finished is not available', cause!) },
-  { stored: 'Processed: #; skipped: #; browser download requests initiated: #.',
-    says: (processed, skipped, downloads) => `${processed!} processed, ${skipped!} skipped. Downloads requested: ${downloads!}.` },
-  ...['target', 'targets'].map(noun => ({ stored: `Partial outcome: # completed ${noun}; skipped: unknown; browser download requests initiated: #.`,
-    says: (completed?: string, downloads?: string) => `Before this run stopped: ${completed!} processed. How many were skipped is not known. Downloads requested: ${downloads!}.` })),
-  { stored: 'Cancelled: *', says: time => withTime('Canceled', time!) },
-  { stored: 'Completed: *', says: time => withTime('Ended', time!) },
-  { stored: 'Outputs are not retained; this record cannot confirm local filesystem persistence.',
-    says: () => 'Exported files are not kept here, and this report cannot confirm that they were saved on this computer.' },
-  { stored: 'Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.',
-    says: () => 'Exported files are not kept here, and this report cannot confirm that they were saved on this computer. Check what this run did before trying again.' },
-  { stored: 'This record cannot confirm local filesystem persistence.', says: () => 'This report cannot confirm that files were saved on this computer.' },
-];
-/** The two causes projectBatchReport.ts writes. */
-function withCause(says: string, cause: string): string | null {
-  if (cause === 'because the checkpoint ledger is corrupt') return `${says} because its saved record is damaged.`;
-  return cause === 'for this legacy record' ? `${says} because it was saved by an earlier version of the editor.` : null;
-}
-/** Only the ISO time the writers store: `Date.parse` alone also reads a bare number or a day with no zone as a time. */
-function withTime(label: string, stored: string): string | null {
-  const at = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(stored) ? Date.parse(stored) : Number.NaN;
-  return Number.isNaN(at) ? null : `${label}: ${exactTimeText(at)}`;
-}
-
-// Longest first: "Cancelled: *" and the short persistence line would otherwise take lines that say more.
-const REPORT_ROWS = [...REPORT_LINES].sort((a, b) => b.stored.length - a.stored.length)
-  .map(({ stored, says }) => ({ match: new RegExp(wholeText(stored).source.replaceAll('#', '([0-9]+)'), 'u'), says }));
-
-/** What a saved report is called on screen; any other name as stored. */
-export const REPORT_NAMES: Readonly<Record<string, string>> = {
-  'Project Batch Report': 'Run report',
-  'Project Batch Partial Outcome': 'Report of a run that did not finish',
-  'Project Batch Cancellation Report': 'Canceled run report',
-};
-export const storedRunReportName = (name: string): string => Object.hasOwn(REPORT_NAMES, name) ? REPORT_NAMES[name]! : name;
-
-function reportLine(line: string): string {
-  for (const { match, says } of REPORT_ROWS) {
-    const found = match.exec(line);
-    if (found) return says(...found.slice(1)) ?? line;
-  }
-  return line.replace(REPORT_LOGO_ERROR, '$1');
-}
-
-/** A saved report on screen: its lines and reasons in plain words, any other line as saved. Copies and downloads keep the record. */
+/** A saved report on screen: its reasons in plain words, every other line as saved. Copies and downloads keep the record. */
 export function storedRunReportText(summary: string): string {
   return summary.split('\n').map(line => {
     const found = REPORT_REASONS.exec(line);
-    if (!found) return reportLine(line);
+    if (!found) return line.replace(REPORT_LOGO_ERROR, '$1');
     const subject = found[1] === 'Failed' ? 'run' : found[1] === 'Uncertain reasons' ? 'uncertain-photo' : 'photo';
     const reasons = subject === 'run' ? [found[2]!] : found[2]!.split(' | ');
     const shown = reasons.map(reason => REPORT_PLACEHOLDERS.has(reason) ? reason : shortenedReason(reason, subject));

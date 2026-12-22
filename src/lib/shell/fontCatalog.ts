@@ -1,7 +1,6 @@
 import { countNoun } from './copyFormat';
 
 export const FONT_CATALOG_GROUP_ORDER = [
-  'brand',
   'current',
   'recommended',
   'sans-serif',
@@ -12,7 +11,7 @@ export const FONT_CATALOG_GROUP_ORDER = [
 ] as const;
 
 export type FontCatalogGroupId = (typeof FONT_CATALOG_GROUP_ORDER)[number];
-export type FontCatalogSource = 'brand' | 'current' | 'fallback' | 'local';
+export type FontCatalogSource = 'current' | 'fallback' | 'local';
 
 export interface LocalFontFaceMetadata {
   family: string;
@@ -29,8 +28,6 @@ export interface FontCatalogEntry {
   id: string;
   keywords: readonly string[];
   label: string;
-  /** What a brand kit uses this font for; shown in place of the usual detail. */
-  note?: string;
   source: FontCatalogSource;
   styles: readonly string[];
   value: string;
@@ -60,7 +57,6 @@ export type LocalFontDiscoveryResult =
   | { status: 'unsupported'; faces: []; message: string };
 
 const FONT_CATALOG_GROUP_LABELS: Record<FontCatalogGroupId, string> = {
-  brand: 'Brand kits',
   current: 'Current document',
   recommended: 'Recommended',
   'sans-serif': 'Sans serif',
@@ -75,7 +71,7 @@ function fallbackEntry(
   family: string,
   value: string,
   label: string,
-  group: Exclude<FontCatalogGroupId, 'brand' | 'current' | 'local'>,
+  group: Exclude<FontCatalogGroupId, 'current' | 'local'>,
   keywords: readonly string[] = [],
 ): FontCatalogEntry {
   return {
@@ -431,7 +427,6 @@ function mergeLocalAvailability(entry: FontCatalogEntry, aggregate: LocalFamilyA
 export function buildFontCatalog(
   faces: readonly LocalFontFaceMetadata[] = [],
   currentFontFamily?: string,
-  brandFonts: readonly { readonly value: string; readonly note: string }[] = [],
 ): FontCatalogEntry[] {
   const localFamilies = aggregateLocalFamilies(faces);
   const localByFamily = new Map(localFamilies.map((aggregate) => [normalizedFamilyKey(aggregate.family), aggregate]));
@@ -468,30 +463,7 @@ export function buildFontCatalog(
     });
   }
 
-  if (brandFonts.length === 0) return entries;
-
-  // A font a kit uses moves up from the group it is normally listed in, so no font is listed twice.
-  const brand = brandFonts.map(({ value, note }): FontCatalogEntry => {
-    const listed = entries.find((entry) => entry.value === value);
-    if (listed) return { ...listed, group: 'brand', note };
-    const family = primaryFontFamily(value);
-    const local = localByFamily.get(normalizedFamilyKey(family));
-    return {
-      availableLocally: local !== undefined,
-      faceCount: local?.faceCount ?? 0,
-      family,
-      group: 'brand',
-      id: 'brand:' + value,
-      keywords: uniqueStrings([...(local?.aliases ?? []), ...(local?.styles ?? [])]),
-      label: family,
-      note,
-      source: 'brand',
-      styles: local?.styles ?? [],
-      value,
-    };
-  });
-  const used = new Set(brand.map((entry) => entry.value));
-  return [...brand, ...entries.filter((entry) => !used.has(entry.value))];
+  return entries;
 }
 
 export function filterFontCatalog(entries: readonly FontCatalogEntry[], query: string): FontCatalogEntry[] {
@@ -508,7 +480,6 @@ export function filterFontCatalog(entries: readonly FontCatalogEntry[], query: s
       entry.group,
       FONT_CATALOG_GROUP_LABELS[entry.group],
       entry.source,
-      entry.note ?? '',
       entry.availableLocally ? 'installed local system' : '',
       ...entry.keywords,
       ...entry.styles,

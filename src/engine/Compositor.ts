@@ -3412,14 +3412,6 @@ export class Compositor {
     this.quad.destroy();
   }
 
-  /**
-   * False when the graphics card refused anything since the last call, usually for want of memory: a refused upload
-   * leaves a blank layer and throws nothing. Waits for the GPU, so ask once per layer, not per draw.
-   */
-  uploadsSucceeded(): boolean {
-    return glBatchClean(this.gl) && !this.isContextLost();
-  }
-
   isContextLost(): boolean {
     return this.gl.isContextLost();
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HUB_FILE_MENU_COMMAND_TITLES,
   HUB_VIEW_MENU_COMMAND_TITLES,
   HUB_WINDOW_MENU_COMMAND_TITLES,
   hubMenuRows,
@@ -30,6 +31,13 @@ describe('stripMenuCommandTitle', () => {
 });
 
 describe('isHubMenuCommandTitle', () => {
+  it('keeps the library-relevant File commands', () => {
+    for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
+      expect(isHubMenuCommandTitle('File', title)).toBe(true);
+    }
+    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
+  });
+
   it('keeps Appearance in View on the Hub and rejects document-scoped View items', () => {
     expect(isHubMenuCommandTitle('View', 'Appearance')).toBe(true);
     expect(isHubMenuCommandTitle('View', 'Zoom In')).toBe(false);

@@ -9,10 +9,6 @@
  * reported. The envelope is versioned; a record with any field outside the
  * schema is dropped rather than repaired. Retention: the newest
  * {@link PROJECT_EXPORT_ACTIVITY_LIMIT} attempts (see the pmreceipt ADR draft).
- *
- * A running export also keeps one record in a second list ({@link PROJECT_EXPORTS_IN_FLIGHT_KEY}): the receipt it
- * would leave if its tab closed now. The tab holds a Web Lock for as long as the export runs, so whoever gets that
- * lock while the record is still there knows the tab is gone and files the record as an `interrupted` receipt.
  */
 
 import { createLocalRecordList, isStoredTime, newestRecords } from './localRecordList';
@@ -26,17 +22,10 @@ const PROJECT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** `downloads` is one browser download per photo; `zip` one ZIP download; `folder` verified writes to a chosen folder. */
 export type ProjectExportActivityDelivery = 'downloads' | 'zip' | 'folder';
-export const PROJECT_EXPORTS_IN_FLIGHT_KEY = 'gimpshop.projectExportsInFlight.v1';
-const IN_FLIGHT_LOCK = 'gimpshop-project-export:';
-/** Another tab may be granted the lock before it sees this tab's last writes, and would file a finished export as interrupted. */
-const IN_FLIGHT_RELEASE_DELAY_MS = 1_000;
-/**
- * The attempt's terminal state as the export returned it; `unconfirmed` means no outcome came back, `interrupted`
- * that the page ended first. Only {@link beginProjectExportInFlight}'s record becomes `interrupted`.
- */
-export type ProjectExportActivityOutcome = 'completed' | 'stopped' | 'unconfirmed' | 'interrupted';
+/** The attempt's terminal state as the export returned it; `unconfirmed` means no outcome came back. */
+export type ProjectExportActivityOutcome = 'completed' | 'stopped' | 'unconfirmed';
 /** What a receipt may honestly be called. Only `complete` is a full success. */
-export type ProjectExportReceiptStatus = 'complete' | 'partial' | 'failed' | 'stopped' | 'unconfirmed' | 'interrupted';
+export type ProjectExportReceiptStatus = 'complete' | 'partial' | 'failed' | 'stopped' | 'unconfirmed';
 
 export interface ProjectExportReceipt {
   readonly id: string;
@@ -53,7 +42,7 @@ export interface ProjectExportReceipt {
 
 const RECEIPT_KEYS = ['id', 'projectId', 'projectCreatedAt', 'at', 'delivery', 'total', 'requested', 'failed', 'unrequested', 'outcome'] as const;
 const DELIVERIES: readonly string[] = ['downloads', 'zip', 'folder'] satisfies ProjectExportActivityDelivery[];
-const OUTCOMES: readonly string[] = ['completed', 'stopped', 'unconfirmed', 'interrupted'] satisfies ProjectExportActivityOutcome[];
+const OUTCOMES: readonly string[] = ['completed', 'stopped', 'unconfirmed'] satisfies ProjectExportActivityOutcome[];
 
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT;
@@ -81,7 +70,8 @@ export function parseProjectExportReceipt(value: unknown): ProjectExportReceipt 
 
 /** Full success needs a completed attempt with every photo requested and nothing failed or left out. */
 export function projectExportReceiptStatus(receipt: ProjectExportReceipt): ProjectExportReceiptStatus {
-  if (receipt.outcome !== 'completed') return receipt.outcome;
+  if (receipt.outcome === 'unconfirmed') return 'unconfirmed';
+  if (receipt.outcome === 'stopped') return 'stopped';
   if (receipt.requested === receipt.total && receipt.failed === 0 && receipt.unrequested === 0) return 'complete';
   return receipt.requested === 0 ? 'failed' : 'partial';
 }
@@ -89,15 +79,6 @@ export function projectExportReceiptStatus(receipt: ProjectExportReceipt): Proje
 const activity = createLocalRecordList({
   key: PROJECT_EXPORT_ACTIVITY_KEY, field: 'receipts', limit: PROJECT_EXPORT_ACTIVITY_LIMIT,
   parse: parseProjectExportReceipt, identity: receipt => receipt.id,
-});
-
-const inFlight = createLocalRecordList({
-  key: PROJECT_EXPORTS_IN_FLIGHT_KEY, field: 'exports', limit: PROJECT_EXPORT_ACTIVITY_LIMIT,
-  parse: value => {
-    const receipt = parseProjectExportReceipt(value);
-    return receipt?.outcome === 'interrupted' ? receipt : null;
-  },
-  identity: receipt => receipt.id,
 });
 
 /** Newest first. Read failures and corrupt or legacy-absent data read as an empty list. */
@@ -120,99 +101,9 @@ export function recordProjectExportReceipt(input: ProjectExportReceipt): boolean
   return activity.write(receipts);
 }
 
-type ExportLocks = { request: (name: string, callback: () => Promise<void> | void) => Promise<unknown> };
-
-function exportLocks(): ExportLocks | null {
-  try {
-    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks as unknown as ExportLocks | undefined;
-    return typeof locks?.request === 'function' ? locks : null;
-  } catch {
-    return null;
-  }
-}
-
-const ownInFlight = new Set<string>();
-const watchedInFlight = new Set<string>();
-
-function removeInFlight(id: string): void {
-  const records = inFlight.read();
-  if (records.some(entry => entry.id === id)) inFlight.write(records.filter(entry => entry.id !== id));
-}
-
-export interface ProjectExportInFlight {
-  /** Counts proven so far; call it on every step. */
-  update: (counts: { readonly requested: number; readonly failed: number }) => void;
-  /** Call once the attempt's own receipt is written, or when it leaves none. */
-  end: () => void;
-}
-
-/**
- * Records that an export is running, so one whose tab closes or reloads still reaches Activity. The record is first
- * written only once the lock is held: a record nobody holds the lock for reads as interrupted. Without Web Locks
- * nothing is written, because another tab's running export could not be told from a dead one.
- */
-export function beginProjectExportInFlight(start: Pick<ProjectExportReceipt, 'id' | 'projectId' | 'projectCreatedAt' | 'delivery' | 'total'>): ProjectExportInFlight {
-  const { id, total } = start;
-  let counts = { requested: 0, failed: 0 };
-  let held = false, ended = false;
-  let release = () => {};
-  const store = () => {
-    const receipt = parseProjectExportReceipt({ ...start, ...counts, unrequested: total - counts.requested - counts.failed,
-      at: Date.now(), outcome: 'interrupted' });
-    if (receipt) inFlight.write(newestRecords([receipt, ...inFlight.read().filter(entry => entry.id !== id)], PROJECT_EXPORT_ACTIVITY_LIMIT));
-  };
-  const locks = exportLocks();
-  if (locks) {
-    ownInFlight.add(id);
-    void Promise.resolve(locks.request(IN_FLIGHT_LOCK + id, () => {
-      if (ended) return undefined;
-      held = true;
-      store();
-      return new Promise<void>(resolve => { release = resolve; });
-    })).catch(() => undefined);
-  }
-  return {
-    update({ requested, failed }) {
-      if (ended || (requested === counts.requested && failed === counts.failed)) return;
-      counts = { requested, failed };
-      if (held) store();
-    },
-    end() {
-      if (ended) return;
-      ended = true;
-      removeInFlight(id);
-      ownInFlight.delete(id);
-      setTimeout(() => release(), IN_FLIGHT_RELEASE_DELAY_MS);
-    },
-  };
-}
-
-/** Waits on every other tab's running export; its lock comes free when the export ends or its tab does. */
-function fileInterruptedExports(): void {
-  const locks = exportLocks();
-  if (!locks) return;
-  for (const { id } of inFlight.read()) {
-    if (ownInFlight.has(id) || watchedInFlight.has(id)) continue;
-    watchedInFlight.add(id);
-    void Promise.resolve(locks.request(IN_FLIGHT_LOCK + id, () => {
-      // An export that ended by itself took its record away first.
-      const receipt = inFlight.read().find(entry => entry.id === id);
-      if (!receipt) return;
-      recordProjectExportReceipt(receipt);
-      removeInFlight(id);
-    })).catch(() => undefined).finally(() => watchedInFlight.delete(id));
-  }
-}
-
-/**
- * Same-tab changes notify directly; other tabs arrive through the storage event. Subscribing also files exports whose
- * tab ended, which then arrive as ordinary changes.
- */
+/** Same-tab changes notify directly; other tabs arrive through the storage event. */
 export function subscribeProjectExportActivity(listener: () => void): () => void {
-  const offActivity = activity.subscribe(listener);
-  const offInFlight = inFlight.subscribe(fileInterruptedExports);
-  fileInterruptedExports();
-  return () => { offActivity(); offInFlight(); };
+  return activity.subscribe(listener);
 }
 
 export function newProjectExportReceiptId(): string {

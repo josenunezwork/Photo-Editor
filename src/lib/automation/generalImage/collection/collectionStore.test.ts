@@ -48,24 +48,6 @@ describe('collection atomic storage facade', () => {
     await runImageCollectionTransaction('project', 'readonly', view => { expect(view.rows.sources).toHaveLength(0); expect(view.rows.spool).toHaveLength(0); });
   });
 
-  it('lists the other collections when one cannot be read, names that one, and leaves it as it was', async () => {
-    const f = await fixture();
-    for (const id of ['one', 'two']) { const input = await f.input(id); await store.withLease(id, lease => store.create(input, lease)); }
-    const damage = (id: string) => runImageCollectionTransaction('project', 'readwrite', view => {
-      const row = view.rows.headers.find(value => JSON.stringify((value as { id: string }).id).includes(id)) as Record<string, unknown>;
-      view.stores.headers.put({ ...row, header: null, manifest: null, revision: Number.NaN });
-    });
-    await damage('one');
-    const headers = () => runImageCollectionTransaction('project', 'readonly', view => structuredClone(view.rows.headers));
-    const before = await headers();
-    const unreadable: string[] = [];
-    expect((await store.list('project', id => unreadable.push(id))).map(snapshot => snapshot.fence.collectionId)).toEqual(['two']);
-    expect(unreadable).toEqual(['one']);
-    expect(await headers()).toEqual(before);
-    await damage('two');
-    await expect(store.list('project')).rejects.toThrow();
-  });
-
   it('reserves four MiB per parent before paid child work and reserves stage capacity before pixels exist', async () => {
     const f = await fixture(); const input = await f.input('collection', 13);
     await store.withLease('collection', async lease => {

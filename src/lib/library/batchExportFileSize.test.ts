@@ -134,7 +134,7 @@ describe('maxFileKb in stored settings', () => {
     const added = addBatchExportPreset([], 'Shop', settings);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
-    expect(writeBatchExportPresets(added.presets, { getItem: key => presetStore.get(key) ?? null, setItem: (key, value) => presetStore.set(key, value) })).toBe(true);
+    expect(writeBatchExportPresets(added.presets, { setItem: (key, value) => presetStore.set(key, value) })).toBe(true);
     const [preset] = readBatchExportPresets({ getItem: key => presetStore.get(key) ?? null });
     expect(preset?.settings.maxFileKb).toBe(500);
     expect(applyPresetToDraft(DEFAULT_BATCH_EXPORT_SETTINGS, preset!).maxFileKb).toBe(500);

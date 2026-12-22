@@ -50,13 +50,11 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
       case 'failed': return `Export failed · ${ofTotal} ${doneLabel}`;
       case 'stopped': return `Export stopped · ${ofTotal} ${doneLabel}`;
       case 'unconfirmed': return `Export unconfirmed · ${ofTotal} ${doneLabel}`;
-      // A download handed over as the page closed may never have been saved, on desktop either: only a folder write is proven.
-      case 'interrupted': return `Export interrupted · ${ofTotal} ${WEB_DONE[delivery]}`;
     }
   },
   /** Counts that kept the attempt from being complete; empty for a complete attempt. */
   detail: (receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus): string => [
     receipt.failed > 0 ? `${countNoun(receipt.failed, 'photo')} to check` : '',
-    receipt.unrequested > 0 ? `${countNoun(receipt.unrequested, 'photo')} ${status === 'unconfirmed' || status === 'interrupted' ? 'not confirmed' : 'not exported'}` : '',
+    receipt.unrequested > 0 ? `${countNoun(receipt.unrequested, 'photo')} ${status === 'unconfirmed' ? 'not confirmed' : 'not exported'}` : '',
   ].filter(Boolean).join(' · '),
 } as const;

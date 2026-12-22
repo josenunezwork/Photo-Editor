@@ -110,12 +110,6 @@ export interface IngestSource {
    * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
    */
   folder?: { readonly grantId: string; readonly path: string; readonly size?: number };
-  /** The id for the new photo, when the caller already named it (a project backup's groups name their photos). */
-  refId?: string;
-  /** Fields of the photo's record no other option names; every named one wins over it. */
-  record?: Readonly<Record<string, unknown>>;
-  product?: LibraryDocumentRef['product'];
-  productFamily?: LibraryDocumentRef['productFamily'];
   /** Optional collection metadata preserved when materializing an archive entry. */
   title?: string;
   addedAt?: number;
@@ -574,8 +568,7 @@ async function ingestAsLink(
   const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
-    ...source.record,
-    id: source.refId ?? createId('library-doc-ref'),
+    id: createId('library-doc-ref'),
     title: source.title ?? meta.title,
     width: meta.width,
     height: meta.height,
@@ -585,8 +578,6 @@ async function ingestAsLink(
     addedAt: source.addedAt ?? Date.now(),
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
-    ...(source.product !== undefined ? { product: source.product } : {}),
-    ...(source.productFamily !== undefined ? { productFamily: source.productFamily } : {}),
     ...(capture ? { capture } : {}),
     ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
   };
@@ -649,8 +640,7 @@ async function ingestAsSnapshot(
       : undefined;
 
   const ref: LibraryDocumentRef = {
-    ...source.record,
-    id: source.refId ?? createId('library-doc-ref'),
+    id: createId('library-doc-ref'),
     title: source.title ?? snap.title,
     width: snap.document.width,
     height: snap.document.height,
@@ -667,8 +657,6 @@ async function ingestAsSnapshot(
     storageBytes: saved.estimatedBytes,
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
-    ...(source.product !== undefined ? { product: source.product } : {}),
-    ...(source.productFamily !== undefined ? { productFamily: source.productFamily } : {}),
     ...(capture ? { capture } : {}),
     ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
     ...(importedSnapshot !== undefined ? { importedSnapshot } : {}),

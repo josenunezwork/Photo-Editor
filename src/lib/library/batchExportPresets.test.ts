@@ -105,7 +105,7 @@ describe('batch export presets', () => {
 
   it('survives storage that is missing or refuses writes', () => {
     expect(writeBatchExportPresets([], null)).toBe(false);
-    expect(writeBatchExportPresets([], { getItem: () => null, setItem: () => { throw new Error('quota'); } })).toBe(false);
+    expect(writeBatchExportPresets([], { setItem: () => { throw new Error('quota'); } })).toBe(false);
   });
 
   it('leaves the remembered-settings key alone and still reads an old-shape value there', () => {

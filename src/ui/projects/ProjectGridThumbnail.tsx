@@ -86,9 +86,7 @@ export function ProjectGridThumbnail({
   const source = preview ?? activeSharp ?? cached ?? durable;
   const host = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
-  // Not state: a render per loaded picture is a page commit for every tile that scrolls in, and nothing drawn reads it.
-  const loaded = useRef(false);
-  const sharpen = useRef<() => void>(() => undefined);
+  const [loaded, setLoaded] = useState(0);
   const draftImage = useRef<HTMLImageElement>(null);
   const wipeEdge = useRef<HTMLSpanElement>(null);
   // The draft that has finished loading (and wiping, when asked to); until then the stored thumbnail shows.
@@ -114,7 +112,7 @@ export function ProjectGridThumbnail({
     let attempted = 0;
     const refresh = async () => {
       if (!active || !visible || !element.clientWidth || !element.clientHeight) return;
-      if ((durable || waitingForDurable) && !cached && !activeSharp && !loaded.current) return;
+      if ((durable || waitingForDurable) && !cached && !activeSharp && !loaded) return;
       const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
       const module = await import('@/lib/library/projectGridThumbnails');
       if (!active) return;
@@ -146,17 +144,15 @@ export function ProjectGridThumbnail({
         });
       });
     };
-    sharpen.current = () => { void refresh(); };
     const unwatch = watchThumbnail(element, {
       visible: isVisible => { visible = isVisible; void refresh(); },
       resized: () => { void refresh(); },
     });
     return () => {
       active = false;
-      sharpen.current = () => undefined;
       unwatch();
     };
-  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, showToast]);
+  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, loaded, showToast]);
 
   return (
     <div className="pointer-events-none relative h-full w-full" ref={host}>
@@ -174,8 +170,7 @@ export function ProjectGridThumbnail({
             if (!preview && source && loadedImage.currentSrc === source && isBoundedLocalLibraryThumbnail(source)) {
               writeCachedProjectThumbnail(photo, Math.max(loadedImage.naturalWidth, loadedImage.naturalHeight), source);
             }
-            loaded.current = true;
-            sharpen.current();
+            setLoaded(value => value + 1);
           }}
           ref={image}
           src={source}

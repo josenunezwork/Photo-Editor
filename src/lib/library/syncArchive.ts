@@ -58,8 +58,6 @@ export class SyncArchiveTooLargeError extends Error {
  * Selection restore needs one decoded RGBA buffer and one Float32 coverage
  * mask. Keep that transient working set well below the broader image limit so
  * a tiny, highly-compressible PNG cannot exhaust a tab during archive import.
- * It does not apply to a selection the size of the picture already decoded from
- * the same archive: the writer makes those for every selected large photo.
  */
 export const MAX_SYNC_SELECTION_WORKING_BYTES = 64 * 1024 * 1024;
 
@@ -185,7 +183,7 @@ export async function syncArchiveToSnapshot(
     }
   }
 
-  const selection = await decodeSelection(parsed, decode, composite);
+  const selection = await decodeSelection(parsed, decode);
 
   return {
     document: { ...parsed.document, selection },
@@ -220,7 +218,6 @@ async function decodeRequiredComposite(
 async function decodeSelection(
   parsed: ParsedGimpshopProject,
   decode: (bytes: Uint8Array) => Promise<PixelBuffer>,
-  composite: PixelBuffer,
 ): Promise<Selection | null> {
   const manifestSelection = parsed.manifest.document.selection;
 
@@ -242,10 +239,7 @@ async function decodeSelection(
   }
 
   const png = readOpenRasterPngInfo(assetBytes, 'Selection asset');
-  // A backup of a photo over about 8 megapixels with a selection is an ordinary file. Its picture has just been decoded
-  // at this size, so the selection may be too; the tighter cap stays for a size nothing in the file has borne out.
-  const pictureSized = png.width === composite.width && png.height === composite.height;
-  const expectedByteLength = checkedSelectionWorkingSet(png.width, png.height, pictureSized);
+  const expectedByteLength = checkedSelectionWorkingSet(png.width, png.height);
 
   if (png.width !== width || png.height !== height) {
     throw new Error('Selection asset dimensions do not match the selection manifest and document.');
@@ -272,12 +266,12 @@ async function decodeSelection(
   return createSelectionFromNormalizedMask(width, height, mask, feather);
 }
 
-function checkedSelectionWorkingSet(width: number, height: number, pictureSized: boolean): number {
+function checkedSelectionWorkingSet(width: number, height: number): number {
   const rgbaBytes = checkedRgba8BufferByteLength(width, height, 'Selection asset');
   const maskBytes = rgbaBytes;
   const workingBytes = rgbaBytes + maskBytes;
 
-  if (!Number.isSafeInteger(workingBytes) || (!pictureSized && workingBytes > MAX_SYNC_SELECTION_WORKING_BYTES)) {
+  if (!Number.isSafeInteger(workingBytes) || workingBytes > MAX_SYNC_SELECTION_WORKING_BYTES) {
     throw new Error(
       `Selection asset dimensions (${dimensionText(width, height, '')}) require ${byteSizeText(workingBytes)} `
       + `of decoded selection memory. Maximum supported is ${byteSizeText(MAX_SYNC_SELECTION_WORKING_BYTES)}.`,

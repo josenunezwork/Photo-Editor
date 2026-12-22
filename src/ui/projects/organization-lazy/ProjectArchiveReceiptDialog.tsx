@@ -22,8 +22,6 @@ import {
   projectArchiveRowSize,
   projectArchiveSourceCounts,
 } from '@/ui/projects/projectArchiveReceiptCopy';
-import { BackupList } from '@/ui/projects/ProjectBackupParts';
-import { PROJECT_BACKUP_COPY } from '@/ui/projects/projectBackupCopy';
 import type { ProjectArchiveReceipt, ProjectArchiveReceiptRow } from '@/ui/projects/projectArchiveReceiptModel';
 
 export interface ProjectArchiveReceiptDialogProps {
@@ -115,7 +113,6 @@ export function ProjectArchiveReceiptDialog({
   const needsAttention =
     receipt.requestStatus === 'uncertain' ||
     receipt.excludedCount > 0 ||
-    receipt.leftOut.length > 0 ||
     !receipt.detailsAvailable ||
     receipt.includedCount === 0;
   const headerTone: DialogTone = isEmpty ? 'tool' : needsAttention ? 'warn' : 'success';
@@ -159,9 +156,6 @@ export function ProjectArchiveReceiptDialog({
             <span>{COPY.unavailableDetails}</span>
           </div>
         ) : null}
-
-        <BackupList lines={receipt.contents} title={PROJECT_BACKUP_COPY.contents} tone="in" />
-        <BackupList lines={receipt.leftOut} title={PROJECT_BACKUP_COPY.leftOut} tone="out" />
 
         {excludedRows.length > 0 ? (
           <section aria-label={COPY.excluded}>
@@ -209,7 +203,6 @@ export function ProjectArchiveReceiptDialog({
 
         <DialogDetails summary="Backup details">
           <div className="space-y-3">
-            <BackupList lines={PROJECT_BACKUP_COPY.outside} title={PROJECT_BACKUP_COPY.outsideTitle} tone="out" />
             <dl className={ROW_CARD_CLASS}>
               <div className="flex min-h-9 items-center justify-between gap-3 px-3 py-2 text-[12px]">
                 <dt className="shrink-0 text-muted">{COPY.name}</dt>

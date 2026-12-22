@@ -18,7 +18,7 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   recover: 'Recover Sources…',
   addDocument: 'Add a photo to back up this project',
   recoveryUnavailable: 'Recover Sources is not available here. Grant access to the original files, or add saved copies of the photos, then back up again.',
-  scope: 'Files are read one at a time, so finish editing before backing up.',
+  scope: 'Backups include photos saved in the project and readable original files. Saved versions, Undo history, and unsaved edits in open tabs are left out. Files are read one at a time, so finish editing before backing up.',
   detached: 'Back Up Again makes a new download of this project.',
   prepared: 'Backup details stay available until you leave this project.',
   unavailableDetails: 'This project has too many files to list all the details here. The totals and download status are still available.',
@@ -39,8 +39,6 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   excludedPermission: 'Its file could not be read. Grant access to the file and back up the project again.',
   excludedRemote: 'This file is on another device. Add it on this device and back up the project again.',
   excludedCloud: "Its cloud copy hasn't been downloaded to this device. Download it and back up the project again.",
-  excludedTooLarge: 'This photo is too large for a file that opens again. Open it, make it smaller with Image Size or merge some layers, save it to the project, then back up again.',
-  excludedDetails: 'This photo has details a file could not be opened with again. Open it and export an image to keep the picture.',
   name: 'Project Name',
   filename: 'File Name',
   bytes: 'Backup Size',
@@ -78,8 +76,6 @@ export function projectArchiveExcludedReason(reason: string): string {
     case 'Its file could not be read (permission denied).': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedPermission;
     case 'It lives on another device (a file handle that never left its origin).': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedRemote;
     case 'Its cloud copy has not been downloaded to this device yet.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedCloud;
-    case 'It is too large for a file that opens again.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedTooLarge;
-    case 'It has details a file could not be opened with again.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedDetails;
     default: return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnknown;
   }
 }

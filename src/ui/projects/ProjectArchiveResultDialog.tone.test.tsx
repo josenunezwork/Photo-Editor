@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 const receipt = (over: Record<string, unknown> = {}) => ({
   projectName: 'P', filename: 'p.zip', byteCount: 10, includedCount: 3, excludedCount: 0, snapshotCount: 3,
-  originalFileCount: 0, detailsAvailable: true, requestStatus: 'ready', rows: [], contents: [], leftOut: [], ...over,
+  originalFileCount: 0, detailsAvailable: true, requestStatus: 'ready', rows: [], ...over,
 }) as never;
 
 const tile = () => document.body.querySelector('[data-dialog-icon-tile]')?.getAttribute('data-dialog-icon-tile');

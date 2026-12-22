@@ -1,7 +1,6 @@
 /** The project grid's filters as named, separately clearable parts: the chips, their counts and the empty message. */
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY } from './projectPhotoQueryCopy';
-import { PROJECT_STAGE_LABELS } from './overview/projectOverviewCopy';
 import {
   PROJECT_SOURCE_DISCOVERY_COPY, PROJECT_SAVED_SOURCE_LABELS, PROJECT_SNAPSHOT_STRUCTURE_LABELS,
   PROJECT_RECORDED_VERSION_LABELS,
@@ -40,12 +39,9 @@ export function projectPhotoQuickFilterPressed(query: ProjectPhotoQuery, filter:
 
 const SIZE_LABELS = { 'under-500': COPY.under500, 'under-1000': COPY.under1000, '1000-or-larger': COPY.atLeast1000 } as const;
 const SHAPE_LABELS = { square: COPY.square, wide: COPY.wide, tall: COPY.tall } as const;
-export const LOOK_LABELS = {
+const LOOK_LABELS = {
   kept: COPY.keptLook, ready: COPY.readyLook, held: COPY.heldLook, 'needs-check': COPY.needsCheckLook, fixed: COPY.fixedLook,
   none: COPY.noLookYet, 'left-alone': COPY.leftAloneLook, 'usual-choice': COPY.usualChoiceLook, 'changed-since-export': COPY.changedSinceExport,
-  'stage-chosen': PROJECT_STAGE_LABELS.chosen, 'stage-edited': PROJECT_STAGE_LABELS.edited, 'stage-checked': PROJECT_STAGE_LABELS.checked,
-  'stage-delivered': PROJECT_STAGE_LABELS.delivered, 'stage-blocked': COPY.stageBlocked,
-  destination: COPY.destinationPhotos,
 } as const;
 const FLAG_LABELS = { pick: COPY.picks, reject: COPY.rejects, unflagged: COPY.unflagged } as const;
 

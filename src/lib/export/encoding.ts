@@ -217,10 +217,6 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const { padExportPixelsToSquare } = await import('./resize');
     pixels = padExportPixelsToSquare(pixels, options.padToSquare, flatten ? options.matte ?? [255, 255, 255] : undefined);
   }
-  if (options.padToCanvas !== undefined) {
-    const { padExportPixelsToCanvas } = await import('./resize');
-    pixels = padExportPixelsToCanvas(pixels, options.padToCanvas, flatten ? options.matte ?? [255, 255, 255] : undefined);
-  }
   const metadata = await resolveExportMetadata(options.format, options.metadata);
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));

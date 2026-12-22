@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { saveProject } from '@/lib/library/libraryDb';
 import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { estimateBrowserStorage } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -155,7 +153,6 @@ function renderLargeProject(documents = photos()): LibraryProject {
 
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>('[data-project-doc-tile]')].map(tile => tile.dataset.projectDocTile);
 const target = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`);
-const tile = (id: string) => document.querySelector<HTMLElement>(`[data-project-doc-tile="${id}"]`);
 const indexOf = (id: string | undefined) => Number(id?.slice('ref-'.length)) - 1;
 
 function scrollPaneTo(top: number): void {
@@ -231,43 +228,6 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('opens on the visible rows without first mounting tiles it then throws away', () => {
-    renderLargeProject();
-    const opened = thumbnails.renders;
-    // The first commit exists only to be measured; every tile in it past the window would read and decode a thumbnail.
-    expect(opened).toBeLessThanOrEqual(2 * mountedIds().length + 6);
-  });
-
-  it('mounts only the rows that a scroll by one row brings in', () => {
-    renderLargeProject();
-    scrollPaneTo(GRID_OFFSET + STRIDE * 50);
-    const before = thumbnails.renders;
-    scrollPaneTo(GRID_OFFSET + STRIDE * 51);
-    // One row of new tiles, plus the tile that gives the Tab stop away and the one that takes it.
-    expect(thumbnails.renders - before).toBeLessThanOrEqual(COLUMNS + 2);
-  });
-
-  it.each([['4', 'rating', 4], ['p', 'flag', 'pick']] as const)('re-renders only the marked tile when %s marks one photo', async (key, field, value) => {
-    vi.stubGlobal('indexedDB', new IDBFactory());
-    try {
-      const documents = photos(300);
-      await saveProject({ id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents });
-      renderLargeProject(documents);
-      fireEvent.click(target('ref-8')!);
-      act(() => target('ref-8')!.focus());
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-      expect(mountedIds().length).toBeGreaterThan(20);
-      const others = useLibraryStore.getState().projects[0]!.documents;
-      const before = thumbnails.renders;
-      fireEvent.keyDown(target('ref-8')!, { key });
-      await waitFor(() => expect(useLibraryStore.getState().projects[0]!.documents[7]![field]).toBe(value));
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-      // The write answers with a new copy of every photo record, and showing the page busy would touch every tile too.
-      expect(thumbnails.renders - before).toBeLessThanOrEqual(3);
-      expect(useLibraryStore.getState().projects[0]!.documents[8]).toBe(others[8]);
-    } finally { cleanup(); vi.unstubAllGlobals(); }
-  });
-
   it('walks down past the mounted rows with the arrow key, scrolling each target into view before focusing it', () => {
     renderLargeProject(photos(400));
     act(() => target('ref-1')!.focus());
@@ -275,7 +235,7 @@ describe('project grid windowing with 2,000 photos', () => {
       fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
       const id = `ref-${(1 + step * COLUMNS).toString()}`;
       expect(document.activeElement).toBe(target(id));
-      expect(scrolled).toHaveBeenLastCalledWith(tile(id), { block: 'nearest' });
+      expect(scrolled).toHaveBeenLastCalledWith(target(id), { block: 'nearest' });
       expect(mountedIds().length).toBeLessThan(MOUNT_LIMIT);
     }
     expect(pane().scrollTop).toBeGreaterThan(20 * STRIDE);
@@ -331,7 +291,7 @@ describe('project grid windowing with 2,000 photos', () => {
     act(() => useLibraryStore.setState({ hubSearchHitRefId: 'ref-1500' }));
     expect(target('ref-1500')).not.toBeNull();
     expect(document.querySelector('[data-project-doc-tile="ref-1500"]')!.getAttribute('data-doc-search-hit')).toBe('true');
-    expect(scrolled).toHaveBeenLastCalledWith(tile('ref-1500'), { block: 'center' });
+    expect(scrolled).toHaveBeenLastCalledWith(target('ref-1500'), { block: 'center' });
     expect(mountedIds().length).toBeLessThan(MOUNT_LIMIT);
   });
 
@@ -375,52 +335,6 @@ describe('project grid windowing with 2,000 photos', () => {
     scrollPaneTo(0);
     expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
     expect(target('ref-2')!.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('moves a single selection along with Quick Look, so closing leaves one photo marked', () => {
-    renderLargeProject(photos(300));
-    fireEvent.click(target('ref-1')!);
-    fireEvent.keyDown(target('ref-1')!, { key: ' ' });
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    fireEvent.keyDown(window, { key: ' ' });
-    expect(document.activeElement).toBe(target('ref-3'));
-    expect([...document.querySelectorAll<HTMLElement>('[data-project-photo-target][aria-pressed="true"]')].map(node => node.dataset.projectPhotoTarget))
-      .toEqual(['ref-3']);
-  });
-
-  it('goes on to the next photo, selection and all, when a mark takes the photo out of the filter', async () => {
-    const documents = photos(6).map(photo => ({ ...photo, flag: 'pick' as const }));
-    const project = renderLargeProject(documents);
-    fireEvent.click(screen.getByRole('button', { name: /^Filters/u }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Picks/u }));
-    fireEvent.click(target('ref-2')!);
-    fireEvent.keyDown(target('ref-2')!, { key: ' ' });
-    act(() => useLibraryStore.setState({ projects: [{ ...project, documents: documents.map(photo => photo.id === 'ref-2' ? { ...photo, flag: 'reject' } : photo) }] }));
-    expect(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.quickLook }).textContent).toContain('Product 3');
-    fireEvent.keyDown(window, { key: ' ' });
-    expect(document.activeElement).toBe(target('ref-3'));
-    expect(target('ref-3')!.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('keeps the photos in view when the thumbnail size changes, the selected one first', async () => {
-    renderLargeProject(photos(600));
-    fireEvent.click(screen.getByRole('button', { name: /^View/u }));
-    const resize = async (name: string) => {
-      const choice = await screen.findByRole('button', { name, hidden: true });
-      scrolled.mockReset();
-      fireEvent.click(choice);
-    };
-    // At the top nothing needs holding in place.
-    await resize('Large');
-    expect(scrolled).not.toHaveBeenCalled();
-
-    scrollPaneTo(GRID_OFFSET + STRIDE * 30);
-    await resize('Small');
-    expect(scrolled.mock.calls.length).toBeGreaterThan(0);
-    const [first, options] = scrolled.mock.calls.at(-1)!;
-    expect(options).toEqual({ block: 'start' });
-    expect(indexOf((first as HTMLElement).dataset.projectDocTile)).toBeGreaterThan(60);
   });
 
   it('closes an open details panel once its tile scrolls out of the mounted window', () => {

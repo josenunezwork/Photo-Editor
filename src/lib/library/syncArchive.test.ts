@@ -293,20 +293,4 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     })).rejects.toThrow(/decoded selection memory.*maximum supported/i);
     expect(oversizedSelectionDecoded).toBe(false);
   });
-
-  it('restores the selection of a photo larger than the general selection cap', async () => {
-    // 3,000 x 3,000 needs 72 MB of selection memory; the backup writer has always accepted it.
-    const side = 3_000;
-    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: side, height: side });
-    const mask = new Float32Array(side * side);
-    mask[side + 1] = 1;
-    const document = { ...createDocument({ name: 'Large', width: side, height: side, layers: [layer] }), selection: createSelectionFromMask(side, side, mask, 0) };
-    const pixels = () => ({ width: side, height: side, data: new Uint8Array(side * side * 4) });
-    const archive = await snapshotToSyncArchive({ document, composite: pixels(), layerPixels: new Map([['photo', pixels()]]), maskPixels: new Map() } as unknown as LoadedProjectDocumentSnapshot);
-
-    const restored = await syncArchiveToSnapshot(archive);
-
-    expect(restored.document.selection?.bounds).toEqual(document.selection.bounds);
-    expect(restored.document.selection?.data[side + 1]).toBe(1);
-  }, 60_000);
 });

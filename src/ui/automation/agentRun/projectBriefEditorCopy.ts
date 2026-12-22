@@ -10,13 +10,10 @@ export const PROJECT_BRIEF_EDITOR_COPY = {
   labels: 'Label colors. Ask refuses its drafts on this device, except crops.',
   white: 'White background. Ask refuses a draft when it cannot protect the background on this device.',
   noted: (count: number) => `${countNoun(count, 'line')} shown as ${count === 1 ? 'a note' : 'notes'}, not checked.`,
-  nothingProtected: 'Nothing is protected yet.',
-  /** Beside the lines still on offer: a press writes that line under Keep, as typing it would. */
-  offer: 'Add to Keep:',
+  nothingProtected: 'Nothing is protected yet. To protect something, add a line under Keep such as:',
   /** Both must be lines the rule reader recognises under Keep; the editor's tests hold them to that. */
   whiteExample: 'Keep the background white',
   labelsExample: 'Keep label colors unchanged',
-  offerFull: 'Keep is full. Remove a line first.',
   keepHelp: 'What should stay as it is',
   constraintsHelp: 'What to avoid or leave unchanged',
   checksHelp: 'What you will look for in the finished photo',

@@ -392,13 +392,15 @@ describe('cancelling a live batch', () => {
   });
 });
 
-it('keeps the outcome badge frame and colour on a failed run, which stays under Needs You', () => {
-  const source = batch('failed');
+it.each([
+  ['succeeded', 'bg-warn-surface'], ['failed', 'bg-danger-surface'], ['cancelled', 'bg-hover'],
+] as const)('keeps the %s outcome badge frame and its outcome colour', (status, colour) => {
+  const source = batch(status);
   source.batchSummary = { ...source.batchSummary!, completed: 2, processed: 1, skipped: 1,
     nextOrdinal: 2, activeOrdinal: null, activeTimeMs: null };
   useAutomationJobsStore.setState({ jobs: [source] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   const badge = screen.getAllByText(automationJobOutcomeLabel(source)).find(node => node.tagName === 'SPAN');
   expect(badge?.className).toContain('rounded border');
-  expect(badge?.className).toContain('bg-danger-surface');
+  expect(badge?.className).toContain(colour);
 });

@@ -1,4 +1,3 @@
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
 import { parseTextAlign, type TextContent } from '@/model/Layer';
 
 import { DEFAULT_TEXT_FONT_FAMILY, TEXT_FONT_OPTIONS } from './textOptions';
@@ -343,14 +342,6 @@ export function parseTextStylePatch(value: unknown): TextStylePatch | null {
   };
 }
 
-function parseStoredTextStylePreset(value: unknown): TextStylePreset | null {
-  if (!value || typeof value !== 'object') return null;
-  const candidate = value as Partial<TextStylePreset>;
-  const patch = parseTextStylePatch(candidate.patch);
-  return typeof candidate.id === 'string' && typeof candidate.label === 'string' && patch
-    ? { id: candidate.id, label: candidate.label, patch } : null;
-}
-
 export function loadCustomTextStylePresets(): TextStylePreset[] {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY) : null;
@@ -365,7 +356,20 @@ export function loadCustomTextStylePresets(): TextStylePreset[] {
       return [];
     }
 
-    return parsed.map(parseStoredTextStylePreset).filter((preset): preset is TextStylePreset => preset !== null);
+    return parsed.flatMap((preset): TextStylePreset[] => {
+      if (!preset || typeof preset !== 'object') {
+        return [];
+      }
+
+      const candidate = preset as Partial<TextStylePreset>;
+      const patch = parseTextStylePatch(candidate.patch);
+
+      if (typeof candidate.id !== 'string' || typeof candidate.label !== 'string' || !patch) {
+        return [];
+      }
+
+      return [{ id: candidate.id, label: candidate.label, patch }];
+    });
   } catch {
     return [];
   }
@@ -377,8 +381,7 @@ export type TextStylePresetStorageResult = Readonly<{ code: 'stored' }>
 export function persistCustomTextStylePresets(presets: TextStylePreset[]): TextStylePresetStorageResult {
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_TEXT_STYLE_PRESETS_KEY), parseStoredTextStylePreset));
+    localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, JSON.stringify(presets));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };

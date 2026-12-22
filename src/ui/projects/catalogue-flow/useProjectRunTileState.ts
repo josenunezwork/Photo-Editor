@@ -15,9 +15,6 @@ import { useSameContents } from '@/ui/projects/useSameContents';
  */
 export type ProjectRunTileState = 'none' | 'waiting' | 'working' | 'settled';
 
-/** What a tile shows: the run's own state or, once the run is over, `measuring` while its draft waits for its full-size check. */
-export type ProjectTileProgressState = ProjectRunTileState | 'measuring';
-
 const ordinalsByJob = new WeakMap<AutomationJobRecord['plan'], Map<string, number>>();
 
 const NO_ORDINALS: ReadonlyMap<string, number> = new Map();

@@ -11,8 +11,6 @@
 // closed, or the Mac slept through it) starts only if the person ticked "run when the app next opens"; otherwise
 // it is shown as missed. Scheduling approves nothing: the run uses the same device-only policy as a watched folder.
 
-import { listJsonKeepingUnreadable, unreadableRowTexts } from '@/lib/library/unreadableStoredRows';
-
 export const RUN_SCHEDULE_STORAGE_KEY = 'gimpshop.runSchedule.v1';
 /** A run this late (or less) still starts on time; later is "missed" unless the person asked to catch up. */
 export const RUN_SCHEDULE_GRACE_MS = 5 * 60_000;
@@ -49,22 +47,18 @@ export interface ScheduleStorage {
   setItem(key: string, value: string): void;
 }
 
-/** The furthest instant a Date holds. A later number has no date to show or to start at. */
-const MAX_TIME_MS = 8.64e15;
-const isInstant = (at: unknown): at is number => typeof at === 'number' && Math.abs(at) <= MAX_TIME_MS;
-
 const STATES: readonly ScheduledRunState[] = ['waiting', 'starting', 'started', 'missed', 'not-started', 'interrupted'];
 
 function parseEntry(value: unknown): ScheduledRun | null {
   if (typeof value !== 'object' || value === null) return null;
   const { id, projectId, methodId, at, runIfMissed, state } = value as Record<string, unknown>;
   if (typeof id !== 'string' || !id || typeof projectId !== 'string' || !projectId || typeof methodId !== 'string' || !methodId) return null;
-  if (!isInstant(at) || typeof runIfMissed !== 'boolean') return null;
+  if (typeof at !== 'number' || !Number.isFinite(at) || typeof runIfMissed !== 'boolean') return null;
   if (!STATES.includes(state as ScheduledRunState)) return null;
   return { id, projectId, methodId, at, runIfMissed, state: state as ScheduledRunState };
 }
 
-/** Every saved schedule; an unreadable or damaged record reads as none (a damaged entry is skipped, and every save keeps it). */
+/** Every saved schedule; an unreadable or damaged record reads as none (a damaged entry is skipped, not rewritten). */
 export function readRunSchedule(storage: ScheduleStorage | null): readonly ScheduledRun[] {
   try {
     const raw = storage?.getItem(RUN_SCHEDULE_STORAGE_KEY);
@@ -77,14 +71,6 @@ export function readRunSchedule(storage: ScheduleStorage | null): readonly Sched
   }
 }
 
-/** How many damaged entries may belong to this project: its own, and any that no longer say whose they are. None of them starts. */
-export function unreadableScheduledRuns(raw: string | null, projectId: string): number {
-  return unreadableRowTexts(raw, row => {
-    const owner = typeof row === 'object' && row !== null ? (row as { projectId?: unknown }).projectId : undefined;
-    return parseEntry(row) !== null || (typeof owner === 'string' && owner !== '' && owner !== projectId);
-  }).length;
-}
-
 function writeRunSchedule(storage: ScheduleStorage | null, list: readonly ScheduledRun[]): boolean {
   try {
     if (!storage) return false;
@@ -95,7 +81,7 @@ function writeRunSchedule(storage: ScheduleStorage | null, list: readonly Schedu
       if (oldest < 0) break;
       kept = kept.filter((_, index) => index !== oldest);
     }
-    storage.setItem(RUN_SCHEDULE_STORAGE_KEY, listJsonKeepingUnreadable(kept, storage.getItem(RUN_SCHEDULE_STORAGE_KEY), parseEntry));
+    storage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify(kept));
     return true;
   } catch {
     return false; // Storage full or blocked: the schedule is not kept, and the caller says so.
@@ -261,7 +247,7 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
   return {
     wake,
     schedule(input) {
-      if (!isInstant(input.at) || !input.projectId || !input.methodId) return null;
+      if (!Number.isFinite(input.at) || !input.projectId || !input.methodId) return null;
       const entry: ScheduledRun = { id: newId(), projectId: input.projectId, methodId: input.methodId, at: input.at, runIfMissed: input.runIfMissed, state: 'waiting' };
       if (!save([...readRunSchedule(deps.storage), entry])) return null;
       arm();

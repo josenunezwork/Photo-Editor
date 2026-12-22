@@ -36,8 +36,6 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   newProject: 'New Project…',
   createFirst: 'New Project…',
   createFirstEmpty: 'New Project…',
-  startFromTemplate: 'Start from a Template…',
-  findEmpty: (text: string) => `No projects are named “${text.trim()}”.`,
   importFolderPrimary: 'Import Folder…',
   importFolder: 'Import Folder…',
   importingFolder: 'Reading Folder…',

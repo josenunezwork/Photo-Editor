@@ -1,4 +1,3 @@
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
 import { createAdjustmentNode, defaultCurveMap, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -453,13 +452,6 @@ export function getPreset(id: string): OpPreset | undefined {
 
 const CUSTOM_PRESETS_KEY = 'gimpshop:customPresets';
 
-function parseStoredPreset(value: unknown): OpPreset | null {
-  if (!value || typeof value !== 'object') return null;
-  const preset = value as { id?: unknown; label?: unknown; nodes?: unknown };
-  if (typeof preset.id !== 'string' || typeof preset.label !== 'string' || !Array.isArray(preset.nodes)) return null;
-  return { id: preset.id, label: preset.label, nodes: preset.nodes.filter(isSupportedOpPresetNode) };
-}
-
 export function loadCustomPresets(): OpPreset[] {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_PRESETS_KEY) : null;
@@ -474,7 +466,22 @@ export function loadCustomPresets(): OpPreset[] {
       return [];
     }
 
-    return parsed.map(parseStoredPreset).filter((preset): preset is OpPreset => preset !== null);
+    return parsed.flatMap((value): OpPreset[] => {
+      if (!value || typeof value !== 'object') {
+        return [];
+      }
+
+      const preset = value as { id?: unknown; label?: unknown; nodes?: unknown };
+      if (typeof preset.id !== 'string' || typeof preset.label !== 'string' || !Array.isArray(preset.nodes)) {
+        return [];
+      }
+
+      return [{
+        id: preset.id,
+        label: preset.label,
+        nodes: preset.nodes.filter(isSupportedOpPresetNode),
+      }];
+    });
   } catch {
     return [];
   }
@@ -486,8 +493,7 @@ export type CustomPresetStorageResult = Readonly<{ code: 'stored' }>
 export function persistCustomPresets(presets: OpPreset[]): CustomPresetStorageResult {
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_PRESETS_KEY), parseStoredPreset));
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };

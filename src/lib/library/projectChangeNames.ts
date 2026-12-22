@@ -1,8 +1,7 @@
 import type { ProjectChange } from './projectChangeUndo';
 
 /** The action behind a change, as Edit says it: "Undo Rating", "Redo Rename Project". */
-export function projectChangeName({ field, changes, kept }: ProjectChange): string {
-  if (kept?.name) return kept.name;
+export function projectChangeName({ field, changes }: ProjectChange): string {
   switch (field) {
     case 'rating': return 'Rating';
     case 'flag': return 'Flag';
@@ -11,7 +10,6 @@ export function projectChangeName({ field, changes, kept }: ProjectChange): stri
     // A renamed product keeps its id on every photo; anything else moved photos between products.
     case 'productFamily': return changes.every(({ before, after }) => familyId(before) !== null && familyId(before) === familyId(after))
       ? 'Rename Product' : 'Product Grouping';
-    case 'products': return 'Product Details';
     case 'name': return 'Rename Project';
     case 'delivery': return changes[0]?.after === 'original' ? 'Use the Original' : 'Leave Out';
   }

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { Profiler } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import { resetLibraryThumbnailUrlsForTests } from '@/lib/library/libraryThumbnailUrls';
@@ -80,36 +79,6 @@ it.each([true, false])('skips hidden tiles and only persists a derivative when a
   } else {
     expect(mocks.replace).toHaveBeenCalledWith('project', photo, result.durableUrl);
   }
-});
-
-it('neither renders again nor watches again when its picture loads, and still asks for a sharper one', async () => {
-  const jobs: unknown[] = [];
-  mocks.queue.mockImplementation((work: unknown) => { jobs.push(work); return Promise.resolve(); });
-  let notify!: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void;
-  let watched!: Element;
-  const observed = vi.fn();
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(callback: typeof notify) { notify = callback; }
-    observe(element: HTMLElement) {
-      watched = element;
-      observed();
-      Object.defineProperties(element, { clientWidth: { value: 240, configurable: true }, clientHeight: { value: 160, configurable: true } });
-    }
-    unobserve() {}
-    disconnect() {}
-  });
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  const photo: LibraryDocumentRef = { id: 'load', title: 'Photo', addedAt: 1, width: 6000, height: 4000, layerCount: 1,
-    thumbnail: 'data:image/webp;base64,AA==', source: { kind: 'snapshot', tileDocumentId: 'load-once' } };
-  const commits = vi.fn();
-  const view = render(<Profiler id="thumbnail" onRender={commits}><ProjectGridThumbnail projectId="project" photo={photo} square={false} /></Profiler>);
-  act(() => notify([{ isIntersecting: true, target: watched }]));
-  expect(jobs).toHaveLength(0);
-  const before = commits.mock.calls.length;
-  fireEvent.load(view.container.querySelector('img')!);
-  await waitFor(() => expect(jobs).toHaveLength(1));
-  expect(commits).toHaveBeenCalledTimes(before);
-  expect(observed).toHaveBeenCalledOnce();
 });
 
 it('reads a stored thumbnail only when its tile mounts, as an object URL, before any sharp render', async () => {

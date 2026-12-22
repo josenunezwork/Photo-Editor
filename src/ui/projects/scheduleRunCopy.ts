@@ -39,8 +39,6 @@ export const SCHEDULE_RUN_COPY = {
   cancelRunLabel: (look: string, when: string) => `Cancel the ${look} run at ${when}`,
   scheduledHeading: 'Scheduled',
   earlierRuns: (count: number) => `Earlier runs (${count})`,
-  unreadableRuns: (count: number) => (count === 1 ? 'A scheduled run couldn’t be read, so it won’t start. It’s still on this device, unchanged.'
-    : `${count.toLocaleString('en-US')} scheduled runs couldn’t be read, so they won’t start. They’re still on this device, unchanged.`),
   viewInActivity: 'View in Activity',
   viewInActivityLabel: (look: string, when: string) => `View the ${look} run at ${when} in Activity`,
   savedLookFallback: 'Saved Look',

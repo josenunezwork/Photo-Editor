@@ -41,22 +41,6 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps an exact size exact under a file-size limit, on the chosen colour, lowering only the quality', async () => {
-    vi.mocked(loadProjectDocumentComposite).mockResolvedValue({ width: 4000, height: 3000, data: new Uint8Array(4) });
-    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob([new Uint8Array(60_000)]));
-    const settings = normalizeBatchExportSettings({
-      ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'custom', customLongEdgePx: 3000, canvas: { width: 2400, height: 3000 },
-      backgroundColor: '#0a64ff', maxFileKb: 50,
-    });
-    const result = await exportConfiguredProjectPhotoDetailed(
-      { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } }, 'photo.jpg', settings, async () => null);
-    expect(result).toMatchObject({ width: 2400, height: 3000, overFileSizeCap: { capKb: 50 } });
-    expect(encode.mock.calls.length).toBeGreaterThan(1);
-    for (const [, options] of encode.mock.calls) {
-      expect(options).toMatchObject({ padToCanvas: { width: 2400, height: 3000 }, resize: { mode: 'pixels', width: 2400, height: 1800 }, matte: [10, 100, 255] });
-    }
-  });
-
   it('shares the dimension planner with the preview using the decoded size', async () => {
     const pixels = { width: 4000, height: 3000, data: new Uint8Array(4) };
     const snapshot: LibraryDocumentRef = { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } };

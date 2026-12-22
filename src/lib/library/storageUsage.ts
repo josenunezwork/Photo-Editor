@@ -84,10 +84,6 @@ export const LIBRARY_STORAGE_COPY = Object.freeze({
       ? ' — named collections of documents, stored on this Mac'
       : ' — named collections of documents, saved in this browser';
   },
-  /** Preferences and the Projects storage popover say the same words. */
-  used: 'Storage used',
-  usedDescription: 'Projects, recovery copies and app files, not exported photos.',
-  usage: (used: string, quota: string) => `${used} of ${quota}`,
   keepLabel: 'Keep on This Device',
   get keepDescription(): string {
     return storesProjectsInDesktopApp()

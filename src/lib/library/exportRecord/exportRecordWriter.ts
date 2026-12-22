@@ -209,8 +209,6 @@ export async function writeExportRecord(input: {
 export interface MultiPresetExportRecordPart {
   readonly tee: ExportTee;
   readonly result: SettledExportResult | null;
-  /** The photos this part was asked for, when the parts do not all take the export's photos. */
-  readonly askedIds?: readonly string[];
 }
 
 /**
@@ -252,11 +250,10 @@ export async function writeMultiPresetExportRecord(input: {
       } else if (input.mergedResult === null) {
         handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
       } else {
-        // Each part answers only for the photos it was asked for.
-        handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
-        for (const { part, settled } of settledParts) {
+        handedOffAll = new Set(settledParts[0]!.settled.handedOff);
+        for (const { settled } of settledParts.slice(1)) {
           const next = new Set(settled.handedOff);
-          for (const id of part.askedIds ?? handedOffAll) if (!next.has(id)) handedOffAll.delete(id);
+          for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
         }
       }
       const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
@@ -266,7 +263,7 @@ export async function writeMultiPresetExportRecord(input: {
       const pending: { readonly partIndex: number; readonly photoId: string; readonly event: unknown }[] = [];
       for (let partIndex = 0; partIndex < settledParts.length; partIndex += 1) {
         const { part, settled } = settledParts[partIndex]!;
-        const partAccount = exportAccount(input.projectPhotoIds, part.askedIds ?? input.askedIds, new Set(settled.handedOff), part.result);
+        const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
         const partWritten = new Set(partAccount.written);
         for (const file of settled.files) {
           if (!partWritten.has(file.photoId)) continue;
@@ -292,13 +289,11 @@ export async function writeMultiPresetExportRecord(input: {
       for (const item of await appendExportRows(port, pending)) {
         appendedByPart[item.partIndex]!.add(item.photoId);
       }
-      appendedByPart.forEach((appendedInPart, partIndex) => {
-        const asked = settledParts[partIndex]!.part.askedIds;
-        const askedSet = asked ? new Set(asked) : null;
+      for (const appendedInPart of appendedByPart) {
         for (const photoId of writtenPhotos) {
-          if ((askedSet === null || askedSet.has(photoId)) && !appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
+          if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
         }
-      });
+      }
       await port.appendEvent({
         ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
         inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,

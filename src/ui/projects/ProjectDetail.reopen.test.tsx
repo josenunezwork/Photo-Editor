@@ -183,8 +183,6 @@ describe('ProjectDetail reopening a photo that is already open', () => {
       const library = useLibraryStore.getState();
       const prior = library.projects.find(item => item.id === project.id)!.documents[0];
       await library.touchProjectOpened(project.id, 'p2');
-      // A write keeps the records it did not change; a refresh from storage, as after another tab's write, replaces them all.
-      useLibraryStore.setState(state => ({ projects: structuredClone(state.projects) }));
       const next = useLibraryStore.getState().projects.find(item => item.id === project.id)!.documents[0];
       expect(next).not.toBe(prior);
     });

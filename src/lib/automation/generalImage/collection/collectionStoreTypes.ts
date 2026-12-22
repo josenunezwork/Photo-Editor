@@ -99,8 +99,7 @@ export interface GeneralImageCollectionStorePort {
   withLease<T>(collectionId: string, work: (lease: GeneralImageCollectionLease) => Promise<T>): Promise<T | null>;
   create(input: GeneralImageCollectionCreateInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   read(projectId: string, collectionId: string): Promise<GeneralImageCollectionSnapshot | null>;
-  /** One collection that cannot be read is left out and named to `onUnreadable`; when none can be read this rejects. */
-  list(projectId: string, onUnreadable?: (collectionId: string) => void): Promise<readonly GeneralImageCollectionSnapshot[]>;
+  list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]>;
   readPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionItemSnapshot[]>;
   readReviewPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionReviewEntry[]>;
   isReviewPreviewCurrent(preview: GeneralImageCollectionReviewPreview): Promise<boolean>;

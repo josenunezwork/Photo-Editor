@@ -44,7 +44,6 @@ import {
   askToKeepProjectsAfterSave,
   resetKeepProjectsAskForTests,
 } from '@/lib/library/storagePersistence';
-import { HUB_STORAGE_COPY } from './hubStorageCopy';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
@@ -96,12 +95,6 @@ function renderProjects(actions?: CanvasActions) {
       <TooltipProvider><ProjectsSection /></TooltipProvider>
     </CanvasActionsProvider>,
   );
-}
-
-/** Opens the header's storage popover and returns its Keep on This Device button. */
-async function keepOnDevice(): Promise<HTMLElement> {
-  await userEvent.click(await screen.findByRole('button', { name: HUB_STORAGE_COPY.open }));
-  return screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -252,7 +245,8 @@ describe('ProjectsSection leave and storage feedback', () => {
     expect(region).not.toBeNull();
     expect(region?.classList.contains('sr-only')).toBe(true);
 
-    await userEvent.click(await keepOnDevice());
+    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    await userEvent.click(keep);
 
     await waitFor(() => {
       expect(region?.textContent).toBe(LIBRARY_STORAGE_COPY.keepRefused);
@@ -262,7 +256,7 @@ describe('ProjectsSection leave and storage feedback', () => {
     expect(region?.className).toContain('text-secondary');
   });
 
-  it('clears the storage status before each request and ignores a second ask while in flight', async () => {
+  it('clears the storage status before each request and ignores double-clicks while in flight', async () => {
     const first = deferredBoolean();
     const second = deferredBoolean();
     persistedMock.mockResolvedValue(false);
@@ -270,17 +264,18 @@ describe('ProjectsSection leave and storage feedback', () => {
     const { container } = renderProjects();
 
     const region = container.querySelector('[data-project-storage-announcement]')!;
+    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
 
-    // Asked again while the first request is in flight: only one call fires.
-    fireEvent.click(await keepOnDevice());
-    fireEvent.click(await keepOnDevice());
+    // Double-click while the first request is in flight: only one call fires.
+    fireEvent.click(keep);
+    fireEvent.click(keep);
     expect(requestMock).toHaveBeenCalledTimes(1);
 
     await act(async () => first.resolve(false));
     await waitFor(() => expect(region.textContent).toBe(LIBRARY_STORAGE_COPY.keepRefused));
 
     // A second click clears the live region first so assistive technology re-announces the same refusal.
-    fireEvent.click(await keepOnDevice());
+    fireEvent.click(keep);
     expect(requestMock).toHaveBeenCalledTimes(2);
     expect(region.textContent).toBe('');
     expect(region.classList.contains('sr-only')).toBe(true);
@@ -290,27 +285,47 @@ describe('ProjectsSection leave and storage feedback', () => {
     expect(region.classList.contains('sr-only')).toBe(false);
   });
 
-  it('(d) takes Keep on This Device out of the storage popover once granted, and leaves focus on the drive icon', async () => {
+  it('(d) moves focus to the New Project button when Keep on This Device is granted', async () => {
     persistedMock.mockResolvedValue(false);
     requestMock.mockResolvedValue(true);
     const { container } = renderProjects();
 
-    await userEvent.click(await keepOnDevice());
+    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    await userEvent.click(keep);
 
+    const createButton = container.querySelector<HTMLButtonElement>('[data-project-create]');
+    expect(createButton).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-project-keep-on-device]')).toBeNull();
+      expect(document.activeElement).toBe(createButton);
+    });
     const region = container.querySelector('[data-project-storage-announcement]');
-    await waitFor(() => expect(region?.textContent).toBe(LIBRARY_STORAGE_COPY.keepGranted));
+    expect(region?.textContent).toBe(LIBRARY_STORAGE_COPY.keepGranted);
     expect(region?.classList.contains('sr-only')).toBe(false);
-    const opener = screen.getByRole('button', { name: HUB_STORAGE_COPY.open });
-    await waitFor(() => expect(document.activeElement).toBe(opener));
-    await userEvent.click(opener);
-    expect(await screen.findByRole('dialog', { name: HUB_STORAGE_COPY.open })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
+  });
+
+  it('leaves focus alone if the person already moved focus elsewhere before a grant settles', async () => {
+    const pending = deferredBoolean();
+    persistedMock.mockResolvedValue(false);
+    requestMock.mockReturnValueOnce(pending.promise);
+    const { container } = renderProjects();
+
+    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    fireEvent.click(keep);
+
+    const importButton = container.querySelector<HTMLButtonElement>('[data-project-import-folder]')!;
+    importButton.focus();
+    expect(document.activeElement).toBe(importButton);
+
+    await act(async () => pending.resolve(true));
+    await waitFor(() => expect(container.querySelector('[data-project-keep-on-device]')).toBeNull());
+    expect(document.activeElement).toBe(importButton);
   });
 
   it('does not let a stale initial browserStoragePersisted(false) overwrite a grant received from askToKeepProjectsAfterSave', async () => {
     resetKeepProjectsAskForTests();
-    // A project, not an empty library: the empty screen no longer prints the storage line, and the storage popover's keep-on-device
-    // button (shown only while persistence reads `false`) is what makes a stale `false` visible.
+    // A project, not an empty library: the empty screen no longer prints the storage line, and the header's keep-on-device
+    // control (shown only while persistence reads `false`) is what makes a stale `false` visible.
     useLibraryStore.setState({ projects: [project('coats', 'Coats')] });
     const staleCheck = deferredBoolean();
     persistedMock.mockReturnValueOnce(staleCheck.promise);
@@ -323,22 +338,20 @@ describe('ProjectsSection leave and storage feedback', () => {
       },
     });
     try {
-      renderProjects();
-      await userEvent.click(await screen.findByRole('button', { name: HUB_STORAGE_COPY.open }));
+      const { container } = renderProjects();
 
       // A save grants persistence while ProjectsSection's initial persisted() check is still pending.
       act(() => {
         askToKeepProjectsAfterSave();
       });
       // Confirm the grant listener took effect before the stale check resolves.
-      await waitFor(() => expect(document.querySelector('[data-project-keep-on-device]')).toBeNull());
+      await waitFor(() => expect(container.querySelector('[data-project-keep-on-device]')).toBeNull());
 
       // The slower initial persisted() check settles with its pre-grant `false`.
       await act(async () => staleCheck.resolve(false));
       await flushMicrotasks();
 
-      expect(document.querySelector('[data-hub-storage]')).not.toBeNull();
-      expect(document.querySelector('[data-project-keep-on-device]')).toBeNull();
+      expect(container.querySelector('[data-project-keep-on-device]')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
       resetKeepProjectsAskForTests();

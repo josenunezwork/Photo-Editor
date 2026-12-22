@@ -51,8 +51,8 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
   it('names the screen and searches only its keys', () => {
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
     expect(screen.getByText('Keys for Quick Look')).toBeTruthy();
-    // The count is said once, by the search field ("11 of 11"), not again in the subtitle.
-    expect(screen.getByText('11 of 11')).toBeTruthy();
+    // The count is said once, by the search field ("5 of 5"), not again in the subtitle.
+    expect(screen.getByText('5 of 5')).toBeTruthy();
     expect(screen.getByRole('dialog').textContent).not.toMatch(/\d+ shortcuts/);
     expect(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Shortcut context' })).toBeNull();
@@ -113,8 +113,8 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
   it('offers no other screen while Quick Look pins the sheet', async () => {
     const user = userEvent.setup();
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
-    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'rename the');
-    expect(screen.getByText('No shortcuts match “rename the”.')).toBeTruthy();
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'rate the');
+    expect(screen.getByText('No shortcuts match “rate the”.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Show \d+ in/ })).toBeNull();
   });
 

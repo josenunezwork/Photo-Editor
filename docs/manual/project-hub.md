@@ -228,27 +228,9 @@ the Projects browser** button, which opens the hub directly on that project.
 view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control once there are two projects (named *Sort projects* for screen readers), **New Project…**,
 **Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). The
-**Storage** drive icon just after **Brand Kits** shows how much this app has stored here and about how much is left,
-the five largest projects, and the way to **Recently deleted**. When this browser has not agreed to keep your Library
-storage it also holds **Keep on This Device**, which asks the browser and says what it answered.
-
-### Brand Kits
-
-A brand kit keeps what a shop reuses: a logo, up to eight colors, a heading font and a body font, and one
-saved look to start a set from. Open it from **Brand Kits** in the Projects toolbar, from a project's
-options menu, or from **File ▸ Brand Kits…** (also in Search Commands) anywhere in the app.
-
-- **Logo** and **Logo for Dark Backgrounds** take a PNG, JPEG, WebP or SVG, dropped or chosen. Files up to
-  20 MB and 8192 pixels are accepted (an SVG up to 1 MB); the kit keeps a PNG no larger than 2048 pixels and
-  2 MB, without the file's name or metadata. An SVG is kept as a picture.
-- **Heading Font** and **Body Font** come from the Text tool's list, and then come first in it.
-- With a photo open, **Place Logo** puts the logo on it as its own layer, in the middle at up to 40% of the
-  photo's width or height. A kit with both logos asks which one.
-
-Kits stay on this device: project backups, cloud backup and Ask never include them. **Save to File…** writes the
-name, colors, fonts and look to a `.brand-kit.json` file and leaves the logo out. Deleting a kit deletes its
-logos; a logo already placed on a photo is that photo's layer and stays.
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
+This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
+Library storage; pressing it asks the browser, and says what the browser answered.
 
 **Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
 Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
@@ -340,8 +322,7 @@ version for good; on a look's only version it deletes the look.
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
 **Avoid** and **Final Checks**. Two kinds of line are protected: label or text colors that must not change
 (for example *Keep label colors unchanged*), and a white background (*Keep the background white*). **What
-Ask Does with These** lists the lines it protects as you type. Each kind you have not protected yet has a
-button there that adds its line to **Keep**. Ask refuses a draft it makes on this device
+Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
 when it would break a protected line; it shows every other line as a note and does not check it. Looks and
 engine results are not held to these lines.
 
@@ -350,24 +331,8 @@ Instructions**. Text that is too long or looks like a link, a file path or a cre
 the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
 tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
 next edit. Editing instructions does not send a model request or change a photo.
-In a project that has instructions, Ask shows them at the top of the conversation; **Edit** there opens this
-section.
 
 **Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
-
-**Products.** **Products**, beside **View** above the photos, shows the project as a table with one row per product: its
-name, code, color, the shots it has, its number of photos and what it still needs. The rows are the groups **By
-Product** shows, plus products from your list that have no photos yet. Click a name, code or color to change it. Open a
-row to see its photos; press 1 to 9 or use the menu under a photo to set its shot, 0 to clear it, or drag it onto a shot
-or another product. A dashed shot is only a guess from the file name until you set it or choose **Use These Shots**.
-
-- **Import List…** takes a table pasted from a spreadsheet, or a CSV or TSV file. You say which column is which. Photos whose
-  file name holds a product's code or whole name join it; the ones that could be several products wait for your answer.
-- **Shot List…** sets the shots every product should have. **Missing Shots…** lists what is left to take, to print or save as CSV.
-- **Rename Photos…** names the products shown from their code, name, color, shot and a number. Files on disk keep their names.
-- **Save Product List…** saves the table as CSV with the photo file names.
-
-Product details and shots stay on this device. Every change here is one step of the project's Undo.
 
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
@@ -695,7 +660,6 @@ it, and **Cmd/Ctrl** flips the photos it touches; the page scrolls when the box 
 what was selected. A click on empty space clears the selection, except while **Select** is on. The arrow keys move
 the selection and **Shift** with an arrow extends it; **Cmd/Ctrl+A** selects everything shown, **Shift+Cmd/Ctrl+I**
 inverts, and **Esc** clears. **Space** opens Quick Look; with several photos selected its arrows step through those.
-The rating and flag keys work there too, on the photo you are looking at, and **Z** or a click shows it at actual size.
 
 The count on the selection bar (**20 selected**, named **Selected Photos**) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
@@ -997,38 +961,15 @@ titles for `Needs check`, then open **Cull** to review the filtered photos with 
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
 
 **Project options ▸ Back Up Project…** in the detail header writes a single portable `.gimpshoproj` file you
-can move between devices or browsers with no account and no cloud. It first opens a dialog that lists what the
-file holds and what it leaves out; press **Back Up** to make it. The dialog shows how many photos are done, and
-**Stop** ends the work without saving anything. The file contains:
+can move between devices or browsers with no account and no cloud. It contains:
 
 - the project's metadata — name, notes, color tag, timestamps;
 - per-document metadata **including each document's rating and flag**;
-- each photo's **product group** and its details from a product list (SKU, web handle, title, image position);
-- **products** with their codes, notes and shots;
-- the **Instructions for Ask** and **Saved Decisions**;
-- the settings of **saved looks**, as the same text a look file holds: no sample photos, photo names or proof;
-- how the photo grid is shown: sort order, photo size, square photos and Group by Product;
 - a full-fidelity `.gimpshop` archive for each readable snapshot document;
-- the original bytes for each readable File-backed document, with the camera and location details inside them.
-
-Anyone who opens the file can read all of it.
+- the original bytes for each readable File-backed document.
 
 Deliberately excluded: per-document **version history** (history-class data that stays
-local); Ask conversations, drafts and past runs; accounts, keys, spending and answers about sending photos; links to
-files and folders on this device, watched folders and schedules; export history, export presets and brand kits; photos
-left out of looks and remembered choices; looks with steps the engine wrote, and details only a newer version of the
-app knows (the result says so); the date a photo saved in the project was taken; device-local analytics such as stored bytes and open
-counts; and documents whose bytes are not on this device.
-
-### Move a project to another Mac
-
-1. On this Mac, choose **Project options ▸ Back Up Project…** and press **Back Up**.
-2. Copy the `.gimpshoproj` file to the other Mac, for example with AirDrop or a USB drive.
-3. On the other Mac, choose **File > Open…** and pick the file. It opens as a new project; nothing already there changes.
-4. To use one of its looks, open **Looks**. Under **From your project backup**, pick the look and try it on three
-   photos. A look cannot run on the other Mac until it has passed there.
-
-The project stays on the first Mac too. The two copies are separate: later changes to one do not reach the other.
+local), device-local analytics such as stored bytes and open counts, the Instructions for Ask and Saved Decisions, and documents whose bytes are not on this device.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
@@ -1062,23 +1003,15 @@ document that would breach a limit fails the export rather than being silently o
 **To import**, open or drag-and-drop a `.gimpshoproj` file the same way you open an image.
 It is brought in as a **fresh Local project** — never a document tab — with fresh ids for
 the project and every document, so re-importing is safe. If the name already exists it is
-de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project. A **Restoring Project** dialog
-counts the photos; **Hide** closes it and the restore goes on.
+de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project.
 
 The result is reported honestly:
 
-- **Import Complete** (or **Import Completed With Skips**) says how many photos came back and lists what was
-  skipped, with **Open Local Project** to dismiss. **Also restored** names the product groups, instructions, decisions
-  and looks that came back, and **Not restored** says what could not be read or saved. A damaged part is left out by
-  itself; the rest still comes back.
+- **Import Complete** (or **Import Completed With Skips**) lists what was added and what was
+  skipped, with **Open Local Project** to dismiss.
 - **Import Added No Documents** appears when nothing could be materialized. The empty Local
   project is preserved so you can inspect its metadata or recover the sources; you can
   **Open Empty Project** or **Delete Empty Project** (which asks to confirm).
-
-A backup made by an older version still opens, and the result says that it never held product groups, instructions,
-decisions or looks. An older version also opens a newer backup, without those parts.
-
-If the file came from someone else, read its Instructions for Ask before you use Ask in the restored project.
 
 A `.gimpshoproj` archive and Cloud backup cover different material, and neither is a strict
 superset of the other: a portable archive can carry readable File-backed originals that

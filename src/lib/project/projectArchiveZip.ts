@@ -260,8 +260,6 @@ export interface ZipReader {
   readonly entries: ReadonlyMap<string, ZipDirectoryEntry>;
   /** Inflates one entry, or `null` when the archive has no entry of that name. */
   read: (name: string, maxBytes?: number) => Promise<Uint8Array | null>;
-  /** One entry's bytes as they lie in the file (still compressed if it is), without reading them. */
-  packed: (name: string) => Promise<Blob | null>;
 }
 
 /**
@@ -269,13 +267,7 @@ export interface ZipReader {
  * against the limits before any entry is inflated. Entries are inflated only
  * when asked for, each checked against its declared size and CRC.
  */
-export async function openZipReader(
-  source: Blob,
-  label: string,
-  limits: ArchiveLimits,
-  /** Refuses a longer central directory before it is read into memory. */
-  maxDirectoryBytes = Number.POSITIVE_INFINITY,
-): Promise<ZipReader> {
+export async function openZipReader(source: Blob, label: string, limits: ArchiveLimits): Promise<ZipReader> {
   assertArchiveCompressedSize(source.size, label, limits);
   const damaged = () => new Error(`This ${label} is damaged or is not a ZIP archive.`);
 
@@ -294,7 +286,7 @@ export async function openZipReader(
   if (count > limits.maxEntries) {
     throw new ArchiveLimitError({ actual: count, code: 'entry-count-limit', label, limit: limits.maxEntries });
   }
-  if (directoryOffset + directorySize > source.size || directorySize < count * 46 || directorySize > maxDirectoryBytes) throw damaged();
+  if (directoryOffset + directorySize > source.size || directorySize < count * 46) throw damaged();
 
   const directory = await readSlice(source, directoryOffset, directorySize);
   let entries: Map<string, ZipDirectoryEntry>;
@@ -306,28 +298,19 @@ export async function openZipReader(
     throw error;
   }
 
-  const locate = async (entry: ZipDirectoryEntry): Promise<Blob> => {
-    const local = await readSlice(source, entry.offset, 30);
-    const dataStart = resolveZipLocalDataStart(local, entry, damaged);
-    return source.slice(dataStart, dataStart + entry.compressedSize);
-  };
-
   const read = async (name: string, maxBytes?: number): Promise<Uint8Array | null> => {
     const entry = entries.get(name);
     if (!entry) return null;
     if (maxBytes !== undefined && entry.size > maxBytes) {
       throw new ArchiveLimitError({ actual: entry.size, code: 'entry-expanded-limit', entryName: name, label, limit: maxBytes });
     }
-    const data = new Uint8Array(await (await locate(entry)).arrayBuffer());
+    const local = await readSlice(source, entry.offset, 30);
+    const dataStart = resolveZipLocalDataStart(local, entry, damaged);
+    const data = await readSlice(source, dataStart, entry.compressedSize);
     return extractZipEntryBytes(data, entry, damaged);
   };
 
-  const packed = async (name: string): Promise<Blob | null> => {
-    const entry = entries.get(name);
-    return entry ? locate(entry) : null;
-  };
-
-  return { entries, read, packed };
+  return { entries, read };
 }
 
 async function readSlice(source: Blob, start: number, length: number): Promise<Uint8Array> {

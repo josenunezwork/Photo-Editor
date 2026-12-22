@@ -89,9 +89,8 @@ export function CullPreviewPane({
 
   return (
     <section
-      // The stage is dark in both themes, so the outline of the chosen side is white, not the theme's accent.
       className={side
-        ? `flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded border p-1.5 ${focused ? 'border-white ring-1 ring-white' : 'border-transparent'}`
+        ? `flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded border p-1.5 ${focused ? 'border-accent ring-1 ring-accent' : 'border-border'}`
         : 'flex min-h-0 w-full flex-1 flex-col items-center gap-3'}
       data-cull-pane={side}
       data-cull-pane-document={side ? current.id : undefined}
