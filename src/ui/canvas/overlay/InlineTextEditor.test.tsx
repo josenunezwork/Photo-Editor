@@ -186,6 +186,41 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); host.remove(); }
   });
 
+  it('blinks the caret only while the draft has focus and motion is welcome', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    const prototype = HTMLElement.prototype as unknown as { animate?: unknown };
+    const original = prototype.animate;
+    prototype.animate = animate;
+    let reduce = false;
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduced-motion') }));
+    const inputRef = createRef<HTMLTextAreaElement>() as ComponentProps<typeof InlineTextInput>['inputRef'];
+    const draft = <InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef} onCancel={vi.fn()} onChange={vi.fn()}
+      onCommit={vi.fn()} text={{ ...createTextContent(400, 300), content: '' }} value="" zoom={1} />;
+    const caret = () => document.querySelector<HTMLElement>('[data-inline-text-caret]')!;
+    try {
+      const first = render(draft);
+      expect(animate).toHaveBeenLastCalledWith(expect.anything(), { duration: 1060, iterations: Infinity });
+      expect(caret().style.opacity).toBe('1');
+      cancel.mockClear();
+      act(() => inputRef.current?.blur());
+      expect(cancel).toHaveBeenCalled();
+      expect(caret().style.opacity).toBe('0.4');
+      first.unmount();
+
+      reduce = true;
+      animate.mockClear();
+      render(draft);
+      expect(caret().style.opacity).toBe('1');
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      prototype.animate = original;
+      vi.unstubAllGlobals();
+      getContext.mockRestore();
+    }
+  });
+
   it('finds a strip that mounts after the editor in the same commit', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     function EditorThenStrip() {

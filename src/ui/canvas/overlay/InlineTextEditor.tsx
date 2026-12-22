@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
@@ -121,6 +121,15 @@ function nextClickCount(previous: ClickRecord | null, time: number, x: number, y
 const BOX_HANDLE_CLASS = 'focus-ring absolute border-solid border-accent bg-panel transition-colors duration-150 ease-pro hover:bg-accent';
 type Granularity = 'char' | 'word' | 'line';
 
+/** A desktop caret's pace: half a period on, half off. */
+const CARET_BLINK_MS = 1060;
+/** With focus elsewhere (a size field) the caret only marks the place, and stays still. */
+const CARET_RESTING_OPACITY = 0.4;
+
+function reducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
 export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
@@ -134,6 +143,8 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number; moved: boolean } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: null as number | null });
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const caretRef = useRef<HTMLSpanElement>(null);
+  const [inputFocused, setInputFocused] = useState(true);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity; granularity: Granularity; anchorEnd: number } | null>(null);
   const lastClickRef = useRef<ClickRecord | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
@@ -174,6 +185,25 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
       return { anchor: backward ? end : start, focus, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: focus === current.focus ? current.preferredX : null };
     });
   }, [inputRef]);
+  useEffect(() => {
+    const node = inputRef.current;
+    if (!node) return undefined;
+    const sync = () => setInputFocused(document.activeElement === node);
+    sync();
+    node.addEventListener('focus', sync);
+    node.addEventListener('blur', sync);
+    return () => { node.removeEventListener('focus', sync); node.removeEventListener('blur', sync); };
+  }, [inputRef]);
+  // Every keystroke and caret move restarts the blink from "on", so the caret never vanishes while it is being used.
+  useEffect(() => {
+    const node = caretRef.current;
+    if (!node || !inputFocused || typeof node.animate !== 'function' || reducedMotion()) return undefined;
+    const blink = node.animate(
+      [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }],
+      { duration: CARET_BLINK_MS, iterations: Infinity },
+    );
+    return () => blink.cancel();
+  }, [inputFocused, selection, value]);
   // Typing or composition can start before the projection mounts.
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
   const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
@@ -375,7 +405,9 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
         <span
           className="absolute"
           data-inline-text-caret="true"
+          ref={caretRef}
           style={{
+            opacity: inputFocused ? 1 : CARET_RESTING_OPACITY,
             left: caret.x,
             top: caret.top,
             height: caret.height,
