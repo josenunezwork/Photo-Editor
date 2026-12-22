@@ -209,7 +209,8 @@ controls, including native identity and differently coloured crop exteriors.
 Files that the strict native codec of [Graphics Pack](GRAPHICS_PACK.md) takes keep its
 exact pixels. All others go through the decoder `marketplace:batch` uses. It applies the
 JPEG orientation, takes sRGB and sRGB-equivalent profiles as they are, and converts other
-profiles (Display P3, Adobe RGB, ProPhoto, profiled CMYK) to sRGB. Held, each with its
+profiles (Display P3, Adobe RGB, ProPhoto, profiled CMYK) to sRGB, also when the file names
+its colours without a profile (PNG `cHRM`, Adobe RGB in EXIF). Held, each with its
 reason: a damaged colour profile, one that cannot be converted here, CMYK without a
 profile, 16-bit and rotated PNGs, animations, HEIC, and any transparency.
 Use [Camera Intake](CAMERA_INTAKE.md)

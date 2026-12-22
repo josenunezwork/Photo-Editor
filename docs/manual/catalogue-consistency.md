@@ -64,6 +64,47 @@ Both commands accept `--concurrency` from 1 to 16. The default leaves one availa
 where possible and uses at most four workers. Choose `--concurrency 1` to process one image
 at a time.
 
+## Never change light or color
+
+Photos with related names (`SKU_1.jpg`, `SKU_2.jpg`) are matched in brightness and white balance, by up to 0.5 EV.
+Related names can also belong to different products, for example a pale and a dark version. Pass `--keep-tone` to stop
+every such change, whatever the names:
+
+```sh
+npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review --keep-tone
+npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue/candidates
+```
+
+A report made with `--keep-tone` keeps it for the fix. An earlier report can be fixed with `--keep-tone` too. The
+backdrop still becomes white, with a soft cast shadow. Solid product pixels are copied from the resized photo without a
+change; only a band of a few pixels at the edge is blended. Clearing a gray backdrop can also reach pale or gray parts of
+the product, such as white lettering or cream cloth. Every photo where that may have happened, and so every photo with a
+gray backdrop that is made white, is `corrected-partly` with that reason. The switch cannot be combined with
+`--tone-anchors=hardware` or `--tone-scope=whole-set`.
+
+## One shape with the photo's own backdrop
+
+`catalogue:one-shape` gives every photo in a folder the same shape and size, with the product centered at the same margin.
+Nothing is cut out and light and color stay as they are:
+
+```sh
+npm run catalogue:one-shape -- --input /catalogue/products --out /catalogue/one-shape \
+  --width 1200 --height 1200 --margin 0.075 --format jpeg
+```
+
+Where the new shape needs more backdrop than the photo has, a plain backdrop is continued with its own shading and grain.
+`manifest.json` gives each photo a `verdict`, a `reason` and the `output` path; `triage.html` shows before and after.
+
+- **pass**: the picture is ready.
+- **look**: a picture was written, with a reason to check it: it was enlarged more than 1.5 times, a strong shadow may
+  have moved the product off center or made it too small, something faint at the edge may be cut, or a transparent background became white.
+- **held**: no picture. The backdrop is a scene or not plain enough to continue, the product touches the edge of the
+  photo or was not found, or the photo would be enlarged more than 3 times.
+
+Exit codes match the fix: **0** when all pass, **2** when a photo is look or held, **1** for errors. Running the
+same command again continues the run, as described above for the other commands. A photo that is now held loses its earlier
+picture in `images/` (it moves to `held/`). `--on-error report-and-continue` turns **2** into **0**.
+
 ## Approve comparable views
 
 Pass `--comparable-views FILE` to `catalogue:consistency`, to `catalogue:prepare` with tone
@@ -185,6 +226,15 @@ normalized, a usable subject box still permits a crop (`bounds-and-tone`) while 
 edges and background, or fits the full frame with measured plain-background padding when that crop
 cannot fit inside the source.
 
+`plain-background` mode then looks for backdrop its illumination field missed: a darker side, a gap between
+parts, the opening of a handle. An area is cleared only when it joins the backdrop at the frame without
+crossing an edge, or is an even opening in the backdrop's own tone with a strong step all round it. A darker
+area that stands by the product and fades away from it is kept as its shadow. An area that could be product
+is left as it was. When a patch had been taken for part of the product, the product is centered again
+without it. `operations.mendedBackdrop` records the `patches` cleared and the source `pixels` involved, and
+is absent when nothing was mended. Small detached parts, such as a line of lettering under a label, are kept
+on the canvas, and a cutout that would erase them is withheld in favor of `plain-background`.
+
 Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` outputs:
 no background removal or inferred subject crop. Full-frame exposure uses only other full-frame
 measurements in that product set, needs two comparable images and is bounded to ±0.25 EV;
@@ -216,6 +266,26 @@ framing, white balance, exposure and size. “Fully” means all five correction
 without a bounded exposure shortfall; it is not photographic approval. The operations record
 also identifies `cutout`, `plain-background`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
 full-frame set targets still produce size-only outputs and explicitly withhold frame exposure.
+
+### Pass, look or held
+
+Every row of the fix manifest also ends in one `verdict` with a `reason` (null for `pass`):
+
+| `verdict` | When | Triage status |
+| --- | --- | --- |
+| `pass` | The photo is finished; tone may have stayed as it was for lack of evidence | `completed` |
+| `look` | A person should check it: background, framing or size was withheld, or the source is too small | `review`, `needs-clean-source` |
+| `held` | Do not use it: the damage check found something, or there is no corrected file | `review` or `needs-clean-source` with a `Held:` reason, `failed`, `abstained` |
+
+The damage check compares the corrected photo with its source on the device. It reports
+`part-gone`, `backdrop-left`, `pale-turned-white` and `lettering-ragged`, each in the row's `damage`
+list with a reason, a `box` in source pixels and the `measure` that crossed its limit. The corrected
+file stays in `images/` for inspection. Where the backdrop was not changed only missing parts are
+checked. Hardware tone keeps every source pixel in place and is not checked. A soft shadow that fades
+out is not damage; a shadow or backdrop that ends in a straight line or a hard edge is. The check
+measures outlines and color, not meaning: it can miss faint damage and can hold a good photo.
+Stdout and `manifest.json` carry the counts as `verdicts`. A held photo with a file counts in
+`needsReview` or `needsCleanSource`, so the exit codes keep their meaning.
 
 `images/` contains the outputs; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
