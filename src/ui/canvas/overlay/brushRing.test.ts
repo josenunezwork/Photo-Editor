@@ -33,6 +33,15 @@ describe('drawBrushRing', () => {
     ]);
   });
 
+  it('follows the turned oval of a non-square tip', () => {
+    const { context, strokes } = recorder();
+    const ovals: number[][] = [];
+    Object.assign(context, { ellipse: (...oval: number[]) => { ovals.push(oval); } });
+    drawBrushRing(context, { x: 50, y: 60 }, { outerRadius: 20, innerRadius: null, ellipse: { radiusX: 20, radiusY: 5, angle: 1 } }, light);
+    expect(ovals).toEqual([[50, 60, 21, 6, 1, 0, Math.PI * 2], [50, 60, 20, 5, 1, 0, Math.PI * 2]]);
+    expect(strokes).toHaveLength(2);
+  });
+
   it('leaves a brush smaller than the ring itself to the crosshair', () => {
     const { context, strokes } = recorder();
     drawBrushRing(context, { x: 50, y: 50 }, { outerRadius: 1.5, innerRadius: 1 }, light);

@@ -6,8 +6,8 @@ export const ASK_ROUTE_LINE_COPY = Object.freeze({
   engine: (minutes: number | null): string => minutes === null
     ? 'Image engine · usually a few minutes'
     : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes.toString()} minutes`}`,
-  /** Display only: the person's own per-request image cap, never a price this app invented. */
-  upTo: (micros: number): string => ` · up to ${generalImageMoney(micros)} for paid images`,
+  /** Display only: the person's own per-request image cap, never a price this app invented, and the service it pays. */
+  upTo: (micros: number, service: string | null): string => ` · up to ${generalImageMoney(micros)} for paid images${service === null ? '' : ` from ${service}`}`,
   /** Under a sent turn, for the whole turn and on its result: Ask ran it here and sent nothing. */
   turnOnDevice: 'On this device · nothing sent',
   /** Under a sent engine turn: the run's own image allowance, never a price this app invented. */

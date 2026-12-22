@@ -214,6 +214,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
         }, signal, readValidPhotoPreps, ensureReadPermission);
         if (!await readUnattended(projectKey(project), identity) || !watching()) halt();
         signal.throwIfAborted();
+        // Deleted while its photos were read: the look must not run after that.
+        if (!(await readSavedProjectMethods(projectId))?.methods.some(method => method.methodId === methodId)) throw new Error('The look is gone.');
         const result = await submit(submission);
         if (result.status === 'conflict') throw new Error('conflict');
         return { jobId: result.job.id, unreadable };

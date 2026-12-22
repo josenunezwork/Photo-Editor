@@ -9,7 +9,7 @@ import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
+  listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
   retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
@@ -546,6 +546,58 @@ describe('complete failure reporting', () => {
     expect(failureReasons('check-ui-contract: 1 violation(s)\n\nsrc/engine/gl/program.ts:10\nrule: title-case\ninvalid program name', 1)).toContain('src/engine/gl/program.ts:10: rule: title-case — invalid program name');
     expect(staticSteps().map(step => step.name)).toContain('build');
     expect(staticSteps().map(step => step.name)).not.toContain('verify');
+  });
+});
+
+
+describe('the failure summary names only real failures', () => {
+  const snapshotTest = 'src/lib/automation/agent/agentProviderTurn.test.ts';
+  const hint = 'Behavioral provider snapshots require review';
+
+  it('does not read a printed measurement as a failing line', () => {
+    const log = 'eval a judge=FAIL (0/3)\n✓ does not fail when empty\n FAIL  src/a.test.ts > breaks';
+    expect(failureReasons(log, 1)).toEqual(['FAIL  src/a.test.ts > breaks']);
+    expect(failureReasons('ok\njudge=FAIL (0/3)', 1)).toEqual(['exit 1: ok — judge=FAIL (0/3)']);
+    expect(failureReasons('FAIL: budget', 1)).toEqual(['FAIL: budget']);
+  });
+
+  it('takes a unit shard\'s failures from its report, not from what its passing tests printed', async () => {
+    const root = temporaryRoot();
+    const path = resolve(root, 'shard.json');
+    const files = ['src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts', 'src/d.test.ts'];
+    writeFileSync(path, JSON.stringify({ success: false, testResults: [
+      { name: files[0], status: 'passed', assertionResults: [{ status: 'passed', fullName: 'fine' }] },
+      { name: files[1], status: 'failed', message: '', assertionResults: [{ status: 'failed', fullName: 'adds up', failureMessages: ['AssertionError: expected 1 to be 2\n    at b.test.ts:3'] }] },
+      { name: files[2], status: 'failed', message: 'Cannot find module x', assertionResults: [] },
+    ] }));
+    const expected = ['FAIL src/b.test.ts > adds up: AssertionError: expected 1 to be 2', 'FAIL src/c.test.ts: Cannot find module x', '1 file(s) gave no result: src/d.test.ts'];
+    expect(unitFailureReasons(path, files, root)).toEqual(expected);
+    const step = { name: 'unit:source-1', command: 'fixture', args: [], env: {}, unitFiles: files, unitReport: path };
+    const { results } = await runSteps([step], false, async () => ({ code: 1, output: 'Error: printed by a passing test\njudge=FAIL (0/3)' }));
+    expect(results[0].reasons).toEqual(expected);
+  });
+
+  it('falls back to the log when the report is missing or names no failure', async () => {
+    const root = temporaryRoot();
+    const path = resolve(root, 'shard.json');
+    expect(unitFailureReasons(path, ['src/a.test.ts'], root)).toBeNull();
+    const step = { name: 'unit:source-1', command: 'fixture', args: [], env: {}, unitFiles: ['src/a.test.ts'], unitReport: path };
+    const { results } = await runSteps([step], false, async () => ({ code: 134, output: 'FATAL ERROR: JavaScript heap out of memory' }));
+    expect(results[0].reasons).toEqual(['FATAL ERROR: JavaScript heap out of memory']);
+    writeFileSync(path, JSON.stringify({ success: false, testResults: [{ name: resolve(root, 'src/a.test.ts'), status: 'passed', assertionResults: [] }] }));
+    expect(unitFailureReasons(path, ['src/a.test.ts'], root)).toBeNull();
+  });
+
+  it('gives the snapshot hint only when the provider snapshot test failed', () => {
+    for (const reason of [`unit:source-1: FAIL ${snapshotTest} > wire: Error: Snapshot mismatched`, `FAIL ${snapshotTest}`, `unit:all: FAIL  |isolated-source| ${snapshotTest} > wire`]) {
+      expect(snapshotHintLines([{ reasons: [reason] }])).toEqual([expect.stringContaining(hint)]);
+    }
+    for (const reason of ['FAIL src/a.test.ts > b', `FAIL src/a.test.ts > reads ${snapshotTest}`, `1 file(s) gave no result: ${snapshotTest}`]) {
+      expect(snapshotHintLines([{ reasons: [reason] }])).toEqual([]);
+    }
+    const red = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
+    expect(red.stdout).toContain('Gate failures:');
+    expect(red.stdout).not.toContain(hint);
   });
 });
 

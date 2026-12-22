@@ -143,7 +143,7 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
       duplicateLayer: (sourceId, layer) => renderer.duplicateLayerTexture(sourceId, layer),
       disposeLayer: layerId => renderer.disposeLayerResource(layerId),
       disposeBackup: backupId => renderer.disposeBackupResource(backupId),
-      flipLayer: (layerId, horizontal, vertical) => renderer.flipLayerResources(layerId, horizontal, vertical),
+      flipLayer: (layerId, horizontal, vertical, within) => renderer.flipLayerResources(layerId, horizontal, vertical, within),
       rotateLayer: (layerId, clockwise) => renderer.rotateLayerResources(layerId, clockwise),
       clearLayer: layerId => renderer.clearLayer(layerId, [0, 0, 0, 0]),
       createMask: (layer, fill) => renderer.createMask(layer, fill),
