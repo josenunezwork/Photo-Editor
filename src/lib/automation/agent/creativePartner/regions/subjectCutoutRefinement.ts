@@ -39,12 +39,24 @@ export interface SubjectCutoutImage {
  * Without colour variation the refiner can only blur its seed, so each pixel blends from this coverage
  * (stencil flat: every cell within 6 sRGB levels of the pixel) to the refined, feathered alpha (some cell
  * 20 levels away or more), by `heldEvidenceWeight`.
+ *
+ * On a coarse grid it also says which side each cell is on. The feathered seed alone cannot: at a wide radius
+ * a solid subject's own cells read as part background, and the subject is cut out of its own selection. So
+ * where the stencil touches the selection, its cells are labelled by this coverage and trusted by how far the
+ * seed is from an even split; a stencil wholly inside stays as selected; and where the colours name no line, or
+ * the only background is at the stencil's rim, the pixel keeps this coverage instead of the seed blur.
+ * All of that fades out by 2 px cells (`heldSideWeight`), where a stencil can lie wholly within a soft edge.
  */
 export type SubjectCutoutRefineGrid = SubjectCutoutGrid & { readonly hardCoverage?: Uint8Array };
 
 /** Integer twin of the GPU pass: 0 at a squared sRGB distance of 36 or less, 255 at 400 or more. */
 export function heldEvidenceWeight(maxDistance2: number): number {
   return Math.min(255, Math.max(0, Math.floor(((maxDistance2 - 36) * 255 + 182) / 364)));
+}
+
+/** How far held coverage labels the grid cells: 0 at 2 px cells, 1 from 3 px. */
+function heldSideWeight(cellPx: number): number {
+  return Math.max(0, Math.min(1, cellPx - 2));
 }
 
 /**
@@ -69,6 +81,8 @@ export function refineSubjectCutout(
   const coarse = new Uint8Array(gw * gh);
   const colors = new Uint8Array(coarse.length * 3);
   const coarseLinear = new Float32Array(coarse.length * 3);
+  const sideWeight = hard ? heldSideWeight(width / gw) : 0;
+  const hardCells = hard && sideWeight > 0 ? new Uint8Array(coarse.length) : null;
   const fromCoarse = alpha.length === coarse.length;
   const subStepX = width >= gw * 12 && height >= gh * 12 ? Math.max(1, Math.floor(width / (gw * 5))) : 0;
   const subStepY = subStepX > 0 ? Math.max(1, Math.floor(height / (gh * 5))) : 0;
@@ -80,6 +94,7 @@ export function refineSubjectCutout(
       const cxPx = Math.min(width - 1, Math.floor((x + 0.5) * width / gw));
       const pixel = py + cxPx;
       coarse[index] = alpha[fromCoarse ? index : pixel]!;
+      if (hard && hardCells) hardCells[index] = hard[pixel]!;
       const c3 = index * 3;
       let r: number, g: number, b: number;
       if (subStepX > 0) {
@@ -131,6 +146,15 @@ export function refineSubjectCutout(
   const held = hard ? new Uint8Array(width * height) : null;
   let edgeReference: Uint8Array | null = null;
   const minContrast = (20 / 255) ** 2;
+  // Foreground fraction and trust of each cell in the colour model: from the seed, or from the held side.
+  const seedLabels = new Float64Array(coarse.length), seedTrust = new Float64Array(coarse.length).fill(1);
+  for (let i = 0; i < coarse.length; i += 1) seedLabels[i] = coarse[i]! / 255;
+  const sideLabels = hardCells ? new Float64Array(coarse.length) : seedLabels;
+  const sideTrust = hardCells ? new Float64Array(coarse.length) : seedTrust;
+  if (hardCells) for (let i = 0; i < coarse.length; i += 1) {
+    sideLabels[i] = seedLabels[i]! + (hardCells[i]! / 255 - seedLabels[i]!) * sideWeight;
+    sideTrust[i] = 1 + (Math.max(0.05, Math.abs(coarse[i]! * 2 - 255) / 255) - 1) * sideWeight;
+  }
   for (let y = 0; y < height; y += 1) {
     const gy = Math.max(0, Math.min(gh - 1, (y + 0.5) * scaleY - 0.5));
     const y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0;
@@ -161,6 +185,24 @@ export function refineSubjectCutout(
         continue;
       }
 
+      let labels = seedLabels, cellTrust = seedTrust, heldStencil = false, allInside = false;
+      if (hard && hardCells) {
+        allInside = true;
+        for (let yy = yyMin; yy <= yyMax; yy += 1) {
+          for (let xx = xxMin; xx <= xxMax; xx += 1) {
+            const cell = hardCells[yy * gw + xx]!;
+            if (cell !== 0) heldStencil = true;
+            if (cell !== 255) allInside = false;
+          }
+        }
+        if (allInside && sideWeight === 1) {
+          output.set(hard.subarray(dstRow + startX, dstRow + endX), dstRow + startX);
+          continue;
+        }
+        // Beyond the selection's reach the seed still labels the cells, so strands keep refining.
+        if (heldStencil) { labels = sideLabels; cellTrust = sideTrust; }
+      }
+
       for (let x = startX; x < endX; x += 1) {
         const fx = fxTable[x]!;
         const top = c00 * (1 - fx) + c01 * fx;
@@ -175,7 +217,7 @@ export function refineSubjectCutout(
           const sRow = yy * gw;
           for (let xx = xxMin; xx <= xxMax; xx += 1) {
             const sample = sRow + xx;
-            const bgFrac = 1 - coarse[sample]! / 255;
+            const bgFrac = (1 - labels[sample]!) * cellTrust[sample]!;
             if (bgFrac <= 0) continue;
             const spatial = (xx - gx) * (xx - gx) + dy2;
             const sw = spatialWeights[Math.min(32, Math.round(spatial * 2))]! * bgFrac;
@@ -208,26 +250,27 @@ export function refineSubjectCutout(
             const sampleAlpha = coarse[sample]!;
             total += weight; weighted += weight * sampleAlpha;
             const lr = coarseLinear[color]!, lg = coarseLinear[color + 1]!, lb = coarseLinear[color + 2]!;
-            const fraction = sampleAlpha / 255;
-            const foreground = weight * fraction, background = weight * (1 - fraction);
+            const fraction = labels[sample]!, trusted = cellTrust[sample]!;
+            const foreground = weight * fraction * trusted, background = weight * (1 - fraction) * trusted;
             fw += foreground; bw += background;
             fr += foreground * lr; fg += foreground * lg; fb += foreground * lb;
             br += background * lr; bg += background * lg; bb += background * lb;
             if (fraction > 0 && hasBgRef) {
               const cellBgDist = Math.hypot(lr - refBgR, lg - refBgG, lb - refBgB);
               const distinct = Math.max(0.02, Math.min(1, cellBgDist / 0.08));
-              const tw = spWeight * fraction * distinct;
+              const tw = spWeight * fraction * distinct * trusted;
               fTrueW += tw;
               fTrueR += tw * lr; fTrueG += tw * lg; fTrueB += tw * lb;
             }
           }
         }
+        let lineWeight = 0;
         let value = smooth === 0 || smooth === 255 ? smooth : (total > 0.00001 ? weighted / total : smooth);
         const useTrueEndpoints = hasBgRef && fTrueW > 0.00001;
         if ((fw > 0 && bw > 0) || useTrueEndpoints) {
-          const bMeanR = bw > bSpaceW * 0.1 && bw > 0 ? br / bw : refBgR;
-          const bMeanG = bw > bSpaceW * 0.1 && bw > 0 ? bg / bw : refBgG;
-          const bMeanB = bw > bSpaceW * 0.1 && bw > 0 ? bb / bw : refBgB;
+          let bMeanR = bw > bSpaceW * 0.1 && bw > 0 ? br / bw : refBgR;
+          let bMeanG = bw > bSpaceW * 0.1 && bw > 0 ? bg / bw : refBgG;
+          let bMeanB = bw > bSpaceW * 0.1 && bw > 0 ? bb / bw : refBgB;
           let fMeanR = fw > 0 ? fr / fw : fTrueR / fTrueW;
           let fMeanG = fw > 0 ? fg / fw : fTrueG / fTrueW;
           let fMeanB = fw > 0 ? fb / fw : fTrueB / fTrueW;
@@ -237,12 +280,17 @@ export function refineSubjectCutout(
             const trueContrast = (trueR - refBgR) ** 2 + (trueG - refBgG) ** 2 + (trueB - refBgB) ** 2;
             if (rawContrast <= minContrast && trueContrast > minContrast) {
               fMeanR = trueR; fMeanG = trueG; fMeanB = trueB;
+              // Paired with the other estimate's background the line can point the wrong way: subject reads as background.
+              const reversed = (trueR - bMeanR) * (trueR - refBgR) + (trueG - bMeanG) * (trueG - refBgG) + (trueB - bMeanB) * (trueB - refBgB) < 0;
+              if (hard && (reversed || sideWeight > 0)) { bMeanR = refBgR; bMeanG = refBgG; bMeanB = refBgB; }
             }
           }
           const rr = fMeanR - bMeanR, gg = fMeanG - bMeanG, bl = fMeanB - bMeanB;
           const contrast = rr * rr + gg * gg + bl * bl;
           // A colour line estimates partial coverage; spatial-colour bounds erode concave background pockets
           // and suppress exterior flecks while keeping collinear partial-coverage ramps unchanged.
+          lineWeight = Math.max(0, Math.min(1, Math.sqrt(contrast / minContrast) - 1));
+          if (heldStencil) lineWeight = allInside ? 0 : lineWeight * Math.min(1, bSpaceW / 0.03);
           if (contrast > minContrast) {
             const pr = linear[red]!, pg = linear[green]!, pb = linear[blue]!;
             const proj = Math.max(0, Math.min(1, ((pr - bMeanR) * rr + (pg - bMeanG) * gg + (pb - bMeanB) * bl) / contrast));
@@ -277,6 +325,7 @@ export function refineSubjectCutout(
             }
           }
         }
+        if (hardCells) value += (hard![index]! - value) * (1 - lineWeight) * sideWeight;
         output[index] = Math.round(value);
         if (held) held[index] = heldEvidenceWeight(maxDistance2);
       }
