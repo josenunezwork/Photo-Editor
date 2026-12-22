@@ -13,7 +13,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
+import { CLOSE_DOCUMENT_DIALOG_COPY, closeCopyDelivered } from './CloseDocumentDialog.copy';
 
 export interface CloseDocumentRequest {
   canSave: boolean;
@@ -47,7 +47,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
     : request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     // Once a copy has gone out, its own status line says what is left to do.
-    : request?.canSave === false && request.feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested
+    : request?.canSave === false && !closeCopyDelivered(request.feedback)
     ? [CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
     : request?.canSave && request.saveFileName ? [CLOSE_DOCUMENT_DIALOG_COPY.savesToFile(request.saveFileName)]
     : [];
@@ -89,7 +89,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
 
   const footer = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
-        {savePrimary && (!request?.storagePressure || request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) ? discardButton : null}
+        {savePrimary && (!request?.storagePressure || closeCopyDelivered(request.feedback)) ? discardButton : null}
         <button
           className={`${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
           onClick={() => request?.resolve('cancel')}
@@ -115,7 +115,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
           <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
             {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy
-              : request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy
+              : closeCopyDelivered(request.feedback) ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy
                 : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
