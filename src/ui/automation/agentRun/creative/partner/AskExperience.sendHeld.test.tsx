@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_OFFER_COPY } from './askOfferCopy';
 import { allowAskAreaFinder, askForAskAreaFinder, declineAskAreaFinder, noteAskAreaClickPick, readAskAreaFinderQuestion, resetAskAreaFinderQuestionForTests } from './area/askAreaFinderQuestion';
+import { getAskAreaMenuHandlers } from './area/askAreaMenu';
 import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from './area/askAreaState';
 import { renderStrict } from './testing/renderStrict';
 
@@ -196,5 +199,111 @@ describe('Send while a clicked object is still being found', () => {
     noteAskAreaClickPick({ lands: () => false, held: vi.fn(), cancel: vi.fn() });
     enter();
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe('the other presses that send, beside an open photo', () => {
+  const fresh = creativeAssignmentViewFixtureV1({ brief: null });
+  const refused = { currentDraft: null, refusal: 'unsupported' as const, reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } };
+  const asked = [{ id: 'm1', role: 'user' as const, text: 'make this look expensive' }];
+  const job = (words: string) => act(() => getAskAreaMenuHandlers()?.onJob?.({ words, label: words } as never));
+  const jobRow = () => fireEvent.click(document.querySelector('[data-ask-job-row="white-background"]')!);
+  const starter = () => fireEvent.click(document.querySelector('[data-ask-starter="on-device"]')!);
+  const checked = async (overrides: object) => ({ ...await creativeAssignmentCheckedViewFixtureV1(), ...overrides }) as typeof view;
+
+  // Each path: how the press is made, over which view.
+  const paths: [string, () => Promise<Partial<AskExperienceProps>>, () => void][] = [
+    ['a job row (submitPick, pickJob)', async () => ({ view: fresh }), jobRow],
+    ['a starter (chooseStarter)', async () => ({ view: await checked(refused), messages: asked }), starter],
+    ['a chip’s words (sendWords)', async () => ({ view: await checked({ currentDraft: null }) }), () => job('make it warmer')],
+  ];
+  describe.each(paths)('%s', (_name, view, press) => {
+    it.each([['the open question', HELD, () => wait()], ['a running find', FINDING, async () => { find(); }]])('waits once for %s, then goes with no mark', async (_why, sentence, start) => {
+      const sent = mount('', { ...await view(), draft: { text: '', context: null } });
+      await start();
+      press();
+      expect(sent()).toHaveLength(0);
+      expect(screen.getByText(sentence)).toBeTruthy();
+      now += 50;
+      press();
+      expect(sent()).toHaveLength(0);
+      now += 1_000;
+      press();
+      expect(sent()).toHaveLength(1);
+      expect(areaAtSend).toEqual([false]);
+      expect(screen.queryByText(sentence)).toBeNull();
+    });
+
+    it('is never held for a set of photos', async () => {
+      const sent = mount('', { ...await view(), draft: { text: '', context: null }, isSetRequest: () => true });
+      find();
+      press();
+      expect(sent()).toHaveLength(1);
+      expect(screen.queryByText(FINDING)).toBeNull();
+    });
+  });
+
+  it('a typed set request is never held', () => {
+    const sent = mount('make all my photos warmer', { isSetRequest: () => true });
+    find();
+    enter();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('a job row that opens the engine waits too, and its list stays open for the next press', () => {
+    const onOpenEngineStarter = vi.fn();
+    mount('', { view: fresh, draft: { text: '', context: null }, onOpenEngineStarter, engineConnected: true });
+    find();
+    const engineRow = document.querySelector<HTMLElement>('[data-ask-job-row="shadow"]')!;
+    fireEvent.click(engineRow);
+    expect(onOpenEngineStarter).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ask-job-row="shadow"]')).toBe(engineRow);
+    now += 1_000;
+    fireEvent.click(engineRow);
+    expect(onOpenEngineStarter).toHaveBeenCalledTimes(1);
+  });
+
+  it('a chip held down by its key is one press, however long it is held', async () => {
+    const sent = mount('', { view: fresh, draft: { text: '', context: null } });
+    find();
+    const row = document.querySelector<HTMLElement>('[data-ask-job-row="white-background"]')!;
+    const key = (repeat: boolean) => { fireEvent.keyDown(row, { key: 'Enter', repeat }); fireEvent.click(row); };
+    key(false);
+    for (let i = 0; i < 5; i += 1) { now += 500; key(true); }
+    expect(sent()).toHaveLength(0);
+    fireEvent.keyUp(row, { key: 'Enter' });
+    key(false);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('an engine button that would start at once waits; one that opens the Send card does not', async () => {
+    const onOpenEngine = vi.fn();
+    const route = vi.fn(() => 'express' as 'express' | 'review');
+    mount('', { view: await checked(refused), messages: [{ id: 'm1', role: 'user', text: 'remove the cable' }], draft: { text: '', context: null }, onOpenEngine, engineOpenRoute: route });
+    find();
+    const press = () => fireEvent.click(screen.getAllByRole('button', { name: ASK_OFFER_COPY.sendToEngine })[0]!);
+    press();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+    now += 1_000;
+    press();
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
+    cleanup();
+    route.mockReturnValue('review');
+    mount('', { view: await checked(refused), messages: [{ id: 'm1', role: 'user', text: 'remove the cable' }], draft: { text: '', context: null }, onOpenEngine, engineOpenRoute: route });
+    find();
+    fireEvent.click(screen.getAllByRole('button', { name: ASK_OFFER_COPY.reviewInEngine })[0]!);
+    expect(onOpenEngine).toHaveBeenCalledTimes(2);
+  });
+
+  it('an undo and a change to the draft on the photo do not wait', async () => {
+    const sent = mount('', { view: await checked({ currentDraft: null }), draft: { text: '', context: null } });
+    find();
+    job('undo that');
+    expect(sent()).toHaveLength(1);
+    cleanup();
+    const steered = mount('', { view: await creativeAssignmentCheckedViewFixtureV1(), draft: { text: '', context: null } });
+    job('a bit less');
+    expect(steered()).toHaveLength(1);
+    expect(screen.queryByText(FINDING)).toBeNull();
   });
 });

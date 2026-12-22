@@ -3119,6 +3119,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // scope stands in, so the header never drops to "No Photo Yet" between the click and the first draft.
         projectScopeLabel={setPanelOpen ? askSet.scopeLabel ?? availableSet.header : projectScopeId ? availableSet.header : null}
         setReviewOpen={setPanelOpen}
+        isSetRequest={text => setRequestFor(text) !== null && readCreativeAssignmentEarlierReferenceV1(text)?.thisPhoto !== true}
         setReviewStatus={askSet.status}
         setReviewPreparing={askSet.preparing}
         subjectBackgroundEligible={subjectBackgroundEligible}
