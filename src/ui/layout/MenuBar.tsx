@@ -3150,9 +3150,9 @@ export function MenuBar() {
           // document's own Undo under its command id, and these rows never stand in for it.
           ...(hubOpen && projectUndoMenu ? [
             { label: projectUndoName ? 'Undo ' + projectUndoName : 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
-              disabled: !projectUndoName, disabledReason: menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
+              disabled: projectUndoMenu.busy || !projectUndoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
             { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
-              disabled: !projectRedoName, disabledReason: menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
+              disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
           ] satisfies DropdownItem[] : []),
           // CommandPalette manages its own focus return via onReturnFocus instead of
           // useDialogFocusRestore, so clear pendingDialogOpener right away.

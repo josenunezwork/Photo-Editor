@@ -1247,16 +1247,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rate: rateGridPhoto,
     flag: flagGridPhoto,
   });
+  const undoCovered = versionInspectionBlocked || restoreTarget !== null || photoRename.open;
   useProjectGridUndo({
-    covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    covered: undoCovered,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(), redoNewest: () => void selection.redoMarks(),
     onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
   });
   const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
   undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
   // Edit's Undo and Redo for this page; Cull covers the page and has its own.
-  useEffect(() => culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt,
-    undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }), [culling, project.id, project.createdAt]);
+  useEffect(() => culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered,
+    undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }), [culling, project.id, project.createdAt, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));

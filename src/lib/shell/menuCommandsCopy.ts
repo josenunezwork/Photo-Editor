@@ -1,6 +1,7 @@
 export const menuCommandsCopy = {
   returnToEditor: 'Return to the editor first',
   openOrCreateDocument: 'Open or create a document first',
+  projectBusy: 'This project is busy right now',
   nothingToUndoInProject: 'Nothing to undo here',
   nothingToRedoInProject: 'Nothing to redo here',
   // Five Layer commands refuse on the same `selectedLayerIds.length <= 1`; four of

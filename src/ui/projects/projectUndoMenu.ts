@@ -2,6 +2,8 @@
 export interface ProjectUndoMenu {
   readonly projectId: string;
   readonly createdAt: number;
+  /** Work in front of the page, such as an export, holds it: the keys do nothing then, and neither may Edit. */
+  readonly busy: boolean;
   readonly undo: () => void;
   readonly redo: () => void;
 }

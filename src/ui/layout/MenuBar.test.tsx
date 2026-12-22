@@ -745,7 +745,7 @@ describe('Edit on a project page', () => {
   it('names what Undo and Redo act on, runs the page’s own handlers, and goes with the page', async () => {
     const previous = useEditorStore.getState();
     const undo = vi.fn(), redo = vi.fn();
-    const unpublish = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, undo, redo });
+    const unpublish = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: false, undo, redo });
     useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true });
     render(<MenuBar />);
     const rows = () => capturedMenu('Edit').map(item => [item.label, Boolean(item.disabled)]);
@@ -760,7 +760,11 @@ describe('Edit on a project page', () => {
       expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', false]]);
       capturedMenu('Edit')[1]!.onSelect!();
       expect(redo).toHaveBeenCalledTimes(1);
-      act(() => unpublish());
+      let unpublishBusy = () => undefined as void;
+      act(() => { unpublishBusy = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: true, undo, redo }); });
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', true]]);
+      expect(capturedMenu('Edit')[1]!.disabledReason).toBe(menuCommandsCopy.projectBusy);
+      act(() => unpublishBusy());
       expect(rows()).toEqual([['Preferences…', false]]);
     } finally {
       cleanup();
