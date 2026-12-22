@@ -52,6 +52,7 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guideAxisLength,
   guidePositionInBounds,
+  nudgeGuide,
   snapPointToGuides,
   snapRectToGuides,
   snapResizeDeltaToGuides,
@@ -88,7 +89,7 @@ import { clampViewportPan } from '@/lib/shell/viewportZoom';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
-import { updateLayer, type Document as EditorDocument } from '@/model/Document';
+import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
@@ -2453,6 +2454,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
+  const guideNudgeRunRef = useRef<{ key: string; guideId: string; undoDocument: EditorDocument } | null>(null);
   const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
@@ -8783,10 +8785,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
 
           if (direction !== 0) {
-            const nextPosition = guide.position + direction * (event.shiftKey ? 10 : 1);
+            const guides = nudgeGuide(currentDocument.guides, guide.id, direction * (event.shiftKey ? 10 : 1), currentDocument);
 
-            if (guidePositionInBounds(guide.orientation, nextPosition, currentDocument)) {
-              moveGuide(guide.id, nextPosition);
+            if (guides) {
+              const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+              let run = guideNudgeRunRef.current;
+
+              if (!run || run.key !== topKey || run.guideId !== guide.id) {
+                run = { key: createId('guide-nudge'), guideId: guide.id, undoDocument: currentDocument };
+                guideNudgeRunRef.current = run;
+              }
+
+              commitDocumentChange('Move guide', currentDocument, bumpRevision({ ...currentDocument, guides }),
+                { coalesceKey: run.key, undoDocument: run.undoDocument });
             }
 
             event.preventDefault();
@@ -9265,7 +9276,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

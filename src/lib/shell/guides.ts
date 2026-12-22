@@ -131,6 +131,23 @@ export function normalizeGuides(guides: readonly Guide[], bounds: GuideBounds): 
   return normalized;
 }
 
+/** The guides with one moved by `delta`, stopping at the photo's edge; null when it cannot move. */
+export function nudgeGuide(
+  guides: readonly Guide[],
+  guideId: string,
+  delta: number,
+  bounds: GuideBounds,
+): Guide[] | null {
+  const guide = guides.find((candidate) => candidate.id === guideId);
+  const position = guide ? normalizeGuidePosition(guide.orientation, guide.position + delta, bounds) : null;
+
+  if (!guide || position === null || Math.abs(position - guide.position) < GUIDE_EPSILON) {
+    return null;
+  }
+
+  return guides.map((candidate) => (candidate.id === guideId ? { ...candidate, position } : candidate));
+}
+
 export function nearestGuideSnap(
   position: number,
   orientation: GuideOrientation,

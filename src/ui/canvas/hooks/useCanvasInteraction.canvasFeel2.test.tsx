@@ -498,3 +498,53 @@ describe('Pulling a guide from a ruler', () => {
     expect(guides()).toEqual([{ orientation: 'horizontal', position: 100 }]);
   });
 });
+
+describe('Nudging a guide with the arrow keys', () => {
+  const position = (id: string) => useEditorStore.getState().document!.guides.find((guide) => guide.id === id)?.position;
+  const press = (key: string, shiftKey = false) => act(() => { fireEvent.keyDown(window, { key, shiftKey }); });
+  const pick = (canvas: HTMLElement, point: LocalPoint) => {
+    pointer(canvas, 'pointerdown', point);
+    pointer(canvas, 'pointerup', point);
+  };
+
+  it('folds a run into one Undo step, and a different guide starts its own', () => {
+    const { canvas } = openCanvas('move', GUIDES);
+    pick(canvas, { x: 200, y: 50 });
+    for (let i = 0; i < 5; i += 1) press('ArrowRight');
+    expect(position('v')).toBe(205);
+    expect(undoLabels()).toEqual(['Move guide']);
+
+    pick(canvas, { x: 50, y: 150 });
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(position('h')).toBe(152);
+    expect(undoLabels()).toEqual(['Move guide', 'Move guide']);
+
+    act(() => { useEditorStore.getState().undo(); });
+    expect([position('v'), position('h')]).toEqual([205, 150]);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(200);
+  });
+
+  it('starts a new run after another edit, so Undo never jumps past it', () => {
+    const { canvas } = openCanvas('move', GUIDES);
+    pick(canvas, { x: 200, y: 50 });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().addGuide('vertical', 20); });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(201);
+    expect(useEditorStore.getState().document!.guides).toHaveLength(3);
+  });
+
+  it('Shift+Arrow near an edge reaches the edge, and pressing on adds no History', () => {
+    const { canvas } = openCanvas('move', [{ id: 'v', orientation: 'vertical', position: 5 }]);
+    pick(canvas, { x: 5, y: 50 });
+    press('ArrowLeft', true);
+    expect(position('v')).toBe(0);
+    press('ArrowLeft', true);
+    expect(undoLabels()).toEqual(['Move guide']);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(5);
+  });
+});

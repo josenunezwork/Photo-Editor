@@ -11,6 +11,7 @@ import {
   nearestGuideSnap,
   normalizeGuide,
   normalizeGuides,
+  nudgeGuide,
   rotateGuides90,
   scaleGuides,
   snapRectToGuides,
@@ -241,5 +242,22 @@ describe('snapping a dragged corner or edge', () => {
   ] as const)('%s snaps its two edges, and neither past the threshold', (handle, rect) => {
     expect(snapResizeDeltaToGuides(rect, 7, 12, handle, guides, 1)).toEqual({ dx: 10, dy: 15 });
     expect(snapResizeDeltaToGuides(rect, 7, 12, handle, guides, 4)).toEqual({ dx: 7, dy: 12 });
+  });
+});
+
+describe('nudgeGuide', () => {
+  const photo = { width: 400, height: 300 };
+  const at = (position: number): Guide[] => [{ id: 'v', orientation: 'vertical', position }, guides[1]];
+
+  it('moves only that guide and stops at either edge', () => {
+    expect(nudgeGuide(at(100), 'v', 1, photo)).toEqual(at(101));
+    expect(nudgeGuide(at(5), 'v', -10, photo)).toEqual(at(0));
+    expect(nudgeGuide(at(396), 'v', 10, photo)).toEqual(at(400));
+  });
+
+  it('returns null at the edge or for a guide that is gone', () => {
+    expect(nudgeGuide(at(0), 'v', -1, photo)).toBeNull();
+    expect(nudgeGuide(at(400), 'v', 10, photo)).toBeNull();
+    expect(nudgeGuide(at(100), 'missing', 1, photo)).toBeNull();
   });
 });
