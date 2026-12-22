@@ -60,6 +60,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --action-border:         #d1d1d6;
 --on-action:             #1c1c1e;
 --canvas-ink:            #54a7ff;                    /* marks over the photo (handles, region boxes) stay blue */
+--canvas-ink-casing:     rgba(14, 14, 16, 0.6);     /* the opposite tone on both sides of a mark */
 --danger:                #ff453a;
 --danger-action:         #bd3028;
 --danger-action-hover:   #c43128;
@@ -87,9 +88,13 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --control-hairline:      rgba(255, 255, 255, 0.06);
 --button-fill:           rgba(255, 255, 255, 0.1);   /* the quiet button fill, on any surface */
 --button-fill-hover:     rgba(255, 255, 255, 0.15);
+--button-fill-pressed:   rgba(255, 255, 255, 0.2);
+--button-lit-edge:       rgba(255, 255, 255, 0.07);
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
 --button-disabled-text:  #929296;
 --ruler-ink:             #8b8b90;
+--radius-mark:           4px;                        /* swatch, key cap, small thumbnail */
+--radius-inner:          6px;                        /* a row inside a floating surface */
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
@@ -100,6 +105,12 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --shadow-raised:         rgba(0, 0, 0, 0.2);
 --shadow-floating:       rgba(0, 0, 0, 0.3);
 --shadow-modal:          rgba(0, 0, 0, 0.5);
+--elevation-raised:      0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
+--elevation-floating:    0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.2), 0 16px 36px -10px rgba(0, 0, 0, 0.55);
+--scrim:                 rgba(0, 0, 0, 0.52);        /* behind a dialog or drawer */
+--hairline-fine:         rgba(255, 255, 255, 0.14);  /* divider ink where the line is half a CSS pixel */
+--scroll-thumb:          rgba(255, 255, 255, 0.2);
+--scroll-thumb-hover:    rgba(255, 255, 255, 0.34);
 --toolbar-w:             52px;
 --panel-w:               288px;
 --topbar-h:              40px;
@@ -110,7 +121,6 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
---ease-switch:           cubic-bezier(0.34, 1.45, 0.64, 1);  /* a switch knob's overshoot, nothing else */
 --motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
 --motion-ai-reveal:      480ms;
 --motion-ai-region:      420ms;
@@ -155,8 +165,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --bg-input: #ffffff;
   --bg-hover: #e4e4e4;
   --bg-active: #d8d8d8;
-  --border: #cccccc;
-  --border-strong: #adadad;
+  --border: rgba(0, 0, 0, 0.12);
+  --border-strong: rgba(0, 0, 0, 0.2);
   --border-control: #707070;
   --text-primary: #1c1c1c;
   --text-secondary: #4a4a4a;
@@ -183,6 +193,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --action-border: #2c2c2e;
   --on-action: #ffffff;
   --canvas-ink: #1d4ed8;
+  --canvas-ink-casing: rgba(255, 255, 255, 0.6);
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;
@@ -210,6 +221,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-hairline: #707070;
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
+  --button-fill-pressed: rgba(0, 0, 0, 0.22);
+  --button-lit-edge: transparent;
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
   --button-disabled-text: #78787c;
   --ruler-ink: #5e5e5e;
@@ -217,6 +230,12 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
+  --elevation-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.1);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06), 0 14px 32px -10px rgba(0, 0, 0, 0.24);
+  --scrim: rgba(0, 0, 0, 0.34);
+  --hairline-fine: rgba(0, 0, 0, 0.2);
+  --scroll-thumb: rgba(0, 0, 0, 0.24);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.4);
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
@@ -263,16 +282,7 @@ opaque to retain text and icon contrast. Hover or focus inside each region resto
 it, and all targets remain operable. Ask, the draft bar and the canvas stay fully opaque. Reduced
 motion removes the transition; increased contrast disables the dimming entirely.
 
-Motion is one system. Shared dialogs, menus, selects, tooltips, the command palette and notices animate from
-the tokens above (`tailwind.config.js` keyframes read them): a quick fade with a small `--motion-distance` travel or
-`--motion-scale` pop on enter (`--motion-base` for dialogs, `--motion-fast` for menus and tooltips, `--motion-slow`
-for notices) and a `--motion-fast` ease-in exit. Animate only opacity and transform, never layout; pointer events and
-focus are live from the first frame. Under reduced motion the tokens collapse to 1 ms, 0 px and scale 1.
-Pick a duration by role, never by number: press `--mo-press` (90 ms), hover `--mo-hover` = `duration-150` (120 ms, the
-same with or without `mo-press`), exit `--mo-exit` (120 ms), swap in place `--mo-swap` (160 ms), panel and progress
-`--motion-base` (180 ms), enter `--mo-enter` (240 ms). Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
-`src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
-stylesheet's reduced-motion rule. `src/theme/motionFocusScan.contract.test.ts` fails on a one-off.
+Motion has its own section, [Motion](#motion), below.
 
 Keyboard focus is one ring: 2 px, `--accent-hover`, drawn just inside the edge. Use `focus-ring` on the control,
 `focus-ring-within` on a field's frame, `focus-ring-has` on a card around a hidden radio or checkbox, `focus-ring-peer` on
@@ -325,7 +335,7 @@ Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% 
 and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
 opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.
 The initial 80% trial put blue glyphs below 3:1 over white; 85% raises them to 3.31:1.
-Existing shadow weights and keyboard/focus treatments remain unchanged.
+Menus and select lists are opaque: glass there put the photo's colour behind the words.
 
 The values above mirror `src/theme/tokens.css`; when a token changes, change it in `tokens.css`
 first and sync this list. **`npm run docs:check` enforces that every token declared in that file's
@@ -354,17 +364,8 @@ measures it against the shipped CSS. Graphite admits all three text tokens on ra
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
 mid-grey wash can bring secondary or muted below AA.
 
-**Shadow ramp (guidance, not a mechanical sweep mandate).** Depth is expressed with three deliberate
-tiers rather than ad-hoc per-element shadows. Pick the tier by elevation; do **not** sweep the codebase
-to force existing chrome onto it:
-- **Dialogs / modal layers** — `shadow-2xl shadow-black/50` (the highest surfaces: Radix dialogs).
-- **Floating chrome** — `shadow-xl shadow-black/30` (transient over-canvas panels: zoom readout,
-  notification toasts, suggestion strip, corner HUDs).
-- **Small raised affordances** — `shadow-sm shadow-black/20` (low-lift cards and inline raised controls).
+**Shadows** have three levels, listed under Surfaces and chrome.
 
-Light appearance maps existing black shadow utilities to `--shadow-raised` (small/medium),
-`--shadow-floating` (ordinary floating chrome), and `--shadow-modal` (2xl). The lighter ramp
-avoids black halos against neutral light chrome; dark utilities retain their existing values.
 Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` inset keyline with an
 `--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
 The crop frame is white in a dark casing in both appearances, with a grip on every handle: it frames the photo and
@@ -373,8 +374,55 @@ an opaque edge, with at least 3:1 contrast over both white and black; dark outli
 the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tell marks apart by dash or width, never by a second hue.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
-`rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
-Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberately different radius is wanted.
+`rounded-md` or `rounded-lg`, which render the same. The whole scale is under Surfaces and chrome.
+
+## Motion
+
+Motion says where a thing came from, where it went, or that a press landed. Anything else stays still. Nothing in the
+interface runs longer than 240 ms, bounces, or delays input: pointer events and focus are live from the first frame. The
+slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and to nothing else.
+
+| Use | Time | Curve |
+|---|---|---|
+| Press | `--mo-press` 90 ms | `--ease-out` |
+| Hover, menus, popovers, tooltips; every exit | `--motion-fast` = `duration-150` = `--mo-exit` 120 ms | in `--ease-out`, exits `--ease-in` |
+| Swap in place, cross-fade, a new list row | `--mo-swap` 160 ms | `--ease-out` |
+| Move: dialog in, fold, reorder, progress, switch | `--mo-move` = `--motion-base` 180 ms | `--ease-out` |
+| Enter from an edge: notice, sheet, selection bar | `--mo-enter` 240 ms | `--ease-out` |
+
+- **Dialogs** grow from the control that was clicked (`motionInput.ts` sets their origin) and leave the same way.
+- **Menus and popovers** grow from their anchor corner. Opened or closed from the keyboard, they and the command palette
+  are instant, as is a tooltip beside one already showing.
+- **Notices and the selection bar** rise 6 px and fade; on leaving, `leaveGhost` fades a copy, so the real node is gone at once.
+- **Folds** open and close by height while the content fades in: every `<details>` by stylesheet, a button-driven fold with
+  `FoldMotion`. A menu-like `<details>` opts out with `data-fold="none"`.
+- **Lists** (`ListMotion`): rows slide to a new place, a new row (or one carried past several others) fades in, a removed row is gone at once and the rest close up.
+  A list with no row in common with the last one, or over 80 rows, does not move.
+- **Drag**: the picked-up item dims at hover speed; on drop the list settles as any reorder does.
+- **Tabs and segments** glide their mark (`useGlidingMark`); the content under them cross-fades or swaps.
+- **Progress** is `ProgressFill`, which slides by transform. **Numbers** change in place, in tabular figures, with no motion.
+- **Done** is one tick drawn left to right (`animate-done`), once, where the work finished.
+
+Animate opacity and transform. Height is animated only by a fold, never width, left or top. Under reduced motion the
+tokens collapse to 1 ms, 0 px and scale 1. Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
+`src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
+stylesheet's reduced-motion rule. `motionFocusScan.contract.test.ts` and `motionLanguage.contract.test.ts` in
+`src/theme/` fail on a one-off.
+
+## Icons
+
+One hand: outline icons on a square grid with round caps and joins, in `currentColor` only.
+
+- **Weight** is measured in screen pixels, not grid units: 1.25 px at 12 px and below, 1.5 px from 14 to 20 px, 1.75 px
+  from 24 px. `.lucide` in `src/index.css` applies it, so a `strokeWidth` prop on an icon has no effect. The Ask glyphs
+  use the same weights (`ASK_GLYPH_STROKE_PX`).
+- **Size**: 14 px in rows, buttons and panels; 16 px in the tool rail and icon tiles; 12 px only beside 11 px text.
+- **Source**: `lucide-react`, except where its drawing closes up at 14 px or looks like a neighbour. Those are drawn in
+  `src/ui/icons/` with `createIcon`, on a 16-unit grid with line centers from 2.25 to 13.75, and keep the library's name.
+- **Silhouette first**: a tool is known by its outline. Solid ink marks the part that acts (a brush tip, a dropper bulb).
+- **One drawing per meaning.** Pairs differ by one stroke: `Eye`/`EyeOff`, `Lock`/`LockOpen`, `Link2`/`Unlink2`,
+  `RotateCcw`/`RotateCw`, `Maximize2`/`Minimize2`, `ChevronDown`/`ChevronUp`.
+- **Start-up**: only `startupIcons.ts` may be named by a start-up file; everything else there is loaded with its surface.
 
 ## Buttons
 
@@ -391,7 +439,20 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 | Destructive | `BUTTON_DANGER` | `--danger-action`, hover `--danger-action-hover` | white | A destructive action that is the view's main action. |
 | Destructive, quiet | `BUTTON_DANGER_GHOST` | none; hover `--danger-surface` | `--ai-error-raised` | A destructive action among others. |
 | Select-trigger | `BUTTON_SELECT`, the `Select` primitive | as Secondary | `--text-primary` | Opens a list and shows the choice: value left, 14 px chevron right. |
-| Icon | `BUTTON_ICON` | as Ghost | glyph in `--text-secondary` | A 28 px square; every icon-only button has a tooltip and a name. |
+| Icon | `BUTTON_ICON`, `_SMALL`, `_MINI` | as Ghost | glyph in `--text-secondary` | A 28, 24 or 20 px square; every icon-only button has a tooltip and a name. |
+| Toggle | `BUTTON_TOGGLE`, `BUTTON_CHIP_TOGGLE` | as Ghost; on `--accent-surface-strong` | on `--text-primary` | Stays on. Set `aria-pressed`, never a second class. |
+| Segment | `ToggleGroup`, or `BUTTON_SEGMENT` in `SEGMENT_TRACK` | chosen `--segment-thumb`, raised | chosen `--text-primary` | One choice of a few, side by side. Regular weight: the thumb marks the choice. |
+| Chip | `BUTTON_CHIP`, `BUTTON_CHIP_GHOST` | as Secondary or Ghost | `--text-primary` | A 24 px round suggestion or small action in running content. One that can be removed is `CHIP_REMOVABLE` with its × inside. |
+
+The rule in short:
+
+1. Every `<button>` that looks like a button carries `btn` from one of these recipes. Rows, cards, tiles, tabs, swatches
+   and handles on a photo are not buttons in this sense; they keep the ring and their own look.
+2. One filled action in a place. Everything else is quiet or ghost.
+3. Every state answers in fill, never in size: rest, one step on hover, one more step pressed. Only the 97% dip moves.
+4. On, chosen and busy never change the label's weight or the button's width.
+5. Heights are 32, 28, 24 (chips, segments, small icons). A 20 px icon still takes a 24 px press (`.btn-hit`).
+6. A call site adds layout only. `src/ui/primitives/buttonSystem.contract.test.ts` holds this.
 
 - **Sizes.** Regular is 28 px (`min-h-7`, `px-3`, 12 px label); large is 32 px (`min-h-8`, `px-3.5`, 13 px label) for
   dialog footers and a view's main action standing alone. Buttons in one row share one size, so they align. A coarse
@@ -400,16 +461,20 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 - **Shape and type.** 8 px radius (`rounded`) for every button; full round only for 24 px chips and the composer's send
   disc. Labels are medium weight (500), Title Case (sentence case inside Ask cards), never all capitals. An icon is
   14 px, 6 px from the label (`gap-1.5`), before it; a chevron or count comes after.
-- **Hover** lifts the fill one step. **Pressed** darkens the whole button to 94% and dips it to 97% (`mo-press`; no
-  dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
+- **Hover** lifts the fill one step. **Pressed** takes one more step on quiet and ghost buttons
+  (`--button-fill-pressed`), darkens a solid one to 94% and drops its shadow, and dips every one to 97% in 90 ms
+  (`mo-press`; no dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
   inside ink fills, the Ask hue inside Ask, white on the danger fill.
 - **Disabled** is flat and inert whatever the variant: `--button-disabled-fill` (none on a ghost),
   `--button-disabled-text`, no shadow, no hover, no dip, `cursor: default`. A refused coral or ink button therefore
   stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
 - **Busy** (`aria-busy="true"`): the button keeps its fill and label, shows `BusyMark` or `EnergyMark` in the icon
-  seat, takes `cursor: progress`, and ignores presses.
+  seat, takes `cursor: progress`, and ignores presses. When the words change ("Save" to "Saving…"), use `SteadyLabel`: the
+  button is as wide as the longer of the two from the start. With no icon seat, the ring takes the label's place
+  (`BUSY_OVERLAY` over `BUSY_UNDER`).
 - **Solid actions** (primary, Ask, destructive) are lit from above: a 1 px inner highlight and a 1–2 px drop shadow,
-  dropped while the focus ring shows and when disabled.
+  dropped while the focus ring shows and when disabled. In dark, a quiet fill has a faint lit top edge
+  (`--button-lit-edge`).
 - **Outlines** remain in three places: a control on a photo (`ON_PHOTO_CHIP`), fields (a field has no label inside it),
   and every quiet or disabled button under `prefers-contrast: more`, which restores `--border-control` (the destructive
   fill gains a `--danger` edge).
@@ -445,6 +510,118 @@ the light coral fill against light surfaces (2.06 to 2.58, hence the `--ask` edg
 surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increased-contrast outline against the quiet
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
+
+## What deserves a notice
+1. **Nothing** when the screen already shows the result: a switched tab, a new row, a changed color.
+2. **Quiet notice** (`quietNotificationPolicy`: a line in Recent notifications, read aloud, no card) when the result shows but may be looked up later, such as a file that opened.
+3. **Toast** for what the screen cannot show: a refusal, a failure, a file or copy that left the page, or an Undo or other action worth offering now. One sentence, at most one action.
+4. **Error** tone means something was tried and failed; a refusal, a wait or a hint is **info**. A warning about a lasting condition stays until the condition ends, and Clear leaves it.
+5. **The panel** puts what needs the person first, then newest first, one line per message with repeats counted. Its badge counts only errors not yet seen. It lives in memory; a reload empties it, and conditions that still hold are raised again.
+## Surfaces and chrome
+
+What everything sits in. Derived from the shared dialog, the menu family and the floating material over the photo.
+
+- **Four levels.** Chrome is flat (`bg-app`, `bg-panel`, no shadow). A label or grip lying on a photo is `shadow-raised`. What opens
+  over the page (menu, popover, tooltip, notice, canvas bar) is `shadow-floating`. What takes the page over (dialog, drawer) is
+  `shadow-dialog`. Tailwind's own `shadow-sm` to `shadow-2xl` resolve to these three, so no fourth depth exists. In Dark the step up is
+  mostly a lighter fill and a dark hairline outside the edge; in Light it is a faint ring and a soft neutral shadow, never grey mud.
+- **Radius follows size and nesting:** 4 px mark (`rounded-sm`: swatch, key cap, small thumbnail), 6 px `rounded-inner` (a row or tooltip:
+  10 px surface less its 4 px padding), 8 px `rounded` (control, tile, card), 10 px `rounded-floating`, 12 px `rounded-panel`, 14 px
+  `rounded-dialog`, and `rounded-full` for pills. A 2 px or 3 px corner belongs only to a drawn glyph.
+- **A hairline is one device pixel.** Dividers and surface edges use `border-hairline` (or `border-border`, `border-strong` on one side),
+  `divide-hairline`, or a 1 px `bg-hairline` rule. `src/index.css` thins them to half a CSS pixel on a 2x screen and deepens the ink to
+  match. Increased contrast keeps the full pixel. A border that says something (danger, warning, selected) stays 1 px or more.
+- **One backdrop:** `bg-scrim` with a 2 px blur behind every dialog and drawer.
+- **Spacing is on the 4 px grid** (2 px inside compact rows). Dialog: 16 px sides, 12 px header and footer, close at the top right, actions
+  right-aligned with the primary last. Menu: 4 px frame, 28 px rows, 8 px row sides, keys and arrows on one right edge.
+- **Type:** 20 px semibold page title or big number, 15 px semibold dialog title, 13 px semibold group title, 12 px body and labels (medium
+  when it names a thing), 11 px help. A section label is 11 px semibold uppercase, muted. Nothing else.
+- **Scrollbars** are a thumb with no track, so they take the colour of whatever they sit on.
+
+`src/theme/surfaces.contract.test.ts` keeps this from drifting.
+
+## Form controls
+
+One family, drawn by the primitives in `src/ui/primitives` and the control baseline in `src/index.css`. A call site adds
+layout only (width, margin, a minimum height for a text area), never a fill, an edge or a disabled look.
+
+- **Sizes.** 28 px with 12 px text in panels, option bars and Ask; 32 px with 13 px text in dialogs. 8 px radius. A coarse
+  pointer raises both to 44 px. Check marks are 16 px, a switch 30 × 18, a color chip 22; the row around them is the target.
+- **Fields** (`TextField`, `TEXT_FIELD_CLASS`, `FIELD_CLASS`, `TEXT_AREA_CLASS`, `NumberInput`, `SearchInput`) are
+  `--field-fill` with no edge, and words start 8 px in, as a Select's do. Hover lifts the fill, focus draws the shared ring, a refused value a 1 px `--danger` edge,
+  disabled goes flat with quiet words. A placeholder is `--text-muted`, never the browser's grey.
+- **Numbers** are tabular and right-aligned, with the unit muted inside the field. Drag the label to scrub, Shift ×10,
+  Alt fine; type arithmetic where the field allows it. More than one value reads "Mixed" in the placeholder's tone.
+- **Slider.** A 4 px track, an ink fill, a 16 px thumb inside a 24 px target. Hover takes the thumb to 18 px with a thin
+  halo, a press widens the halo. A ± control fills from its zero, whose tick stays on the track. The value sits on the
+  label row; a bubble repeats it over the thumb only during a drag. Double-click the thumb or the name to reset.
+- **Row.** Name left, figure right on one baseline, track below. The figure ends where the track ends (`flush`).
+- **Marks.** Checked, mixed (a dash) and chosen are `--on-accent` on `--accent`. A check on a photo (`on-photo-check`) is a
+  white box in a dark casing over a dark veil, so it shows on any backdrop in both appearances.
+- **Choice cards** (`src/ui/primitives/choiceCard.ts`): `--control-fill` with no line at rest, one step lighter on hover,
+  `--accent-surface` with a 1.5 px ink edge when chosen, the shared ring on focus. Increased contrast outlines the resting card.
+- **Nothing moves when a value changes.** A figure grows into its own side of the row, a select is as wide as its
+  widest option (up to 16 characters), the drag bubble floats.
+- `src/ui/primitives/formControls.contract.test.ts` holds this: no hand-written field recipe outside the primitives.
+
+## Empty, first-run and result moments
+
+"Nothing here yet", "no results", "drop here" and "all done" share one shape: a spot illustration, one short line, one
+action. Drawings live in `src/ui/primitives/spots-lazy/spotArt.tsx`; `Spot` loads them on demand and holds their space.
+
+- **Show the thing.** A drawing is the subject acting: photos fanning into a set, a photo landing in a folder, a check
+  settling. If it would not explain the line beside it, use no drawing.
+- **One grammar**, taken from the Ask glyphs: the rounded frame with a hill line is a photo; dashed means not there yet;
+  the one tinted shape (`currentColor` at 14%) is what changes. Line art at 1.5 px whatever the size, round caps, no
+  second hue, no gradient, no shadow.
+- **Sizes** are 4:3 by width: 120 px for a page, 96 px for a dialog, 72 px for a dock panel, 64 px beside a result
+  or in the short Layers list.
+  A dock panel too short for a drawing (Navigator, Scopes, Channels) and a warning keep their 20 to 24 px icon.
+- **Motion** happens once, on appear: parts settle in with `mo-reveal`, a check draws with `mo-tick`. Nothing loops,
+  and under reduced motion the drawing is simply there.
+- **Shared parts:** `HubEmptyState` (page), `DialogEmptyState` (dialog, popover), `DockPanelEmpty` (dock). A call site
+  names a spot; it never draws one. An empty sub-list inside a busy panel stays one quiet sentence.
+  A drawing is decoration, hidden from assistive technology: the line says it.
+- **Error screens** draw one still frame inline (`BrokenFrame`), because the lazy module may be what failed to load.
+
+## Ask's living details
+
+Ask feels alive because it answers what a person or the work just did, never because something moves for its own sake.
+
+- **One drawing.** Ask's spark, ring, tick, cross and bar come from `src/ui/primitives/askSpark.ts`; no component writes
+  their path again. The spark is where Ask acts, a ring is a state, a tick is settled, a bar across the ring is refused or
+  discarded, a dash is not there yet. On Ask's own mark the top-right seat says what waits: a small spark is a draft, a dot is
+  a question for the person, a level bar is a request Ask cannot do. Shape tells states apart; the Ask hue only says "now".
+- **Real states only.** A mark reads a fact already on screen: idle, listening, thinking, done (a draft waits), needs you,
+  refused, held. No clock stands in for progress, and nothing looks sent, kept or charged before it is.
+- **Steps are a track** (`AskStepTrack`): finished dots, one wide live dot, open dots, and a line that fills when the next
+  step starts. A measured share fills a ring or a bar; an unmeasured one never shows a share.
+- **One loop per place.** Only work in progress loops, at `--mo-tempo`. Arrivals and settles play once: a draft opens over
+  the photo, a tick draws itself, a kept item swells no more than 1.06.
+- **Touch answers.** A row that offers a picture lifts the picture (`ASK_LIFT_CLASS`), not the row; a press dips with `mo-press`. A tool that
+  is on carries the Ask tint alone, so the box's own focus line stays the only Ask outline.
+- **Still form.** Under reduced motion every state above reads by shape and colour with nothing moving.
+
+`src/theme/askLiving.contract.test.ts` holds the first, third and fifth.
+
+## Canvas cursors and marks
+
+One ink system for everything under the pointer or drawn over the photo. It must read on a white backdrop, a black one
+and a busy one, so every line is two lines: the ink, and a casing of the opposite tone on both sides of it.
+
+- **Cursors** are near-black shapes in a white casing, from `src/ui/canvas/cursors/canvasCursors.ts`. Each is drawn in a
+  32 px box with straight lines on half pixels, names its hotspot, and falls back to the nearest system cursor. The
+  hotspot is where the press lands: a nib's or pipette's tip, a crosshair's open center.
+- **A small badge** at the lower right says what a held key changes: + add, − subtract, × intersect, a square for
+  constrain (with a dot when it grows from the center), a circle for "closes the path".
+- **Directions are true.** Resize arrows cross the side they move and turn arrows wrap the corner they are at, in 15° steps.
+- **Marks** use `--canvas-ink` with its casing, through `src/ui/canvas/overlay/markPainters.ts`: 1 px in Dark, 2 px in
+  Light. Solid is there; dashed is not committed yet (or is a boundary that will not print).
+- **Handles** are white in an ink outline. A square resizes, a diamond on a side stretches it, a circle turns or bends.
+  Under the pointer a handle grows by 2 px; held or selected it fills with ink. It never changes hue.
+- **The crop frame** is the one white mark: it is the edge of the picture. Its grips thicken in the same two steps.
+- **Readouts** (size, angle, position) share one plate: dark in both appearances, 11 px type, and a width that
+  holds still while the digits change.
 
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:

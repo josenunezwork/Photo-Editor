@@ -3,6 +3,7 @@ import { readProjectExportActivity, subscribeProjectExportActivity } from '@/lib
 import { exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { readRunningProjectExports, subscribeRunningProjectExports } from '@/ui/projects/runningProjectExports';
 import { activityExportRows, type ActivityExportRow } from './activityExports';
@@ -35,7 +36,7 @@ function ExportRow({ row, onOpenProject }: { row: ActivityExportRow; onOpenProje
             onClick={() => { if (!row.stopping) row.stop(); }}
             type="button"
           >
-            {row.stopping ? ACTIVITY_COPY.stoppingExport : ACTIVITY_COPY.stopExport}
+            <SteadyLabel busy={row.stopping} rest={ACTIVITY_COPY.stopExport} working={ACTIVITY_COPY.stoppingExport} />
           </button>
         ) : null}
       </div>

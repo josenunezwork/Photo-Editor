@@ -118,6 +118,17 @@ describe('the object selector client', () => {
     expect(await client.isCached()).toBe(true);
   });
 
+  it('tells the worker it may download only while the person’s yes is on record', async () => {
+    const { client, sent } = await connectedClient();
+    const { rememberPromptObjectModelYes, withdrawPromptObjectModelYes } = await import('@/lib/segmentation/promptObjectModelChoice');
+    const ask = async () => { await client.prepare(); await client.encode({ sampleKey: 'photo-a', frame: frame() }); return sent.splice(0).map(message => 'download' in message); };
+    expect(await ask()).toEqual([false, false]);
+    rememberPromptObjectModelYes();
+    expect(await ask()).toEqual([true, true]);
+    withdrawPromptObjectModelYes();
+    expect(await ask()).toEqual([false, false]);
+  });
+
   it('reads the larger photo through the page only when a zoom window is encoded, once per photo', async () => {
     const { client, sent } = await connectedClient();
     const source = vi.fn((maxEdge: number) => ({ width: 8, height: 4, rgba: new Uint8Array(128).fill(maxEdge > 1024 ? 70 : 0) }));

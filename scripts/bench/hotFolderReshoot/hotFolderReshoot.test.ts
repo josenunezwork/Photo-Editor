@@ -81,6 +81,7 @@ function makeHarness() {
       onChanged: (cb) => { listener = cb; return () => { listener = null; }; },
     },
     isIngestable: (name) => /\.(jpe?g|png)$/iu.test(name),
+    projectDeleted: () => false,
     // Mirrors HotFolderPanel.tsx addPhoto -> ingestFilesToProject: same exact name + same bytes
     // deduplicates to already-in-project; different bytes always adds a new project document.
     addPhoto: async (file) => {

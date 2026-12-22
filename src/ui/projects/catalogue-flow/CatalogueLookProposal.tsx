@@ -22,12 +22,14 @@ import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPrev
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
+import { BUTTON_CHIP, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
 import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
 import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './LeftAloneLine';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
+import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
@@ -121,7 +123,7 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!fadeIn || reducedMotion() || typeof host.current?.animate !== 'function') return;
-    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: MOTION_MS.reveal, easing: EASE });
+    host.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.arrive, easing: EASE });
   }, [fadeIn]);
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
@@ -324,7 +326,7 @@ const WIPE_KEY_STEP = 10;
 const wipeClip = (percent: number) => `inset(0 ${100 - percent}% 0 0)`;
 
 /**
- * A small living preview of the look on the first sample that passed: it rests on After with a Before tab; pointer x
+ * A small living preview of the look on the first sample that passed: it rests on After, and its tab says so; pointer x
  * (or the arrow keys, once focused) wipes Before across it. Nothing moves at rest; the wipe follows the pointer
  * directly and eases back in 160 ms when it leaves. A slider, so the keyboard has the same path as the pointer.
  * The strip shows its three pairs instead; Ask's project row is where this is drawn.
@@ -346,7 +348,12 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
       line.current.style.left = `${value}%`;
       line.current.style.opacity = value > 0 && value < 100 ? '1' : '0';
     }
-    if (tab.current) { tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`; tab.current.style.opacity = value > 6 ? '0' : '1'; }
+    if (tab.current) {
+      // One small tab names the version filling the frame; part-way across neither does, and the line says so.
+      tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`;
+      tab.current.style.opacity = value > 6 && value < 94 ? '0' : '1';
+      tab.current.textContent = value > 50 ? PREVIEW_COPY.before : PREVIEW_COPY.after;
+    }
     host.current?.setAttribute('aria-valuenow', String(Math.round(value)));
     host.current?.setAttribute('aria-valuetext', PREVIEW_COPY.valueText(value));
   };
@@ -377,14 +384,12 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
     </div>
     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.35)]" ref={line} style={{ left: '0%', opacity: 0 }} />
     <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-3 text-secondary"
-      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.before}</span>
+      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.after}</span>
   </div>;
 }
 
-const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-elevated aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
-const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)]';
-const TRACK = 'control-segmented inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5';
+const SUGGESTION = BUTTON_CHIP;
 
 function sizeChipLabel(choice: LookSizeChoice): string {
   if (choice === 'photos') return COPY.originalSizeChip;
@@ -434,19 +439,19 @@ function LookChips({ chips, disabled, onChip }: {
             style={{ backgroundColor: view.customBackground }} /> }] : [])]}
         label={COPY.chipBackground} onValueChange={value => onChip({ kind: 'background', value })} value={view.background ?? ''} /></div>
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="room">{caption(COPY.chipRoomCaption)}
-      <div aria-label={COPY.chipRoom} className={TRACK} role="group">
-        <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
+      <div aria-label={COPY.chipRoom} className={SEGMENT_TRACK} role="group">
+        <button className={BUTTON_SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
           onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
         {/* The margin between the two steps, as the dialog's slider shows it; it announces with the look line, not here. */}
         <span className="inline-flex h-6 items-center px-1.5 text-[11px] tabular-nums text-secondary" data-catalogue-look-room-value>
           {COPY.roomValue(view.marginPercent)}</span>
-        <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
+        <button className={BUTTON_SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
           onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>
       </div></div>
     {/* A lone toggle: pressed reads as a filled chip with a check, and the look line says "soft shadow"; off is plain and puts
         back the shadow the look had before (a removed one stays removed; the look line says so). */}
-    <span className={TRACK}>
-      <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1`} data-catalogue-look-chip="shadow" disabled={disabled}
+    <span className={SEGMENT_TRACK}>
+      <button aria-pressed={view.shadow} className={BUTTON_SEGMENT} data-catalogue-look-chip="shadow" disabled={disabled}
         onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">
         {view.shadow ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}{COPY.softShadow}
       </button>
@@ -490,6 +495,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   const waitsForModel = modelReady === false;
+  // A press refused for want of the model is asked about here, unless the page's line above is already asking.
+  const asksForModel = proposal.asksForModel && !waitsForModel;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
   const [adjustOpen, setAdjustOpen] = useState(false);
@@ -556,6 +563,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     : committing ? COPY.saving
       // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
       // sat on the too-few line with no progress for 50 s).
+      : asksForModel ? null
       : modelDownload ? COPY.downloadingModel(modelDownload)
       // Without the model nothing happens here: the page's line above says why and holds the one button.
       : waitsForModel ? null
@@ -629,11 +637,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
-      {/* Empty frames sweep only while something is being made; waiting for the person's answer they stay still. */}
-      {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
-        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2} />}</span>
-        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2 + 1} />}</span>
-      </li>) : null}
+      {/* Empty frames sweep only while something is being made. Waiting for the person's answer to the download, the
+          first photos stand in as pairs still to come, so the strip never opens as a row of black boxes. */}
+      {samples.length > 0 ? null : waitsForModel ? project.documents.slice(0, 3).map(photo => <li aria-hidden="true"
+        className={`grid grid-cols-2 gap-1 ${PAIR}`} data-catalogue-look-proposal-stand-in key={photo.id}>
+        <span className={FRAME}><LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
+          value={photo.thumbnail} wrapperClassName="absolute inset-0" /><span className={CAPTION}>{METHODS_COPY.before}</span></span>
+        <span className={FRAME}><WorkingAfter active={false} photo={photo} title={photo.title} /><span className={CAPTION}>{METHODS_COPY.after}</span></span>
+      </li>) : [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
+        <span className={FRAME}><SkeletonSheen index={index * 2} /></span>
+        <span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
+      </li>)}
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
@@ -664,14 +678,16 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.keepLogos}
           </button></p> : null}
       </div>
+      {asksForModel
+        ? <ObjectModelAsk onNotNow={proposal.dismissModelAsk} onReady={proposal.dismissModelAsk} /> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
-      {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
+      {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
       {/* While the page's line above asks for the download, its button is the one next step, so this one is not drawn. */}
-      {nothingToShow || nothingToRun || waitsForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}

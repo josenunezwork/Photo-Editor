@@ -24,6 +24,8 @@ export function stripMenuCommandTitle(label: string): string {
 export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
 /** The hub's own two actions, which open File on the Hub and are set apart from the rows below by one rule. */
 export const HUB_FILE_ENTRY_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder'];
+/** The open project page's own two actions, which open Edit on the Hub. Their rows print the change they act on. */
+export const HUB_EDIT_ENTRY_COMMAND_TITLES: readonly string[] = ['Undo Project Change', 'Redo Project Change'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
 const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
@@ -32,18 +34,19 @@ export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub',
 export function isHubMenuCommandTitle(group: string, title: string): boolean {
   return group === 'Help'
     || (group === 'File' && HUB_FILE_MENU_COMMAND_TITLES.includes(title))
-    || (group === 'Edit' && title === 'Preferences')
+    || (group === 'Edit' && (title === 'Preferences' || HUB_EDIT_ENTRY_COMMAND_TITLES.includes(title)))
     || (group === 'View' && title === 'Appearance');
 }
 
 /**
  * The rows one menu shows on the Hub: its allowlisted rows (Help keeps its separators; elsewhere a separator
- * is not allowlisted and drops), then in File one separator after the hub's own actions.
+ * is not allowlisted and drops), then in File and Edit one separator after the hub's own actions.
  */
 export function hubMenuRows<T extends { readonly label: string }>(group: string, items: readonly T[], titleOf: (item: T) => string, separator: T): T[] {
   const rows = items.filter(item => isHubMenuCommandTitle(group, titleOf(item)));
-  if (group !== 'File') return rows;
-  const entryCount = rows.findIndex(item => !HUB_FILE_ENTRY_COMMAND_TITLES.includes(titleOf(item)));
+  const entries = group === 'File' ? HUB_FILE_ENTRY_COMMAND_TITLES : group === 'Edit' ? HUB_EDIT_ENTRY_COMMAND_TITLES : null;
+  if (!entries) return rows;
+  const entryCount = rows.findIndex(item => !entries.includes(titleOf(item)));
   return entryCount > 0 ? [...rows.slice(0, entryCount), separator, ...rows.slice(entryCount)] : rows;
 }
 

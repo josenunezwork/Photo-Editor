@@ -13,7 +13,7 @@ export const CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1: Readonly<Record<CreativeAs
     Object.freeze({ id: 'contrast', label: 'More contrast', text: 'More contrast' }),
     Object.freeze({ id: 'brighter', label: 'Brighter', text: 'Make it brighter' }),
     Object.freeze({ id: 'black-and-white', label: 'Black and white', text: 'Make it black and white' }),
-    Object.freeze({ id: 'more-colourful', label: 'More colourful', text: 'Make it more colourful' }),
+    Object.freeze({ id: 'more-colourful', label: 'More colorful', text: 'Make it more colorful' }),
   ]),
   area: Object.freeze([
     Object.freeze({ id: 'brighter', label: 'Brighter', text: 'Make it brighter' }),
@@ -22,7 +22,7 @@ export const CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1: Readonly<Record<CreativeAs
     Object.freeze({ id: 'warmer', label: 'Warmer', text: 'Make it warmer' }),
     Object.freeze({ id: 'sharpen', label: 'Sharpen', text: 'Sharpen it' }),
     Object.freeze({ id: 'darker', label: 'Darker', text: 'Make it darker' }),
-    Object.freeze({ id: 'more-colourful', label: 'More colourful', text: 'Make it more colourful' }),
+    Object.freeze({ id: 'more-colourful', label: 'More colorful', text: 'Make it more colorful' }),
     Object.freeze({ id: 'pixelate', label: 'Pixelate', text: 'Pixelate it' }),
     Object.freeze({ id: 'own-layer', label: 'Own layer', text: 'Put it on its own layer' }),
     Object.freeze({ id: 'duplicate', label: 'Duplicate', text: 'Duplicate it' }),

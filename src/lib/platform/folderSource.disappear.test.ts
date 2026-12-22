@@ -61,6 +61,7 @@ function hotFolderDeps(folders: PlatformFoldersSection): HotFolderDeps {
   return {
     folders,
     isIngestable: (name) => name.toLowerCase().endsWith('.jpg'),
+    projectDeleted: () => false,
     addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
     runLook: async () => 'started',
     photoHead: () => 'h1',

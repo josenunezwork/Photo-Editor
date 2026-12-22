@@ -20,6 +20,11 @@ describe('app:drive guards', () => {
     expect(isLocalRequestUrl('http://127.0.0.1:5173/src/main.tsx')).toBe(true);
     expect(isLocalRequestUrl('data:image/png;base64,AAAA')).toBe(true);
     expect(isLocalRequestUrl('blob:http://127.0.0.1:5173/abc')).toBe(true);
+    expect(isLocalRequestUrl('ws://127.0.0.1:5173/')).toBe(true);
+    expect(isLocalRequestUrl('http://engine.localhost:4190/')).toBe(true);
+    expect(isLocalRequestUrl('http://[::1]:4190/')).toBe(true);
+    expect(isLocalRequestUrl('http://localhost.example.com/')).toBe(false);
+    expect(isLocalRequestUrl('http://169.254.1.1/')).toBe(false);
     expect(isLocalRequestUrl('https://huggingface.co/model.onnx')).toBe(false);
     expect(isLocalRequestUrl('wss://example.com/socket')).toBe(false);
   });

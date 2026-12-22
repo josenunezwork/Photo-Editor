@@ -25,7 +25,7 @@ export const LAYER_MOVE_COPY = {
   retired: 'The layers changed. Check the stack, then choose again.',
   noChange: 'Already in that position. Nothing moved.',
   applied: 'Moved. You can undo it.',
-  appliedWithFailure: 'Moved, but another update failed. Check Layers and History before continuing.',
+  appliedWithFailure: 'Moved, but something went wrong afterward. Check Layers and History before continuing.',
   notApplied: 'Nothing moved. Layers and History are unchanged.',
   uncertain: 'Could not confirm the move. Check Layers and History before trying again.',
 } as const;
@@ -51,4 +51,12 @@ export function layerMovePathPart(name: string, ordinal: number): string {
 
 export function layerMoveDestinationPath(parts: readonly string[]): string {
   return parts.reduce((path, part) => path ? arrowText(path, part) : part, '');
+}
+
+/** Spoken after Cmd/Ctrl+[ or ]. Places count from the top of the list, as the panel draws it. */
+export function layerMovedByKeyText({ count, groupName, name, place, total }: {
+  count: number; groupName: string | null; name: string; place: number; total: number;
+}): string {
+  if (count > 1) return countNoun(count, 'layer') + ' moved.';
+  return name + ' moved to ' + place.toString() + ' of ' + total.toString() + (groupName ? ' in ' + groupName : '') + '.';
 }

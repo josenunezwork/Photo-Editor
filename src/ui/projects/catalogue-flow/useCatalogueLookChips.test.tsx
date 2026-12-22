@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';

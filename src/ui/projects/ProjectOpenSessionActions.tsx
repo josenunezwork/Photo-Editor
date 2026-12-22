@@ -47,7 +47,7 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
           <Popover.Portal>
             <Popover.Content
               aria-label={COPY.choose}
-              className="z-[100] w-[min(360px,calc(100vw-24px))] rounded-floating bg-elevated p-2 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+              className="z-[100] w-[min(360px,calc(100vw-24px))] rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
               collisionPadding={12}
               data-project-open-session-chooser={refId}
               onCloseAutoFocus={event => { event.preventDefault(); workflow.restoreChooserFocus(chooser.visit); }}

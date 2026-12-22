@@ -232,6 +232,8 @@ export interface LayerResourceBridge {
   captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
+  /** Resolves once the GPU has finished the frame drawn for the newest edit; a readback after it does not stall. */
+  whenPhotoDrawn?: (signal?: AbortSignal) => Promise<void>;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
   /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
@@ -252,6 +254,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],
@@ -277,6 +280,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],

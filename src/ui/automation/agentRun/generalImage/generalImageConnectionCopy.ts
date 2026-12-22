@@ -149,21 +149,6 @@ export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Re
   replay: { label: ENGINE_STATE_WORDS.standIn, sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
 });
 
-/** The one copyable command that fixes each state that isn't ready: start it, restart it, or run the doctor. */
-export type EngineFixCommand = 'start' | 'restart' | 'doctor';
-export const ENGINE_FIX_COMMANDS: Readonly<Partial<Record<EngineConnectionState, EngineFixCommand>>> = Object.freeze({
-  absent: 'start',
-  'origin-refused': 'restart',
-  'proof-required': 'restart',
-  'wrong-version': 'restart',
-  found: 'doctor',
-  'model-missing': 'doctor',
-  'provider-limited': 'restart',
-  'runtime-unavailable': 'doctor',
-  interrupted: 'restart',
-  capacity: 'restart',
-});
-
 /**
  * Transport phases that re-check by themselves when the window regains focus or shortly after a command is copied,
  * so the person never has to press Check after fixing the engine in Terminal. A connected transport (model missing,
@@ -178,6 +163,11 @@ export const ENGINE_RECHECK_DEBOUNCE_MS = 2_000;
 const PROVIDER_STATE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', 'claude-cli': 'Claude', 'codex-cli': 'Codex', 'agy-cli': 'Antigravity',
 });
+
+/** Provider ids joined with a comma ("openai, gemini") as the names a person knows; an id with no name stays as it is. */
+export function engineProviderNames(recipients: string): string {
+  return recipients.split(',').map(id => { const key = id.trim(); return Object.hasOwn(PROVIDER_STATE_NAMES, key) ? PROVIDER_STATE_NAMES[key] : key; }).join(', ');
+}
 
 /**
  * What the engine's provider state means for the person, naming the provider when the planner and critic share one.

@@ -23,11 +23,14 @@ export const ASK_SET_GRID_COPY = {
     const word = titleWord(label);
     return word ? `${kept} kept · ${word}` : `${kept} kept`;
   },
+  /** Said by the grid's bar, the set review and Ask's thread alike, over one count (`askSetPreparedCount`). */
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
+  /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
+  isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
-  keepCount: (count: number) => `Keep ${count} Ticked`,
-  keepAllMeaning: (count: number) => count > 0 ? `Keeps the ${countNoun(count, 'ticked photo')}, with one Undo each.` : 'Tick a photo to keep it.',
+  keepCount: (count: number) => `Keep ${count} Selected`,
+  keepAllMeaning: (count: number) => count > 0 ? `Keeps the ${countNoun(count, 'selected photo')}, with one Undo each.` : 'Select a photo to keep it.',
   /** Nothing ticked: Keep All means all of them. */
   keepEveryMeaning: (count: number) => count > 0 ? `Keeps all ${countNoun(count, 'draft')}, with one Undo each.` : 'No draft can be kept yet.',
   keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
@@ -40,6 +43,7 @@ export const ASK_SET_GRID_COPY = {
     const change = label.trim().toLocaleLowerCase();
     if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
     if (readsAsChange(change)) {
+      if (total === 1) return `Made it ${change}. Check it on the grid.`;
       return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
     }
     // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.

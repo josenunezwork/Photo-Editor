@@ -1,3 +1,4 @@
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useCallback, useRef, type ReactNode } from 'react';
 
 import { ImageIcon } from 'lucide-react';
@@ -10,7 +11,7 @@ import { CullPreviewCanvas } from './CullPreviewCanvas';
 import { documentSourceBadge } from './detailModel';
 import type { useCullPaneZoom } from './useCullPaneZoom';
 import type { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import {
   CULL_PREVIEW_LOADING,
   CULL_PREVIEW_LOAD,
@@ -27,6 +28,7 @@ import {
   CULL_PREVIEW_ZOOMED_KEYS,
 } from './cullPreviewCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 export function CullPreviewPane({
   current,
@@ -34,6 +36,8 @@ export function CullPreviewPane({
   zoom,
   arrivalHighlighted,
   onFocusedControlRemoved,
+  onPan,
+  onPointerInside,
   onZoom,
   side,
   focused,
@@ -47,11 +51,14 @@ export function CullPreviewPane({
   zoom: ReturnType<typeof useCullPaneZoom>;
   arrivalHighlighted: boolean;
   onFocusedControlRemoved: (control: HTMLButtonElement) => void;
+  /** The view moved, by a drag, the wheel or the zoom itself. */
+  onPan?: () => void;
+  onPointerInside?: (inside: boolean) => void;
   onZoom: () => void;
   side?: 'reference' | 'challenger';
   focused?: boolean;
   heading?: ReactNode;
-  /** Takes the place of the key line in single view, for as long as the caller gives it. */
+  /** Takes the place of the key line, and of the loading line, for as long as the caller gives it. */
   note?: string;
   select?: () => void;
   selectLabel?: string;
@@ -65,7 +72,7 @@ export function CullPreviewPane({
     previewControlRef.current = element;
     if (!element && previous && document.activeElement === previous) onFocusedControlRemoved(previous);
   }, [onFocusedControlRemoved]);
-  const storedThumbnail = useLibraryThumbnailSource(current.thumbnail);
+  const { source: storedThumbnail, pending: thumbnailPending } = useLibraryThumbnail(current.thumbnail);
   const hasStoredThumbnail = hasLibraryThumbnail(current.thumbnail);
   const isSnapshot = current.source.kind === 'snapshot';
   const isHandle = isAnyLinkedSource(current.source);
@@ -73,12 +80,12 @@ export function CullPreviewPane({
   // A linked photo counts as waiting from its first frame, before its read has started.
   const waiting = preview.loading || (isHandle && !preview.pixels && !preview.error);
   // The marking keys work on a photo that lives elsewhere too, so its row is not left empty.
-  const showHint = !waiting && (preview.pixels !== null || isPlaceholder || note !== undefined);
-  const hint = side
+  const showHint = note !== undefined || (!waiting && (preview.pixels !== null || isPlaceholder));
+  const hint = note ?? (side
     ? zoomed
       ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
       : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED
-    : note ?? (zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS);
+    : zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS);
 
   return (
     <section
@@ -91,21 +98,25 @@ export function CullPreviewPane({
     >
       {heading}
       <div
-        className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`}
+        className="relative min-h-0 w-full flex-1 overflow-auto rounded"
         data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined}
         data-cull-preview-viewport="true"
         onClick={preview.pixels ? undefined : select}
         onPointerLeave={() => {
           zoomPointerRef.current.hover = null;
+          onPointerInside?.(false);
         }}
         onPointerMove={(event) => {
           zoomPointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
+          onPointerInside?.(true);
         }}
+        onScroll={onPan}
         ref={previewViewportRef}
       >
         {preview.pixels ? (
           <CullPreviewCanvas
             documentId={current.id}
+            fullSize={preview.showingDisplayFallback && preview.pixels.width < current.width ? current : undefined}
             onSelect={select}
             onToggleZoom={onZoom}
             pixels={preview.pixels}
@@ -118,15 +129,19 @@ export function CullPreviewPane({
         ) : storedThumbnail ? (
           <img
             alt=""
-            className="absolute inset-0 h-full w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
+            className="absolute inset-0 h-full w-full object-contain"
             data-cull-preview-thumbnail="true"
             src={storedThumbnail}
           />
-        ) : (
+        ) : waiting || thumbnailPending ? <WaitBlock className="wait-quiet h-40 w-56" /> : (
           <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
             <ImageIcon aria-hidden="true" className="h-10 w-10" />
           </div>
         )}
+        {/* Around the picture, not the stage: a frame on the black stage reads as keyboard focus. */}
+        {arrivalHighlighted && !zoomed ? <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center [container-type:size]">
+          <div className="ring-2 ring-inset ring-accent" style={{ aspectRatio: `${current.width} / ${current.height}`, width: `min(100cqw, ${100 * current.width / current.height}cqh)` }} />
+        </div> : null}
       </div>
       <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
         {/* One fixed row in every state: a caption that grew or shrank would resize the photo on each step. */}
@@ -136,8 +151,8 @@ export function CullPreviewPane({
             <span className="truncate" data-cull-preview-kind="true">{hint}</span>
           ) : null}
           <span aria-live="polite" className="truncate" data-cull-preview-status="true" role="status">
-            {waiting ? (
-              <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
+            {waiting && note === undefined ? (
+              <span className="wait-quiet inline-flex items-center gap-1.5" data-cull-preview-loading="true">
                 <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
                 {CULL_PREVIEW_LOADING}
               </span>
@@ -151,7 +166,7 @@ export function CullPreviewPane({
           <button
             aria-disabled={preview.loading || preview.pixels !== null}
             aria-label={CULL_PREVIEW_LOAD_LABEL}
-            className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 py-1 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+            className={BUTTON_SECONDARY}
             data-cull-load-preview="true"
             onClick={() => { if (!preview.loading && !preview.pixels) void preview.loadFullPreview(); }}
             ref={bindPreviewControl}
@@ -164,7 +179,7 @@ export function CullPreviewPane({
           <button
             aria-disabled={preview.loading || preview.pixels !== null}
             aria-label={CULL_PREVIEW_RETRY_LABEL}
-            className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className={BUTTON_SECONDARY}
             data-cull-retry-preview="true"
             onClick={() => { if (!preview.loading && !preview.pixels) preview.retrySnapshot(); }}
             ref={bindPreviewControl}

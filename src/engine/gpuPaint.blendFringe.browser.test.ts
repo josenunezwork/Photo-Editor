@@ -44,7 +44,23 @@ async function runBlendDabs(page: Page) {
       return { applied, opaque: at(16), faint: at(48) };
     };
 
+    // The same stroke through the coverage shader, which strokes the GPU dabs do not take still use.
+    const cover = (label: string, backdrop: readonly [number, number, number], color: [number, number, number, number], mode: 'multiply' | 'screen') => {
+      const base = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        base.set([...backdrop, x < width / 2 ? 255 : 13], (y * width + x) * 4);
+      }
+      const layer = layers.createRasterLayer({ id: `cover-${label}`, name: label, width, height });
+      renderer.uploadPixelsToLayer(layer.id, width, height, base);
+      renderer.applyCoverageToDrawable(layer.id, 'layer', width, height, new Uint8Array(width * height * 4).fill(255), color, 1, false, mode);
+      const after = renderer.readLayerPixelsSrgb(layer)!.data;
+      const at = (x: number) => Array.from(after.slice((16 * width + x) * 4, (16 * width + x) * 4 + 4));
+      return { opaque: at(16), faint: at(48) };
+    };
+
     return {
+      coverMultiply: cover('multiply', [0, 0, 0], [1, 0, 0, 1], 'multiply'),
+      coverScreen: cover('screen', [255, 255, 255], [0, 0, 0, 1], 'screen'),
       multiply: paint('multiply', [0, 0, 0], [1, 0, 0, 1], 'multiply'),
       multiplyGrey: paint('multiply-grey', [128, 128, 128], [1, 0, 0, 1], 'multiply'),
       screen: paint('screen', [255, 255, 255], [0, 0, 0, 1], 'screen'),
@@ -54,7 +70,7 @@ async function runBlendDabs(page: Page) {
   });
 }
 
-describe('GPU Brush Multiply and Screen over a faint edge', () => {
+describe('Brush Multiply and Screen over a faint edge', () => {
   it('blend only against the opaque fraction on real WebGL2', async () => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
@@ -81,6 +97,10 @@ describe('GPU Brush Multiply and Screen over a faint edge', () => {
           expect(channel).toBeGreaterThanOrEqual(55);
           expect(channel).toBeLessThanOrEqual(70);
         }
+
+        // The coverage shader gives the same picture as the GPU dabs.
+        expect(result.coverMultiply).toEqual({ opaque: result.multiply.opaque, faint: result.multiply.faint });
+        expect(result.coverScreen).toEqual({ opaque: result.screen.opaque, faint: result.screen.faint });
 
         // Normal mode is untouched: the stroke covers the faint edge with solid red.
         expect(result.normal.faint).toEqual([255, 0, 0, 255]);

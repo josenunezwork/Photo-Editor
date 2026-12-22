@@ -10,11 +10,16 @@ import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.w
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND } from './projectMethodSampleFilterCopy';
 
-const mocks = vi.hoisted(() => ({ readSaved: vi.fn(), readSource: vi.fn(), save: vi.fn(), submit: vi.fn(), tryOnSamples: vi.fn(),
+const mocks = vi.hoisted(() => ({ readSaved: vi.fn(), readSource: vi.fn(), save: vi.fn(), submit: vi.fn(), tryOnSamples: vi.fn(), learnBrandMarks: vi.fn(),
   connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
+// Logo learning posts to the same stubbed Worker from a pool sized by the machine's cores, so it would be counted as
+// (and hold back) the chosen photos' checks. It has its own tests; here it finds nothing.
+vi.mock('./projectMethodBrandMarks', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodBrandMarks')>(), learnProjectBrandMarks: mocks.learnBrandMarks,
+}));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved,
   tryProjectMethodOnSamples: mocks.tryOnSamples, saveProvenProjectMethod: mocks.save,
@@ -36,6 +41,7 @@ const workerReads = vi.fn();
 
 beforeEach(() => {
   mocks.readSaved.mockResolvedValue({ methods: [], unavailableCount: 1 });
+  mocks.learnBrandMarks.mockResolvedValue(null);
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   class TestWorker {
     readonly terminate = vi.fn();
@@ -66,7 +72,7 @@ async function openPicker() {
 it('filters 300 options to one match without changing the chosen samples, and restores the order on clear', async () => {
   const user = userEvent.setup();
   const field = await openPicker();
-  // The inventory now streams while logos are still being learned; let the chosen photos' checks settle first.
+  // Let the chosen photos' checks settle first.
   await waitFor(() => expect(workerReads.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 });
   for (let settled = -1; settled !== workerReads.mock.calls.length;) {
     settled = workerReads.mock.calls.length;
@@ -75,6 +81,9 @@ it('filters 300 options to one match without changing the chosen samples, and re
   const before = optionIds();
   const picks = chosen();
   const reads = workerReads.mock.calls.length;
+  const checked = new Set(workerReads.mock.calls.map(([id]) => id as string));
+  expect(picks.length).toBeGreaterThanOrEqual(3);
+  expect(picks.filter(id => !checked.has(id))).toEqual([]);
   await user.type(field, 'box 002-02-RECESSED');
   expect(optionIds()).toEqual(['p2']);
   expect(screen.getByText(FIND.matches(1, COUNT))).toBeTruthy();

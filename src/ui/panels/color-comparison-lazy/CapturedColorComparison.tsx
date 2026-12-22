@@ -1,12 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
-import { ArrowLeftRight, MoreHorizontal, Pipette } from 'lucide-react';
+import { ArrowLeftRight, MoreHorizontal } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 
 import { colorContrastSummary } from '@/lib/color/colorContrast';
 import type { ColorSamplerTarget } from '@/lib/color/colorSamplers';
 import { useEditorStore } from '@/state/editorStore';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 
@@ -257,7 +259,7 @@ export function CapturedColorComparison() {
     <div className={DIALOG_FOOTER_CLASS}>
       <button aria-describedby={summary ? undefined : needPairId} aria-disabled={!summary || copyBusy || undefined}
         className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_UNAVAILABLE_CLASS}`} onClick={() => void copy()} type="button">
-        {copyBusy ? COPY.copying : COPY.copy}
+        <SteadyLabel busy={copyBusy} rest={COPY.copy} working={COPY.copying} />
       </button>
     </div>
   </div>;

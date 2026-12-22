@@ -39,7 +39,7 @@ import { SeedControl } from './custom/SeedControl';
 import { SizePairPad, type SizePair } from './custom/SizePairPad';
 import { WaveScope } from './custom/WaveScope';
 import { WhiteBalancePad, type WhiteBalanceValue } from './custom/WhiteBalancePad';
-import { isHueRangeSpec, itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
+import { itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
 import { useCurveInput } from './useCurveInput';
 import { WhiteBalancePhotoPicker } from './WhiteBalancePhotoPicker';
 
@@ -80,7 +80,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
 
   if (spec.kind === 'choice') {
     return (
-      <div className="grid grid-cols-[78px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <Select label={spec.label} onChange={(next) => setParam(spec.name, next)} options={spec.options} value={typeof value === 'string' ? value : String(spec.defaultValue)} />
       </div>
@@ -102,7 +102,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
   if (spec.kind === 'color') {
     const hex = typeof value === 'string' ? value : String(spec.defaultValue);
     return (
-      <div className="grid grid-cols-[78px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
           <div className="flex h-8 items-center gap-2 rounded-floating bg-inset px-2">
@@ -236,11 +236,11 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   // One figure per row, like every other adjustment slider: drag it to scrub, click it to type.
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
           scrub={{ min, max, step }} value={entry} />
-        <span className="flex min-w-0 items-center gap-0.5">
-          <EffectNumberInput createGesture={entryGesture} inline label={spec.label + ' ' + label + ' value'}
+        <span className="flex min-w-0 items-baseline gap-0.5">
+          <EffectNumberInput createGesture={entryGesture} flush={!suffix} inline label={spec.label + ' ' + label + ' value'}
             max={max} min={min} onSet={update} step={step} value={entry}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
           {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
@@ -475,10 +475,4 @@ function SeedItem({ createGesture, nodeId, spec, value }: { createGesture: Effec
   const locked = useSyncExternalStore(subscribeSeedLock, () => isSeedLocked(nodeId));
   return <SeedControl createGesture={createGesture} defaultValue={spec.defaultValue as number} label={spec.label} locked={locked}
     max={spec.max} min={spec.min} onLockedChange={next => setSeedLocked(nodeId, next)} step={spec.step} value={value} />;
-}
-
-/** The hue ring for Hue/Saturation's seven ranges, drawn above the per-range rows. Nothing when the node is not that shape. */
-export function HueRangeRingControl({ createGesture, node, setParam, spec }: { createGesture: ParamControlListProps['createGesture']; node: AdjustmentNode; setParam: ParamControlListProps['setParam']; spec: ParamSpec }) {
-  const item = useMemo((): CustomControlItem | null => isHueRangeSpec(spec) ? { id: spec.name + ':ring', control: 'hueRing', spec } : null, [spec]);
-  return item ? <CustomParamControl createGesture={createGesture} histogram={null} item={item} node={node} setParam={setParam} /> : null;
 }

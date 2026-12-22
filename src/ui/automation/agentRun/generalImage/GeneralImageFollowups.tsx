@@ -11,6 +11,7 @@ import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { generalImageStepRailHidden } from './GeneralImageStepRail';
+import { ASK_RETURN_ARROW_PATH, ASK_RETURN_HEAD_PATH, ASK_SPARK_PATH } from '@/ui/primitives/askSpark';
 
 /**
  * The engine's word on whether a further image-service pass can run for this request. Until the follow-up snapshot
@@ -70,8 +71,8 @@ const GLYPH_12_STROKE = 1.25 * 16 / 12;
 function ReturnArrowGlyph() {
   return <svg data-ask-glyph="return" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={GLYPH_12_STROKE}
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="shrink-0">
-    <path d="M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4" />
-    <path d="M6.6 3.8L4.2 6.2L6.6 8.6" />
+    <path d={ASK_RETURN_ARROW_PATH} />
+    <path d={ASK_RETURN_HEAD_PATH} />
   </svg>;
 }
 
@@ -125,8 +126,6 @@ function useStrengthDraft(session: Followups, busy: boolean) {
 
 const DOSE_MAX = 100;
 const DOSE_KEYS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
-/** The four-point Ask spark on its 16-unit grid, the same path as the Ask strength thumb. */
-const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
 const clampDose = (value: number): number => Math.min(DOSE_MAX, Math.max(0, Math.round(value)));
 
@@ -189,7 +188,7 @@ function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
       <span data-general-image-dose-detent="true" className="absolute right-0 top-1/2 h-2.5 w-[1.5px] -translate-y-1/2 rounded-full bg-current opacity-70" />
       <svg data-general-image-dose-thumb="true" data-dose-scale={scale} width="16" height="16" viewBox="0 0 16 16" overflow="visible" className="absolute top-1/2"
         style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : `transform ${String(MOTION_MS.swap)}ms ${MOTION_EASE.out}` }}>
-        <path d={SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
+        <path d={ASK_SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
       </svg>
     </div>
   </div>;
