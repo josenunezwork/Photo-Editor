@@ -266,7 +266,7 @@ const CreativeStudioRoot = retryableSurface(async () => ({
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
-  'pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4';
+  'pointer-events-none fixed inset-0 z-notice flex items-end justify-center bg-black/20 p-4';
 export const reloadRecoveryPage = (): void => window.location.reload();
 
 export function recoveryDialogSurfaceStyle(
@@ -335,7 +335,7 @@ function focusProjectPhoto(event: { preventDefault: () => void }): void {
   (hub?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]') ?? hub?.querySelector<HTMLElement>('[data-project-detail]') ?? hub)?.focus();
 }
 
-const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
+const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-dialog flex gap-2';
 
 /*
  * Off-screen until focused, then it slides into the top-left corner. The strip
@@ -485,7 +485,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
   return (
     <div
       aria-busy="true"
-      className="wait-quiet fixed inset-0 z-50 flex flex-col bg-app"
+      className="wait-quiet fixed inset-0 z-dialog flex flex-col bg-app"
       data-creative-studio-loading="true"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -1414,7 +1414,7 @@ export function AppShell() {
                 {agentWorkspaceModalActive ? (
                   <div
                     aria-hidden="true"
-                    className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
+                    className="fixed inset-0 z-cover bg-scrim backdrop-blur-[2px]"
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
@@ -1688,10 +1688,10 @@ function AutomationRecoveryGuard({
         initialFocusRef={reloadButtonRef}
         onOpenChange={() => undefined}
         open={quarantine !== null}
-        overlayClassName="z-[100]"
+        overlayClassName="z-safety"
         role="alertdialog"
         showCloseButton={false}
-        surfaceClassName="z-[100]"
+        surfaceClassName="z-safety"
         surfaceStyle={surfaceStyle}
         title={title}
       >
@@ -1714,9 +1714,9 @@ function AutomationRecoveryGuard({
         confirmLabel="Reload GIMPshop Web"
         onConfirm={reloadRecoveryPage}
         onOpenChange={handleConfirmReloadOpenChange}
-        overlayClassName="z-[110]"
+        overlayClassName="z-safety-confirm"
         open={confirmReload}
-        surfaceClassName="z-[110]"
+        surfaceClassName="z-safety-confirm"
         surfaceStyle={surfaceStyle}
         title="Reload GIMPshop Web?"
       />
@@ -2033,8 +2033,8 @@ function ServiceWorkerUpdateBanner() {
         }
       }}
       open
-      overlayClassName="z-[110]"
-      surfaceClassName="z-[110]"
+      overlayClassName="z-safety-confirm"
+      surfaceClassName="z-safety-confirm"
       title="Reload to Update?"
       tone="danger"
     />
@@ -2381,7 +2381,7 @@ function NarrowPanelDockSheet({
       <div
         aria-hidden={!open}
         className={
-          'fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] ' +
+          'fixed inset-0 z-cover bg-scrim backdrop-blur-[2px] ' +
           (open ? 'animate-fade-in' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
@@ -2392,7 +2392,7 @@ function NarrowPanelDockSheet({
         aria-labelledby="narrow-panel-dock-title"
         aria-modal={open ? 'true' : undefined}
         className={
-          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none ' +
+          'fixed inset-y-0 right-0 z-dialog flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none ' +
           (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet={open ? 'open' : 'closed'}
@@ -2450,14 +2450,14 @@ function NarrowPanelDockSheet({
  * D5-2 — the stage's floating buttons sit BELOW the document tab strip, never
  * on it. `<main>` is their positioned ancestor and the `h-8` strip is its first
  * row, so the `top-3` these wrappers used to carry put a `min-h-11` trigger's
- * lower half over the strip at `z-30`: a press at the New-tab button's own
+ * lower half over the strip at `z-page`: a press at the New-tab button's own
  * centre landed on the floating button instead, and at 375 and 480 the whole
  * right end of the tab row — the overflow chevron included — was unreachable.
  * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
  * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
  * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
  */
-const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-30';
+const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';
 
 function NarrowPanelDockOpenButton({
   buttonRef,

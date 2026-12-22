@@ -147,11 +147,11 @@ function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick
   if (presentation === 'dialog') return <Dialog open title={name} onOpenChange={(open) => { if (!open) onClose?.(); }}>{children}</Dialog>;
   const section = (className: string) => <section aria-label={name} className={className} onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{children}</section>;
   switch (presentation) {
-    case 'seat-below': return <SurfaceSeat>{section('absolute left-2 top-1 z-40 ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
-    case 'seat-above': return <SurfaceSeat>{section('absolute bottom-1 left-2 z-40 ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
-    case 'page': return <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4">{section(FLOATING_NOTICE_CLASS)}</div>;
+    case 'seat-below': return <SurfaceSeat>{section('absolute left-2 top-1 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
+    case 'seat-above': return <SurfaceSeat>{section('absolute bottom-1 left-2 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
+    case 'page': return <div className="absolute inset-0 z-cover grid place-items-center bg-canvas p-4">{section(FLOATING_NOTICE_CLASS)}</div>;
     // Portalled so that no positioned or pointer-transparent canvas layer can clip it or take its clicks.
-    case 'corner': return createPortal(section('fixed bottom-10 left-1/2 z-[60] -translate-x-1/2 ' + FLOATING_NOTICE_CLASS), document.body);
+    case 'corner': return createPortal(section('fixed bottom-10 left-1/2 z-over-dialog -translate-x-1/2 ' + FLOATING_NOTICE_CLASS), document.body);
     default: return section('min-h-0 min-w-0 max-w-full overflow-y-auto rounded bg-panel p-3');
   }
 }

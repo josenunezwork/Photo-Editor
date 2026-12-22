@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { TOOL_IDS, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   GRADIENT_TARGET_REQUIRED_HINT,
@@ -192,7 +191,7 @@ describe('toolHintText', () => {
   // `type: 'raster'` with a sidecar — so the hint promised the anchor gesture on
   // every layer in the document, while pointer-down, the arrow nudge and the
   // canvas overlay all refused in silence.
-  it('states Direct Selection’s precondition instead of promising its gesture', () => {
+  it('says how to start with Direct Selection instead of promising its gesture', () => {
     expect(toolHintText('directSelect', rasterContext)).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
     expect(toolHintText('directSelect', { ...rasterContext, activeLayer: null })).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
@@ -203,12 +202,6 @@ describe('toolHintText', () => {
     expect(hint).toContain('Option-drag');
     expect(hint).toContain('Arrows');
     expect(hint).not.toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
-  });
-
-  // The sentence belongs to the Inspector's vector gates; this pins that the
-  // copy here is the same one rather than a second wording of it.
-  it('reuses the shipped vector precondition sentence', () => {
-    expect(DIRECT_SELECT_LAYER_REQUIRED_HINT).toBe(vectorPathToSelectionDisabledReason(null) + '.');
   });
 
   it('covers navigation tools with visible viewport behavior', () => {

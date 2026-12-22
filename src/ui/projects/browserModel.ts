@@ -6,6 +6,7 @@
  */
 
 import { projectMetadataBytes } from '@/lib/library/libraryDb';
+import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
@@ -345,6 +346,11 @@ export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
     version.layerCount === 1
     || version.layerCount === undefined
     || (version.title !== undefined && PHOTO_FILE_EXTENSION.test(version.title))));
+}
+
+/** Photos whose picture is a file on this device rather than a copy saved in the project. */
+export function linkedPhotoCount(documents: readonly LibraryDocumentRef[]): number {
+  return documents.filter((document) => isAnyLinkedSource(document.source)).length;
 }
 
 export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {

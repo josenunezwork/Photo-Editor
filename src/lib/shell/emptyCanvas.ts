@@ -144,10 +144,6 @@ export const FILE_DROP_OVERLAY_LABELS = {
   place: 'Drop image to place as layer, project to open',
 } as const;
 
-/** Shared unsupported-file drop notice for editor drop targets. */
-export const UNSUPPORTED_FILE_DROP_MESSAGE =
-  'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.';
-
 /**
  * Notice shown when multiple openable files are dropped onto the Layers list,
  * which places or opens only the first one.

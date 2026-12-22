@@ -737,6 +737,8 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.manage-saved-selections': { tier: 'manual-only', rationale: 'Opens human review of stored selection names and deletion; each mutation requires explicit native metadata review.' },
   'editor.select.none': { tier: 'agent-run', rationale: 'manage_selection operation clear.' },
   'editor.select.refine-edge': { tier: 'reviewed-local', rationale: 'The person chooses the edge area and reviews a locally refined mask before applying it.' },
+  'editor.select.reselect': { tier: 'reviewed-local', rationale: 'Brings back the selection a person just let go of; manage_selection has no reselect operation.' },
+  'editor.select.transform-selection': { tier: 'reviewed-local', rationale: 'The person moves, scales or turns the outline by hand on the canvas and applies it; manage_selection has no such operation.' },
   'editor.select.save-selection': { tier: 'reviewed-local', rationale: 'Needs a human-chosen artifact name; native metadata publication updates document revision and dirty state with reversible History.' },
   'editor.select.shrink': { tier: 'agent-run', rationale: 'manage_selection operation shrink with a bounded radius.' },
   'editor.select.smooth': { tier: 'reviewed-local', rationale: 'The person reviews the radius and the edge in the refinement panel; manage_selection has no smooth operation.' },

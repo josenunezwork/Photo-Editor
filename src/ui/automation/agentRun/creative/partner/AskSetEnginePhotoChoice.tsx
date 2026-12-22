@@ -27,7 +27,7 @@ export function AskSetEnginePhotoChoice({ photos, onChoose, onCancel }: Readonly
   return <div ref={root} role="group" aria-label={COPY.enginePhotoLabel} data-ask-set-engine-photo="true" className="grid w-full gap-2">
     <p className="text-primary">{COPY.enginePhotoFirst}</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Select className="min-w-0 max-w-[280px] flex-1" contentClassName="!z-[60]" label={COPY.enginePhotoLabel} value={refId} onChange={setPicked}
+      <Select className="min-w-0 max-w-[280px] flex-1" contentClassName="!z-over-dialog" label={COPY.enginePhotoLabel} value={refId} onChange={setPicked}
         options={photos.map((photo, index) => { const short = labels[index]!; const label = labels.indexOf(short) === labels.lastIndexOf(short) ? short : `#${photo.ordinal} ${short}`;
           return { value: photo.refId, label, ...(short === photo.name ? {} : { title: photo.name }) }; })} />
       <button type="button" className={ASK_PRIMARY_CLASS} disabled={refId === ''} onClick={() => onChoose(refId)}>{COPY.enginePhotoOpen}</button>

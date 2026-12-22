@@ -994,7 +994,7 @@ describe('Project Detail entry focus ownership', () => {
     }
   });
 
-  it('moves from the restored Projects rail into a newly created project', () => {
+  it('moves from the restored Projects rail to Add Photos in a newly created project', () => {
     const frames = controlledAnimationFrames();
     const hub = document.createElement('section');
     hub.id = 'project-hub';
@@ -1007,7 +1007,8 @@ describe('Project Detail entry focus ownership', () => {
       hub.append(view.container);
       rail.focus();
       frames.flush();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'All Projects' }));
+      // Its one next step, not the way out.
+      expect(document.activeElement).toBe(document.querySelector('[data-project-add-photos]'));
     } finally {
       view.unmount();
       hub.remove();

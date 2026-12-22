@@ -68,6 +68,9 @@ describe('ProjectCard cover', () => {
     expect(line('size')).toMatch(/^No photos yet · \d/);
     // A snapshot with no recorded size is unknown, never zero.
     expect(line('size', [photo(0)])).toBe('1 photo · Size unknown');
+    // A linked photo's file is not in the project, so the size says it counts only what is stored.
+    const linked: LibraryDocumentRef = { ...photo(1), source: { kind: 'handle', handle: { name: 'ring.jpg' } as FileSystemFileHandle } };
+    expect(line('size', [linked])).toMatch(/^1 photo · linked, \d[\d.]* K?B stored$/);
     const opened = Date.now() - 2 * 86_400_000;
     expect(line('opened', [], opened)).toBe(`No photos yet · Opened ${whenText(opened)}`);
     // Never opened: the line keeps the edited time rather than naming a time that does not exist.

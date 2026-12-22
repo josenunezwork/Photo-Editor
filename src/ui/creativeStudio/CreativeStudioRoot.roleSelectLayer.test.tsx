@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -20,9 +21,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const LAYERS = new Map([...readFileSync('src/theme/tokens.css', 'utf8').matchAll(/--z-([\w-]+):\s*(\d+);/g)].map(m => [m[1]!, Number(m[2])]));
+
 // Tailwind's `!z-*` wins over a plain `z-*`; otherwise the last one written wins in this check.
 function stackingLevel(className: string): number {
-  const levels = [...className.matchAll(/(!?)z-(?:\[(\d+)\]|(\d+))/g)].map(m => ({ important: m[1] === '!', level: Number(m[2] ?? m[3]) }));
+  const levels = [...className.matchAll(/(?<![\w-])(!?)z-([a-z-]+)/g)].map(m => ({ important: m[1] === '!', level: LAYERS.get(m[2]!) ?? 0 }));
   const important = levels.filter(entry => entry.important);
   return (important.length > 0 ? important : levels).at(-1)?.level ?? 0;
 }

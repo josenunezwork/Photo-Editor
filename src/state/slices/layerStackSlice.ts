@@ -54,7 +54,8 @@ export interface LayerStackSlice {
   moveActiveLayer: (direction: -1 | 1) => void;
   moveActiveLayerToBoundary: (direction: -1 | 1) => void;
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
-  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean) => void;
+  /** `includeSelection` as a list names exactly the layers to change, whatever is selected. */
+  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean | readonly string[]) => void;
   isolateLayerVisibility: (layerId: string) => void;
   showAllLayers: () => void;
   setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
@@ -463,13 +464,13 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       settlePendingStroke();
       const before = get().document;
       if (!before) return;
-      const layerIds = operationLayerIdsForRequestedLayer(
+      const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
         before,
         get().selectedLayerIds,
         layerId,
         'property',
         includeSelection,
-      );
+      ) : [...includeSelection];
       const after = updateLayerSet(before, layerIds, (layer) => (
         layer.visible === visible ? layer : { ...layer, visible }
       ));
