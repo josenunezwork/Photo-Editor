@@ -38,7 +38,7 @@ export function pickerLastPickMeta(readout: PickedColorReadout | null): PickerLa
 
   const color = readout.hex.trim().toUpperCase() || '#000000';
   const target = readout.target === 'foreground' ? 'FG' : 'BG';
-  const source = readout.source === 'merged' ? 'Merged' : 'Layer';
+  const source = readout.source === 'merged' ? 'All layers' : 'This layer';
   const sample = pickerSampleSizeCompactLabel(readout.sampleSize);
   const position = 'x ' + readout.x.toString() + ', y ' + readout.y.toString();
   const detail = target + ' · ' + source + ' · ' + sample + ' · ' + position;

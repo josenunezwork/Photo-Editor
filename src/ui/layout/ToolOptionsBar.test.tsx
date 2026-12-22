@@ -643,7 +643,7 @@ describe('ToolOptionsBar accessible names', () => {
   });
 
   // Five pills in this bar expand an abbreviated readout -- "Hard edge",
-  // "FG/BG", a swatch, "Layer sample locked" -- into the sentence that says
+  // "FG/BG", a swatch, "No pixel layer selected" -- into the sentence that says
   // what it means, and all five used to carry that sentence as an aria-label on
   // a bare div, where a browser drops it. The visible text is unchanged; only
   // the host of the sentence moved.

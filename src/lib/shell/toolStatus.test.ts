@@ -892,14 +892,14 @@ describe('pickerLastPickMeta', () => {
       color: '#AABBCC',
       copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
       copyTooltip: 'Copy #AABBCC to clipboard',
-      detail: 'BG · Layer · 5×5 · x 42, y 17',
+      detail: 'BG · This layer · 5×5 · x 42, y 17',
       label: 'Last #AABBCC',
       oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
       oppositeTarget: 'foreground',
       oppositeTooltip: 'Send #AABBCC to the foreground swatch',
       saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
       saveTooltip: 'Save #AABBCC to the saved palette',
-      tooltip: 'Last pick: #AABBCC - BG · Layer · 5×5 · x 42, y 17',
+      tooltip: 'Last pick: #AABBCC - BG · This layer · 5×5 · x 42, y 17',
     });
   });
 
@@ -938,27 +938,12 @@ describe('pickerLayerSampleWarningMeta', () => {
       pickerSampleSize: 5,
       pickerTarget: 'background',
     }, 'missing')).toEqual({
-      actionAriaLabel: 'Switch Color Picker source to Merged composite',
-      actionLabel: 'Use Merged',
-      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-      ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
-      label: 'Layer sample unavailable',
-      tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged',
-    });
-  });
-
-  it('explains locked active raster layers separately', () => {
-    expect(pickerLayerSampleWarningMeta({
-      pickerSampleMerged: false,
-      pickerSampleSize: 1,
-      pickerTarget: 'foreground',
-    }, 'locked')).toEqual({
-      actionAriaLabel: 'Switch Color Picker source to Merged composite',
-      actionLabel: 'Use Merged',
-      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
-      label: 'Layer sample locked',
-      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged',
+      actionAriaLabel: 'Sample all layers',
+      actionLabel: 'Use All layers',
+      actionTooltip: 'Sample the photo as you see it',
+      ariaLabel: 'Nothing to sample: the selected layer has no pixels',
+      label: 'No pixel layer selected',
+      tooltip: 'Select a pixel layer, or switch Sample to All layers',
     });
   });
 });

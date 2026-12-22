@@ -114,7 +114,15 @@ The same actions exist as menu commands:
 
 ## The Color Picker tool
 
-Press `I` or choose the pipette in the toolbar. Click the canvas to sample.
+Press `I` or choose the pipette in the toolbar. Click the canvas to sample, or
+press and drag to watch the colour change and release on the one you want.
+`Esc` during a drag puts the old colour back.
+
+A loupe beside the pointer magnifies the pixels around it. The outlined pixels
+are the ones a click averages. The ring shows the colour you would pick (top)
+over the one it replaces (bottom), with its HEX and RGB below. Over fully
+see-through pixels it reads **Transparent** and a click picks nothing. Where an
+average covers partly see-through pixels, each counts by its opacity.
 
 **Options bar**
 
@@ -145,17 +153,14 @@ palette under `copy sampled hex`, `save picked color`, `send sample to backgroun
 swatch`.
 
 In the Pro workspace on a very wide window, the status bar previews the *next*
-pick before you have made one — labelled `Pick:`, for example `FG · Merged ·
+pick before you have made one — labelled `Pick:`, for example `FG · All layers ·
 3×3` — and after a pick switches to `Last pick:` with the sampled value, target,
 source, sample size, and coordinates.
 
-**Layer sampling warnings.** With **This layer** selected, if there is no active
-raster layer the options bar shows **Layer sample unavailable** ("Select an
-active raster layer, or switch the Color Picker source back to Merged."). If the
-active raster layer is locked it shows **Layer sample locked** ("Unlock the
-active raster layer, choose another raster layer, or switch the Color Picker
-source back to Merged."). Both carry a **Use Merged** button that switches the
-source immediately.
+**Layer sampling warnings.** With **This layer** selected and no pixel layer
+active, the options bar shows **No pixel layer selected** with a **Use All
+layers** button that switches the source immediately. A locked layer can be
+sampled: a lock stops edits, not reading.
 
 ## Saved picks
 
@@ -624,10 +629,9 @@ it render.
 Raise the threshold or pick a reference colour closer to what is actually in the
 image.
 
-**"Layer sample unavailable" / "Layer sample locked" on the Color Picker.**
-The picker is set to sample the active layer but there is no active raster layer,
-or it is locked. Use the **Use Merged** button, unlock the layer, or select a
-different raster layer.
+**"No pixel layer selected" on the Color Picker.**
+The picker is set to sample **This layer** but the active layer has no pixels of
+its own. Press **Use All layers**, or select a pixel layer.
 
 **"Could not pick a screen color."**
 The screen eyedropper failed. Dismissing it with `Esc` is *not* reported as an

@@ -43,7 +43,7 @@ function pickerTargetLongLabel(target: PickedColorReadout['target']): string {
 }
 
 function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
+  return source === 'merged' ? 'All layers' : 'This layer';
 }
 
 function pickerSourceLongLabel(source: PickedColorReadout['source']): string {
