@@ -67,9 +67,9 @@ The defaults are black (foreground) and white (background).
 
 **Setting a color**
 
-The **FG** and **BG** buttons under the spectrum choose which of the two colors you are editing. Every other color control in the
-panel — the spectrum beside the tile, and the HEX / RGB / HSV block above the
-palettes — edits whichever target is active. The heading above the HEX row reads
+The **FG** and **BG** buttons under the spectrum choose which of the two colors you
+are editing. Every other color control in the panel — the spectrum, and the HEX /
+RGB / HSV block above the swatches — edits whichever target is active. The heading above the HEX row reads
 **Foreground** or **Background** so you always know.
 
 - **Spectrum control.** The upper block is a saturation/value field over the
@@ -113,8 +113,8 @@ copy HEX, copy CSS token.
   elsewhere the button is absent rather than broken. Dismissing the picker with
   `Esc` is not treated as an error.
 - **Copy** puts the uppercase HEX on the clipboard. **Copy CSS token** puts a
-  single custom property for that swatch. **Paste** accepts a HEX value or a CSS
-  color token snippet.
+  single custom property for that swatch. **Paste** takes the same colors as the HEX
+  field, or the first color in a longer snippet.
 
 The same actions exist as menu commands (Pro menu; Search Commands in Essentials):
 **Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
@@ -154,8 +154,8 @@ Picker: 5×5 Average**. Each one also selects the Color Picker tool. Search
 any menu — the options bar and the palette are the only ways to reach them.
 
 **After a sample**, a **Last pick** chip appears in the options bar with the
-sampled swatch, target, source, sample size, and document position, plus three
-actions: copy the HEX, save it to the palette, and send it to the opposite
+sampled swatch and target (its tooltip adds the source, sample size, and document
+position), plus three actions: copy the HEX, save it to the palette, and send it to the opposite
 swatch. The same three are on the **Edit ▸ Color Palette** submenu as
 **Copy Last Picked Color**, **Save Last Picked Color**, and
 **Send Last Pick to Opposite Swatch**, and in the

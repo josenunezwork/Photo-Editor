@@ -63,7 +63,8 @@ import {
 import { ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { clamp01, hsvToRgb, isPartialCssColorDraft, normalizeHexColor, parseCssColorInput, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
@@ -168,8 +169,8 @@ function ColorPanelBody() {
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
   const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
-  const parsedHexDraft = parseCssColorInput(hexDraft);
-  const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialCssColorDraft(hexDraft));
+  const parsedHexDraft = parseColorText(hexDraft);
+  const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialColorText(hexDraft));
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
   const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
@@ -720,7 +721,7 @@ function ColorPanelBody() {
               }
             }}
             onPaste={(event) => {
-              const parsed = parseCssColorInput(event.clipboardData.getData('text'));
+              const parsed = parseColorText(event.clipboardData.getData('text'));
               if (!parsed) return;
               event.preventDefault();
               colorEntryController.interrupt();
