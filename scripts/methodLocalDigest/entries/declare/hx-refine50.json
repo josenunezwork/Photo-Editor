@@ -1,0 +1,8 @@
+{
+  "lane": "hx-refine50",
+  "files": [
+    "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Every changed value is taken only when grid.hardCoverage is passed, which only Refine Edge does; no saved Look passes it. Without it the cell labels are the same coarse/255 doubles and the trust factor is exactly 1. The previous and new functions returned byte-identical mattes on 60 random and shaped inputs, with and without edgeBracket."
+}
