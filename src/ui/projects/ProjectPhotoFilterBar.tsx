@@ -132,12 +132,12 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="min-w-0 space-y-2" data-project-photo-query="true" ref={barRef}>
+    <div className="min-w-0 space-y-2 [container-type:inline-size]" data-project-photo-query="true" ref={barRef}>
       <FoldMotion of={barRef} open={expanded} />
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
       <div className={`flex flex-wrap items-center gap-y-2 ${gridControls === 'compact' ? 'gap-x-2' : 'gap-x-4'}`} data-project-grid-toolbar="true">
-        <div className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'w-[240px] min-w-[160px] shrink'}`}>
+        <div className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'min-w-[160px] max-w-[240px] flex-[1_1_160px]'}`}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <label className="sr-only" htmlFor={titleId}>{COPY.titleLabel}</label>
           <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" className={SEARCH_CLASS} data-project-photo-title="true" id={titleId} maxLength={PROJECT_PHOTO_TITLE_LIMIT}

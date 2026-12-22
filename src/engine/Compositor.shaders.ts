@@ -104,12 +104,16 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform int uFlipH;
 uniform int uFlipV;
+/** Left, bottom, right and top of the part that mirrors about its own middle; the rest is copied as it is. */
+uniform vec4 uWithin;
 out vec4 outColor;
 
 void main() {
   vec2 uv = vUv;
-  if (uFlipH == 1) uv.x = 1.0 - uv.x;
-  if (uFlipV == 1) uv.y = 1.0 - uv.y;
+  if (all(greaterThan(uv, uWithin.xy)) && all(lessThan(uv, uWithin.zw))) {
+    if (uFlipH == 1) uv.x = uWithin.x + uWithin.z - uv.x;
+    if (uFlipV == 1) uv.y = uWithin.y + uWithin.w - uv.y;
+  }
   outColor = texture(uSource, uv);
 }
 `;

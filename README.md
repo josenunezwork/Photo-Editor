@@ -73,11 +73,11 @@ The feature counts below come from the runtime registries:
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
 **File formats.** Open PNG, JPEG, WebP, TIFF, HEIC/HEIF (phone photos, decoded on the device with
-their color profile) and DNG camera raw, plus any other image type your browser can decode.
+their color profile), plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
 The native `.gimpshop` format keeps layers, masks, effect stacks, text and color profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
-when something cannot be kept. Other camera RAW formats are not supported.
+when something cannot be kept. Camera RAW files are not supported in the editor.
 See [Documents and files](./docs/manual/documents-and-files.md).
 
 ### Projects
@@ -89,7 +89,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
 The first save asks the browser to keep that storage; a browser can refuse, and may then clear
 projects when space runs low.
-No photos to hand? **Try Sample Photos** draws a small product set on the device so you can
+No photos to hand? **Try a Sample Project** draws a small product set on the device so you can
 walk the whole flow first.
 
 - **Import** files or a whole folder into a project without opening a tab for each one.
@@ -272,7 +272,7 @@ The default build ships a web manifest and a service worker. In a supporting bro
 browser's **Install** action. The installed app opens in its own window. After one online visit,
 autosave, crash recovery, saving, export and the main tools work with no network connection; larger
 everyday parts, such as Ask, finish downloading in the background soon after. The on-device models
-for cut-outs, Point and enlarging download the first time you use them (Ask's Point and Brush ask first)
+for cut-outs, Point and enlarging download the first time you use them (looks that cut out the product, and Ask's Point and Brush, ask first)
 and are then kept, so use each once while online if you need it offline.
 See [Offline and installing as an app](./docs/manual/performance-and-privacy.md#offline-and-installing-as-an-app).
 
@@ -328,8 +328,8 @@ Read [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full map,
 
 The default build runs in the browser and works offline. It has no upload path, no analytics and
 no telemetry. Apart from the app's own files, its only downloads are pinned on-device segmentation
-models, one for cut-outs and one for Ask's Point and Brush marks. Each is fetched once and cached; the
-one for Ask's marks only after you press Download.
+models, one for cut-outs and one for Ask's Point and Brush marks. Each is fetched
+only after you press Download for it, then cached.
 They carry no photo or project data. Undo history, recovery
 data, recents, local analytics and file handles never leave the device in any build.
 
@@ -353,6 +353,10 @@ service and the spending limit, and lets you choose what to send:
   with a short instruction; for a removal it names the object and up to three things beside it.
   This starts enabled when a service is available, with a $2.00 starting allowance. You can turn
   it off in the request setup or in **Preferences**.
+
+If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
 
 The `agentic` build can also let Ask use your own model API key, after you review the exact
 recipient and what is shared. See [Ask](./docs/manual/ask.md#using-a-model) and
