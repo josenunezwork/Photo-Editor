@@ -151,7 +151,7 @@ describe('retained Jobs control presentation', () => {
     await waitFor(() => { expect(within(row()).getByRole('button', { name: 'Resume' })).toBeTruthy(); });
     expect(oldRow.isConnected).toBe(false);
     expect((within(row()).getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(row()).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(row()).getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
     expect(latest().textContent).toContain(AUTOMATION_JOB_CONTROL_OUTCOME_COPY.latestHeading);
     const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();
@@ -236,7 +236,7 @@ it('opens the exact look results, includes Look runs in project activity, and cl
     .toEqual([look.id, recipe.id]);
 });
 
-it('shows a running look’s progress and three actions before its details', async () => {
+it('shows a running look’s progress, Review Results and Pause, then More holding Stop first', async () => {
   const recipe = await seed();
   const project = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
   const claim = await database.claim(recipe.id, 'activity-layout-test', 1000);
@@ -254,8 +254,16 @@ it('shows a running look’s progress and three actions before its details', asy
   expect(entry.getByText(progress.getAttribute('aria-label')!, { exact: true })).toBeTruthy();
   expect(progress.getAttribute('aria-valuenow')).toBe('4');
   expect(entry.getAllByRole('button').filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([
-    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pauseLook, 'Cancel',
+    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pause,
   ]);
+  const pause = entry.getByRole('button', { name: ACTIVITY_COPY.pauseLook });
+  expect(pause.getAttribute('title')).toBe(ACTIVITY_COPY.pauseLook);
+  const actions = entry.getByRole('group', { name: 'Activity actions' });
+  const more = row().querySelector<HTMLElement>('[data-automation-job-more]')!;
+  expect(actions.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const firstInMore = more.querySelector('summary ~ *');
+  expect(firstInMore?.tagName).toBe('BUTTON');
+  expect(firstInMore?.textContent).toBe('Stop');
   expect(screen.queryByRole('region', { name: 'Activity summary' })).toBeNull();
   const privacy = screen.getByRole('region', { name: 'Local automation privacy' });
   expect(within(privacy).getByText(ACTIVITY_COPY.savedOnDevice)).toBeTruthy();
@@ -346,7 +354,7 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
     expect(element.getAttribute('data-automation-job-compact')).toBe('true');
     expect(within(element).queryByRole('progressbar')).toBeNull();
     expect(element.textContent).not.toContain('Done:');
-    expect(element.textContent).not.toContain('Need a check');
+    expect(element.textContent).not.toContain('Need you');
     expect(element.textContent).not.toContain('9 of 9 photos');
     expect(element.textContent).not.toContain('0 Skipped');
     expect(element.textContent).not.toContain('Skipped');
@@ -357,10 +365,10 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
   expect(within(olderRow).getByText('4 done · 1 needs you')).toBeTruthy();
   expect(within(deletedRow).getByText('2 done · 2 need you')).toBeTruthy();
 
-  expect(within(deletedRow).queryByRole('button', { name: ACTIVITY_COPY.review })).toBeNull();
-  const cleanReview = within(cleanRow).getByRole('button', { name: ACTIVITY_COPY.review });
-  const mainReview = within(mainRow).getByRole('button', { name: ACTIVITY_COPY.review });
-  const olderReview = within(olderRow).getByRole('button', { name: ACTIVITY_COPY.review });
+  expect(within(deletedRow).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  const cleanReview = within(cleanRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
+  const mainReview = within(mainRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
+  const olderReview = within(olderRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
 
   expect(cleanReview.className).toContain('bg-button-fill');
   expect(cleanReview.className).not.toContain('bg-action');

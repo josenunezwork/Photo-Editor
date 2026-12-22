@@ -89,7 +89,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     expect(input.runtime.keep).toHaveBeenCalledOnce();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
     expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
-    expect(screen.getByText(ACTIVITY_COPY.history)).toBeTruthy();
+    expect(screen.queryByText(ACTIVITY_COPY.history)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${COPY.title}$`) }));
     expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
     expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
       projectIncarnation: journal.manifest.projectIncarnation, incarnation: 'row', revision: 1, updatedAt: 3, retiredAt: null, payload: persisted }] }));
     render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
-    expect(await screen.findByText(ACTIVITY_COPY.unknown)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`^${ACTIVITY_COPY.unknown} · .+ photos? done$`))).toBeTruthy();
     expect(screen.getByText(seriesUnknownRecordsCopy(2))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${ACTIVITY_COPY.savedSeries}$`) }));
     expect(screen.getByText(COPY.recoveryScope)).toBeTruthy();

@@ -21,7 +21,7 @@ it.each(['running', 'paused', 'interrupted'] as const)('leads the %s Activity li
   const { ACTIVITY_COPY } = await import('./automationJobsCopy');
   const longName = 'White background with a seven and a half percent margin';
   const line = ACTIVITY_COPY.progress(status, longName, { completed: 110, total: 300 });
-  expect(line.startsWith(status === 'running' ? 'Preparing 110 of 300' : `${status === 'paused' ? 'Paused' : 'Stopped'} · 110 of 300`)).toBe(true);
+  expect(line.startsWith(status === 'running' ? 'Applying 110 of 300' : `${status === 'paused' ? 'Paused' : 'Interrupted'} · 110 of 300`)).toBe(true);
   expect(line.endsWith(longName)).toBe(true);
 });
 
@@ -43,9 +43,9 @@ it('formats compact finished Look counts without zeros', async () => {
     .toBe('No photos');
   expect(activityLookRunSummary('succeeded', null)).toBe(JOB_OUTCOME_COPY.legacyDone);
   expect(activityLookRunSummary('cancelled', { processed: 0, skipped: 0, needsCheck: 0 }))
-    .toBe('Cancelled');
+    .toBe('Stopped');
   expect(activityLookRunSummary('cancelled', { processed: 3, skipped: 0, needsCheck: 2 }))
-    .toBe('Cancelled · 3 done · 2 need you');
+    .toBe('Stopped · 3 done · 2 need you');
   expect(activityLookRunSummary('failed', { processed: 0, skipped: 0, needsCheck: 0 }))
     .toBe('Failed');
   expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))
@@ -67,4 +67,10 @@ it('names photos waiting on the person "need you", the same name as Review and t
   const { ACTIVITY_COPY } = await import('./automationJobsCopy');
   expect(ACTIVITY_COPY.attentionCount(1)).toBe('1 needs you');
   expect(ACTIVITY_COPY.attentionCount(3)).toBe('3 need you');
+});
+
+it('calls the work photos and a run a run, not targets or a batch', async () => {
+  const { ACTIVITY_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } = await import('./automationJobsCopy');
+  expect(ACTIVITY_COPY.jobFailed).toBe('This run couldn’t finish. Some photos may already be done. Review the results before trying again.');
+  expect(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY).toBe('Resume carries on with the photos that are left.');
 });

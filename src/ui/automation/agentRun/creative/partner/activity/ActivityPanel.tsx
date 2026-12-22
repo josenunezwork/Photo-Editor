@@ -35,8 +35,10 @@ export function ActivityPanel({ cards, embedded, onOpenReview, onStop, reviewUna
   });
   return <section aria-labelledby={id} className={`grid min-w-0 gap-4 text-primary ${embedded ? '' : 'p-3'}`}>
     <h2 id={id} className={embedded ? 'sr-only' : 'text-[13px] font-medium'}>{COPY.title}</h2>
-    <p className="text-[12px] leading-5 text-secondary">{COPY.history}</p>
-    {!cards.length ? <p className="p-6 text-center text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p> : null}
+    {!cards.length ? <>
+      <p className="text-[12px] leading-5 text-secondary">{COPY.history}</p>
+      <p className="p-6 text-center text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p>
+    </> : null}
     {ORDER.map(section => groups[section].length ? <section key={section} aria-labelledby={`${id}-${section}`} className="grid min-w-0 gap-2">
       <h3 id={`${id}-${section}`} className="text-[12px] font-medium tabular-nums">{COPY[section]} ({groups[section].length})</h3>
       {groups[section].map(card => <ActivityCard key={card.key} card={card} section={section} handoff={handoff.current} onOpenReview={onOpenReview} onStop={onStop}

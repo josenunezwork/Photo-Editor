@@ -731,7 +731,7 @@ With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
 
 ### Sections and summary
 
-Jobs are grouped into **Needs Attention**, **Running**, **Queued**, **Saved**, and **History**, and
+Jobs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
 a summary row counts *N running*, *N queued*, *N need you*.
 
 ### Controls on a job row
@@ -743,7 +743,7 @@ a summary row counts *N running*, *N queued*, *N need you*.
 | **Set Earliest Start…** / **Change Earliest Start…** | An ordinary project-batch job is queued | Reviews a fixed earliest-start timestamp before saving it |
 | **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
-| **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
+| **Stop** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Stopping…** while pending |
 | **Review Project** | Job needs review and the project is available | Opens the project |
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
@@ -782,8 +782,8 @@ refreshed and reviewed again. The review retains the actual deleted, already abs
 corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
 another attempt. Deletion grants no recovery or execution authority.
 
-While a control is pending the row states it plainly: *Cancel request pending at the next safe
-checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
+While a control is pending the row states it plainly: *Stopping after this photo.* or
+*Pausing after this photo.*
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still
@@ -807,7 +807,7 @@ grants no provider access to the originals; missing or revoked sources are skipp
 After a successful **Resume**, Jobs retains **Resume saved** even if the row has already moved.
 It announces the returned result once and moves focus to the same job in its new section when
 your current navigation still permits that handoff. The saved request and the row’s current runner
-status remain separate facts. Cancel remains available while Resume is pending. **Cancel** does not revoke downloads already requested or completed.
+status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
 
 ### Review each target
 

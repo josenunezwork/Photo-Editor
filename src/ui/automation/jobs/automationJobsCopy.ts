@@ -9,7 +9,6 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
-  review: 'Review',
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
@@ -18,8 +17,9 @@ export const ACTIVITY_COPY = {
   runningCount: (count: number) => `${count} running`,
   queuedCount: (count: number) => `${count} queued`,
   attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
-  jobFailed: 'This batch could not finish. Some photos may already have been processed. Review target results before trying again.',
+  jobFailed: 'This run couldn’t finish. Some photos may already be done. Review the results before trying again.',
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
+  pause: 'Pause',
   pauseLook: 'Pause After This Photo',
   pausingLook: 'Pausing After This Photo…',
   recipeHistory: (projectName: string) => `Activity for “${projectName}”`,
@@ -30,12 +30,16 @@ export const ACTIVITY_COPY = {
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.
     const at = counts ? ` ${counts.completed} of ${counts.total}` : '';
-    if (status === 'running') return counts ? `Preparing${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recipe';
+    if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recipe';
     if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recipe waiting';
     const paused = status === 'paused' && lookName !== null;
-    const head = paused ? PROJECT_RUN_STATUS_COPY.paused : 'Stopped';
-    if (!counts) return lookName ? (paused ? head : `${lookName} stopped`) : 'Recipe stopped';
-    if (!lookName) return `Recipe stopped · ${counts.completed} of ${counts.total}`;
+    // "Stopped" is only the word for a run someone ended; a failure or an interruption says so.
+    const head = paused ? PROJECT_RUN_STATUS_COPY.paused
+      : status === 'failed' ? 'Failed'
+        : status === 'interrupted' ? 'Interrupted'
+          : 'Stopped';
+    if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recipe ${head.toLowerCase()}`;
+    if (!lookName) return `Recipe ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
     return `${head} · ${counts.completed} of ${counts.total} · ${lookName}`;
   },
 };
@@ -57,7 +61,7 @@ export const AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY =
   'This batch has reached its attempt limit and cannot run again.';
 
 export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
-  'Resume continues only the remaining targets.';
+  'Resume carries on with the photos that are left.';
 
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
   'Review the project before running again; this recipe cannot resume automatically.';
@@ -148,7 +152,7 @@ export function activityLookRunSummary(
     return counts ? 'No photos' : JOB_OUTCOME_COPY.legacyDone;
   }
   const head = status === 'cancelled'
-    ? 'Cancelled'
+    ? 'Stopped'
     : status === 'failed'
       ? 'Failed'
       : status === 'interrupted'
