@@ -55,6 +55,12 @@ import type {
   AskSetTileView,
 } from './useAskSetController';
 
+/** In Ask's column the cost strip is capped and scrolls; a send card opening in it would hide its own Send and Cancel. */
+const scrollStripToEnd = (card: HTMLElement | null) => {
+  const strip = card?.closest<HTMLElement>('[data-ask-set-engine-cost]');
+  if (strip) strip.scrollTop = strip.scrollHeight;
+};
+
 export interface AskSetEngineCostSummary {
   readonly connectionState: EngineConnectionState;
   readonly perPhotoCostMicros: number | null;
@@ -2075,7 +2081,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
-          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
+          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
             <p>{COPY.engineRecipient(engineCost.recipients)}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}

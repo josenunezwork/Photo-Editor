@@ -19,6 +19,9 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import {
+  anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeResultFacts, type SizeSource, type SizeUnit,
+} from './sizeDialogModel';
 import { useDialogVisit } from './useDialogVisit';
 
 const ANCHORS: ReadonlyArray<{ label: string; value: CanvasAnchor }> = [
@@ -26,18 +29,13 @@ const ANCHORS: ReadonlyArray<{ label: string; value: CanvasAnchor }> = [
   { label: 'Left', value: 'left' }, { label: 'Center', value: 'center' }, { label: 'Right', value: 'right' },
   { label: 'Bottom left', value: 'bottom-left' }, { label: 'Bottom', value: 'bottom' }, { label: 'Bottom right', value: 'bottom-right' },
 ];
-const ANCHOR_STEP: Record<string, readonly [column: number, row: number]> = {
-  ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1],
-};
 
 type Mode = 'margin' | 'size';
-type Unit = '%' | 'px';
 type Shape = '16:9' | '1:1' | '4:5' | 'free';
 type Fill = 'background' | 'edge' | 'transparent' | 'white';
 
 const SHAPES: Record<Exclude<Shape, 'free'>, readonly [number, number]> = { '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] };
 const MODE_ITEMS = [{ label: 'Canvas size', value: 'size' }, { label: 'Add margin', value: 'margin' }];
-const UNIT_ITEMS = [{ ariaLabel: 'Pixels', label: 'px', value: 'px' }, { ariaLabel: 'Percent', label: '%', value: '%' }];
 const SHAPE_ITEMS = [
   { label: 'Free', value: 'free' },
   { ariaLabel: 'Make square', label: 'Square', tooltip: 'Extends the shorter side; never crops', value: '1:1' },
@@ -63,7 +61,7 @@ interface Draft {
   mode: Mode;
   shape: Shape;
   typed: FrameSize;
-  unit: Unit;
+  unit: SizeUnit;
 }
 
 function startingDraft(photo: FrameSize): Draft {
@@ -195,7 +193,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               onValueChange={(mode) => change(mode === 'margin' ? { mode } : { mode: 'size', typed: draftBase(document, draft) })}
               value={draft.mode}
             />
-            <ToggleGroup items={UNIT_ITEMS} label="Unit" onValueChange={(unit) => change({ unit: unit as Unit })} value={draft.unit} />
+            <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
           </div>
           <CanvasFields change={change} draft={draft} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} photo={document} target={target} />
         </div>
@@ -230,6 +228,16 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               {tooLarge ? <div className="text-warn">{disabledReason}</div> : null}
             </div>
           </div>
+          {lines.length > 0 ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-4">
+              {sizeResultFacts(document, target.width, target.height).map((fact) => (
+                <div className="contents" key={fact.label}>
+                  <dt className="text-secondary">{fact.label}</dt>
+                  <dd className="numeric text-primary">{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
         </div>
         {growing.length > 0 ? (
           <div className="space-y-2">
@@ -262,17 +270,15 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
 function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anchor: CanvasAnchor) => void }) {
   const cells = useRef<(HTMLButtonElement | null)[]>([]);
   const move = (from: number, event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = ANCHOR_STEP[event.key];
-    if (!step) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = anchorAfterKey(ANCHORS[from]!.value, event.key);
+    if (!next) return;
     event.preventDefault();
-    const column = Math.min(2, Math.max(0, (from % 3) + step[0]));
-    const row = Math.min(2, Math.max(0, Math.floor(from / 3) + step[1]));
-    const next = row * 3 + column;
-    cells.current[next]?.focus();
-    onChange(ANCHORS[next]!.value);
+    cells.current[ANCHORS.findIndex(({ value }) => value === next)]?.focus();
+    onChange(next);
   };
   return (
-    <div aria-label="Anchor" className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1" role="group">
+    <div aria-label="Anchor" className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]" role="group">
       {ANCHORS.map(({ label, value }, index) => {
         const selected = value === anchor;
         return (
@@ -280,7 +286,7 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
             <button
               aria-label={'Anchor ' + label}
               aria-pressed={selected}
-              className={`focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] ${
+              className={`focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 ${
                 selected ? 'bg-action text-on-action' : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary'}`}
               onClick={() => onChange(value)}
               onKeyDown={(event) => move(index, event)}
@@ -297,13 +303,13 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
   );
 }
 
-/** Width and height of the canvas, or the margin on each open side, in pixels or percent. */
+/** Width and height of the canvas, or the margin on each open side, in pixels, percent or inches. */
 function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
   change: (next: Partial<Draft>) => void;
   draft: Draft;
   firstField: Ref<HTMLInputElement>;
   maxPx: number;
-  photo: FrameSize;
+  photo: SizeSource;
   target: FrameSize;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
@@ -314,8 +320,7 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
   // A percent margin is of the longer side for both, so equal percents are equal pixels.
   const longSide = Math.max(photo.width, photo.height);
   const whole = { height: margin ? longSide : photo.height, width: margin ? longSide : photo.width };
-  const perUnit = (axis: keyof FrameSize) => unit === '%' ? whole[axis] / 100 : 1;
-  const shown = (px: number, axis: keyof FrameSize) => unit === '%' ? Math.round(px / perUnit(axis) * 10) / 10 : px;
+  const perUnit = (axis: keyof FrameSize, of = unit) => pixelsPerUnit(of, whole[axis], photo.dpi);
 
   const room = {
     height: Math.max(0, Math.floor((maxPx - photo.height) / openSides(factor.y))),
@@ -325,11 +330,11 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
   const limit = (axis: keyof FrameSize): number => margin
     ? (linked ? Math.min(room.width, room.height) : room[axis])
     : (linked ? Math.max(1, Math.floor(photo[axis] * linkedScale)) : maxPx);
-  const limitShown = (axis: keyof FrameSize) => unit === '%' ? Math.floor(limit(axis) / perUnit(axis) * 10) / 10 : limit(axis);
+  const least = margin ? 0 : 1;
 
   const commit = (axis: keyof FrameSize, value: number) => {
     setNotice(null);
-    const px = Math.min(limit(axis), Math.max(margin ? 0 : 1, Math.round(value * perUnit(axis))));
+    const px = Math.min(limit(axis), Math.max(least, Math.round(value * perUnit(axis))));
     if (margin) {
       change({ margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px } });
       return;
@@ -348,16 +353,17 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
   const linkLabel = margin ? 'Same margin on every side' : 'Keep proportions';
   const field = (axis: keyof FrameSize, label: string, value: number) => (
     <DraftNumberInput
-      aria-label={`${label} in ${unit === '%' ? 'percent' : 'pixels'}`}
+      aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
       inputRef={axis === 'width' ? firstField : undefined}
       label={label}
       math
-      max={limitShown(axis)}
-      min={margin ? 0 : unit === '%' ? 0.1 : 1}
-      onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, unit))}
+      max={limit(axis) / perUnit(axis)}
+      min={least / perUnit(axis)}
+      onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? limit(axis) : least))}
       onCommit={(next) => commit(axis, next)}
+      readEntry={(text, current) => readSizeEntry(text, current, unit, (of) => perUnit(axis, of))}
       unit={unit}
-      value={shown(value, axis)}
+      value={displayInUnit(value, unit, perUnit(axis))}
     />
   );
   return (

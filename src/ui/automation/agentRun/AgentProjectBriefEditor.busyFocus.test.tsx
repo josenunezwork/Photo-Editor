@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { discardProjectBriefDraft } from './projectBriefDrafts';
+import { discardProjectBriefDraft } from '@/ui/projects/projectBriefDrafts';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';

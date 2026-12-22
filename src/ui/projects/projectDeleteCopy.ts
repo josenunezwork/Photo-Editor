@@ -2,13 +2,34 @@ import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 export function projectDeleteConfirmationBody(project: Pick<LibraryProject, 'name' | 'documents'>): string {
-  return `Move “${project.name}” to Recently deleted? You can restore it from there. Original files on disk and Cloud backups stay where they are.`;
+  return `Move “${project.name}” to Recently deleted? Its photos, edits and saved versions stay there, and you can restore it, until you delete it permanently. Photo files and exports on your computer and Cloud backups stay where they are.`;
 }
-/** What Delete Project does and does not touch, as the confirmation's rows (card and project page). */
+/** What Delete Project does and does not touch, as the confirmation's rows (card, project page and Project panel). */
 export function PROJECT_DELETE_FACTS(photoCount: number): readonly DialogFact[] {
   return [
     { label: 'Moves to Recently deleted', value: 'Restorable', tone: 'warn' },
-    { label: photoCount === 0 ? 'Saved versions' : `Its ${countNoun(photoCount, 'photo')} and saved versions`, value: 'Kept until you delete permanently', tone: 'success' },
-    { label: 'Original files on disk and Cloud backups', value: 'Untouched', tone: 'success' },
+    { label: photoCount === 0 ? 'Its notes' : `Its ${countNoun(photoCount, 'photo')}, edits and saved versions`, value: 'Kept until you delete permanently', tone: 'success' },
+    { label: 'Photo files and exports on your computer, and Cloud backups', value: 'Untouched', tone: 'success' },
   ];
+}
+/**
+ * Delete Permanently, as rows. Stored pixels another project still uses (a duplicate) survive, and nothing here
+ * reaches the Cloud backup, so both are named as untouched.
+ */
+export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly DialogFact[] {
+  return [
+    { label: photoCount === 0 ? 'The project, its notes and saved looks' : `Its ${countNoun(photoCount, 'photo')}, edits, saved versions, notes and saved looks`, value: 'Deleted', tone: 'danger' },
+    { label: 'This cannot be undone', tone: 'warn' },
+    { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
+    { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },
+  ];
+}
+/**
+ * The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects.
+ * The project's copy may be the only one, so it is named. Removal advances `updatedAt`, so a backed-up project
+ * pushes it: the Cloud copy loses the photos too, and "Cloud backups stay" would be false here.
+ */
+export function photoRemovalConsequence(project: Pick<LibraryProject, 'name' | 'sync'>): string {
+  const cloud = project.sync?.enabled ? ' The next Cloud backup makes the same removal in your account.' : '';
+  return `Any copy this project stores is deleted, with the edits and saved versions.${cloud} This can’t be undone. Photo files and exports on your computer are not deleted.`;
 }

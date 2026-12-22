@@ -22,15 +22,15 @@ const draft = (text: string, before = EMPTY, conversation?: CreativeAssignmentCo
 
 describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
   it.each([
-    ['Make it warmer', 'Warmer, +48 %'],
-    ['Make it cooler', 'Cooler, −48 %'],
+    ['Make it warmer', 'Warmer, +48%'],
+    ['Make it cooler', 'Cooler, −48%'],
     ['Brighter', 'Brighter, a little'],
     ['Darker', 'Darker, a little'],
-    ['More contrast', 'More contrast, +15 %'],
-    ['More Vivid', 'More vivid, +30 %'],
-    ['Sharper', 'Sharper, +90 %'],
+    ['More contrast', 'More contrast, +15%'],
+    ['More Vivid', 'More vivid, +30%'],
+    ['Sharper', 'Sharper, +90%'],
     ['Blur it by 2 pixels', 'Blurred, 2 px'],
-    ['warmer by 30%', 'Warmer, +30 %'],
+    ['warmer by 30%', 'Warmer, +30%'],
     ['More contrast and brighter', 'Brighter and more contrast'],
     ['Warmer, brighter and more contrast', 'Brighter, more contrast and warmer'],
     ['make it pop', 'More pop'],
@@ -61,7 +61,7 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
     expect(draft('a bit less', warm, conversation)?.text).toBe('A little less warm');
     expect(draft('less', warm, conversation)?.text).toBe('Less warm');
     expect(draft('a bit less warm', warm, conversation)?.text).toBe('A little less warm');
-    expect(draft('more', warm, conversation)?.text).toBe('Warmer, +72 %');
+    expect(draft('more', warm, conversation)?.text).toBe('Warmer, +72%');
     expect(draft('half as much', warm, conversation)?.text).toBe('Less warm');
     const cool = graphFor('Make it cooler');
     expect(draft('a bit warmer', cool)?.text).toBe('A little less cool');
@@ -133,7 +133,7 @@ describe('everyday reply labels', () => {
   it('names a tint draft rather than claiming nothing changed', () => {
     expect(draft('pink tint')).toMatchObject({ parts: [{ quality: 'tint', direction: 'more' }] });
     expect(draft('tint it green')).toMatchObject({ parts: [{ quality: 'tint', direction: 'less' }] });
-    expect(draft('less yellow')?.text).toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow')}, −16 %`);
+    expect(draft('less yellow')?.text).toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow')}, −16%`);
   });
   it('keeps the full description when a color correction accompanies another change', () => {
     const reply = draft('less yellow and brighter');
@@ -164,9 +164,9 @@ describe('photo-aware correction replies', () => {
       { instanceId: 'colour', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: -100, tintPermille: 0 },
     ] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after })?.text)
-      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10 %'));
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10%'));
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after, requestedScope: { kind: 'region', regionId: 'area' } })?.text)
-      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10 %')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
+      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10%')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'warmer', before: EMPTY, after })?.text)
       .not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected(''));
   });
@@ -504,7 +504,7 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
       ],
     };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the blue cast', before: beforeGraph, after: afterGraph })?.text)
-      .toBe('No strong blue cast; small correction: warmer +5 %');
+      .toBe('No strong blue cast; small correction: warmer +5%');
   });
 
   it('summarizes regional bright+desaturated studio background whitening as whitened background', () => {

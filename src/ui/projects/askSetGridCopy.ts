@@ -40,6 +40,7 @@ export const ASK_SET_GRID_COPY = {
     const change = label.trim().toLocaleLowerCase();
     if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
     if (readsAsChange(change)) {
+      if (total === 1) return `Made it ${change}. Check it on the grid.`;
       return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
     }
     // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.

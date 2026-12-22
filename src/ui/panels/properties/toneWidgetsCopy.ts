@@ -46,7 +46,7 @@ export const CURVE_EDIT_COPY = {
   inputLabel: 'Curve point input',
   outputLabel: 'Curve point output',
   helpLabel: 'How to edit the curve',
-  help: 'Click to add. Drag off the graph, double-click or Delete to remove. Arrows move 1 level; Shift moves 10. Tab visits points. Esc cancels.',
+  help: 'Click to add. Drag off the graph, double-click or Delete to remove; double-click an end point to reset it. Arrows move 1 level; Shift moves 10. Tab visits points. Esc cancels.',
   pointHelp: 'Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Esc cancels a move.',
   limit: 'Point limit reached. Delete an interior point; Esc cancels this edit.',
   invalid: 'This curve cannot be applied. Correct the coordinate; Esc cancels the edit.',
@@ -81,4 +81,7 @@ export const LEVELS_INLINE_COPY = {
   clampOutput: 'Clip output',
   resetInput: 'Reset input range',
   resetOutput: 'Reset output range',
+  auto: 'Auto',
+  autoHelp: 'Set input black and white from this photo',
+  autoUnavailable: 'Works on a color channel once the photo has loaded',
 } as const;

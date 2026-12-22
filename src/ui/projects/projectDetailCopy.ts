@@ -1,5 +1,6 @@
+import { photoRemovalConsequence } from './projectDeleteCopy';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
+import type { LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -66,6 +67,11 @@ export const PROJECT_DETAIL_COPY = {
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
+  instructionsMore: (count: number): string => `+${count.toString()} more`,
+  /** On the closed row, for words that could not be stored; the open editor says why. */
+  instructionsUnsaved: 'Unsaved changes',
+  /** The row that names the project's saved looks and opens them. */
+  savedLooks: (count: number): string => count === 1 ? 'Saved Look' : 'Saved Looks',
   notesRetry: 'Save Again',
   notesSaveFailedToast: 'Couldn’t save the project notes. Your draft remains in this tab. Try saving again.',
   addDocumentFailed: 'Couldn’t confirm the photo was added. Check the project before trying again.',
@@ -211,8 +217,6 @@ export const PROJECT_FOOTER_COPY = {
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
 
-const removePhotoWarning = 'This can’t be undone. Photo files on your computer are not deleted.';
-
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
@@ -237,7 +241,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   finish: 'Done',
   /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
   finishTooltip: 'Stop ticking. Your selection stays.',
-  selectShown: 'Select Shown',
+  /** Takes every photo on the page: Select All with no filter on, Select Shown while filters hide some. */
+  selectAll: 'Select All', selectShown: 'Select Shown',
+  allShownSelected: 'Every photo shown is already selected',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
@@ -253,10 +259,10 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   removeTitle: 'Remove Photos',
   removeOneTitle: 'Remove Photo',
   removeDetails: 'Details',
-  removeBody: (count: number, projectName: string) =>
-    `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${removePhotoWarning}`,
-  removeOneBody: (photoTitle: string, projectName: string) =>
-    `Remove “${photoTitle}” from “${projectName}”? ${removePhotoWarning}`,
+  removeBody: (count: number, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove ${countNoun(count, 'photo')} from “${project.name}”? ${photoRemovalConsequence(project)}`,
+  removeOneBody: (photoTitle: string, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove “${photoTitle}” from “${project.name}”? ${photoRemovalConsequence(project)}`,
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',

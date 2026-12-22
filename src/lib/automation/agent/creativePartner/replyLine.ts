@@ -42,7 +42,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backgroundWhitened: 'Cleaner and whiter',
   surfaceRecolored: (color: string) => `Made it ${color}.`,
   backgroundReplaced: (label: string, percent?: number, area?: string) =>
-    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent} %` : ''}.`,
+    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent}%` : ''}.`,
   framedEvenMargin: 'Centered with an even margin.',
   framedEvenMarginReply: 'Centered with an even margin.',
   extendedSquare: 'Extended to 1:1',
@@ -133,7 +133,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   corrected: (details: string) => `Balanced the light and color: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the color: ${details}`,
-  smallCastCorrection: (cast: ColourCast, details: string) => `No strong ${cast === 'neutral' ? 'colour' : cast} cast; small correction: ${details}`,
+  smallCastCorrection: (cast: ColourCast, details: string) => `No strong ${cast === 'neutral' ? 'color' : cast} cast; small correction: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `Not much ${range} in this photo.`,
@@ -290,11 +290,11 @@ const signed = (value: number, digits: number): string => `${value > 0 ? '+' : v
 function amount(change: CreativeAssignmentFieldChangeV1): string {
   if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
-  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)} %`;
+  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)}%`;
   if (change.field === 'exposureMilliEv') return Math.abs(change.to) < 400 ? 'a little' : Math.abs(change.to) < 1000 ? 'a fair amount' : 'a lot';
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   if (change.kind === 'pixelate') return `${change.to} px blocks`;
-  return `${signed(Math.round(change.to / 10), 0)} %`;
+  return `${signed(Math.round(change.to / 10), 0)}%`;
 }
 
 type Phrase = Readonly<{ part: CreativeAssignmentReplyPartV1; words: string; reduction: boolean; change: CreativeAssignmentFieldChangeV1 }>;
@@ -332,7 +332,7 @@ export function retainedReplyTargetV1(before: CreativeAssignmentGraphV1, after: 
 /**
  * The reply for a settled draft: what the change from `before` to `after` does, named the way the
  * request named it — a look by its Looks name, a recipe by its label, a follow-up as a correction
- * ("A little less warm"), one property with its rough amount ("Warmer, +48 %"), several joined
+ * ("A little less warm"), one property with its rough amount ("Warmer, +48%"), several joined
  * ("Brighter and more contrast"). Null only when there is no change to describe and no words.
  */
 export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
@@ -582,7 +582,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       });
       descriptions.push(...details);
     }
-    if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
+    if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)}%`));
     return reply(descriptions.join('; '), colourTarget === undefined);
   }
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
@@ -752,7 +752,7 @@ export function describeCreativeAssignmentInspectionV1(
     if (range) items.push(`${range} (${amount(change)})${scopeSuffix(change.scope)}`);
   }
   const split = changes.find(c => c.kind === 'split-tone');
-  if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
+  if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)}%`)));
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
     const outputEdge = curCrop?.outputSquarePixels ?? 0;

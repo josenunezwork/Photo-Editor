@@ -1302,6 +1302,23 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectExportNames.ts' },
   { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectOriginal.ts' },
   { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
+  // Precache orphans: installed for everyone, while only first-use chunks import them. The live region and the review
+  // viewport share no first-use chunk, so each is a leaf of its own; the rest join a chunk all their importers already
+  // load. `automationJobControlOutcomeCopy` stays out: its own leaf split `timeFormat` out of `layerCopyList`, an extra
+  // import in about 45 precached chunks.
+  { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
+  { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
+  { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },
+  // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
+  { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
+  ...([
+    'src/state/projectPhotoKeepHistory.ts',
+    'src/ui/hooks/useRealUnmount.ts',
+    'src/ui/dialogs/accounts/sandboxCopy.ts',
+    'src/lib/platform/desktopDragOut.ts',
+    'src/lib/security/imageWorkerOrigin.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-leaf', match: 'exact', path })),
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
@@ -1533,8 +1550,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // these surfaces have been preloaded.
   ...([
     'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx',
-    'src/ui/automation/agentRun/projectBriefDrafts.ts',
     'src/ui/automation/agentRun/projectBriefEditorCopy.ts',
+    'src/ui/automation/agentRun/projectBriefProtection.ts',
     'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx',
     'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx',
     'src/ui/automation/agentRun/creative/references/referenceCopy.ts',
@@ -1571,6 +1588,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // The before picture is drawn once a request is sent; Ask's send and Discard reach it through askBeforePlayers.
     'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx',
     'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx',
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
     'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx',
@@ -2063,9 +2081,11 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
   if (chunkName === 'job-history-checkpoint' || chunkName === 'stored-run-reason') return 'job-history-lazy/[name]-[hash].js';
   // u-precachetrim: the jobs database's memory cleanup and the automation bridge's project management, both import()-only.
-  if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
+  if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy'
+    || chunkName === 'automation-job-live-region') {
     return 'project-automation-lazy/[name]-[hash].js';
   }
+  if (chunkName === 'review-viewport') return 'cull-lazy/[name]-[hash].js';
   if (chunkName.startsWith('menu-rare-')) return 'menu-rare-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;

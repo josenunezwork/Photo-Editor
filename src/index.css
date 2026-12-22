@@ -356,7 +356,9 @@
     content: '';
     width: 11px;
     height: 11px;
-    background-color: currentColor;
+    /* The token itself, not currentColor: Preflight's `input { color: inherit }` outranks this :where rule, so the mark
+       took the label's ink and vanished on its own fill. */
+    background-color: var(--on-accent);
     transform: scale(0);
   }
 

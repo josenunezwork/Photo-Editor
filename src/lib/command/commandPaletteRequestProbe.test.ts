@@ -8,10 +8,10 @@ const probe = createCommandPaletteRequestProbe({ interpret: interpretCreativeAss
 
 describe('MAGIC2 P1: the palette asks the on-device planner', () => {
   it.each([
-    ['make it warmer', 'Warmer, +48 %'],
+    ['make it warmer', 'Warmer, +48%'],
     ['brighter', 'Brighter, a little'],
-    ['more contrast', 'More contrast, +15 %'],
-    ['  make the whole photo warmer ', 'Warmer, +48 %'],
+    ['more contrast', 'More contrast, +15%'],
+    ['  make the whole photo warmer ', 'Warmer, +48%'],
     ['make it pop', 'More pop'],
     ['golden hour', CREATIVE_ASSIGNMENT_STEPS_V1.goldenHour.label],
     ['noir', CREATIVE_ASSIGNMENT_STEPS_V1.noir.label],
@@ -52,7 +52,7 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
   it('loads the planner through its own lazy import and sends nothing anywhere', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const loaded = await loadCommandPaletteRequestProbe();
-    expect(loaded?.('make it warmer')).toEqual({ served: true, text: 'make it warmer', reply: 'Warmer, +48 %' });
+    expect(loaded?.('make it warmer')).toEqual({ served: true, text: 'make it warmer', reply: 'Warmer, +48%' });
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });

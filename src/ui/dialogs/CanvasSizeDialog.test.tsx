@@ -118,6 +118,28 @@ describe('Canvas Size', () => {
     expect(await screen.findByRole('button', { name: `Edge color. Unavailable: ${CANVAS_SIZE_COPY.edgeSeeThrough}` })).toBeTruthy();
   });
 
+  it('reads inches and typed units, and shows the file and print size of the new canvas', async () => {
+    const user = open();
+    const dpi = useEditorStore.getState().document!.dpi;
+    expect(screen.queryByText('Print size')).toBeNull();
+    await type(user, 'Width in pixels', '150%');
+    expect(field('Width in pixels').value).toBe('2400');
+    expect(screen.getByText('Uncompressed')).toBeTruthy();
+    expect(screen.getByText('Print size')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Inches' }));
+    await type(user, 'Width in inches', '30');
+    await type(user, 'Height in inches', '1200px');
+    await user.click(action('Resize Canvas'));
+    expect(canvas.resizeCanvas).toHaveBeenCalledExactlyOnceWith({ anchor: 'center', height: 1200, width: Math.round(30 * dpi) });
+  });
+
+  it('stops at the size limit and says so', async () => {
+    const user = open();
+    await type(user, 'Width in pixels', '20000');
+    expect(field('Width in pixels').value).toBe('16384');
+    expect(screen.getByText('Width set to the 16,384 px maximum.')).toBeTruthy();
+  });
+
   it('moves the anchor with the arrow keys and resets to the photo', async () => {
     const user = open();
     action('Anchor Center').focus();

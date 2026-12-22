@@ -41,6 +41,8 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
+  transformRotating?: boolean;
   /**
    * Lasso's active mode. Polygon mode builds points by clicking rather than
    * dragging; optional so callers that do not track lasso mode keep the
@@ -105,6 +107,8 @@ export function healToolHint(platform = currentPlatformLabel(), sampled = false,
     ? `Drag to heal, Shift-click for a line; ${altKeyName(platform)}-click picks a new source.`
     : `${cloneSourceRoutesHint(platform)} picks clean texture to copy, then drag over the mark.`;
 }
+
+export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
 
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
 export function transformToolHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
@@ -335,7 +339,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to transform.';
     }
 
-    return transformToolHint(context.transformMode, platform);
+    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformMode, platform);
   }
 
   if (activeTool === 'magneticLasso') {

@@ -541,6 +541,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
             />
           ) : null}
+          {canRememberReferencesForProject && rememberReferencesForProject ? <p className="pl-6 text-[11px] leading-4 text-secondary"
+            data-general-image-send-remember-note="true">{COPY.useForThisProjectNote}</p> : null}
         </div> : null}
       </div> : null;
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom

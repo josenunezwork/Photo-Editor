@@ -53,16 +53,19 @@ import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan
 import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
+type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
+
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Props and drag payloads — What the project page passes in, and the photo id a drag carries.
-//   2. Product tiles           — One photo's tile, redrawn only when its own inputs change.
-//   3. Product grid            — Windowed product groups, keyboard and pointer moves, naming and Undo.
-// Search for "── N." to jump. Readers that parse this file as text: productFamilyCopy.test.ts.
+//   1. Inputs and Tile Helpers     — The grid’s inputs, drag helpers, and the memoised tile.
+//   2. Shapes, Drag and Fold State — Shape scans, drag state, and folded groups.
+//   3. Window, Layout and Reveal   — Which rows are mounted, scrolling to a photo, and focus.
+//   4. Product Changes             — Saving, undoing, moving, pairing and naming products; dropping photos.
+//   5. Tiles                       — Tile keys, one photo’s tile and its menu.
+//   6. Rows and Groups             — The rows of a group and the rendered grid.
+// Search for "── N." to jump. Readers that parse this file as text: `productFamilyCopy.test.ts`.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── 1. Props and drag payloads ───────────────────────────────────────────────
-
-type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
+// ── 1. Inputs and Tile Helpers ───────────────────────────────────────────────────────────────────
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 export interface ProjectProductFamiliesGridProps {
@@ -145,8 +148,6 @@ function readDraggedPhotoId(event: DragEvent, expectedProjectId: string): string
   }
 }
 
-// ── 2. Product tiles ─────────────────────────────────────────────────────────
-
 /** Everything one tile is drawn from. */
 interface FamilyTile {
   readonly photo: LibraryDocumentRef;
@@ -175,7 +176,7 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
   return draw.current(tile);
 });
 
-// ── 3. Product grid ──────────────────────────────────────────────────────────
+// ── 2. Shapes, Drag and Fold State ───────────────────────────────────────────────────────────────
 
 export function ProjectProductFamiliesGrid({
   projectId,
@@ -395,6 +396,8 @@ export function ProjectProductFamiliesGrid({
   type BodyGeometry = { top: number; width: number; tileHeight: number; gap: number };
   type Geometry = { key: string; bodies: ReadonlyMap<string, BodyGeometry>; viewport: ProductFamilyViewport | null };
   const [geometry, setGeometry] = useState<Geometry>({ key: geometryKey, bodies: new Map(), viewport: null });
+  // ── 3. Window, Layout and Reveal ───────────────────────────────────────────────────────────────
+
   const geometryRef = useRef(geometry);
   const paneRef = useRef<HTMLElement | null>(null);
   const pendingReveal = useRef<{ id: string; origin: Element | null; projectId: string; block: ScrollLogicalPosition } | null>(null);
@@ -629,6 +632,8 @@ export function ProjectProductFamiliesGrid({
     revealPhoto(focusId);
   }, [photos, projection, revealPhoto]);
 
+  // ── 4. Product Changes ─────────────────────────────────────────────────────────────────────────
+
   const writeProductFamilyUpdates = (updates: readonly DocumentProductFamilyUpdate[]) =>
     updates.length === 1
       ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
@@ -791,6 +796,8 @@ export function ProjectProductFamiliesGrid({
     const header = statusNotice ? sectionRef.current?.closest('[data-project-detail]')?.querySelector<HTMLElement>('[data-project-sticky-top]') : null;
     if (header) setNoticeTop(header.offsetHeight + (Number.parseFloat(getComputedStyle(header).top) || 0));
   }, [statusNotice]);
+
+  // ── 5. Tiles ───────────────────────────────────────────────────────────────────────────────────
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     const key = event.key;
@@ -1151,6 +1158,8 @@ export function ProjectProductFamiliesGrid({
   };
   const drawTile = useRef(renderVariantTile);
   drawTile.current = renderVariantTile;
+
+  // ── 6. Rows and Groups ─────────────────────────────────────────────────────────────────────────
 
   const renderRows = (id: string, members: readonly LibraryDocumentRef[], familyId: string | null) => (
     <div data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>
