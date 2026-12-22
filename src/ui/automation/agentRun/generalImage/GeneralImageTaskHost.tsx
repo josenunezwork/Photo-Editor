@@ -80,6 +80,7 @@ export interface GeneralImageTaskHostProps {
   /** Words carried from Ask to a kept or offered engine: one send card stands in for the form (MAGIC1 E1). */
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
+  readonly deviceCannot?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly TaskProject[];
   readonly actions: CanvasActions | null;
@@ -101,7 +102,7 @@ const localOnlyWorker: GeneralImageWorkerPort = Object.freeze({
 });
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, onOpenEngineDoor, renderQuickVersion }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, deviceCannot = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, onOpenEngineDoor, renderQuickVersion }: GeneralImageTaskHostProps) {
   useEffect(() => {
     // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
     void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
@@ -179,7 +180,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     createLocalUpscaleController={keeping && !handoff
       ? () => createGeneralImageTaskController(localOnlyWorker, keeping.canvas)
       : undefined}
-    confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
+    confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff} deviceCannot={deviceCannot && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}

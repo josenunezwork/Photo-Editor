@@ -170,6 +170,8 @@ export interface GeneralImageTaskPanelProps {
   readonly confirmFromAsk?: boolean;
   /** A starter opens review even when this tab remembers its sharing choices. */
   readonly reviewBeforeSend?: boolean;
+  /** Ask opened this request itself after answering that it cannot do it on this device; its Send card says so. */
+  readonly deviceCannot?: boolean;
   /** An on-device picture of the open photo for that card; display only, it goes nowhere. */
   readonly previewPhoto?: () => string | null;
   /**
@@ -278,7 +280,7 @@ const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
 /** A button that is busy stays focusable (aria-disabled) and refuses the press in its handler, so focus never drops to the page. */
 const BUSY_CLASS = 'aria-disabled:cursor-default';
 
-export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, lastKeep, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, lastKeep, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, deviceCannot = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
@@ -2560,7 +2562,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             <GeneralImagePendingSteps line={expressActive ? pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting : undefined} />
           </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
-          {sendCardShown ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+          {sendCardShown ? <GeneralImageSendCard goal={goal} deviceCannot={deviceCannot} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}

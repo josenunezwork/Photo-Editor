@@ -29,7 +29,7 @@ export interface DocumentGeometryResourceEntry {
   /** Masks owned by groups/adjustments, and canvas-bound mask changes, use document coordinates. */
   readonly mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null;
   readonly operation: 'none' | DocumentGeometryOperation['kind'];
-  /** The crop as seen from a mask that was moved or turned from its place on the frame's grid: cutting with it puts the mask back in place. */
+  /** The crop, or the canvas resize as a crop, as seen from a mask that was moved or turned from its place on the frame's grid: cutting with it puts the mask back in place. */
   readonly movedMaskCrop?: CropOperation;
 }
 
@@ -260,6 +260,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   let annotations = before.annotations;
   let isIdentity = false;
   let cropScale = 1;
+  /** The operation as a crop, when it cuts a moved mask back into place. */
+  let maskCrop = null as CropOperation | null;
   if (operation.kind === 'resize-canvas') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Object.prototype.hasOwnProperty.call(ANCHOR_FACTORS, operation.anchor)) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
@@ -269,12 +271,14 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     map = (point) => ({ x: point.x + delta.x, y: point.y + delta.y });
     guides = shiftGuidesForCanvas(before.guides, delta, { width: output.w, height: output.h });
     layoutFrames = shiftLayoutFramesForCanvas(before.layoutFrames, delta, output);
+    maskCrop = { kind: 'crop', x: -delta.x, y: -delta.y, width: output.w, height: output.h };
     selectionOperation = { kind: 'resize', width: output.w, height: output.h, offset: delta };
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
       || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
+    maskCrop = operation;
     const frame = { w: operation.width, h: operation.height };
     const square = operation.outputSquarePixels;
     if (square !== undefined && (!validDimension(square) || frame.w !== frame.h)) return { kind: 'refused', reason: 'invalid-operation' };
@@ -357,9 +361,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       const size = { w: output.w, h: output.h };
       const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
         : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
-      const movedCrop = operation.kind === 'crop' ? movedMaskCrop(layer, operation) : null;
+      // A canvas that only grows cuts nothing off, so a mask moved apart from its look keeps the move and the part of it outside the photo.
+      const cuts = operation.kind === 'crop' || output.w < before.width || output.h < before.height || layer.rotation !== 0;
+      const movedCrop = maskCrop && cuts ? movedMaskCrop(layer, maskCrop) : null;
       // The cut mask lies in place again, so nothing is left of the move.
-      layers.push(withStyles(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
+      layers.push(withStyles(movedCrop || operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
         ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next)));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.

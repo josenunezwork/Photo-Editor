@@ -122,7 +122,7 @@ describe('Ask route line', () => {
     const composer = await renderAsk(true);
     expect(line()).toBeNull();
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000, null)}`);
     fireEvent.change(composer, { target: { value: '' } });
     expect(line()).toBeNull();
   });
@@ -139,7 +139,7 @@ describe('Ask route line', () => {
   it('names the image engine while typing an engine-named request that would otherwise compile on-device', async () => {
     const composer = await renderAsk(true);
     fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
-    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000, null)}`);
     cleanup();
     const unpaidComposer = await renderAsk(false);
     fireEvent.change(unpaidComposer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
