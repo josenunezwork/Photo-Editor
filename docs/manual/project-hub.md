@@ -221,12 +221,15 @@ account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*)
 This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
-and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
+Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
-known sorts after measured projects rather than pretending it is zero bytes. While sorted by Date
-created or Stored size, each card's line shows that value in place of when it was last edited.
+known sorts after measured projects rather than pretending it is zero bytes. While sorted by Last
+opened, Date created or Stored size, each card's line shows that value in place of when it was last edited.
+
+Press **/** on any Hub page to go to the search field; on a project's page it goes to that project's photo search instead,
+and in a long **Archived** or **Recently deleted** list to that list's own field.
 
 **Colour filter chips** render only the colours actually in use across your projects, after the
 status chips and a thin divider. Picking colours narrows the grid
@@ -561,6 +564,13 @@ Choose **Select**, then use tile checkboxes or **Select Shown**. Sorting and fil
 retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
+
+Photos select as files do on the desktop. A click selects one, **Shift-click** a range, and **Cmd/Ctrl-click** adds or
+removes one. Drag from empty space to draw a box around photos: a plain box replaces the selection, **Shift** adds to
+it, and **Cmd/Ctrl** flips the photos it touches; the page scrolls when the box reaches an edge, and **Esc** puts back
+what was selected. A click on empty space clears the selection, except while **Select** is on. The arrow keys move
+the selection and **Shift** with an arrow extends it; **Cmd/Ctrl+A** selects everything shown, **Shift+Cmd/Ctrl+I**
+inverts, and **Esc** clears. **Space** opens Quick Look; with several photos selected its arrows step through those.
 
 The count on the selection bar (**20 selected**, named **Selected Photos**) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from

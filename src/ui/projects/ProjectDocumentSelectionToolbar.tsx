@@ -8,7 +8,8 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
-import { MenuReasonTip } from '@/ui/primitives/menuParts';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
@@ -201,9 +202,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupSelection}</DropdownMenu.Label>
               <SelectionMenuRow data-project-selection-select-shown="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectShown)}>
                 <RowLabel>{COPY.selectShown}</RowLabel>
+                <MenuKeys keys={SHORTCUTS.selectAll} />
               </SelectionMenuRow>
               {onInvertSelection ? <SelectionMenuRow data-project-selection-invert="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onInvertSelection)}>
                 <RowLabel>{SELECTION_TOOLS_COPY.invert}</RowLabel>
+                <MenuKeys keys={SHORTCUTS.selectInvert} />
               </SelectionMenuRow> : null}
               {onSelectSample ? <SelectionMenuRow data-project-selection-sample="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectSample)}>
                 <RowLabel>{SELECTION_TOOLS_COPY.selectSample}</RowLabel>

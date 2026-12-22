@@ -446,6 +446,13 @@ surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increas
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
 
+## What deserves a notice
+1. **Nothing** when the screen already shows the result: a switched tab, a new row, a changed color.
+2. **Quiet notice** (`quietNotificationPolicy`: a line in Recent notifications, read aloud, no card) when the result shows but may be looked up later, such as a file that opened.
+3. **Toast** for what the screen cannot show: a refusal, a failure, a file or copy that left the page, or an Undo or other action worth offering now. One sentence, at most one action.
+4. **Error** tone means something was tried and failed; a refusal, a wait or a hint is **info**. A warning about a lasting condition stays until the condition ends, and Clear leaves it.
+5. **The panel** puts what needs the person first, then newest first, one line per message with repeats counted. Its badge counts only errors not yet seen. It lives in memory; a reload empties it, and conditions that still hold are raised again.
+
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
 

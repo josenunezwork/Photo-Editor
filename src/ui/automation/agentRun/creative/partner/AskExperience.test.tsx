@@ -1159,7 +1159,7 @@ describe('subject and background limitations', () => {
     expect(status).toBeTruthy();
     expect(status!.classList.contains('sr-only')).toBe(false);
     expect(document.querySelector('[data-ask-reply="true"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Lasso' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
     expect(onOpenEngine).not.toHaveBeenCalled(); expect(onInput).not.toHaveBeenCalled(); expect(run).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
     expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith('blur the background');

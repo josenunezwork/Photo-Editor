@@ -78,6 +78,32 @@ describe('sortProjects', () => {
     expect(sortProjects(projects, 'name').map((project) => project.id)).toEqual(['b', 'a', 'c']);
   });
 
+  it('reads numbers in names, so Shoot 2 comes before Shoot 10', () => {
+    const projects = ['Shoot 10', 'shoot 2', 'Shoot 1'].map((name) => makeProject({ id: name, name }));
+    expect(sortProjects(projects, 'name').map((project) => project.id)).toEqual(['Shoot 1', 'shoot 2', 'Shoot 10']);
+  });
+
+  it('orders by last opened, then the never-opened ones by newest edit', () => {
+    const projects = [
+      makeProject({ id: 'never-old', updatedAt: 1 }),
+      makeProject({ id: 'never-new', updatedAt: 900 }),
+      makeProject({ id: 'opened-old', updatedAt: 5, lastOpenedAt: 100 }),
+      makeProject({ id: 'opened-new', updatedAt: 4, lastOpenedAt: 200 }),
+      makeProject({ id: 'damaged', updatedAt: 500, lastOpenedAt: Number.NaN }),
+    ];
+    expect(sortProjects(projects, 'opened').map((project) => project.id))
+      .toEqual(['opened-new', 'opened-old', 'never-new', 'damaged', 'never-old']);
+  });
+
+  it('orders by most photos, ties by newest edit', () => {
+    const projects = [
+      makeProject({ id: 'one', updatedAt: 9, documents: [makeDoc({ id: 'a' })] }),
+      makeProject({ id: 'two-old', updatedAt: 1, documents: [makeDoc({ id: 'a' }), makeDoc({ id: 'b' })] }),
+      makeProject({ id: 'two-new', updatedAt: 2, documents: [makeDoc({ id: 'a' }), makeDoc({ id: 'b' })] }),
+    ];
+    expect(sortProjects(projects, 'count').map((project) => project.id)).toEqual(['two-new', 'two-old', 'one']);
+  });
+
   it('orders known local footprints before legacy records with unknown snapshot sizes', () => {
     const small = makeProject({ id: 'small', name: 'x', documents: [makeDoc({ storageBytes: 10 })] });
     const big = makeProject({ id: 'big', name: 'x', documents: [makeDoc({ storageBytes: 5_000 })] });

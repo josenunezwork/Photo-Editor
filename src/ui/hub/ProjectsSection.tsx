@@ -189,8 +189,10 @@ export function filterProjectsByStatus(
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
   { value: 'updated', label: PROJECTS_SECTION_COPY.sortUpdated },
+  { value: 'opened', label: PROJECTS_SECTION_COPY.sortOpened },
   { value: 'name', label: PROJECTS_SECTION_COPY.sortName },
   { value: 'created', label: PROJECTS_SECTION_COPY.sortCreated },
+  { value: 'count', label: PROJECTS_SECTION_COPY.sortCount },
   { value: 'size', label: PROJECTS_SECTION_COPY.sortSize },
 ];
 

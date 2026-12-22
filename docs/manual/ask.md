@@ -174,7 +174,7 @@ selection. More/Less and Strength keep the same area while adjusting the treatme
 
 This works best with a clear person or a subject against a plain background. The same local cutout
 checks used for marketplace images reject a missing or unreliable subject. Ask then says it could
-not find a clear subject and offers selection tools. A local model may need to download on first
+not find the subject and offers Brush, so you can mark it and ask again. A local model may need to download on first
 use, but the photo and request stay on your device: nothing is uploaded for these drafts.
 Inspect the boundary carefully. A bright object touching the subject can be taken as part
 of it, staying sharp during background blur or coloured during colour pop. Fine hair and

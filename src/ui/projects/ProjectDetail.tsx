@@ -63,7 +63,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -86,6 +86,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
+import { useProjectGridMarquee } from './useProjectGridMarquee';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
@@ -174,6 +175,7 @@ import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { ProjectPhotoNoMatches } from './ProjectPhotoNoMatches';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
@@ -182,7 +184,7 @@ import {
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
 } from './projectToolbarStyles';
 import { projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
@@ -1239,17 +1241,34 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
-    select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
+    select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle,
+    selectRange: (id, shown, origin) => selection.selectRange(id, shown, false, origin), selectedPhotos: () => captureSelectedDocuments(),
     focusGrouped: (id, block) => familyFocusPort.current?.focusPhoto(id, block) ?? false,
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
   });
+  const marqueeRef = useProjectGridMarquee({
+    // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
+    pane: tileCull.paneRef, enabled: !working && askResults === null, selecting: selection.enabled, selected: selection.ids,
+    photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
+    select: selection.replace,
+  });
   useProjectGridUndo({
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
     onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
+    onInvertShown: () => { if (!working) selection.invertShown(visibleDocuments); },
+    onEnterPhotos: () => {
+      const target = tileCull.paneRef.current?.querySelector<HTMLElement>(
+        ':is([data-project-doc-grid], [data-project-families-grid]) [data-project-photo-target][tabindex="0"]');
+      const id = target?.dataset.projectPhotoTarget;
+      if (!target || id === undefined) return false;
+      target.focus();
+      if (!working && !selection.enabled && selection.ids.size === 0) selection.selectOnly(id);
+      return true;
+    },
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -3298,6 +3317,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     gridTileHost.current = {
       activate: (ref, event) => {
         if (working) return;
+        // Safari leaves focus where it was when a button is clicked, and the arrow keys would then start elsewhere.
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
         if (event.shiftKey) selection.selectRange(ref.id, gridDocuments, event.ctrlKey || event.metaKey || selection.enabled);
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
@@ -3998,6 +4019,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
+              onGoToPhotos={() => {
+                const first = grid.scope.groupByProduct ? groupedOrderRef.current?.[0] : gridDocuments[0];
+                if (!first) return;
+                if (grid.scope.groupByProduct) familyFocusPort.current?.focusPhoto(first.id, 'nearest');
+                else grid.landOnPhoto(first.id);
+              }}
               stackGridControls={titleRow.layout === 'stacked'}>
               <div className="flex shrink-0 items-center gap-1">
                 <div className="relative" data-doc-sort="true">
@@ -4314,7 +4341,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook count={gridDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -4388,14 +4415,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         </div>
       ) : visibleDocuments.length === 0 ? (
-        <div className="mt-2 flex flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-doc-filter-empty="true">
-          <Search aria-hidden="true" className="mb-3 size-6 text-muted" />
-          <p className="max-w-md break-words">{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
-          <button className={`${SECONDARY} mt-4`}
-            onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
-            {PROJECT_PHOTO_QUERY_COPY.clear}
-          </button>
-        </div>
+        <ProjectPhotoNoMatches query={photoQuery.query} documents={project.documents} photosOnly={photosOnly}
+          message={triageResult ? PHOTO_TRIAGE_COPY.empty : undefined}
+          onShowHidden={() => { photoQuery.titleInputRef.current?.focus(); tileCull.cancelFocus(); photoQuery.keepOnlyTitle(); }}
+          onClear={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} />
       ) : grid.scope.groupByProduct ? (<>
         {renderNeedYouBlock()}
         <Suspense fallback={<ProjectGridWait size={grid.size} />}>
@@ -4405,6 +4428,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
+              if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
               if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled);
               else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
               else selection.selectOnly(ref.id);
@@ -4426,6 +4450,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);
               else selection.toggle(ref.id);
+            }}
+            onMoveSelection={(ref, from, ordered) => {
+              if (from !== null) selection.selectRange(ref.id, ordered, false, from);
+              else if (!selection.enabled) selection.selectOnly(ref.id);
             }}
             onUndo={change => void selection.undoMarks(change)}
             onUndoFocusLost={selection.focusPhotos}
@@ -4457,6 +4485,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             className="min-w-0" key={ref.id} role="listitem">{renderGridTile(ref)}</div>)}
         </div>
       </>)}
+      {/* Placed and shown by `useProjectGridMarquee`, never by a render. */}
+      <div aria-hidden="true" className="pointer-events-none absolute z-10 rounded-sm border border-accent bg-accent-veil" data-project-marquee="" hidden ref={marqueeRef} />
 
       <ProjectDocumentSelectionToolbar
         onAddToProject={opener => {

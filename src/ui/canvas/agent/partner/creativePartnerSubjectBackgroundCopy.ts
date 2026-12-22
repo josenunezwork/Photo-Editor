@@ -1,22 +1,41 @@
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
+
 export const SUBJECT_BACKGROUND_REFUSAL_COPY = Object.freeze({
-  'no-subject': 'I couldn’t find a clear subject in this photo; use Point or Brush to choose the part to change.',
-  'more-than-one-product': 'Needs a check: more than one product was found. Click the product you want on the photo, or use Point or Brush.',
-  'too-large': 'This device can’t prepare a subject mask for this photo.',
-  layered: 'Ask can’t separate the subject through this photo’s layers yet.',
-  translucent: 'This layer has no visible subject to separate.',
-  unsupported: 'Subject and background drafts aren’t available for this photo.',
-  unavailable: 'Subject detection is unavailable. Try again.',
+  'no-subject': 'I couldn’t find the subject in this photo. Mark it with Brush, then ask again.',
+  'more-than-one-product': 'I found more than one product. Click the one you want on the photo.',
+  'too-large': 'This photo is too large for me to find its subject. Mark it with Brush, then ask again.',
+  layered: 'I couldn’t find the subject through this photo’s layers. Mark it with Brush, then ask again.',
+  translucent: 'There is nothing visible in this photo to work on. Show a layer in Layers, then ask again.',
+  unsupported: 'I couldn’t read this photo to find its subject. Mark it with Brush, then ask again.',
+  unavailable: 'Finding the subject failed on this device. Try again.',
   'needs-draft': 'Show a draft before choosing a subject or background region.',
-  'stale-source': 'The photo changed. Ask again to find its subject.',
+  'stale-source': 'The photo changed while I was finding its subject. Try again.',
 });
 
 export const PRODUCT_DRAFT_COPY = Object.freeze({
-  noSubject: 'I couldn’t cleanly separate the product from the background in this photo.',
+  noSubject: 'I couldn’t find the product in this photo. Try a photo with a plainer background.',
   enlargement: 'The product is too small for that size and margin. Try a smaller square or more margin.',
   noFloor: 'There isn’t enough room beneath the product for a contact shadow.',
-  layered: 'This product draft needs a single, unmasked photo layer.',
+  layered: 'I can only do this on one photo layer without a mask. Use Flatten Image, then ask again.',
   invalidFrame: 'Choose a square size up to 8192 × 8192 px and a margin between 2% and 35%.',
   backgroundLayer: 'Background',
   whiteLayer: 'White Background',
   shadowLayer: 'Contact Shadow',
 });
+
+/**
+ * What stopped a request the canvas host answers with the plain `unsupported` code. It is said in place of the general
+ * sentence and decides nothing else: whether the engine is offered still reads the code alone.
+ */
+export const ASK_REFUSAL_CAUSE_COPY = Object.freeze({
+  'no-product': PRODUCT_DRAFT_COPY.noSubject,
+  'product-too-large': 'This photo is too large for me to find the product. Make it smaller with Image Size, then ask again.',
+  'busy-background': 'The background isn’t plain enough for this. Ask for a white background first.',
+  'marked-area': 'This works on the whole photo, not on a marked area. Clear the area, then ask again.',
+  'nothing-visible': SUBJECT_BACKGROUND_REFUSAL_COPY.translucent,
+  'detection-failed': SUBJECT_BACKGROUND_REFUSAL_COPY.unavailable,
+  'needs-connection': MODEL_START_COPY.message,
+});
+
+/** `project`: the project's own instructions block the change, and the project's sentence says so. */
+export type AskRefusalCause = keyof typeof ASK_REFUSAL_CAUSE_COPY | 'project';

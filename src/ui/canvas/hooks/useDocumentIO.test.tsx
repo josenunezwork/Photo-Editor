@@ -262,6 +262,32 @@ describe('useDocumentIO', () => {
     expect(ports.tabOperationBusyRef.current).toBe(false);
   });
 
+  it('notes a clean open quietly, since the photo itself confirms it', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = { ...createBlankDocument(8, 8, 'Opened'), layers: [], activeLayerId: null };
+    const photoshop = await import('@/lib/project/photoshop');
+    const parse = vi.spyOn(photoshop, 'parsePhotoshopBuffer').mockReturnValue({
+      document: opened, layerAssets: {}, maskAssets: {}, warnings: [],
+    } as never);
+    const showToast = vi.fn();
+    const ports = {
+      ...lifecyclePorts(source, showToast),
+      isPhotoshop: () => true,
+      compositorRef: { current: { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() } } as never },
+    };
+    const file = new File(['psd'], 'design.psd', { type: 'image/vnd.adobe.photoshop' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([1, 2, 3]).buffer });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.openPhotoshop(file, { recordRecent: false });
+      expect(showToast).toHaveBeenCalledOnce();
+      expect(showToast.mock.calls[0]![0]).toContain('design.psd');
+      expect(showToast.mock.calls[0]![4]).toMatchObject({ quiet: true });
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('captures all PSD import warnings before deferred publication', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = { ...createBlankDocument(8, 8, 'Opened'), layers: [], activeLayerId: null };
@@ -1583,7 +1609,8 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().setDocument(source, { dirty: false });
     const sourceSession = useEditorStore.getState().captureDocumentSession();
     useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
-    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source, showToast)));
 
     useEditorStore.getState().selectChannelRow(channel);
     useEditorStore.getState().showAllChannelsVisible();
@@ -1611,6 +1638,7 @@ describe('useDocumentLifecycle close ordering', () => {
     await result.current.switchDocumentTab('source');
     expect(useEditorStore.getState().channelTarget).toBe(ALL_CHANNELS_TARGETED);
     expect(useEditorStore.getState().history).toBe(sourceSession.history);
+    expect(showToast, 'the chosen tab is its own confirmation').not.toHaveBeenCalled();
   });
 
   it('restores the inactive tab’s on-disk save destination when switching back', async () => {
@@ -1647,17 +1675,19 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().restoreDocumentSession(sourceSession);
     useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
     // The canvas presents the arriving photo while the change still holds its fence, and that present clears the
-    // flag. The change's own notice is its last step before the fence is released, so the present is modelled there.
-    const presentedDuringChange: boolean[] = [];
-    const ports: DocumentLifecyclePorts = lifecyclePorts(source, vi.fn(() => {
-      presentedDuringChange.push(ports.tabTransitionRef.current && useEditorStore.getState().document === target);
-      ports.dirtyRef.current = false;
-    }));
+    // flag, so only a request made after the fence is released counts.
+    const ports: DocumentLifecyclePorts = lifecyclePorts(source, vi.fn());
+    const askedAfterChange: boolean[] = [];
+    Object.defineProperty(ports.dirtyRef, 'current', {
+      get: () => askedAfterChange.length > 0,
+      set: (dirty: boolean) => {
+        if (dirty && !ports.tabTransitionRef.current && useEditorStore.getState().document === target) askedAfterChange.push(true);
+      },
+    });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.switchDocumentTab('target');
-    expect(presentedDuringChange).toEqual([true]);
     expect(ports.tabTransitionRef.current).toBe(false);
-    expect(ports.dirtyRef.current).toBe(true);
+    expect(askedAfterChange).toEqual([true]);
   });
 
   it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
