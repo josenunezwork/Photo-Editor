@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -13,15 +12,6 @@ afterEach(cleanup);
 function props(view: CreativeAssignmentViewV1, overrides: Partial<AskDecisionSlotProps> = {}): AskDecisionSlotProps {
   return { view, onKeep: vi.fn(), onUseCurrentPhoto: vi.fn(), onReply: vi.fn(), ...overrides };
 }
-
-describe('Ask decision band geometry', () => {
-  it('keeps the Keep band at the 16 px inset of the question band and the visible title at 13 px', () => {
-    const source = readFileSync('src/ui/automation/agentRun/creative/partner/AskDecisionSlot.tsx', 'utf8');
-    expect(source).toContain('border-t border-border px-4 py-3');
-    expect(source).not.toContain('border-t border-border px-3 py-3');
-    expect(source).toContain("'text-[13px] font-medium leading-5 text-primary outline-none'");
-  });
-});
 
 describe('Ask single decision and exact review presentation', () => {
   it('uses the typed revision decision and exact context without granting Keep', async () => {

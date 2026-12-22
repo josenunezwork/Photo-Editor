@@ -113,8 +113,8 @@ export const AGENT_RUN_PLAN_MAX_AGE_MS = 30 * 60_000;
  * is keyed off it, so a class cannot join the plan surface without copy, and
  * `agentRunPlanViewModelV1` needs no "no description" fallback branch. Widening
  * the live ADR 0010 intersection beyond this literal set therefore does not
- * silently degrade the card — the new class simply is not plan-deferrable, and
- * `agentRunPlan.test.ts` fails loudly so the widening is a deliberate edit here.
+ * silently degrade the card — the new class simply is not plan-deferrable until
+ * it is added here.
  */
 const AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1 = Object.freeze([
   'inspect-document',

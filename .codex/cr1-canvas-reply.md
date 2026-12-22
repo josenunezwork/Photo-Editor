@@ -629,9 +629,9 @@ The required parity here is after-shape parity, not command authority: the share
 - `src/lib/shell/transientDocumentPreview.authority.test.ts` — create; neutral import-graph/static authority guard.
 - `src/ui/canvas/CanvasActionsContext.tsx` — add the one neutral action/type.
 - `src/ui/canvas/CanvasView.tsx` — ref, lifecycle, render choice, data attribute, visual-only chip, generalized live channel, phone bottom inset.
-- `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts` — create; static import/action/ref/data/live-region guard.
+- `transientDocumentPreviewWiring.contract.test.ts` — create; static import/action/ref/data/live-region guard.
 - `src/ui/canvas/overlay/NotificationCenter.tsx` — consume the measured phone inset for its bottom trigger/panel only.
-- `src/ui/canvas/overlay/NotificationCenter.test.tsx` — create; inherited inset/geometry behavior.
+- `NotificationCenter.test.tsx` — create; inherited inset/geometry behavior.
 
 **Shared after-shapes and mapper**
 
@@ -665,7 +665,7 @@ The required parity here is after-shape parity, not command authority: the share
 - `src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx` — provider invariance and local absence, **plus a new provider-side `busy={true}` assertion pinning the retained `Rendering local preview…` copy**, which §1.6 records as currently unpinned.
 - `src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx` — create.
 - `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx` — own review/peek state, inert/focus/Escape/strip host.
-- `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.test.tsx` — modality, identity, focus, Escape.
+- `AgentWorkspaceShell.test.tsx` — modality, identity, focus, Escape.
 - `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` — add Shell/new controls to the scanned review surfaces and pin button-only approval/no gesture vocabulary.
 - `src/ui/automation/agentRun/workspace/copy.ts` — new copy constants; existing provider copy unchanged.
 - `src/ui/layout/AppShell.tsx` — mirror sheet mode for backdrop/isolation and publish phone inset.
@@ -729,7 +729,7 @@ npx vitest run --no-file-parallelism \
   src/lib/automation/agent/execution/agentCanonicalDocumentAfter.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
   src/lib/shell/transientDocumentPreview.authority.test.ts \
-  src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
+  transientDocumentPreviewWiring.contract.test.ts \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
   src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx \
   src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.test.tsx \
@@ -761,14 +761,14 @@ npx vitest run --no-file-parallelism \
   src/lib/automation/agent/execution/agentCanonicalDocumentAfter.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
   src/lib/shell/transientDocumentPreview.authority.test.ts \
-  src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
-  src/ui/canvas/overlay/NotificationCenter.test.tsx \
+  transientDocumentPreviewWiring.contract.test.ts \
+  NotificationCenter.test.tsx \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
   src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx \
   src/ui/automation/agentRun/AgentRunWorkspace.test.tsx \
   src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.test.tsx \
   src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx \
-  src/ui/automation/agentRun/workspace/AgentWorkspaceShell.test.tsx \
+  AgentWorkspaceShell.test.tsx \
   src/ui/layout/AppShell.test.tsx
 ```
 
@@ -873,7 +873,7 @@ Run:
 ```sh
 npx vitest run --no-file-parallelism \
   src/lib/shell/transientDocumentPreview.test.ts \
-  src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts
+  transientDocumentPreviewWiring.contract.test.ts
 ```
 
 Expected red: the ABA/different-object same-ID case and committed-revision drift case must fail. A green test means a hand edit can leave stale pixels labelled as current and CR1 cannot land.
@@ -994,7 +994,7 @@ Everything else is decided here: local semantic/Canvas failure does not fall bac
 
 > **DEVIATION (implementation, 2026-09-03) — a held Space or Enter suppresses the trigger's native activation for the whole press:** §4.4 requires the frame chip to keep "native Enter/Space button behavior". A browser fires the synthesized click on Enter's *keydown*, so a key held past the delay would have opened the listbox before the audition ever started, and §11.16's keyboard parity would be unbuildable. When — and only when — a group offers a hold, the trigger's `keydown` for Space/Enter calls `preventDefault()` and the activation is re-issued from `keyup` if the press was shorter than the delay. With no hold group the trigger binds nothing new and native activation is byte-for-byte what it was; the case is pinned both ways in `AgentCanvasReplyControls.test.tsx`.
 
-> **DEVIATION (implementation, 2026-09-03) — §3.2's matrix gains an entry point, not a row:** this lane's brief asks for the render-precedence matrix to be updated for the new control. It is not, and the reason is the useful record: the chip hold is a second **entry point** to an occupant that already has its row (`Run-checkpoint comparison`, CR4 Half B, flipped to `present: true` at `05be6100`), not a new occupant of the one speculative source. Backslash and the hold both reach the same checkpoint through the same caller callback, so the precedence outcomes — a human-owned view wins, an automated audition yields — are unchanged for every pair in the table, and `SPECULATIVE_SOURCE_MATRIX` in `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts` is byte-identical (15 tests green on this tree). What the host does add is a *guarantee about the exit*: whichever way the press ends — pointerup, pointercancel, lost capture, blur, the tab going hidden, keyup, unmount — `onHoldEnd` runs exactly once, so an audition can no longer outlive the gesture that asked for it. The group action is likewise not an occupant: it renders no pixels.
+> **DEVIATION (implementation, 2026-09-03) — §3.2's matrix gains an entry point, not a row:** this lane's brief asks for the render-precedence matrix to be updated for the new control. It is not, and the reason is the useful record: the chip hold is a second **entry point** to an occupant that already has its row (`Run-checkpoint comparison`, CR4 Half B, flipped to `present: true` at `05be6100`), not a new occupant of the one speculative source. Backslash and the hold both reach the same checkpoint through the same caller callback, so the precedence outcomes — a human-owned view wins, an automated audition yields — are unchanged for every pair in the table, and `SPECULATIVE_SOURCE_MATRIX` in `transientDocumentPreviewWiring.contract.test.ts` is byte-identical (15 tests green on this tree). What the host does add is a *guarantee about the exit*: whichever way the press ends — pointerup, pointercancel, lost capture, blur, the tab going hidden, keyup, unmount — `onHoldEnd` runs exactly once, so an audition can no longer outlive the gesture that asked for it. The group action is likewise not an occupant: it renders no pixels.
 
 > **DEVIATION (implementation, 2026-09-03, lane cr4-mount): §3.2's matrix answers "what is the canvas showing" and had no row for "who is the one chip host rendering for", which until now had exactly one answer — a pending review with a canvas frame (`canvasReply !== null`). North-star §11.21 adds the second: the same host renders for a non-empty run-history group while an Instant window is live, because an admitted Instant window is exactly the state in which nothing is pending review, and without that row cr4's filmstrip, hold-to-compare and two-press rewind had no host on screen. The row, in the matrix's own shape:**
 >
@@ -1003,7 +1003,7 @@ Everything else is decided here: local semantic/Canvas failure does not fall bac
 > | Pending review with a canvas frame | CR1 / CR2b | the review's own group (+ CR3's rail group, + CR4's run-history group appended) | wins outright; its primary stays `Approve` / `Approve Plan` / the rail's label |
 > | Live run-history group, nothing pending | CR4-mount | that group alone: chip, summary line, listbox, the group's `Rewind to This Point…` action | yields; renders nothing while a canvas reply exists, so no second `Keep` primary can stand beside an `Approve` |
 >
-> **The rule is a function, not a paragraph:** `agentInstantCanvasReplyHostV1` in `src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx`, exercised as a six-state table in `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts`. §5.2's one-button/one-listbox contract is untouched — this is the same component through a second local wrapper in the same region module, which `AgentRunDecisionRegion.membership.test.ts` keeps as the only owner of the mount. Two host props changed and are recorded in `.codex/cr4-undo-is-the-consent.md` § "CR4-mount implementation deviations": `onReturnToReview` is nullable so §4.3's fixed second control is absent when there is no review to return to, and an optional `detail` replaces the desktop sentence, whose "uncommitted view … Approve is still required" is false over applied edits. **§4.3's strip is not reachable on this seat** — peek is requested only by a registered canvas-reply owner and this seat has none — which is handed up in that same deviation block.
+> **The rule is a function, not a paragraph:** `agentInstantCanvasReplyHostV1` in `src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx`, exercised as a six-state table in `transientDocumentPreviewWiring.contract.test.ts`. §5.2's one-button/one-listbox contract is untouched — this is the same component through a second local wrapper in the same region module, which `AgentRunDecisionRegion.membership.test.ts` keeps as the only owner of the mount. Two host props changed and are recorded in `.codex/cr4-undo-is-the-consent.md` § "CR4-mount implementation deviations": `onReturnToReview` is nullable so §4.3's fixed second control is absent when there is no review to return to, and an optional `detail` replaces the desktop sentence, whose "uncommitted view … Approve is still required" is false over applied edits. **§4.3's strip is not reachable on this seat** — peek is requested only by a registered canvas-reply owner and this seat has none — which is handed up in that same deviation block.
 
 ## CR4-peek implementation deviations (2026-09-04)
 
@@ -1017,7 +1017,7 @@ rewritten. Decided as north-star §11.22.
 
 > **DEVIATION (implementation, 2026-09-04): §4.2's focus hand-off is written against a presentation this seat does not have, so it gained a sibling rather than a clause.** §4.2 moves focus to the peek host "only `{code:'shown'}`", and the landed effect reads `canvasReplyPresentation?.status !== 'showing'` — a value that is `null` for the whole life of the run-history seat, because nothing was derived and nothing was admitted. Left alone, peek would have marked the review column `inert` under whatever held focus and stranded it on `<body>`. Two additive effects in `AgentRunWorkspace.tsx` restore §4.2's own rule for the new seat and leave CR1's byte-identical: one focuses the peek host on entry (mutually exclusive with CR1's, which requires a non-null presentation), and one flags the ordered exit on the seat's falling edge, so Keep, the "Ask before each edit" exit, a foreign-commit revocation and a rewind that empties the group all hand focus back through CR1's existing restoration path. The destination is the first mounted of `proposalDetailsHeading` / `planReviewHeading` / `decisionHeading` — on this seat the Decide heading, never a decision control.
 
-> **DEVIATION (implementation, 2026-09-04): §3.2's chip-host table gains a column rather than a third table.** The CR4-mount row above records who renders the host. Who owns the phone STRIP is a second question with the same inputs, and answering it in its own table would have let the two drift. `CHIP_HOST_OCCUPANT_MATRIX` in `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts` therefore gains a `stripOwner` column, with the registrations derived from each row exactly as `AgentRunWorkspace` derives them, so a row cannot claim a strip owner its own state would not produce. The precedence rule's own edges — both owners live, an inactive CR1 owner, registration order — are a separate `describe` over `agentWorkspacePeekOwnerV1`. The matrix's answer to §11.21's "`Back to Review` only if a review is pending" is now structural: whenever a review exists CR1 owns the strip, so the post-commit verb can never stand over an uncommitted view.
+> **DEVIATION (implementation, 2026-09-04): §3.2's chip-host table gains a column rather than a third table.** The CR4-mount row above records who renders the host. Who owns the phone STRIP is a second question with the same inputs, and answering it in its own table would have let the two drift. `CHIP_HOST_OCCUPANT_MATRIX` in `transientDocumentPreviewWiring.contract.test.ts` therefore gains a `stripOwner` column, with the registrations derived from each row exactly as `AgentRunWorkspace` derives them, so a row cannot claim a strip owner its own state would not produce. The precedence rule's own edges — both owners live, an inactive CR1 owner, registration order — are a separate `describe` over `agentWorkspacePeekOwnerV1`. The matrix's answer to §11.21's "`Back to Review` only if a review is pending" is now structural: whenever a review exists CR1 owns the strip, so the post-commit verb can never stand over an uncommitted view.
 
 ## CR4-peek verification repair (2026-09-04)
 

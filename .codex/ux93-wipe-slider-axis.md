@@ -51,7 +51,7 @@ native assistive-technology announcements.
 Deferred commands:
 
 ```sh
-npm test -- src/ui/automation/agentRun/AgentDiffViewer.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
+npm test -- AgentDiffViewer.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
 npm run verify:quick
 npm run gate
 ```

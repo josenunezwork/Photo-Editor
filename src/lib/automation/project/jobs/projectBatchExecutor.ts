@@ -113,9 +113,7 @@ export interface ProjectBatchCriticEvidenceCollectorV1 {
  *
  * The dynamic import is awaited HERE, before any transient document opens, so
  * a first-use chunk fetch can never be in flight while a durable lease is
- * held. The literal specifier is required by the isolation scan in
- * `agentEditCritic.test.ts`: this module is that scan's one allowlisted
- * production consumer, and a static value import would drag an
+ * held. Keep it dynamic: a static value import would drag an
  * `agent-learn-lazy` module into the Jobs graph.
  */
 export async function prepareProjectBatchCriticEvidence(

@@ -8,8 +8,7 @@
  * `projectMethodRunSubmission` (as Apply builds it) and the page's published job coordinator executes it, so the skipped
  * items and their notes are written by the executor itself. Nothing here writes a job row, an item or a note by hand.
  * The holds come from the runner's own size rule: the `too-small` pictures would need more enlargement than the look
- * allows. `seed.test.ts` runs this same function with an unmocked runner on fake IndexedDB and checks that the repeat
- * offer then names exactly `held - 1` photos; that test is what settles that no hand-written fallback is needed.
+ * allows, so the repeat offer then names exactly `held - 1` photos.
  *
  * Two things differ from a person's Apply, on purpose:
  * - The run is on-device only (`browserOnly`), as an on-device look's run is. Otherwise a paired engine could be asked
