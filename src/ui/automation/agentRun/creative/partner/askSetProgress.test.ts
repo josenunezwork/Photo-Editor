@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
-import { askSetPreparedCount, askSetProgress, askSetTileRun, askSetTileRuns, countAskSetOutcomes } from './askSetProgress';
+import { askSetPreparedCount, askSetProgress, askSetRanOnDevice, askSetTileRun, askSetTileRuns, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 
 function view(statuses: AskSetTileView['status'][], preparing = true) {
@@ -103,4 +103,17 @@ it('the review, the thread and the grid’s bar say one line over one count', ()
   const tiles = view(['ready', 'needs-engine', 'preparing']);
   expect(askSetProgress(tiles)).toBe('Making drafts: 2 of 3…');
   expect(ASK_SET_GRID_COPY.preparing(askSetPreparedCount(tiles.tiles), tiles.tiles.length)).toBe(askSetProgress(tiles));
+});
+
+it('says a set ran on this device only while nothing of it can have gone to the image engine', () => {
+  type Set = Parameters<typeof askSetRanOnDevice>[0];
+  const intent = { engineStepWords: null } as NonNullable<Set['intent']>;
+  const tile = { status: 'ready' } as Set['tiles'][number];
+  const local: Set = { intent, engineStarted: false, engineRunning: false, engineSpend: null, engineSpendUnavailable: false, tiles: [tile] };
+  expect(askSetRanOnDevice(local)).toBe(true);
+  const sent: Partial<Set>[] = [
+    { intent: null }, { intent: { ...intent, engineStepWords: 'remove the logo' } }, { engineStarted: true }, { engineRunning: true }, { engineSpendUnavailable: true },
+    { tiles: [tile, { ...tile, status: 'needs-engine' }] }, { tiles: [{ ...tile, engineDraft: true }] }, { tiles: [{ ...tile, engineTaskOpen: true }] },
+  ];
+  for (const change of sent) expect(askSetRanOnDevice({ ...local, ...change })).toBe(false);
 });

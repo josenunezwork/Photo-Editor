@@ -45,6 +45,8 @@ export function useDeferredAskSet(options: {
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
   const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
+  // Whether everything the live set has done ran on this device (`askSetRanOnDevice`); null with no set.
+  const [ranOnDevice, setRanOnDevice] = useState<boolean | null>(null);
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
@@ -71,10 +73,12 @@ export function useDeferredAskSet(options: {
   // Until a first request loads the controller nothing is remembered, so a plain request follows the selection.
   const rememberedScope = useCallback(() => controllerRef.current?.rememberedScope() ?? null, []);
   const forgetScope = useCallback(() => { controllerRef.current?.forgetScope(); }, []);
+  const takesWords = useCallback((text: string) => controllerRef.current?.takesWords(text) ?? false, []);
+  const draftCounts = useCallback(() => controllerRef.current?.draftCounts() ?? { drafts: 0, kept: 0 }, []);
   const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
     askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      sample, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} /></Suspense> : null,
+      sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} onRanOnDeviceChange={setRanOnDevice} /></Suspense> : null,
   };
 }

@@ -38,7 +38,11 @@ describe('set requests as a shop owner words them', () => {
     expect(intent.summaryLabel).not.toMatch(/\bit\b/u);
   });
 
-  it.each(['crop them all square for the marketplace', 'remove the shadows', 'make them ready for Amazon', 'translate the labels to French', 'make them look like the first one but at night'])('leaves %s to the engine, words whole', words => {
+  it('serves crop them all square for the marketplace on this device', () => {
+    expect(read('crop them all square for the marketplace')).toMatchObject({ directAdjustmentWords: 'crop square', engineStepWords: null });
+  });
+
+  it.each(['remove the shadows', 'make them ready for Amazon', 'translate the labels to French', 'make them look like the first one but at night'])('leaves %s to the engine, words whole', words => {
     expect(read(words).engineStepWords).not.toBeNull();
   });
 });

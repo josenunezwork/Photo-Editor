@@ -265,7 +265,7 @@ it('preserves a plain background when only framing is requested and never consum
   expect(readAskSetRequest('make it centered', { hasOpenDocument: true, availableSetCount: 10 })).toBeNull();
 });
 
-it('serves shop set starters on-device while flagging straighten for the engine', () => {
+it('serves shop set starters on-device, straighten among them', () => {
   const options = { hasOpenDocument: false, availableSetCount: 6 };
   expect(readAskSetRequest('Put them on a white background', options)).toMatchObject({
     backgroundFill: { hex: '#ffffff', transparent: false },
@@ -279,7 +279,7 @@ it('serves shop set starters on-device while flagging straighten for the engine'
     directAdjustmentWords: 'make it sharper',
     engineStepWords: null,
   });
-  expect(readAskSetRequest('Straighten', options)?.engineStepWords).toBeTruthy();
+  expect(readAskSetRequest('Straighten', options)).toMatchObject({ directAdjustmentWords: 'straighten', engineStepWords: null });
 });
 
 it('classifies universal all/every/each targets as project scope while keeping open, selected and demonstrative scopes distinct', () => {

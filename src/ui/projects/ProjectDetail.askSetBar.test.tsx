@@ -136,6 +136,20 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(states()).toEqual(['Ready']);
   });
 
+  it('keeps a photo that could not be drafted on its tile, with Try Again there and the drafts beside it', () => {
+    const { container } = renderDetail(threePhotos());
+    const { publication } = drafts([1, 3]);
+    const retried: string[] = [];
+    act(() => publishAskSetGrid({ ...publication, onRetry: id => retried.push(id),
+      tiles: publication.tiles.map(item => item.ordinal === 2 ? { ...item, status: 'error', afterUrl: null, checked: false, prepRetry: true } : item) }));
+    expect(container.querySelectorAll('[data-project-look-state="ready"]')).toHaveLength(2);
+    expect(container.textContent).toContain('Not drafted · #2');
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-tile-retry]')];
+    expect(buttons.map(button => [button.dataset.askSetTileRetry, button.textContent])).toEqual([['ref-2', 'Try Again']]);
+    fireEvent.click(buttons[0]!);
+    expect(retried).toEqual(['tile-2']);
+  });
+
   it('a tick on a draft that is busy being kept is not sent to Ask', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());

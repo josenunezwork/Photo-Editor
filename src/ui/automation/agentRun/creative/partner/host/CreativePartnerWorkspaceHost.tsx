@@ -191,6 +191,7 @@ const ProjectContextWorkspaceMount = retryableSurface(async () => ({ default: (a
 // region. They load as `agent-ask-surfaces` once the workspace has painted (preloaded on mount, so they are there
 // before anyone can reach them), which keeps them out of the chunk that opening Ask waits for.
 const AskAreaCanvasOverlay = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay')).AskAreaCanvasOverlay }), 'Marked area', 'inline');
+const AskSetDiscardDialog = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetDiscardDialog')).AskSetDiscardDialog }), 'Discard Drafts', 'inline');
 const AskSetScopeLine = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetScopeLine')).AskSetScopeLine }), 'Photos to Change', 'inline');
 const DemonstrationHistoryPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel')).DemonstrationHistoryPanel }), 'Follow this edit', 'inline');
 const ProtectedAreaControls = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls')).ProtectedAreaControls }), 'Protected areas', 'inline');
@@ -2258,10 +2259,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const recordSetSubmission = (text: string): AskSetReplyHandler => {
+  /** The set request whose turn may say it stayed here: this device's words only, and only while the set confirms it. */
+  const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null);
+  const recordSetSubmission = (text: string, onDevice = false): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
     const requestId = createId('ask-set');
+    setDeviceSetTurn(onDevice ? requestId : null);
     recordMessage(text, requestId);
     const next = { text: '', context: null };
     publishDraft(next);
@@ -2294,6 +2298,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const setTakesWords = () => askSet.view.open && (askSet.preparing || askSet.view.onGrid !== true || (askSetGridSnapshot().results?.drafts ?? 0) > 0);
   const projectSetWords = (text: string): AskProjectSetWords | null => projectWorkspace?.thread && currentDocumentId === null && !setTakesWords()
     ? readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount)) : null;
+  const startSetRequest = (text: string, intent: AskSetCompiledIntent) => { void askSet.startSetDraft(intent, recordSetSubmission(text, intent.engineStepWords === null)); };
+  // Image engine words over unkept drafts wait here for the person's answer; the box keeps the words until then.
+  const [replaceGuard, setReplaceGuard] = useState<Readonly<{ text: string; intent: AskSetCompiledIntent; drafts: number; kept: number }> | null>(null);
+  /** Starts a new set over the live one. Starting it sends nothing: an engine set still waits for its own Run. */
+  const startSetOverDrafts = (text: string, intent: AskSetCompiledIntent) => {
+    const counts = intent.engineStepWords === null ? null : askSet.draftCounts();
+    if (counts && counts.drafts > 0) setReplaceGuard({ text, intent, ...counts });
+    else startSetRequest(text, intent);
+  };
   /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
   const startSetOnPhotosThatLook = (looks: AskSetSubset, intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => {
     const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
@@ -2340,7 +2353,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const projectWords = projectSetWords(input.text);
       if (projectWords) {
-        const reply = recordSetSubmission(input.text);
+        const reply = recordSetSubmission(input.text, projectWords.request?.engineStepWords === null);
         if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return { code: 'accepted' as const }; }
         const intent = projectWords.request;
         if (projectWords.kind === 'repeat') void askSet.startSetDraft(intent, reply);
@@ -2414,10 +2427,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           availableSetCount: effectiveSetCount,
         });
         if (startsNewAskSet(explicitCompiled)) {
-          void askSet.startSetDraft(explicitCompiled, recordSetSubmission(input.text));
+          startSetOverDrafts(input.text, explicitCompiled);
           return { code: 'accepted' as const };
         }
-        void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
+        void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text, askSet.ranOnDevice === true)).then(handled => {
           if (handled || !mounted.current) return;
           const fallbackCompiled = explicitCompiled ?? readAskSetRequest(input.text, {
             hasOpenDocument: false,
@@ -2427,7 +2440,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           // is refused by the set itself, which says so and keeps them.
           const wouldOnlyDropDrafts = !generalImageTasksAvailable && fallbackCompiled?.engineStepWords && !setWordsReshapePhotos(fallbackCompiled.engineStepWords) && (askSetGridSnapshot().results?.drafts ?? 0) > 0;
           if (fallbackCompiled && !wouldOnlyDropDrafts) {
-            void askSet.startSetDraft(fallbackCompiled, recordSetSubmission(input.text));
+            startSetOverDrafts(input.text, fallbackCompiled);
           } else {
             recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replySetNotUnderstood, false);
           }
@@ -2440,7 +2453,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           availableSetCount: effectiveSetCount,
         });
         if (compiled) {
-          void askSet.startSetDraft(compiled, recordSetSubmission(input.text));
+          void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null));
           return { code: 'accepted' as const };
         }
       }
@@ -2899,6 +2912,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const setRequest = setRequestFor(draft.text);
   const draftSetWords = draft.text.trim() ? projectSetWords(draft.text) : null;
   const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
+  // Words the live set does not take start a new one, so they never read as a change to the drafts on the grid. Without
+  // the image engine its words start nothing.
+  const setReplacesDrafts = setOnGrid && setRequest !== null && (generalImageTasksAvailable || setRequest.engineStepWords === null)
+    && (startsNewAskSet(setRequest) || !askSet.takesWords(draft.text));
   // Beside an open photo the box is about that photo, so the line shows only once the words name a set.
   const setScopeShown = !generalImageOpen && (askSet.sample !== null || !setPanelOpen && (setRequest !== null || availableSet.availableCount > 0));
   const isExplicitEngineRoute = (text: string): boolean => engineSendFor(text) === 'explicit';
@@ -2973,6 +2990,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (route === null) return;
     setTurnRouteSeen(seen => seen?.key === turnRouteKey && (seen.route === 'other' || seen.route === route) ? seen : { key: turnRouteKey, route });
   }, [askRunsLatest, generalImageOpen, session, turnRouteKey]);
+  // A set's turn, by the set's own state: nothing until it is live, and never again once any of it goes to the engine.
+  const deviceSetRan = latestUserMessage?.id === deviceSetTurn ? askSet.ranOnDevice : null;
+  useEffect(() => {
+    if (turnRouteKey === null || deviceSetRan === null) return;
+    setTurnRouteSeen(seen => deviceSetRan ? seen?.key === turnRouteKey ? seen : { key: turnRouteKey, route: 'device' }
+      : seen?.key === turnRouteKey ? { key: turnRouteKey, route: 'other' } : seen);
+  }, [deviceSetRan, turnRouteKey]);
   const deviceTurnLine = turnRouteSeen && turnRouteSeen.key === turnRouteKey && turnRouteSeen.route === 'device' && latestUserMessage && latestUserMessage.engine?.routed !== true
     ? { requestId: latestUserMessage.id, line: askTurnRouteLine({ route: 'device' })! } : null;
   // The image-service starting points open a fresh request, so the route is judged for a fresh Send; a running
@@ -3163,6 +3187,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     onInput={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteractedPhoto(currentDocumentId); }}
     onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter], [data-ask-job-row]')) setInteractedPhoto(currentDocumentId); }}
     onClickCapture={() => { setInteractedPhoto(currentDocumentId); }}>
+    {replaceGuard ? <Suspense fallback={null}><AskSetDiscardDialog drafts={replaceGuard.drafts} kept={replaceGuard.kept} onCancel={() => setReplaceGuard(null)}
+      onConfirm={() => { setReplaceGuard(null); startSetRequest(replaceGuard.text, replaceGuard.intent); }} /></Suspense> : null}
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
     {!view || !displayView ? <div className={failure ? 'grid gap-3 p-4' : 'grid gap-3 p-6 text-center'}>
@@ -3301,11 +3327,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} changesDrafts={setOnGrid && !startsNewAskSet(setRequest)}
-            sample={startsNewAskSet(setRequest) ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
+          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} changesDrafts={setOnGrid && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
+            sample={startsNewAskSet(setRequest) || setReplacesDrafts ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
             onTryOne={() => {
               const request = setRequestFor(draft.text);
-              if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text), true);
+              if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text, request.engineStepWords === null), true);
             }} onFinishSample={askSet.finishSample} /></Suspense> : null,
           setPlaceholder: setOnGrid ? ASK_COMPOSER_COPY.placeholderDrafts : listedPhotos > 0 ? ASK_COMPOSER_COPY.placeholderListed(listedPhotos) : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,

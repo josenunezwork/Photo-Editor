@@ -66,6 +66,8 @@ export const ASK_SET_SCOPE_COPY = {
   /** Words that name a subject leave out the photos without one; which those are is known only once each is read. */
   only: { product: 'products only', portrait: 'portraits only', dark: 'only the dark ones', bright: 'only the bright ones', blur: 'only the soft ones' },
   drafts: (count: number) => count === 1 ? 'This draft' : `These ${countNoun(count, 'draft')}`,
+  /** Words the live drafts do not take start a new set in their place. */
+  replaces: (count: number) => `replaces ${countNoun(count, 'draft')}`,
   title: 'Photos to Change',
   show: (label: string) => `${label}. Show or change these photos`,
   choices: 'Which photos',

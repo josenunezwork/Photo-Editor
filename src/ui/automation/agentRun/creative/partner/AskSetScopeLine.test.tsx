@@ -51,6 +51,11 @@ it('names every photo in the project, then exactly the selected ones as the grid
   expect(trigger().textContent).toBe('This photo');
 });
 
+it('names the photos image engine words would run on, and the drafts they would replace', () => {
+  line({ request: read('remove the logo'), replacesDrafts: 5 });
+  expect(trigger().textContent).toBe('All 5 photos · replaces 5 drafts');
+});
+
 it('shows the photos behind the count', () => {
   rememberProjectPhotoSelection(project.id, ['p5', 'p1']);
   line();

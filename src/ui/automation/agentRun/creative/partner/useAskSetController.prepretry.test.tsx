@@ -9,6 +9,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { hostAskSetGrid } from '@/ui/projects/askSetGridBridge';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_SET_COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
@@ -466,4 +468,29 @@ it('words aimed at the failed photo alone stay on it through its Retry', async (
   const t2 = result.current.view.tiles[1]!;
   expect(t2.warmthScore).toBe(t1.warmthScore);
   expect(t2.brightnessScore).toBe(t1.brightnessScore);
+});
+
+it('Stop part-way leaves the drafts on the grid, says how many photos have Try Again, and Try Again drafts one', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) await hold.opened;
+    return pixelsOf(200);
+  };
+  const release = hostAskSetGrid('project');
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  let run: Promise<unknown> = Promise.resolve();
+  act(() => { run = Promise.resolve(result.current.startSetDraft(brighter(), undefined, reply)); });
+  await waitFor(() => expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready' }));
+  const first = result.current.view.tiles[0]!.afterUrl;
+  const left = result.current.view.tiles.length - 1;
+  act(() => result.current.stop());
+  expect(reply.mock.lastCall![0]).toBe(ASK_SET_GRID_COPY.stoppedLine(1, left));
+  await act(async () => { hold.open(); await run; });
+  expect(result.current.view.tiles[0]!.afterUrl).toBe(first);
+  expect(result.current.view.tiles[1]).toMatchObject({ prepRetry: true, afterUrl: null });
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', prepRetry: false }));
+  expect(result.current.view.tiles[0]!.afterUrl).toBe(first);
+  release();
 });

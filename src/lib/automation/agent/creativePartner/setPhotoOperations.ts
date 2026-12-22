@@ -13,6 +13,8 @@ import {
 } from './photoStatistics';
 import { fitReferenceLookToTarget, type ReferenceLookProfile } from './referenceLookDerivation';
 
+import type { CreativeAssignmentStraightenProposalV1, CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
+import { hasSetGeometry, readsAsSetGeometry, recenterSetCrop, setGeometryAsOnePhoto, withoutSetGeometry } from './setPhotoGeometry';
 import type { AskSetCompiledIntent } from './setRequestCompiler';
 
 function mergeOperationList(
@@ -82,31 +84,51 @@ export function compileMeasuredDirectWordsForPhoto(
   words: string,
   size: { readonly width: number; readonly height: number },
   photoStatistics: PhotoStatistics | null,
+  evidence: SetPhotoGeometryEvidence | null = null,
 ): readonly CreativeAssignmentOperationValueV1[] {
-  return compileDirectWords(words, size, photoStatistics) ?? [];
+  return compileDirectWords(words, size, photoStatistics, undefined, undefined, evidence) ?? [];
+}
+
+/** Whether words cut or turn the photo itself, wherever this device can or cannot read how. */
+export function setWordsReshapePhotos(words: string): boolean {
+  if (readsAsSetGeometry(words)) return true;
+  // Not a named shape, or "crop to square" would read as done already.
+  return hasSetGeometry(compileDirectWords(words, { width: 1500, height: 1130 }, null, undefined, undefined, PROBE_EVIDENCE) ?? []);
 }
 
 /**
- * Whether words cut or turn the photo itself. A set draft is a stack of adjustments, which can do neither: its preview
- * would show the photo as it is, and its Keep would refuse it.
+ * Whether words do nothing but cut or turn the photo. "Crop square and warmer" also changes color, so what a crop alone
+ * may do (a project's protected colors) must not cover it; a part this device cannot read counts as more than a crop.
  */
-export function setWordsReshapePhotos(words: string): boolean {
-  if (/^(?:straighten|rotate)\b/iu.test(words.trim())) return true;
-  // Not a named shape, or "crop to square" would read as done already.
-  const one = words.replace(/^(crop|cut|trim) (?:all of (?:them|these|those)|(?:all )?(?:them|these|those|(?:the |my )?(?:photos|images|pictures|products))|every(?: photo|thing)|it)(?: all)?\b/iu, '$1');
-  return (compileDirectWords(one, { width: 1500, height: 1130 }, null) ?? []).some(op => op.kind === 'crop' || op.kind === 'straighten');
+export function setWordsOnlyReshapePhotos(words: string): boolean {
+  const clauses = interpretDirectWords(words, { width: 1500, height: 1130 }, null, undefined, undefined, PROBE_EVIDENCE)?.brief.clauses ?? [];
+  if (!clauses.some(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) return clauses.length <= 1 && readsAsSetGeometry(words);
+  return clauses.every(clause => clause.support === 'already-satisfied'
+    || clause.support === 'executable' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten'));
+}
+
+/** A photo with a clear line, so asking whether words straighten never depends on one photo. */
+const PROBE_EVIDENCE: SetPhotoGeometryEvidence = { subjectBounds: null, straighten: { confident: true, angleMillidegrees: 1000 } };
+
+/** What the photo itself shows a crop or straighten: where its product is, and how far it leans. */
+export interface SetPhotoGeometryEvidence {
+  /** In the pixels of the size given with it; null where no product was found with confidence. */
+  readonly subjectBounds: CreativeAssignmentSubjectBoundsV1 | null;
+  readonly straighten: CreativeAssignmentStraightenProposalV1 | null;
 }
 
 type Operations = readonly CreativeAssignmentOperationValueV1[];
 type SetPhotoDraftSteps = Readonly<{ words: readonly string[]; undo: readonly Operations[] }>;
 
-function compileDirectWords(
+function interpretDirectWords(
   words: string,
   size: { readonly width: number; readonly height: number },
   photoStatistics: PhotoStatistics | null,
   current?: Operations,
   lastChange?: Readonly<{ before: Operations; after: Operations; words: string }>,
-): Operations | null {
+  evidence: SetPhotoGeometryEvidence | null = null,
+) {
+  words = setGeometryAsOnePhoto(words);
   const complaint = photoComplaintCorrectionWords(words);
   const query = (complaint ?? words).trim();
   if (!query) return null;
@@ -155,19 +177,28 @@ function compileDirectWords(
       scope: { kind: 'whole-photo' },
       text: query,
       photoStatistics,
+      subjectBounds: evidence?.subjectBounds ?? null,
+      straightenProposal: evidence?.straighten ?? null,
       ...(lastChange ? { conversation: { lastStep: null, lastChange: {
         before: graph(lastChange.before), after: graph(lastChange.after), wordings: [lastChange.words],
       } } } : {}),
     });
-    if (interpreted.code !== 'interpreted' || !interpreted.brief.clauses.some(clause => clause.support === 'executable')) return null;
-    return Object.freeze(
-      interpreted.graph.operations
-        .filter(op => op.scope.kind === 'whole-photo')
-        .map(({ instanceId: _id, scope: _scope, ...value }) => value),
-    );
+    return interpreted.code === 'interpreted' ? { brief: interpreted.brief, graph: interpreted.graph, query } : null;
   } catch {
     return null;
   }
+}
+
+function compileDirectWords(...request: Parameters<typeof interpretDirectWords>): Operations | null {
+  const [, size, , current, , evidence] = request;
+  const interpreted = interpretDirectWords(...request);
+  if (!interpreted?.brief.clauses.some(clause => clause.support === 'executable')) return null;
+  const operations = interpreted.graph.operations
+    .filter(op => op.scope.kind === 'whole-photo')
+    .map(({ instanceId: _id, scope: _scope, ...value }) => value);
+  // A crop this request starts sits on the product; one already in the draft keeps the place it was given.
+  return Object.freeze(current && hasSetGeometry(current) ? operations
+    : recenterSetCrop(operations, size, evidence?.subjectBounds ?? null, interpreted.query));
 }
 
 export interface CompileSetPhotoOperationsInput {
@@ -184,6 +215,7 @@ export interface CompileSetPhotoOperationsInput {
   readonly toneHandledInBackgroundFill?: boolean;
   readonly referenceProfile?: ReferenceLookProfile | null;
   readonly followUpOperations?: readonly CreativeAssignmentOperationValueV1[];
+  readonly geometry?: SetPhotoGeometryEvidence | null;
 }
 
 /**
@@ -239,19 +271,22 @@ export function compileSetPhotoOperations(
     if (toneOps.length > 0) lists.push(toneOps);
   }
 
+  // Another photo's crop is in that photo's own pixels, so it never travels with its look.
+  const reused = withoutSetGeometry(input.intent.reusedOperations ?? []);
   if (input.intent.directAdjustmentWords) {
     const direct = compileMeasuredDirectWordsForPhoto(
       input.intent.directAdjustmentWords,
       input.size,
       input.statistics,
+      input.geometry,
     );
     if (direct.length > 0) {
       lists.push(direct);
-    } else if (input.intent.reusedOperations && input.intent.reusedOperations.length > 0) {
-      lists.push(input.intent.reusedOperations);
+    } else if (reused.length > 0) {
+      lists.push(reused);
     }
-  } else if (input.intent.reusedOperations && input.intent.reusedOperations.length > 0) {
-    lists.push(input.intent.reusedOperations);
+  } else if (reused.length > 0) {
+    lists.push(reused);
   }
 
   if (input.followUpOperations && input.followUpOperations.length > 0) {
@@ -268,6 +303,7 @@ export function appendSetPhotoFollowUpWords(
   size: { readonly width: number; readonly height: number },
   statistics: PhotoStatistics | null,
   steps?: SetPhotoDraftSteps,
+  evidence: SetPhotoGeometryEvidence | null = null,
 ): readonly CreativeAssignmentOperationValueV1[] {
   if (creativeAssignmentFollowUpV1(words)) {
     const wordings = steps?.words ?? [];
@@ -277,10 +313,15 @@ export function appendSetPhotoFollowUpWords(
     const after = steps?.undo[lastNamed + 1] ?? currentOperations;
     const next = compileDirectWords(words, size, statistics, currentOperations, {
       before, after, words: steps?.words[lastNamed] ?? '',
-    });
+    }, evidence);
     return next && JSON.stringify(next) !== JSON.stringify(currentOperations) ? next : currentOperations;
   }
-  const delta = compileMeasuredDirectWordsForPhoto(words, size, statistics);
+  const delta = compileMeasuredDirectWordsForPhoto(words, size, statistics, evidence);
+  // "Tighter" and "wider" step the crop the draft has, and a new shape keeps its turn, so both read the draft itself.
+  if (hasSetGeometry(currentOperations) && (hasSetGeometry(delta) || delta.length === 0)) {
+    const next = compileDirectWords(words, size, statistics, currentOperations, undefined, evidence);
+    return next && JSON.stringify(next) !== JSON.stringify(currentOperations) ? next : currentOperations;
+  }
   if (delta.length === 0) return currentOperations;
   return mergeOperationList([currentOperations, delta], statistics, true);
 }

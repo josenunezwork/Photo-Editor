@@ -44,15 +44,21 @@ import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './ask
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
+import { askSetInstructionsBlockKeep } from './askSetInstructions';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
+import { hasSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskSetUndoReceipt, InternalTileData, AskSetTileView, PreservedKeptRecord } from './askSetTypes';
-import { photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
+import { askSetGeometrySize, photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type { SetFollowUpConversationState, SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+
+/** Reasons Keep gives in full on the photo; anything else thrown reads as a failed save. */
+const KEEP_REFUSALS: ReadonlySet<string> = new Set([COPY.noteCropRefused, COPY.noteAlreadyShape, ASK_PROJECT_COPY.briefBlocked, ASK_PROJECT_COPY.whiteBlocked]);
 
 interface AskSetKeepUndoNeeds {
   readonly transientLeaseDepthRef: MutableRefObject<number>;
@@ -157,6 +163,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const applyRequest = {
         label: COPY.noteWithSubject(deliveredLabel, subjectNote),
         operations: internal.operations,
+        geometrySize: askSetGeometrySize(internal),
         backgroundFill: activeIntent.backgroundFill,
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
@@ -171,11 +178,16 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
         engineKeptUnconfirmed = false;
         if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
-        if (!engineResult) return await actions.applyAskSetFullSize!({
-          ...applyRequest,
-          expectedDocument: expectedDocument ?? undefined,
-          ...(mutation ? { mutation } : {}),
-        });
+        if (!engineResult) {
+          const applied = await actions.applyAskSetFullSize!({
+            ...applyRequest,
+            expectedDocument: expectedDocument ?? undefined,
+            ...(mutation ? { mutation } : {}),
+          });
+          // A crop that leaves the photo whole pushed no History command: recording the Keep would give its Undo whatever step was on top before.
+          if (applied && applied === expectedDocument && hasSetGeometry(applyRequest.operations)) throw new Error(COPY.noteAlreadyShape);
+          return applied;
+        }
         const engine = internal.engineController, engineKept = internal.engineKept;
         const task = engine?.getSnapshot();
         const selected = task?.candidates.find(candidate => candidate.id === task.selectedCandidateId);
@@ -296,6 +308,9 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         if (!project || !beforeRef || beforeRef.source.kind === 'placeholder') {
           throw new Error(COPY.noteSaveFailed);
         }
+        const instructed = engineResult ? null : askSetInstructionsBlockKeep(project.brief, { operations: applyRequest.operations,
+          backgroundFill: applyRequest.backgroundFill, toned: activeIntent.toneMatch !== 'none' || Boolean(applyRequest.toneAdjustment) });
+        if (instructed) throw new Error(instructed);
         snapshotEstimate = beforeRef.width * beforeRef.height * 4;
 
         const tabsState = useDocumentTabsStore.getState();
@@ -518,7 +533,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to [\d,]+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || KEEP_REFUSALS.has(error.message) || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {

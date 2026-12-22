@@ -125,6 +125,10 @@ export const ASK_SET_REVIEW_COPY = {
   closeGuardCancel: 'Cancel',
   /** The guard's second button: closing here discards the unkept results, so it says so. The X keeps Close Review. */
   closeGuardConfirm: 'Discard and Close',
+  /** Image engine words typed over live drafts: the same question, before they start a new set. */
+  replaceGuardTitle: 'Discard Drafts?',
+  replaceGuardBody: (drafts: number, kept: number) => `These words need the image engine, so they start a new set. Starting it discards ${countNoun(drafts, 'unkept draft')}.${kept > 0 ? ` ${countNoun(kept, 'already-kept photo')} ${kept === 1 ? 'stays' : 'stay'} saved.` : ''}`,
+  replaceGuardConfirm: 'Discard and Continue',
   closeGuardBody: ({ sending, unkeptCount, draftCount = 0, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; /** Every unkept draft, this device's included. */ readonly draftCount?: number; readonly keptCount: number }) => {
     const parts: string[] = [];
     if (sending && unkeptCount > 0) {
@@ -263,7 +267,16 @@ export const ASK_SET_REVIEW_COPY = {
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
-  replyNoSetCrop: 'Ask can’t crop or straighten several photos at once yet. Open one photo to do that. These photos are unchanged.',
+  replyNoSetCrop: 'Ask can’t turn or crop several photos that way yet. Open one photo to do that. These photos are unchanged.',
+  /** A crop or straighten asked for along with a background, a match or an image engine change. */
+  replySetCropAlone: 'Ask crops or straightens several photos as a request of its own. Ask for that first, then for the rest. These photos are unchanged.',
+  /** A photo a crop or straighten leaves as it is. */
+  noteAlreadyShape: 'Already this shape; there is no change to apply.',
+  noteNoLine: 'No clear line to straighten by. Open the photo to straighten it by hand.',
+  /** A crop's place, after the draft's note. */
+  noteCropPlacement: { product: 'Centered on the product', 'product-cut': 'The product is larger than this shape, so part of it is cut off', center: 'Centered; no product found for certain' },
+  /** A photo whose crop cannot be kept: thrown by Keep and shown on its tile. */
+  noteCropRefused: 'A set can’t crop this photo exactly as its draft shows. Open the photo to crop it.',
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
     ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,

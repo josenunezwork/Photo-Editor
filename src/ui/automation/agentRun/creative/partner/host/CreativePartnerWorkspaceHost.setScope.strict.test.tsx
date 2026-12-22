@@ -30,9 +30,12 @@ import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/gro
 import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
 import { sortDocuments } from '@/ui/projects/browserModel';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
+import { askSetGridSnapshot, hostAskSetGrid } from '@/ui/projects/askSetGridBridge';
 import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
 import { reopenAskForHubGroupRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
 type EntryProps = Parameters<typeof Entry>[0];
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
@@ -725,5 +728,47 @@ describe('asking for a change on many photos beside the project page', () => {
     expect(screen.queryByRole('button', { name: 'Do the Other 4' })).toBeNull();
     expect(screen.getAllByText('make it brighter')).toHaveLength(1);
     expect(effects.clients).toBe(sentBefore);
+  });
+
+  const turnRoute = () => document.querySelector('[data-ask-turn-route]')?.textContent ?? null;
+  const besideThePage = () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+  };
+
+  it('says a set this device drafted sent nothing, and never says it of one for the image engine', { timeout: 60_000 }, async () => {
+    const release = hostAskSetGrid(P.id);
+    besideThePage();
+    const drafts = () => askSetGridSnapshot().publication?.tiles.filter(tile => tile.status === 'ready' && tile.afterUrl).length ?? 0;
+    await askApp.send('make them all brighter');
+    await waitFor(() => expect(drafts()).toBe(REFS.length), { timeout: 10_000 });
+    await waitFor(() => expect(turnRoute()).toBe(ASK_ROUTE_LINE_COPY.turnOnDevice));
+    await askApp.send('make them all cooler');
+    await waitFor(() => expect(turnRoute()).toBe(ASK_ROUTE_LINE_COPY.turnOnDevice));
+    expect(document.querySelectorAll('[data-ask-turn-route]')).toHaveLength(1);
+    await askApp.send('remove the logo from all of them');
+    await userEvent.click(await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.replaceGuardConfirm }, { timeout: 10_000 }));
+    await waitFor(() => expect(screen.getAllByText('remove the logo from all of them').length).toBeGreaterThan(0));
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(turnRoute()).toBeNull();
+    expect(effects.clients).toBe(0);
+    release();
+  });
+
+  it('asks before words for the image engine discard live drafts; Cancel keeps the drafts and the words', { timeout: 60_000 }, async () => {
+    besideThePage();
+    await askApp.send('make them all brighter');
+    await waitFor(() => expect(askSetReview()?.textContent).toContain(`${REFS.length} drafts`), { timeout: 10_000 });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    await askApp.send('remove the logo');
+    const dialog = await screen.findByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle }, { timeout: 10_000 });
+    expect(dialog.textContent).toContain('discards 5 unkept drafts');
+    await userEvent.click(within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle })).toBeNull());
+    expect(askSetReview()!.textContent).toContain(`${REFS.length} drafts`);
+    expect(box.value).toBe('remove the logo');
+    expect(effects.clients).toBe(0);
   });
 });

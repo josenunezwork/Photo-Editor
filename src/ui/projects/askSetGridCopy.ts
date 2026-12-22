@@ -20,6 +20,25 @@ function unchangedLine(names: readonly string[], unmatched: boolean): string {
   return `${who} stayed the same.`;
 }
 
+/** The panel's line for the drafts themselves. */
+function draftedLine(drafts: number, total: number, label: string, rest: { readonly reference?: string | null; readonly unchanged?: readonly string[];
+  /** The unchanged photos had no similar photo in the set to be matched to. */ readonly unmatched?: boolean } = {}): string {
+  const change = label.trim().toLocaleLowerCase();
+  const left = rest.unchanged ?? [];
+  if (rest.reference) {
+    if (drafts === 0) return `No drafts were made. ${left.length === 1 ? 'The other photo already looks' : 'The other photos already look'} like ${rest.reference}.`;
+    return [`Matched ${countNoun(drafts, 'photo')} to ${rest.reference}. Check ${drafts === 1 ? 'it' : 'them'} on the grid.`, unchangedLine(left, false)].filter(Boolean).join(' ');
+  }
+  if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
+  if (left.length > 0 && drafts < total) return `${readsAsChange(change) ? `Made ${drafts} of ${total} ${change}` : `Made ${drafts} of ${total} drafts on the grid`}. ${unchangedLine(left, rest.unmatched === true)}`;
+  if (readsAsChange(change)) {
+    if (total === 1) return `Made it ${change}. Check it on the grid.`;
+    return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
+  }
+  // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.
+  return drafts === total ? `Made ${countNoun(drafts, 'draft')} on the grid.` : `Made ${countText(drafts)} of ${countText(total)} drafts on the grid.`;
+}
+
 /** A project Ask result painted on the grid: the bar across the top of the grid and the panel's one line. */
 export const ASK_SET_GRID_COPY = {
   region: 'Ask drafts',
@@ -38,10 +57,15 @@ export const ASK_SET_GRID_COPY = {
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
   /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
-  /** A tile's state with the number Ask calls the photo by: the grid's own order can be another one. */
-  numbered: (word: string, number: number) => `${word} · #${number}`,
   /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
-  tileNote: { unchanged: 'No change', skipped: 'Skipped', reference: 'Reference' },
+  tileNote: { unchanged: 'No change', 'no-line': 'No clear line', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
+  /** Where a cropped draft sits, beside its state. */
+  cropNote: { product: 'on product', 'product-cut': 'cuts product', center: 'centered' },
+  tryAgain: 'Try Again',
+  tryAgainOn: (name: string) => `Try Again on ${name}`,
+  /** Said in Ask when Stop leaves some of a set undrafted. */
+  stoppedLine: (drafts: number, left: number) =>
+    `${drafts === 0 ? 'Stopped before any draft was made.' : `Stopped after ${countNoun(drafts, 'draft')}.`} ${countNoun(left, 'photo')} ${left === 1 ? 'has' : 'have'} Try Again on the grid.`,
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
   keepCount: (count: number) => `Keep ${count} Selected`,
@@ -56,22 +80,11 @@ export const ASK_SET_GRID_COPY = {
   done: 'Done',
   stop: 'Stop',
   /** The panel's one line once the drafts are on the grid. */
-  panelLine: (drafts: number, total: number, label: string, rest: { readonly reference?: string | null; readonly unchanged?: readonly string[];
-    /** The unchanged photos had no similar photo in the set to be matched to. */ readonly unmatched?: boolean } = {}) => {
-    const change = label.trim().toLocaleLowerCase();
-    const left = rest.unchanged ?? [];
-    if (rest.reference) {
-      if (drafts === 0) return `No drafts were made. ${left.length === 1 ? 'The other photo already looks' : 'The other photos already look'} like ${rest.reference}.`;
-      return [`Matched ${countNoun(drafts, 'photo')} to ${rest.reference}. Check ${drafts === 1 ? 'it' : 'them'} on the grid.`, unchangedLine(left, false)].filter(Boolean).join(' ');
-    }
-    if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
-    if (left.length > 0 && drafts < total) return `${readsAsChange(change) ? `Made ${drafts} of ${total} ${change}` : `Made ${drafts} of ${total} drafts on the grid`}. ${unchangedLine(left, rest.unmatched === true)}`;
-    if (readsAsChange(change)) {
-      if (total === 1) return `Made it ${change}. Check it on the grid.`;
-      return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
-    }
-    // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.
-    return drafts === total ? `Made ${countNoun(drafts, 'draft')} on the grid.` : `Made ${countText(drafts)} of ${countText(total)} drafts on the grid.`;
+  panelLine: (drafts: number, total: number, label: string, rest: Parameters<typeof draftedLine>[3] & { /** Photos this device could not draft; each has Try Again on its tile. */ readonly failed?: number } = {}): string => {
+    const failed = rest.failed ?? 0;
+    if (failed === 0) return draftedLine(drafts, total, label, rest);
+    const trouble = `${countNoun(failed, 'photo')} couldn’t be drafted. Try Again is on ${failed === 1 ? 'its tile' : 'their tiles'}.`;
+    return drafts === 0 && !rest.unchanged?.length ? `No drafts were made. ${trouble}` : `${draftedLine(drafts, total, label, rest)} ${trouble}`;
   },
   /** The look proposal folded to its title row once a person asks for something. */
   showLook: 'Show',

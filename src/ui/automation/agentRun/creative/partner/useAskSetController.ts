@@ -11,9 +11,9 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { askSetPreparedCount, askSetToneSummary } from './askSetProgress';
+import { askSetPreparedCount, askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
-import { ASK_SET_SCOPE_COPY } from './askSetCopy';
+import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
@@ -636,6 +636,7 @@ export function useAskSetController(options: {
 
   const {
     handleFollowUp,
+    takesWords,
   } = useAskSetFollowUps({
     tilesRef,
     internalMapRef,
@@ -784,15 +785,21 @@ export function useAskSetController(options: {
     // its Retry context stay; only a new set's tiles replacing it tear those down.
     const pendingBinding = newSetPendingRef.current ? bindingBeforeNewSetRef.current : null;
     const turnRunning = followUpTurnRef.current !== null;
+    const wasDrafting = preparingRef.current && !pendingBinding;
     beginSetLifecycleEvent('stop');
     stopEngineWork();
     // This also aborts the pending new set's preparation (it holds prepAbortRef while it reads).
     haltSetChanges(turnRunning);
+    if (wasDrafting && askSetGridHosted(boundProjectId()) && !askSetNeedsPanel({ tiles: tilesRef.current, inspection: null, engineRunning: false, engineStarted: false })) {
+      // The drafts stay on their tiles, so the request's line says how far it got, and the rest are tried again on theirs.
+      const counts = countAskSetOutcomes(tilesRef.current);
+      setReplyRef.current?.(ASK_SET_GRID_COPY.stoppedLine(counts.drafts, counts.unavailable), counts.drafts > 0);
+    }
     if (pendingBinding) {
       bindingRef.current = pendingBinding.binding;
       if (pendingBinding.binding?.kind === 'project' && !boundSetStays('unshown')) retire();
     }
-  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, followUpTurnRef, newSetPendingRef]);
+  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, boundProjectId, followUpTurnRef, newSetPendingRef, preparingRef, tilesRef]);
 
   const {
     authorizeEngineWholePhoto,
@@ -925,8 +932,8 @@ export function useAskSetController(options: {
   const gridLabel = intent?.summaryLabel ?? '';
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop, retryTile]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -993,6 +1000,9 @@ export function useAskSetController(options: {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
     handleFollowUp,
+    takesWords,
+    /** The unkept drafts a new set would discard, and the kept photos it would leave. */
+    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
     keepTile,
     keepAll,
     undoTile,
