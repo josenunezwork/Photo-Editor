@@ -18,7 +18,7 @@ describe('ACCOUNTS_COPY', () => {
     expect(ACCOUNTS_COPY.saving).toBe('Saving…');
     expect(ACCOUNTS_COPY.testing).toBe('Testing…');
     expect(ACCOUNTS_COPY.checking).toBe('Checking…');
-    expect(ACCOUNTS_COPY.startingSandbox).toBe('Starting the cut-out helper…');
+    expect(ACCOUNTS_COPY.startingSandbox).toBe('Starting…');
 
     expect(ACCOUNTS_COPY.save).not.toContain('…');
     expect(ACCOUNTS_COPY.test).not.toContain('…');

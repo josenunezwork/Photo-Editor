@@ -24,7 +24,7 @@ import type {
   DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerBaseName,
+  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, HELPER_STATE_COPY, KEY_TEST_COPY, PROVIDER_NAMES, cliStatusLine, plannerBaseName,
   plannerLabel, plannerReadiness, plannerReadinessLine, type KeyTestResult, type PlannerReadiness,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
@@ -397,9 +397,10 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="w-28 shrink-0 text-primary">{COPY.helperLabel}</span>
         {starting ? <span data-accounts-icon="starting" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
-        <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
+        <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : HELPER_STATE_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}
           onClick={() => void recheck()}>{rechecking ? COPY.checking : COPY.checkAgain}</button> : null}
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">

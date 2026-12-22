@@ -49,7 +49,9 @@ export const ACCOUNTS_COPY = Object.freeze({
   plannerNone: 'Choose…',
   plannerFailed: 'Couldn’t change how Ask plans. Try again.',
   startSandbox: 'Start Cut-out Helper',
-  startingSandbox: 'Starting the cut-out helper…',
+  startingSandbox: 'Starting…',
+  /** Names the helper's row, so its state beside it can be a word or two (HELPER_STATE_COPY). */
+  helperLabel: 'Cut-out helper',
   sandboxFailed: 'Couldn’t start the cut-out helper.',
   sandboxHowToSummary: 'How to install',
   sandboxHowTo: 'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
@@ -181,6 +183,15 @@ function plannerBaseLabel(planner: DesktopEnginePlanner): string {
   const name = plannerBaseName(planner);
   return KEY_PLANNERS.has(planner) ? `${name} · costs per request` : name;
 }
+
+/** The helper's state beside its row label. The engine panel has no label, so it says SANDBOX_COPY's whole sentences. */
+export const HELPER_STATE_COPY = Object.freeze({
+  ready: 'Ready',
+  stopped: 'Stopped',
+  // No repair step: neither Start Cut-out Helper nor an app restart installs the missing part (engineSetup.ts only looks for it).
+  'image-missing': 'Incomplete. Ask still works without it.',
+  'not-installed': 'Not installed. Ask can still plan and adjust.',
+} satisfies Record<DesktopEngineSetup['sandbox'], string>);
 
 export { SANDBOX_COPY } from './sandboxCopy';
 

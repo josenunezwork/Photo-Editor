@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAccountList, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_COPY as COPY, KEY_TEST_COPY, SANDBOX_COPY, plannerReadinessLine, type KeyTestResult } from './accountsCopy';
+import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, KEY_TEST_COPY, SANDBOX_COPY, plannerReadinessLine, type KeyTestResult } from './accountsCopy';
 import { DesktopAccountsDialog } from './DesktopAccountsDialog';
 import type { DesktopAccountsActions } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
@@ -93,7 +93,7 @@ describe('DesktopAccountsDialog', () => {
     expect(within(row('[data-cli-row="codex"]')).getByRole('button', { name: COPY.signIn })).toBeTruthy();
     expect(within(row('[data-cli-row="gemini"]')).getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
-    expect(screen.getByText(SANDBOX_COPY.stopped)).toBeTruthy();
+    expect(screen.getByText(HELPER_STATE_COPY.stopped)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.startSandbox })).toBeTruthy();
     // Mac GPU models not set up needs nothing from the person, so nothing shows.
     expect(document.querySelector('[data-engine-native]')).toBeNull();
@@ -116,6 +116,17 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByRole('option', { name: 'Claude Code' })).toBeTruthy();
     expect(SANDBOX_COPY['not-installed']).not.toMatch(/brew|docker|Colima|sandbox/i);
     expect(Object.values(SANDBOX_COPY).join(' ')).not.toMatch(/sandbox/i);
+    expect(Object.values(HELPER_STATE_COPY).join(' ')).not.toMatch(/brew|docker|Colima|sandbox/i);
+  });
+
+  it.each(Object.entries(HELPER_STATE_COPY))('names the helper row in the name column when it is %s', async (sandbox, words) => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: sandbox as DesktopEngineSetup['sandbox'] } });
+    await mount(f);
+    const line = row(`[data-engine-sandbox="${sandbox}"]`).firstElementChild!;
+    expect(line.firstElementChild?.textContent).toBe('Cut-out helper');
+    expect(line.firstElementChild?.className.split(' ')).toContain('w-28');
+    expect(within(line as HTMLElement).getByText(words)).toBeTruthy();
   });
 
   it('a missing cut-out helper explains itself and keeps the install command behind How to install', async () => {
@@ -123,7 +134,7 @@ describe('DesktopAccountsDialog', () => {
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
     await mount(f);
     const sandboxRow = row('[data-engine-sandbox="not-installed"]');
-    expect(within(sandboxRow).getByText(SANDBOX_COPY['not-installed'])).toBeTruthy();
+    expect(within(sandboxRow).getByText(HELPER_STATE_COPY['not-installed'])).toBeTruthy();
     const details = sandboxRow.querySelector('details') as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(within(details).getByText(COPY.sandboxHowTo)).toBeTruthy();
@@ -140,7 +151,7 @@ describe('DesktopAccountsDialog', () => {
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
     // Check again sits right of the sentence, as Start Cut-out Helper does; How to install stays full width below it.
-    expect(button.previousElementSibling?.textContent).toBe(SANDBOX_COPY['not-installed']);
+    expect(button.previousElementSibling?.textContent).toBe(HELPER_STATE_COPY['not-installed']);
     expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });
     expect(f.engine.setup.mock.calls.length).toBe(reads + 1);
@@ -257,7 +268,7 @@ describe('DesktopAccountsDialog', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.startSandbox })); });
     await flush();
     expect(f.actions.startEngineSandbox).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
-    expect(screen.getByText(SANDBOX_COPY.ready)).toBeTruthy();
+    expect(screen.getByText(HELPER_STATE_COPY.ready)).toBeTruthy();
     // No channel was called directly.
     expect(f.engine.configure).not.toHaveBeenCalled();
     expect(f.engine.startSandbox).not.toHaveBeenCalled();
