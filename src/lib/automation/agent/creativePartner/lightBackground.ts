@@ -432,11 +432,6 @@ export type LightBackgroundProductDecisionV1 = Readonly<{
   mask: LightBackgroundMask;
   /** Faces of the product the flood left to the backdrop were added, each ended by edges all round. */
   added: boolean;
-  /**
-   * The mask holds the product whole: nothing left to the backdrop within the product looks unlike the backdrop, and
-   * no face was found that could not be trusted. A look said with a crop or turn keeps to the product only then.
-   */
-  whole: boolean;
 }>;
 
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
@@ -459,10 +454,6 @@ const FACE_HIGHLIGHT_SHARE = 0.1;
  * own spread; fainter patches walled by drawn lines are backdrop as often as product, so they stay as the flood had them.
  */
 const FACE_LEAST_TONE = 5;
-/** Pixels left to the backdrop within the product that do not look like it, as a share of the product. */
-const WHOLE_UNSURE_SHARE = 0.02;
-/** How far, in levels, those pixels may sit on average from the backdrop beside the product on their rows. */
-const WHOLE_OFFSET_LEVELS = 1.5;
 
 function percentile(histogram: Uint32Array, total: number, share: number): number {
   const target = total * share;
@@ -592,73 +583,6 @@ function cachedReader(cached: LightBackgroundMask | null, w: number, h: number):
 }
 
 /**
- * Within the product's extent (between its first and last pixel on the row and on the column), pixels left to the
- * backdrop look like it: few differ from its tone, and on average they sit within a level and a half of the backdrop
- * beside the product on the same rows.
- */
-function productLooksWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgroundSample['data'], w: number, h: number, unlike: number): boolean {
-  const rowFirst = new Int32Array(h).fill(w), rowLast = new Int32Array(h).fill(-1);
-  const colFirst = new Int32Array(w).fill(h), colLast = new Int32Array(w).fill(-1);
-  let area = 0;
-  for (let y = 0, p = 0; y < h; y++) {
-    for (let x = 0; x < w; x++, p++) {
-      if (alpha[p]! < 128) continue;
-      area++;
-      if (x < rowFirst[y]!) rowFirst[y] = x;
-      rowLast[y] = x;
-      if (y < colFirst[x]!) colFirst[x] = y;
-      colLast[x] = y;
-    }
-  }
-  if (area === 0) return false;
-  let unsure = 0, inside = 0, offset = 0;
-  for (let y = 0, p = 0; y < h; y++) {
-    let outsideSum = 0, outsideCount = 0, insideSum = 0, insideCount = 0;
-    for (let x = 0; x < w; x++, p++) {
-      if (alpha[p]! >= 128) continue;
-      const level = (data[p * 4]! + data[p * 4 + 1]! + data[p * 4 + 2]!) / 3;
-      if (x <= rowFirst[y]! || x >= rowLast[y]!) { outsideSum += level; outsideCount++; continue; }
-      if (y <= colFirst[x]! || y >= colLast[x]!) continue;
-      if (tone[p]! > unlike) unsure++;
-      insideSum += level; insideCount++;
-    }
-    if (insideCount > 0 && outsideCount > 0) { offset += insideSum - insideCount * outsideSum / outsideCount; inside += insideCount; }
-  }
-  if (unsure > area * WHOLE_UNSURE_SHARE) return false;
-  return !(inside > area * WHOLE_UNSURE_SHARE && Math.abs(offset / inside) > WHOLE_OFFSET_LEVELS);
-}
-
-/**
- * A shadow or a sweep fades into the backdrop; a white face the flood took for backdrop is walled by the product's
- * edges. A patch of backdrop that does not look like the backdrop, away from the photo's edge and at least `least`
- * pixels, meeting edges along more of its rim than smooth backdrop, means the product is not held whole.
- */
-function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8Array, w: number, h: number, unlike: number, least: number): boolean {
-  const n = w * h;
-  const seen = new Uint8Array(n);
-  const queue = new Int32Array(n);
-  for (let start = 0; start < n; start++) {
-    if (seen[start] || !backdrop[start] || tone[start]! <= unlike) continue;
-    let head = 0, tail = 0, walled = 0, smooth = 0, size = 0, touchesEdge = false;
-    queue[tail++] = start; seen[start] = 1;
-    while (head < tail) {
-      const p = queue[head++]!;
-      size++;
-      const x = p % w;
-      if (x === 0 || x === w - 1 || p < w || p >= n - w) { touchesEdge = true; continue; }
-      for (const q of [p - 1, p + 1, p - w, p + w]) {
-        if (backdrop[q] && tone[q]! > unlike) {
-          if (!seen[q]) { seen[q] = 1; queue[tail++] = q; }
-        } else if (backdrop[q] && free[q]) smooth++;
-        else walled++;
-      }
-    }
-    if (!touchesEdge && size >= least && walled > smooth) return true;
-  }
-  return false;
-}
-
-/**
  * The one product mask for a look on a light backdrop, for a look asked alone and for one said with a crop or turn,
  * in the draft and at Keep. It is the flood by tone, with what a stored subject cutout adds less the white it takes
  * beside the product (`withCutoutLessHalo`), plus the faces of a white product the flood
@@ -688,7 +612,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const n = w * h;
   const byTone = lightBackgroundSubjectMask(sample, reference, null);
   const flood = cached ? withCutoutLessHalo(sample, reference, byTone, cached, outlineGap(w, h)) : byTone;
-  const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false, whole: false };
+  const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false };
   if (w < 24 || h < 24 || data.length !== n * 4) return asFlood;
   const refR = reference.rgb[0], refG = reference.rgb[1], refB = reference.rgb[2];
 
@@ -983,21 +907,6 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     faceBlob.push(blob[start]!);
   }
   const trusted = closed.map((ok, id) => ok && blobHasFlood[faceBlob[id]!]! && !blobUnsure[faceBlob[id]!]);
-  const unlike = sameTone + 3;
-  // Whole: no face left unsure, no walled patch unlike the backdrop, and either almost nothing within the product
-  // left out, or what is left looks like the backdrop.
-  const looksWhole = (mask: Uint8Array) => {
-    if (blobUnsure.some(Boolean)) return false;
-    const left = new Uint8Array(n);
-    let area = 0, missed = 0;
-    for (let p = 0; p < n; p++) {
-      left[p] = backdrop[p] && mask[p]! < 128 ? 1 : 0;
-      if (mask[p]! >= 128) area++;
-      else if (!backdrop[p] && free[p]) missed++;
-    }
-    if (walledBackdropPatch(left, free, tone, w, h, unlike, least)) return false;
-    return missed <= area * WHOLE_UNSURE_SHARE || productLooksWhole(mask, tone, data, w, h, unlike);
-  };
 
   // The trusted faces, with what they enclose when it is small beside them (a highlight, a seam). A patch that runs
   // into a face with no edge between them but cannot join it, such as glare that reaches the backdrop, leaves where
@@ -1038,7 +947,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     return Math.abs(faceSum / faceCount - mean) <= Math.max(1, spread);
   };
   for (;;) {
-    if (!trusted.some(Boolean)) return { mask: flood, added: false, whole: looksWhole(flood.alpha) };
+    if (!trusted.some(Boolean)) return { mask: flood, added: false };
     added.fill(0);
     seen.fill(0);
     let addedArea = 0;
@@ -1127,7 +1036,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   }
   const alpha = flood.alpha.slice();
   for (let p = 0; p < n; p++) if (added[p]! > alpha[p]!) alpha[p] = added[p]!;
-  return { mask: { width: w, height: h, alpha }, added: true, whole: looksWhole(alpha) };
+  return { mask: { width: w, height: h, alpha }, added: true };
 }
 
 /** A loose lettering stroke can cover the same flat studio tone as the border. Protect the glyphs and their tinted edges. */

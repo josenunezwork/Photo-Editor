@@ -67,7 +67,7 @@ describe('a white product on a white backdrop', () => {
     const { sample, truth } = panelledCabinet();
     expect(held(flood(sample), truth).product).toBeLessThan(0.1);
     const decided = decide(sample);
-    expect(decided).toMatchObject({ added: true, whole: true });
+    expect(decided).toMatchObject({ added: true });
     expect(held(decided.mask.alpha, truth)).toEqual({ product: 1, backdrop: 0 });
     addsOnly(decided.mask.alpha, flood(sample));
   });
@@ -97,14 +97,12 @@ describe('a white product on a white backdrop', () => {
     expect(held === inside || asFlood === inside).toBe(true);
   });
 
-  it('holds that door whole when a stored cutout covers it, so a look said with a crop stays on the product', () => {
+  it('holds that door whole when a stored cutout covers it, as a look needs', () => {
     // The cutout already holds the grain below the face, so the face ends in no unchanged surface.
     const { sample } = halfGrainDoor();
     const cutout = { width: W, height: H, alpha: new Uint8Array(W * H) };
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (box(x + 0.5, y + 0.5, 180, 120, 90, 90) < 0) cutout.alpha[y * W + x] = 255;
-    expect(lightBackgroundProductMaskV1(sample, reference(sample), null).whole).toBe(false);
     const decided = lightBackgroundProductMaskV1(sample, reference(sample), cutout);
-    expect(decided.whole).toBe(true);
     for (let y = 40; y <= 200; y += 5) for (let x = 100; x <= 260; x += 5) expect(decided.mask.alpha[y * W + x]).toBeGreaterThanOrEqual(128);
   });
 
@@ -201,18 +199,18 @@ describe('a white product on a white backdrop', () => {
     }
     for (const photo of [sample, shade]) {
       const decided = decide(photo);
-      expect(decided).toMatchObject({ added: false, whole: true });
+      expect(decided).toMatchObject({ added: false });
       expect(decided.mask.alpha).toEqual(flood(photo));
     }
   });
 
-  it('keeps the flood by tone when a face fades into the backdrop, and says it does not hold the product whole', () => {
+  it('keeps the flood by tone when a face fades into the backdrop', () => {
     const { sample } = studio((x, y) => {
       const v = line(244 + 11 * Math.max(0, Math.min(1, (x - 180) / 48)), 90, box(x, y, 140, 120, 5, 5));
       return [v, v, v, cover(box(x, y, 180, 120, 72, 60))];
     }, 0);
     const decided = decide(sample);
-    expect(decided).toMatchObject({ added: false, whole: false });
+    expect(decided).toMatchObject({ added: false });
     expect(decided.mask.alpha).toEqual(flood(sample));
     expect(lightBackgroundLookMaskV1(sample, reference(sample)).alpha).toEqual(flood(sample));
   });
@@ -221,9 +219,9 @@ describe('a white product on a white backdrop', () => {
     const { sample, truth } = panelledCabinet();
     const none = { width: W, height: H, alpha: new Uint8Array(W * H) };
     const refused = lightBackgroundProductMaskV1(sample, reference(sample), none);
-    expect(refused).toMatchObject({ added: false, whole: false });
+    expect(refused).toMatchObject({ added: false });
     expect(refused.mask.alpha).toEqual(lightBackgroundSubjectMask(sample, reference(sample), none).alpha);
     const agrees = { width: W, height: H, alpha: truth.map(value => value * 255) };
-    expect(lightBackgroundProductMaskV1(sample, reference(sample), agrees)).toMatchObject({ added: true, whole: true });
+    expect(lightBackgroundProductMaskV1(sample, reference(sample), agrees)).toMatchObject({ added: true });
   });
 });

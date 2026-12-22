@@ -8,7 +8,7 @@ import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundS
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1669,30 +1669,34 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
-              // A look asked alone keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or
-              // turn, the look keeps to the product only where the mask holds it whole, and otherwise lies on the whole
-              // photo, as before. A brief that keeps the backdrop white keeps the flood by tone.
-              const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());
-              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, peekCutout())
-                : framing && !decided.whole ? null : decided.mask;
-              const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
-              if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
+              // A look keeps the flood's own mask, plus any faces it missed that are certain, asked alone or with a crop or
+              // turn: over the whole photo it would change the white. A brief that keeps the backdrop white keeps the
+              // flood by tone.
+              const working = briefWhite ? lightBackgroundSubjectMask(pixels, reference, peekCutout())
+                : lightBackgroundLookMaskV1(pixels, reference, peekCutout());
+              const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
+              if (alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
                 if (adopted.code !== 'accepted') return adopted;
                 if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
                 lightBackgroundRegion = adopted.region;
                 lightBackgroundMask = { working, selection: sample.source.document.selection };
-              } else if (alpha8 && !alpha8.some(value => value > 0)) {
+              } else if (!alpha8.some(value => value > 0)) {
+                // Nothing for the look to hold: it goes, and a crop or turn said with it stays.
                 const submitted = new Set(interpreted.submittedClauseIds);
-                interpreted = { ...interpreted, graph: request.graph, brief: { ...interpreted.brief,
-                  clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable' ? { ...clause, support: 'already-satisfied', assessment: 'unattempted' } : clause) } };
+                const isLook = (kind: CreativeAssignmentOperationV1['kind'] | undefined) => !framing || kind !== undefined && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind);
+                const before = new Map(request.graph.operations.map(operation => [operation.instanceId, operation]));
+                const operations = interpreted.graph.operations.flatMap(operation => isLook(operation.kind) ? before.get(operation.instanceId) ?? [] : operation);
+                const { operationOrder, ...framed } = interpreted.graph;
+                interpreted = { ...interpreted, graph: !framing ? request.graph : { ...framed, operations, ...(operationOrder && operations.length > 1 ? { operationOrder } : {}) }, brief: { ...interpreted.brief,
+                  clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable' && isLook(clause.operation?.kind) ? { ...clause, support: 'already-satisfied', assessment: 'unattempted', ...(framing ? { required: false } : {}) } : clause) } };
               }
             }
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
           if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
           // A look left on the whole photo beside one on the product cannot go through the frame change together.
-          if (framing && !framedCompound && !briefWhite && interpreted !== unscoped && interpreted.code === 'interpreted'
+          if (framing && !framedCompound && !briefWhite && lightBackgroundRegion && interpreted !== unscoped && interpreted.code === 'interpreted'
             && !adapter?.frameCarriesProductLook?.(interpreted.graph)) interpreted = unscoped;
           // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry a vignette, grain or pattern
           // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.
