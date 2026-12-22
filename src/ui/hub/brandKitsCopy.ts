@@ -60,5 +60,5 @@ export const BRAND_KITS_COPY = Object.freeze({
   startTitle: 'Start from a Brand Kit',
   startHelp: 'Copies the kit’s look. Try it on this project’s samples before you apply it.',
   startKit: (name: string) => `Start from ${name}`,
-  startFailed: 'That brand kit’s look can’t be used here.',
+  startFailed: (name: string) => `The look in “${name}” can’t be used here.`,
 });

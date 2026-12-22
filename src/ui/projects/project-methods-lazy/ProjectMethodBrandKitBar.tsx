@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readBrandKits, type BrandKitV1 } from '@/lib/library/brandKitStore';
+import { Tooltip } from '@/ui/primitives';
 import { BRAND_KITS_COPY as COPY } from '@/ui/hub/brandKitsCopy';
 import { parseProjectLookFileText, type ImportedProjectLook } from './projectMethodShare';
 import { BUTTON } from './projectMethodsStyles';
@@ -23,39 +24,45 @@ export function ProjectMethodBrandKitBar({
     const read = readBrandKits(storage);
     return read.status === 'ok' ? read.kits : [];
   });
-  const [failed, setFailed] = useState(false);
+  /** The name of the kit whose look could not be read. */
+  const [failed, setFailed] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   if (!kits.length) return null;
 
   const start = async (kit: BrandKitV1) => {
-    if (starting) return;
+    if (disabled || starting) return;
     setStarting(kit.id);
-    setFailed(false);
+    setFailed(null);
     try {
       const result = await parseProjectLookFileText(kit.lookText);
       if (!live.current) return;
       if (result.status === 'ready') onStart(result.look);
-      else setFailed(true);
+      else setFailed(kit.name);
     } catch {
-      if (live.current) setFailed(true);
+      if (live.current) setFailed(kit.name);
     } finally {
       if (live.current) setStarting(null);
     }
   };
 
   return <div aria-labelledby="project-methods-brand-kits" className="grid gap-1.5" data-project-method-brand-kits="true" role="group">
-    <span className="text-[12px] font-medium text-primary" id="project-methods-brand-kits">{COPY.startTitle}</span>
+    <p className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
+      <span className="font-medium text-primary" id="project-methods-brand-kits">{COPY.startTitle}</span>
+      <span className="text-secondary">{COPY.startHelp}</span>
+    </p>
     <div className="flex flex-wrap gap-2">
-      {kits.map(kit => <button aria-label={COPY.startKit(kit.name)} className={`${BUTTON} gap-1.5`} data-brand-kit-start={kit.id}
-        disabled={disabled || starting !== null} key={kit.id} onClick={() => void start(kit)} title={COPY.lookLabel(kit.lookName)} type="button">
-        {kit.swatches.slice(0, 3).map(swatch => <span aria-hidden="true" className="h-3 w-3 rounded-full border border-border" key={swatch}
-          style={{ backgroundColor: swatch }} />)}
-        {kit.name}
-      </button>)}
+      {/* Held with `aria-disabled` while a kit is read, so a refusal finds focus still on the button that was pressed. */}
+      {kits.map(kit => <Tooltip content={COPY.lookLabel(kit.lookName)} key={kit.id} side="top"><button aria-busy={starting === kit.id || undefined}
+        aria-disabled={starting !== null || undefined} aria-label={COPY.startKit(kit.name)} className={`${BUTTON} max-w-[240px]`} data-brand-kit-start={kit.id}
+        disabled={disabled} onClick={() => void start(kit)} type="button">
+        {kit.swatches.length ? <span aria-hidden="true" className="flex shrink-0 -space-x-1">
+          {kit.swatches.slice(0, 3).map(swatch => <span className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-hairline" key={swatch} style={{ backgroundColor: swatch }} />)}
+        </span> : null}
+        <span className="min-w-0 truncate">{kit.name}</span>
+      </button></Tooltip>)}
     </div>
-    <span className="text-[11px] text-secondary">{COPY.startHelp}</span>
-    {failed ? <p className="text-[12px] text-primary" role="status">{COPY.startFailed}</p> : null}
+    {failed ? <p className="text-[12px] text-primary" role="status">{COPY.startFailed(failed)}</p> : null}
   </div>;
 }
