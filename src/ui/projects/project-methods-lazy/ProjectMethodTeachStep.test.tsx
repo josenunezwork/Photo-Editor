@@ -982,8 +982,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
   it('saves a proven step with the evidence its dialog watches for the look model', async () => {
     const user = userEvent.setup();
     const save = vi.spyOn(teachStepFlow, 'saveProvenCapabilityToLook').mockResolvedValue({ status: 'failed' });
-    const evidence = vi.fn(), watched = vi.fn();
-    const modelNeed = { photos: 0, skipped: false, round: 0, watch: vi.fn(() => watched), start: vi.fn(() => 7), finish: vi.fn(), clear: vi.fn(), setSkipped: vi.fn() };
+    const evidence = vi.fn(), watched = vi.fn(), leaving = new AbortController().signal;
+    const modelNeed = { photos: 0, skipped: false, round: 0, watch: vi.fn(() => watched), start: vi.fn(() => 7), signal: () => leaving, finish: vi.fn(), clear: vi.fn(), setSkipped: vi.fn() };
     try {
       const client: TeachStepClientPort = { status: vi.fn(), authorTurn: async () => ({
         status: 'proposed', source: GOOD_VERDICT_SOURCE, model: 'mock-model', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
@@ -998,6 +998,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       await waitFor(() => expect(modelNeed.finish).toHaveBeenCalledWith(7));
       expect(modelNeed.watch).toHaveBeenCalledWith(evidence);
       expect(save.mock.calls[0]![0].subjectEvidence).toBe(watched);
+      expect(save.mock.calls[0]![0].signal).toBe(leaving);
     } finally {
       save.mockRestore();
     }
