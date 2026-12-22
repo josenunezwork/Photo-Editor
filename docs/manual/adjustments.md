@@ -524,9 +524,11 @@ If an operation has no parameters (Invert, Linear Invert), the editor reads *"Th
 A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 graph draws the curve
 over the layer histogram with a dashed identity diagonal.
 
-- **Double-click** anywhere on the graph to add a control point.
-- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
-- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale.
+- **Click** the graph to add a control point; close to the line, the point lands on the line. **Add point** adds one in the widest gap.
+- Drag a point off the graph, double-click it or press Delete to remove it. A point about to be removed fades. Double-click an end point to put it back in its corner.
+- The selected point is filled, with guides to its input and output. Over the graph, the readout beside the buttons shows input → output.
+- **Drag** a point to move it, in whole levels and never past its neighbours. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
+- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale. Up and Down step them by 1, with Shift by 10. An end point's input is fixed.
 - Numeric point fields retain the text you are editing. Complete finite values preview live;
   clearing the field does not move the point to zero. **Cmd/Ctrl+Z** inside the field remains text
   Undo. Enter or blur finishes a valid edit; blank or invalid completion cancels its owned preview.
@@ -535,7 +537,7 @@ over the layer histogram with a dashed identity diagonal.
   movement keys or leaving the point finishes it as one History step; Escape cancels it. A refused
   settlement keeps its recovery visible before another point or channel is selected.
 - **Reset channel** restores the identity curve for the current channel only.
-- The readout on the right shows how many points the current channel has.
+- The readout on the right shows how many points the current channel has. A channel that has been changed reads **edited** in the Channel list.
 
 Each channel supports at most 64 normalized points, including its required domain endpoints.
 An edit that would need an extra endpoint beyond this limit keeps the valid curve and explains
@@ -556,7 +558,11 @@ The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The pre-Leve
 sits directly above the input black, Gamma and input white number fields, with shaded clip bands
 outside the input range and draggable, keyboard-steppable black, gamma, and white triangular markers,
 followed by output black and output white. Each field is paired with a slider in the same compact group. Exact fields show the complete
-number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
+number on a 0–255 scale (shown to one decimal), and one arrow key press on a slider is one level.
+Double-click a handle, a slider or a name to reset it.
+
+**Auto** sets input black and white of the chosen channel from the tones entering this Levels. It keeps
+Gamma and the output range, and is one Undo step.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
 or number scrub uses the native live adjustment draft and creates one Undo entry when it finishes.
