@@ -9,6 +9,7 @@ import {
   type ProjectSaveAttempt,
   type ProjectSaveDestination,
 } from '@/lib/project/projectSavePresentation';
+import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 
 interface SaveObservation {
@@ -81,11 +82,17 @@ export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSa
         pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null,
         documentIsUnchanged: unchangedSince(currentDocument.revision) }),
     };
+    const previous = ownershipRef.current.latest;
     ownershipRef.current.latest = observation;
     const ownsAttempt = () => ownershipRef.current.mounted && ownershipRef.current.latest === observation
       && observationIsCurrent(observation, readDestination());
     const settle = (nativeResult: boolean | null, rejected: boolean, reason?: string) => {
       if (!ownsAttempt()) return;
+      // No reason and no file means the person cancelled the Save dialog, so there is no attempt to report.
+      if (supportsSaveFilePicker() && nativeResult === false && !observation.attempt.refusal && !observation.attempt.outcome) {
+        ownershipRef.current.latest = previous;
+        return;
+      }
       observation.attempt = Object.freeze({ ...observation.attempt, pending: false, nativeResult, rejected,
         refusal: reason === undefined ? observation.attempt.refusal : projectSavePresentationText(reason, 2048) });
     };
