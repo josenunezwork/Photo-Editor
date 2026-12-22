@@ -16,6 +16,8 @@ import {
   snapRectToGuides,
   shiftGuidesForCanvas,
   snapLayerOffsetToGuides,
+  snapPointToGuides,
+  snapResizeDeltaToGuides,
 } from './guides';
 
 const guides: Guide[] = [
@@ -203,5 +205,41 @@ describe('snapRectToGuides', () => {
   it('snaps each axis on its own and leaves a far box alone', () => {
     expect(snapRectToGuides(rect, [vertical(97), horizontal(91)], 1)).toEqual({ dx: -1, dy: 1 });
     expect(snapRectToGuides(rect, [vertical(300)], 1)).toEqual({ dx: 0, dy: 0 });
+  });
+});
+
+describe('snapping a dragged corner or edge', () => {
+  it('snaps each axis on its own, by screen distance', () => {
+    expect(snapPointToGuides({ x: 104, y: 60 }, guides, 1)).toEqual({ x: 100, y: 60 });
+    expect(snapPointToGuides({ x: 60, y: 71 }, guides, 1)).toEqual({ x: 60, y: 75 });
+    expect(snapPointToGuides({ x: 104, y: 71 }, guides, 2)).toEqual({ x: 104, y: 71 });
+    expect(snapPointToGuides({ x: 150, y: 20 }, guides, 0.1)).toEqual({ x: 100, y: 75 });
+    expect(snapPointToGuides({ x: 104, y: 71 }, [], 1)).toEqual({ x: 104, y: 71 });
+  });
+
+  it.each([
+    ['nw', { dx: 10, dy: 15 }],
+    ['n', { dx: 7, dy: 15 }],
+    ['w', { dx: 10, dy: 12 }],
+  ] as const)('%s moves only its own edges onto the guides', (handle, expected) => {
+    // The left edge arrives at 97 and the top edge at 72.
+    expect(snapResizeDeltaToGuides({ x: 90, y: 60, w: 200, h: 200 }, 7, 12, handle, guides, 1)).toEqual(expected);
+  });
+
+  it.each([
+    ['se', { dx: 10, dy: 15 }],
+    ['s', { dx: 7, dy: 15 }],
+    ['e', { dx: 10, dy: 12 }],
+  ] as const)('%s moves only its own edges onto the guides', (handle, expected) => {
+    // The right edge arrives at 97 and the bottom edge at 72.
+    expect(snapResizeDeltaToGuides({ x: 40, y: 20, w: 50, h: 40 }, 7, 12, handle, guides, 1)).toEqual(expected);
+  });
+
+  it.each([
+    ['ne', { x: 40, y: 60, w: 50, h: 200 }],
+    ['sw', { x: 90, y: 20, w: 200, h: 40 }],
+  ] as const)('%s snaps its two edges, and neither past the threshold', (handle, rect) => {
+    expect(snapResizeDeltaToGuides(rect, 7, 12, handle, guides, 1)).toEqual({ dx: 10, dy: 15 });
+    expect(snapResizeDeltaToGuides(rect, 7, 12, handle, guides, 4)).toEqual({ dx: 7, dy: 12 });
   });
 });

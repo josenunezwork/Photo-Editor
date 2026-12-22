@@ -353,6 +353,11 @@ describe('Move drag preview', () => {
   });
 });
 
+const GUIDES: Guide[] = [
+  { id: 'v', orientation: 'vertical', position: 200 },
+  { id: 'h', orientation: 'horizontal', position: 150 },
+];
+
 describe('Panning keeps the photo in reach', () => {
   // The 400x300 photo is 200x150 px on screen at this zoom.
   function openMeasured(tool: Tool) {
@@ -392,5 +397,64 @@ describe('Panning keeps the photo in reach', () => {
     const next = useEditorStore.getState().viewport;
     expect(next.zoom).toBeCloseTo(0.5, 9);
     expect(next.panX).toBeCloseTo(736, 6);
+  });
+});
+
+describe('Crop and Marquee snap to guides', () => {
+  it('Crop: both corners of a new box and a dragged handle land on guides within 6 screen px', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 206, y: 146 }, { x: 300, y: 220 });
+    expect(canvas.dataset.crop).toBe('200,150,100,70');
+    drag(canvas, { x: 300, y: 220 }, { x: 340, y: 260 });
+    drag(canvas, { x: 200, y: 150 }, { x: 100, y: 60 });
+    expect(canvas.dataset.crop).toBe('100,60,240,200');
+    drag(canvas, { x: 340, y: 260 }, { x: 210, y: 141 });
+    expect(canvas.dataset.crop).toBe('100,60,100,90');
+  });
+
+  it('Crop: moving the box snaps its nearest edge and stays inside the photo', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 40, y: 20 }, { x: 120, y: 80 });
+    drag(canvas, { x: 80, y: 50 }, { x: 156, y: 116 });
+    // Right edge 196 and bottom edge 146 are 2 screen px short of the guides.
+    expect(canvas.dataset.crop).toBe('120,90,80,60');
+  });
+
+  it('Crop: a locked ratio survives the snap', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 206, y: 100 }, { shiftKey: true });
+    expect(canvas.dataset.crop).toBe('100,60,100,100');
+  });
+
+  it('Marquee: both corners land on guides', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 206, y: 146 });
+    expect(selectionBounds()).toEqual({ x: 100, y: 60, w: 100, h: 90 });
+    drag(canvas, { x: 206, y: 156 }, { x: 300, y: 220 });
+    expect(selectionBounds()).toEqual({ x: 200, y: 150, w: 100, h: 70 });
+  });
+
+  it('Marquee: Space moves the snapped box by exactly the pointer movement', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    pointer(canvas, 'pointerdown', { x: 100, y: 60 });
+    pointer(canvas, 'pointermove', { x: 206, y: 100 });
+    act(() => { fireEvent.keyDown(window, { key: ' ', code: 'Space' }); });
+    pointer(canvas, 'pointermove', { x: 226, y: 110 });
+    pointer(canvas, 'pointerup', { x: 226, y: 110 });
+    act(() => { fireEvent.keyUp(window, { key: ' ', code: 'Space' }); });
+    expect(selectionBounds()).toEqual({ x: 120, y: 70, w: 100, h: 40 });
+  });
+
+  it('Alt, Snap to Guides off, and hidden guides each leave the edge under the pointer', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
+    drag(canvas, { x: 300, y: 220 }, { x: 206, y: 146 }, { altKey: true });
+    expect(canvas.dataset.crop).toBe('100,60,106,86');
+    act(() => { useEditorStore.setState({ snapToGuides: false }); });
+    drag(canvas, { x: 206, y: 146 }, { x: 204, y: 146 });
+    expect(canvas.dataset.crop).toBe('100,60,104,86');
+    act(() => { useEditorStore.setState({ snapToGuides: true, showGuides: false }); });
+    drag(canvas, { x: 204, y: 146 }, { x: 202, y: 146 });
+    expect(canvas.dataset.crop).toBe('100,60,102,86');
   });
 });

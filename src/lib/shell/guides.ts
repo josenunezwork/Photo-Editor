@@ -237,6 +237,43 @@ export function snapRectToGuides(
   };
 }
 
+/** Snaps a dragged corner: x to the nearest vertical guide, y to the nearest horizontal one. */
+export function snapPointToGuides(
+  point: Point,
+  guides: readonly Guide[],
+  zoom: number,
+  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+): Point {
+  return {
+    x: nearestGuideSnap(point.x, 'vertical', guides, zoom, thresholdPx)?.position ?? point.x,
+    y: nearestGuideSnap(point.y, 'horizontal', guides, zoom, thresholdPx)?.position ?? point.y,
+  };
+}
+
+/**
+ * Snaps a resize drag: only the edges `handle` moves look for a guide. The result is
+ * still a drag distance, so the caller's bounds and ratio rules run after the snap.
+ */
+export function snapResizeDeltaToGuides(
+  rect: GuideRect,
+  dx: number,
+  dy: number,
+  handle: string,
+  guides: readonly Guide[],
+  zoom: number,
+  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+): { dx: number; dy: number } {
+  const left = handle.includes('w');
+  const top = handle.includes('n');
+  const edge = { x: rect.x + (left ? 0 : rect.w) + dx, y: rect.y + (top ? 0 : rect.h) + dy };
+  const snapped = snapPointToGuides(edge, guides, zoom, thresholdPx);
+
+  return {
+    dx: left || handle.includes('e') ? dx + snapped.x - edge.x : dx,
+    dy: top || handle.includes('s') ? dy + snapped.y - edge.y : dy,
+  };
+}
+
 export function snapLayerOffsetToGuides(
   offset: Point,
   size: Size,

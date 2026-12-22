@@ -51,7 +51,9 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
+  snapPointToGuides,
   snapRectToGuides,
+  snapResizeDeltaToGuides,
 } from '@/lib/shell/guides';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
@@ -6465,6 +6467,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     document ? clampViewportPan(pan, document, useEditorStore.getState().canvasSize, zoom) : pan
   );
 
+  // Alt bypasses snapping for Crop and Marquee edges, as it does for Move.
+  const edgeSnapGuides = (event: { readonly altKey: boolean }) => (
+    document && showGuides && snapToGuides && !event.altKey ? document.guides : []
+  );
+
   const startGuideDrag = (
     pointerId: number,
     orientation: GuideOrientation,
@@ -7507,11 +7514,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         constrainAspect = marqueeStart.constrainAspect;
         fromCenter = marqueeStart.fromCenter;
       }
-      const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
+      const start = snapPointToGuides(docPoint, edgeSnapGuides(event), viewport.zoom);
+      const rect = normalizedRect(start, start, constrainAspect, fromCenter, aspectRatio);
       startRectPointer(event, {
         type: activeTool,
         ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
-        start: docPoint,
+        start,
         current: docPoint,
         rect,
         drag: {
@@ -7961,7 +7969,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         dragKind,
         dragStart: liveInteraction.drag.start,
         baseRect: liveInteraction.drag.baseRect,
-        nextDocPoint: docPoint,
+        nextDocPoint: dragKind === 'draw' && !spacePressedRef.current
+          ? snapPointToGuides(docPoint, edgeSnapGuides(event), viewport.zoom)
+          : docPoint,
         spacePressed: spacePressedRef.current,
         constrainAspect: constraints.constrainAspect,
         fromCenter: constraints.fromCenter,
@@ -7969,7 +7979,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         documentBounds: document ? { width: document.width, height: document.height } : null,
       });
       liveInteraction.start = stepped.start;
-      liveInteraction.current = stepped.current;
+      // The raw pointer: Space measures its move from here, so a snapped point would jump the box.
+      liveInteraction.current = docPoint;
       liveInteraction.rect = stepped.rect;
       liveInteraction.drag.start = stepped.dragStart;
       liveInteraction.drag.baseRect = stepped.baseRect;
@@ -7981,15 +7992,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
       const dx = docPoint.x - interaction.drag.start.x;
       const dy = docPoint.y - interaction.drag.start.y;
+      const guides = edgeSnapGuides(event);
+      // Snap before the ratio and bounds rules, so a locked ratio stays exact.
+      const resize = isCropResizeHandle(interaction.drag.kind)
+        ? snapResizeDeltaToGuides(interaction.drag.baseRect, dx, dy, interaction.drag.kind, guides, viewport.zoom)
+        : { dx, dy };
+      const moveSnapped = (base: RectShape, bounds: { width: number; height: number }) => {
+        const moved = moveRectWithinBounds(base, dx, dy, bounds);
+        const snapped = snapRectToGuides(moved, guides, viewport.zoom);
+        return moveRectWithinBounds(moved, snapped.dx, snapped.dy, bounds);
+      };
       const rect = interaction.drag.kind === 'draw'
-        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
+        ? normalizedRect(interaction.start, snapPointToGuides(docPoint, guides, viewport.zoom), event.shiftKey, event.altKey, aspectRatio)
         : interaction.drag.kind === 'move' && document
-          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
+          ? moveSnapped(interaction.drag.baseRect, document)
           : document && isCropResizeHandle(interaction.drag.kind)
             ? resizeRectFromHandle(
                 interaction.drag.baseRect,
-                dx,
-                dy,
+                resize.dx,
+                resize.dy,
                 interaction.drag.kind,
                 {
                   aspectRatio: event.shiftKey ? 1 : aspectRatio,
