@@ -6,7 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { openTransformSelection, useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
-import { canvasDraftUndoLabel, noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, noteCanvasDraft, redoCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { TransformSelection } from './TransformSelection';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
 
@@ -88,6 +88,34 @@ describe('Transform Selection', () => {
     expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
   });
 
+  it('comes back on Redo where it was, and a new edit in between clears that', () => {
+    fireEvent.keyDown(box(), { key: 'ArrowRight', shiftKey: true });
+    act(() => { undoCanvasDraft(); });
+    expect(canvasDraftRedoLabel()).toBe(COPY.title);
+    act(() => { expect(redoCanvasDraft()).toBe(true); });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(store().document?.selection?.bounds).toEqual({ x: 14, y: 5, w: 6, h: 4 });
+    act(() => openTransformSelection());
+    act(() => { undoCanvasDraft(); });
+    act(() => store().addGuide('horizontal', 5));
+    expect([canvasDraftRedoLabel(), redoCanvasDraft()]).toEqual([null, false]);
+  });
+
+  it('is not made newer than an edit by a drag that Escape took back', () => {
+    const drag = (type: string, clientX: number) => fireEvent(box(), Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 7, buttons: 1 }), { pointerId: 1, pointerType: 'mouse' }));
+    act(() => store().setViewport({ zoom: 1, panX: 0, panY: 0 }));
+    box().setPointerCapture = () => undefined;
+    act(() => store().addGuide('horizontal', 5));
+    drag('pointerdown', 7);
+    drag('pointermove', 9);
+    expect(canvasDraftUndoLabel()).toBe(COPY.title);
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(canvasDraftUndoLabel()).toBeNull();
+    expect(undoCanvasDraft()).toBe(false);
+    expect(box()).toBeTruthy();
+  });
+
   it('goes before the older points of a path left unfinished under it', () => {
     act(() => store().selectNone());
     act(() => store().undo());
@@ -111,8 +139,9 @@ describe('Transform Selection', () => {
     window.addEventListener('keydown', listen);
     fireEvent.keyDown(box(), { key: 'z', metaKey: true });
     fireEvent.keyDown(box(), { key: 'k', metaKey: true });
+    fireEvent.keyDown(box(), { key: 'y', ctrlKey: true });
     fireEvent.keyDown(box(), { key: '5' });
     window.removeEventListener('keydown', listen);
-    expect(heard).toEqual(['z', 'k']);
+    expect(heard).toEqual(['z', 'k', 'y']);
   });
 });

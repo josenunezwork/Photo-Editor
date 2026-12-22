@@ -349,7 +349,7 @@ import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
-import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
+import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -490,6 +490,38 @@ describe('Undo in the menu and the palette over an unfinished canvas draft', () 
       act(() => { release(); noteCanvasDraft(null); });
       useEditorStore.setState({ undo: nativeUndo });
     }
+  });
+});
+
+describe('a box the canvas closed', () => {
+  it('is named and brought back by Redo in the menu before any document step', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; },
+    });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect([box, row().label, row().disabled]).toEqual([null, 'Redo Crop box', false]);
+      act(() => { row().onSelect?.(); });
+      expect([box?.mark, row().label, redo.mock.calls.length]).toEqual(['a', 'Redo', 0]);
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('gives the keyboard back to the Transform Selection box when the palette closes over it', async () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen: false });
+    render(<><section id="canvas-workspace"><div data-testid="selection-box" data-transform-selection="box" tabIndex={0} /></section><MenuBar /></>);
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+    expect(globalThis.document.activeElement).toBe(screen.getByTestId('selection-box'));
   });
 });
 

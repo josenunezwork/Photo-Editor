@@ -61,7 +61,7 @@ import {
   snapResizeDeltaToGuides,
   type RectGuideSnap,
 } from '@/lib/shell/guides';
-import { noteCanvasDraft, registerCanvasDraftUndo, type CanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { noteCanvasDraft, registerCanvasDraftUndo, type CanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -157,6 +157,7 @@ import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
+import { useCanvasDragUndo } from './useCanvasDragUndo';
 import { useHealWasmPreload } from './useHealWasmPreload';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyPath as applyLiquifyFieldPath, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
@@ -6710,9 +6711,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreDragStartDocument(draft.before);
       }
 
+      interactionRef.current = null;
       setInteraction(null);
     },
-    [restoreDragStartDocument, setInteraction],
+    [interactionRef, restoreDragStartDocument, setInteraction],
   );
 
   const startGuideDrag = (
@@ -9071,6 +9073,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // A pan, stroke or layer drag cancelled over a crop box leaves the box alone.
+    if (cancelled && interaction?.type === 'crop' && interaction.drag?.pointerId !== event.pointerId) {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
     if (cancelled && interaction) {
       marqueeGestureRef.current = null;
       lassoGestureRef.current = null;
@@ -9295,7 +9303,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   // A crop drag in flight is undone alone and the box it started from stays. Mid-line or mid-turn puts
   // the angle back; Draw Horizon armed leaves the mode. With none of these, the box is discarded.
-  const cancelCropStep = useCallback((live: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>) => {
+  // Undo gets back the way to restore a discarded box; Escape has no use for it.
+  const cancelCropStep = useCallback((live: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>): RestoreCanvasDraft | void => {
     const held = live.horizon ?? live.turn;
     const pointerId = live.drag?.pointerId ?? held?.pointerId;
     if (pointerId !== undefined && containerRef.current?.hasPointerCapture(pointerId)) {
@@ -9312,6 +9321,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     interactionRef.current = next;
     setInteraction(next);
+    const from = useEditorStore.getState().document;
+    if (next || live.drag || !from) return;
+    return () => {
+      const target = useEditorStore.getState().document;
+      if (interactionRef.current || target?.id !== from.id || target.width !== from.width || target.height !== from.height) return false;
+      interactionRef.current = live;
+      setInteraction(live);
+      return true;
+    };
   }, [containerRef, interactionRef, setInteraction]);
 
   /** Drops a drag that has committed nothing: its release then finds nothing to do. */
@@ -9334,12 +9352,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction(null);
   }, [brushCursorRef, containerRef, interactionRef, setInteraction]);
 
-  const undoDraftStep = useCallback(() => {
+  const undoDraftStep = useCallback((): RestoreCanvasDraft | void => {
     const live = interactionRef.current;
     if (live?.type === 'pen') popPenAnchor(live);
     else if (live?.type === 'magneticLasso') popMagneticAnchor(live);
     else if (live?.type === 'lasso' && live.mode === 'polygon') popPolygonPoint(live);
-    else if (live?.type === 'crop') cancelCropStep(live);
+    else if (live?.type === 'crop') return cancelCropStep(live);
     else if (live?.type === 'transform') cancelActiveTransform(live);
     else if (live?.type === 'gradient') cancelPaintGesture(live.pointerId);
     else if (live) dropDrag(live);
@@ -9351,6 +9369,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     read: () => canvasDraftOf(interactionRef.current),
     stepBack: undoDraftStep,
   }), [interactionRef, undoDraftStep]);
+  useCanvasDragUndo({
+    containerRef,
+    readDraft: () => canvasDraftOf(interactionRef.current),
+    draftIdentity: () => interactionRef.current,
+    draftOwnsPress: () => {
+      const live = interactionRef.current;
+      return (live?.type === 'pen' || live?.type === 'magneticLasso' || (live?.type === 'lasso' && live.mode === 'polygon'))
+        && !panRef.current && !guideDragRef.current;
+    },
+    dropDraftDrag: undoDraftStep,
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

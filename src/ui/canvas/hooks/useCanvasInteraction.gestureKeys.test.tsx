@@ -7,7 +7,9 @@ import type { Compositor } from '@/engine/Compositor';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { rasterizePolygon } from '@/model/Selection';
+import { createSelectionFromMask, rasterizePolygon } from '@/model/Selection';
+import { TOOL_DEFINITIONS, type ToolId } from '@/model/toolRegistry';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { type LayerResourceBridge, useEditorStore, type EditorState } from '@/state/editorStore';
 import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { CanvasInteraction } from './interactionTypes';
@@ -122,6 +124,17 @@ function bridgeRecorder() {
     invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null), captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
   } satisfies LayerResourceBridge;
 }
+
+// The test page has no PointerEvent; Undo cancels a drag with one, as the browser would.
+globalThis.PointerEvent ??= class extends MouseEvent {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 0;
+    this.pointerType = init.pointerType ?? '';
+  }
+} as typeof PointerEvent;
 
 const undoLabels = () => useEditorStore.getState().history.undoStack.map(({ label }) => label);
 const corners = [[10, 10], [50, 10], [50, 50], [10, 50]] as const;
@@ -918,6 +931,125 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     pointer(canvas, 'pointerup', [70, 60]);
     expect({ interaction: canvas.dataset.interaction, guides: guides(), selection: useEditorStore.getState().document!.selection ?? null, steps: undoLabels().length })
       .toEqual({ interaction: 'none', guides: 1, selection: null, steps: 1 });
+  });
+
+  // Every tool, by name: a new one fails to compile here until someone says what its press does.
+  const pressOf: Record<ToolId, 'drag' | 'click'> = {
+    move: 'drag', transform: 'drag', marquee: 'drag', lasso: 'drag', magneticLasso: 'drag', wand: 'click', crop: 'drag',
+    brush: 'drag', pencil: 'drag', eraser: 'drag', bucket: 'click', gradient: 'drag', clone: 'drag', heal: 'drag',
+    dodgeBurn: 'drag', sponge: 'drag', blurSharpen: 'drag', smudge: 'drag', liquify: 'drag', text: 'drag', pen: 'drag',
+    directSelect: 'drag', shape: 'drag', picker: 'drag', zoom: 'drag', hand: 'drag',
+  };
+  it('knows every tool in the registry', () => {
+    expect(Object.keys(pressOf).sort()).toEqual(TOOL_DEFINITIONS.map(({ id }) => id).sort());
+  });
+  it.each(Object.entries(pressOf).filter(([, kind]) => kind === 'drag').map(([tool]) => tool as ToolId))(
+    'Cmd+Z in the middle of a %s drag drops only the drag, and the release records nothing', (tool) => {
+      useEditorStore.getState().setResourceBridge(bridgeRecorder());
+      const { canvas } = openEditor(tool);
+      act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'freehand' }));
+      const before = useEditorStore.getState().document;
+      pointer(canvas, 'pointerdown', [30, 30]);
+      pointer(canvas, 'pointermove', [50, 40]);
+      undo();
+      expect({ guides: guides(), interaction: canvas.dataset.interaction }).toEqual({ guides: 1, interaction: 'none' });
+      pointer(canvas, 'pointermove', [70, 60]);
+      pointer(canvas, 'pointerup', [70, 60]);
+      expect({ steps: undoLabels().length, interaction: canvas.dataset.interaction, layers: useEditorStore.getState().document!.layers })
+        .toEqual({ steps: 1, interaction: 'none', layers: before!.layers });
+      undo();
+      expect(guides()).toBe(0);
+    });
+
+  it('drops a selection move alone', () => {
+    const { canvas } = openEditor('marquee');
+    const data = new Float32Array(100 * 100);
+    for (let y = 20; y < 60; y += 1) data.fill(1, y * 100 + 20, y * 100 + 60);
+    act(() => useEditorStore.getState().setSelectionDirect(createSelectionFromMask(100, 100, data)));
+    const bounds = () => useEditorStore.getState().document!.selection?.bounds;
+    const steps = undoLabels();
+    pointer(canvas, 'pointerdown', [40, 40]);
+    pointer(canvas, 'pointermove', [55, 45]);
+    undo();
+    pointer(canvas, 'pointermove', [60, 45]);
+    pointer(canvas, 'pointerup', [60, 45]);
+    expect([bounds(), undoLabels()]).toEqual([{ x: 20, y: 20, w: 40, h: 40 }, steps]);
+  });
+
+  it('a fill that landed on the press is an edit, so Undo takes it back while the button is still down', () => {
+    const { canvas } = openEditor('bucket');
+    pointer(canvas, 'pointerdown', [30, 30]);
+    act(() => useEditorStore.getState().addGuide('vertical', 9));
+    undo();
+    expect(guides()).toBe(1);
+  });
+
+  it('an edit made in the middle of a drag goes first, and the drag next', () => {
+    const { canvas } = openEditor('transform');
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    key({ key: '5', code: 'Digit5' });
+    undo();
+    expect([opacity(), canvas.dataset.interaction]).toEqual([1, 'transform']);
+    undo();
+    expect([guides(), canvas.dataset.interaction]).toEqual([1, 'none']);
+  });
+
+  it('a layer drag over a crop box goes alone, and the box stays', () => {
+    const { canvas } = openEditor('crop', cropDraft);
+    act(() => useEditorStore.setState({ activeTool: 'move' }));
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    undo();
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect({ box: canvas.dataset.interaction, guides: guides(), offset: useEditorStore.getState().document!.layers[0]!.offset })
+      .toEqual({ box: 'crop', guides: 1, offset: { x: 0, y: 0 } });
+  });
+
+  const redo = () => key({ key: 'z', metaKey: true, shiftKey: true });
+  it('Redo brings a closed crop box back with its size and turn, in order with the edits', () => {
+    const { canvas } = openEditor('crop', { ...cropDraft, angle: 12 });
+    const box = canvas.dataset.crop;
+    undo();
+    expect([canvas.dataset.interaction, canvasDraftRedoLabel()]).toEqual(['none', 'Crop box']);
+    undo();
+    expect([guides(), canvasDraftRedoLabel()]).toEqual([0, null]);
+    redo();
+    expect([guides(), canvas.dataset.interaction]).toEqual([1, 'none']);
+    redo();
+    expect(canvas.dataset.crop).toBe(box);
+    undo();
+    expect([canvas.dataset.interaction, guides()]).toEqual(['none', 1]);
+  });
+
+  it('a new edit after the box was closed clears its Redo', () => {
+    const { canvas } = openEditor('crop', cropDraft);
+    undo();
+    key({ key: '5', code: 'Digit5' });
+    redo();
+    expect([canvas.dataset.interaction, canvasDraftRedoLabel()]).toEqual(['none', null]);
+  });
+
+  it.each(['Escape', 'back to the start'])('a crop drag ended by %s is not a newer step than the edit before it', (how) => {
+    const { canvas } = openEditor('crop', cropDraft);
+    key({ key: '5', code: 'Digit5' });
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [55, 55]);
+    if (how === 'Escape') key({ key: 'Escape' });
+    else pointer(canvas, 'pointermove', [50, 50]);
+    pointer(canvas, 'pointerup', [50, 50]);
+    const label = canvasDraftUndoLabel();
+    undo();
+    expect({ label, box: canvas.dataset.interaction, opacity: opacity() }).toEqual({ label: null, box: 'crop', opacity: 1 });
+  });
+
+  it('a cancelled transform is gone at once, for the label and for a second Undo', () => {
+    const { canvas } = openEditor('transform');
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    let seen = [] as unknown[];
+    act(() => { seen = [undoCanvasDraft(), canvasDraftUndoLabel(), undoCanvasDraft()]; });
+    expect(seen).toEqual([true, null, false]);
   });
 
   it('leaves Cmd+Z in a text field to the field', () => {

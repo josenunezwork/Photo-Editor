@@ -49,7 +49,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
-import { canvasDraftUndoLabel, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
@@ -828,6 +828,7 @@ export function MenuBar() {
   // The same rule as Cmd/Ctrl+Z: an unfinished draft's step goes first when it is the newest thing done.
   const undoNewest = useCallback(() => { if (!undoCanvasDraft()) undo('press'); }, [undo]);
   const redo = useEditorStore((state) => state.redo);
+  const redoNewest = useCallback(() => { if (!redoCanvasDraft()) redo('press'); }, [redo]);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
@@ -1222,7 +1223,13 @@ export function MenuBar() {
   const focusCommandPaletteLauncher = useCallback(() => {
     const launcher = commandPaletteLauncherRef.current;
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
+    // Transform Selection's box works from the keyboard, and the next arrow key must reach it.
+    const selectionBox = canvasWorkspace?.querySelector<HTMLElement>('[data-transform-selection="box"]');
 
+    if (selectionBox) {
+      selectionBox.focus({ preventScroll: true });
+      return;
+    }
     if (launcher && launcher.getClientRects().length > 0) {
       focusPaletteLauncherQuietly(launcher);
       return;
@@ -1320,7 +1327,8 @@ export function MenuBar() {
   const documentUndoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const draftUndoLabel = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftUndoLabel);
   const undoLabel = draftUndoLabel ?? documentUndoLabel;
-  const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
+  const draftRedoLabel = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftRedoLabel);
+  const redoLabel = draftRedoLabel ?? history.redoStack[history.redoStack.length - 1]?.label ?? null;
   // The menu tree needs three facts from `document` and `history`, not the objects.
   // Depending on the objects rebuilt the whole ~1,500-line tree on every pixel edit,
   // because an immutable store replaces both on any change; these scalars only move
@@ -1328,6 +1336,7 @@ export function MenuBar() {
   const canUndo = history.undoStack.length > 0;
   const canUndoStep = canUndo || draftUndoLabel !== null;
   const canRedo = history.redoStack.length > 0;
+  const canRedoStep = canRedo || draftRedoLabel !== null;
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
@@ -3152,7 +3161,7 @@ export function MenuBar() {
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndoStep, onSelect: undoNewest },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
+          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedoStep, onSelect: redoNewest },
           { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3327,7 +3336,7 @@ export function MenuBar() {
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
         paletteOnly: [
           { label: 'Step Backward', disabled: !canUndoStep, onSelect: undoNewest },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedoStep, onSelect: redoNewest },
         ],
       },
       {
@@ -4327,7 +4336,7 @@ export function MenuBar() {
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canRedo, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canRedoStep, canReselect, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
@@ -4348,7 +4357,7 @@ export function MenuBar() {
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
-    rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform, revertRefusal,
+    rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redoLabel, redoNewest, resetLayerTransform, revertRefusal,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,

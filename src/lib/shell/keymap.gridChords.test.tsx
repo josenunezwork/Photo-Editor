@@ -523,6 +523,9 @@ describe('audit shortcut bindings and modifier isolation', () => {
     // On German and Spanish keyboards Shift+7 prints "/", the Ask key.
     fireEvent.keyDown(canvas, { key: '/', code: 'Digit7', shiftKey: true });
     expect(options().brushFlow).toBe(100);
+    // On a French keyboard Shift+1 types "1", which is the opacity key.
+    fireEvent.keyDown(canvas, { key: '1', code: 'Digit1', shiftKey: true });
+    expect(options()).toMatchObject({ brushFlow: 100, brushOpacity: 10 });
 
     useEditorStore.getState().setActiveTool('move');
     expect(fireEvent.keyDown(canvas, { key: '%', code: 'Digit5', shiftKey: true })).toBe(true);

@@ -19,7 +19,7 @@ import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { undoCanvasDraft } from './canvasDraftUndo';
+import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
@@ -109,7 +109,7 @@ interface KeymapDialogs {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
-  const draftTookUndoRef = useRef(false);
+  const draftTookHoldRef = useRef(false);
 
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
@@ -122,7 +122,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const opacityChord = { current: null as OpacityDigitChord | null, repeat: false };
     const onKeyDown = (event: KeyboardEvent) => {
       // Any key other than a bare digit ends a pending two-digit layer opacity.
-      if (!/^[0-9]$/.test(event.key) || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      if (!/^[0-9]$/.test(event.key) || (event.shiftKey && !shiftTypesDigit(event)) || event.metaKey || event.ctrlKey || event.altKey) {
         opacityChord.current = null;
       }
 
@@ -205,11 +205,11 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        // Undo takes back the newest thing done, a draft step or a document edit. A hold that began on a draft
+        // Undo takes back the newest thing done, a draft step or a document edit, and Redo returns it. A hold that began on a draft
         // stops there; only a new press reaches the document's own history.
-        if (!event.repeat) draftTookUndoRef.current = false;
-        if (historyShortcut === 'undo' && undoCanvasDraft()) draftTookUndoRef.current = true;
-        else if (!draftTookUndoRef.current && admitEdit()) store[historyShortcut]('press');
+        if (!event.repeat) draftTookHoldRef.current = false;
+        if (historyShortcut === 'undo' ? undoCanvasDraft() : redoCanvasDraft()) draftTookHoldRef.current = true;
+        else if (!draftTookHoldRef.current && admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }
@@ -651,7 +651,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Bare digit keys set the active paint/fill tool's opacity when one is active,
       // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%; two quick digits → 0–99%).
-      if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
+      if (/^[0-9]$/.test(event.key) && (!event.shiftKey || shiftTypesDigit(event))) {
         opacityChord.repeat = event.repeat;
         if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord)) {
           event.preventDefault();
@@ -988,6 +988,11 @@ export function applyOpacityKey(
   const layerPercent = combines ? previous.digit * 10 + digit : percent;
   if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, layerPercent / 100, { coalesceKey });
   return true;
+}
+
+/** On a French keyboard the number row types digits only with Shift, so there Shift+1 is the plain digit 1. */
+function shiftTypesDigit(event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): boolean {
+  return event.shiftKey && event.code === `Digit${event.key}`;
 }
 
 /** Apply a Shift+0–9 key to the paint tools that have a Flow slider: 1–9 are 10–90%, 0 is 100%. */

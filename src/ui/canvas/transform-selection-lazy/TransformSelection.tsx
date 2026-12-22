@@ -18,8 +18,9 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
-import { closeTransformSelection } from '@/ui/canvas/transformSelectionState';
+import { closeTransformSelection, openTransformSelection, transformSelectionStart } from '@/ui/canvas/transformSelectionState';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
 
 const HANDLES: readonly SelectionTransformHandle[] = [
@@ -53,10 +54,12 @@ export function TransformSelection(props: TransformSelectionProps) {
   return current ? <TransformSelectionBox {...props} source={source} /> : null;
 }
 
+const draftOf = (box: SelectionTransformBox) => ({ kind: 'transform-selection', label: COPY.title, mark: JSON.stringify(box) });
+
 function TransformSelectionBox({ barClassName, spacePressedRef, source }: TransformSelectionProps & { readonly source: Selection }) {
   const bounds = source.bounds!;
   const viewport = useEditorStore((state) => state.viewport);
-  const [box, setBox] = useState(() => selectionTransformBox(bounds));
+  const [box, setBox] = useState(() => transformSelectionStart() ?? selectionTransformBox(bounds));
   const [hover, setHover] = useState<Grip>({ kind: 'move' });
   const [outside, setOutside] = useState(false);
   const drag = useRef<Drag | null>(null);
@@ -85,20 +88,32 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
   // The newest box, or null once it is let go; Undo reads it before React renders again.
   const live = useRef<SelectionTransformBox | null>(box);
   const change = (next: SelectionTransformBox) => { live.current = next; setBox(next); setOutside(false); };
-  /** Escape and Undo in a drag take back that drag alone, as for every other drag on the canvas; otherwise the box closes. */
+  const dropDrag = () => {
+    if (!drag.current) return false;
+    change(drag.current.box);
+    drag.current = null;
+    return true;
+  };
+  const close = () => { live.current = null; closeTransformSelection(); };
+  /** Undo closes the box; Redo opens it where it was, while the outline is still the one it was drawn around. */
   const stepBack = () => {
-    if (drag.current) { change(drag.current.box); drag.current = null; return; }
-    live.current = null;
-    closeTransformSelection();
+    const closed = live.current;
+    close();
+    return () => {
+      const now = useEditorStore.getState().document?.selection?.bounds;
+      if (!closed || !now || now.x !== bounds.x || now.y !== bounds.y || now.w !== bounds.w || now.h !== bounds.h) return false;
+      openTransformSelection(closed);
+      return true;
+    };
   };
   const stepBackRef = useRef(stepBack);
   useLayoutEffect(() => {
     stepBackRef.current = stepBack;
-    noteCanvasDraft({ kind: 'transform-selection', label: COPY.title, mark: box }, 'transform-selection');
+    noteCanvasDraft(draftOf(box), 'transform-selection');
   });
   useEffect(() => {
     const release = registerCanvasDraftUndo({
-      read: () => live.current && { kind: 'transform-selection', label: COPY.title, mark: live.current },
+      read: () => live.current && draftOf(live.current),
       stepBack: () => stepBackRef.current(),
     }, 'transform-selection');
     return () => { release(); noteCanvasDraft(null, 'transform-selection'); };
@@ -165,6 +180,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
     event.stopPropagation();
+    if (event.type === 'pointercancel') { dropDrag(); return; }
     drag.current = null;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -173,7 +189,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     if (event.key === ' ' || event.key === 'Tab' || (command && /^[-+=_01]$/u.test(event.key))) return;
     if (event.target instanceof HTMLButtonElement && event.key === 'Enter') { event.stopPropagation(); return; }
     // The editor's own Undo and Redo weigh this box against the document's edits, and so does Undo in the palette.
-    if (command && (event.key.toLowerCase() === 'z' || (event.key.toLowerCase() === 'k' && !event.shiftKey))) return;
+    if (documentHistoryShortcut(event) || (command && event.key.toLowerCase() === 'k' && !event.shiftKey)) return;
     if (event.nativeEvent.isComposing || event.key === 'Shift' || event.key === 'Alt') return;
     event.stopPropagation();
     const step = event.shiftKey ? 10 : 1;
@@ -183,7 +199,8 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !drag.current) apply(); return; }
     if (event.key !== 'Escape') { if (command) event.preventDefault(); return; }
     event.preventDefault();
-    stepBack();
+    // Escape in a drag takes back that drag alone, as it does for every other drag on the canvas.
+    if (!dropDrag()) close();
   };
 
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([hx, hy]) => toScreen(selectionTransformPoint(box, hx!, hy!)));
