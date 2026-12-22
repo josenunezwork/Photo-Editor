@@ -1,5 +1,6 @@
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
+import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
@@ -38,12 +39,10 @@ import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
-import {
-  ConfirmDialog,
-  Dialog,
-  IconButton,
-  Tooltip,
-} from '@/ui/primitives';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_KEYBOARD_LARGE_STEP,
@@ -135,10 +134,10 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // neither renders UI. Importing them statically pinned the whole
 // `src/lib/automation` graph (recipes, jobs database, agent + responses
 // protocols, AI-treatment planner) into the entry chunk for every cold boot,
-// including boots that never touch automation. They mount unconditionally and
-// immediately, so `window.gimpshopAutomation` still appears and queued jobs
-// still resume without user interaction — the deferral is a chunk boundary, not
-// a behaviour change. Browser automation clients wait for the global before using it.
+// including boots that never touch automation. They mount on every visit, right
+// after the first screen is drawn (`useAfterFirstScreen`), so
+// `window.gimpshopAutomation` still appears and queued jobs still resume
+// without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
 const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 }), 'Automation', 'inline');
@@ -893,6 +892,7 @@ export function AppShell() {
     return true;
   }, [retireAutomationShow]);
 
+  const automationRootReady = useAfterFirstScreen(hubOpen);
   useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
@@ -1268,9 +1268,11 @@ export function AppShell() {
     <LazyBoundary>
       <CanvasActionsProvider>
         <EditorCommandRegistryProvider>
-          <Suspense fallback={null}>
-            <AutomationRoot />
-          </Suspense>
+          {automationRootReady ? (
+            <Suspense fallback={null}>
+              <AutomationRoot />
+            </Suspense>
+          ) : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
