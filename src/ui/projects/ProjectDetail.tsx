@@ -678,11 +678,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
   const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
-  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean } | null>(null);
+  // `available: null` is a suggestion the person asked for that has not answered yet.
+  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean | null } | null>(null);
   const lookProposalAsked = useRef(false);
   // Settings the full dialog held when it closed without saving; the suggestion (kept mounted beneath it) adopts them.
   const [lookProposalAdopt, setLookProposalAdopt] = useState<{ readonly id: number; readonly settings: HandBuiltMethodSettings } | null>(null);
   const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
+  const lookProposalPending = lookProposalFound?.projectId === project.id && lookProposalFound.available === null;
+  const askForLookProposal = () => {
+    lookProposalAsked.current = true;
+    setLookProposalFound({ projectId: project.id, available: null });
+    setLookProposalDismissed(project.id, false);
+  };
   useEffect(() => {
     if (!methodsOpen) return;
     const onFocusIn = (event: FocusEvent) => {
@@ -3064,7 +3071,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
         : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
     keeping: keepingReady,
-    proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
+    // Asked for, it holds the band from the press: rejects would otherwise take the stage before the suggestion mounts
+    // to answer, and the button would do nothing.
+    proposal: lookProposalPutAway ? 'dismissed' : (lookProposalAvailable || lookProposalPending) && !methodsOpen ? 'showing' : null,
   };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
@@ -3099,7 +3108,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandBelow = bandLines.length ? <>{bandLines}</> : null;
   // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
-    onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+    onShowProposal: askForLookProposal,
     // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
     onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
     onShowHeld: () => {
@@ -4237,7 +4246,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             else if (waiting) openWaitingDestination(waiting.destination, opener);
           },
           onQuickExport: runQuickExport,
-          onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+          onShowProposal: askForLookProposal,
           onOpenLooks: openLooksDialog,
         }} />}
       {!(askSet && askResults) && !catalogueBandShown(stageModel) && selection.markNotice ? (
