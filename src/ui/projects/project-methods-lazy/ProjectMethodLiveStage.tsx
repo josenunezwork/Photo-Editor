@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, TriangleAlert } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
@@ -140,7 +140,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail}
             wrapperClassName="flex h-full w-full items-center justify-center" />
           {busy && id === active ? <span className={THUMB_MARK} data-project-method-live-sample-state="busy"><BusyMark size={12} /></span>
-            : shown?.refId === id && !trialCandidate(shown.trial) ? <span className={THUMB_MARK} data-project-method-live-sample-state="held"><span className="size-1.5 rounded-full bg-[var(--warn)]" /></span> : null}
+            : shown?.refId === id && !trialCandidate(shown.trial) ? <span className={THUMB_MARK} data-project-method-live-sample-state="held"><TriangleAlert aria-hidden="true" className="text-warn" size={11} strokeWidth={2} /></span> : null}
         </button>;
       })}
     </div>
