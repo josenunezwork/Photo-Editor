@@ -85,7 +85,7 @@ same commands.
 ### Panel buttons
 
 The top of the History panel has a row of **Undo**, **Redo** and **Record**, then a **More
-history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps as a Recipe…**, then (on a short timeline) **Find
+history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps…**, then (on a short timeline) **Find
 in History**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
 *No edits to redo*. With no document open, each of Undo and Redo reads *Open or create a document
@@ -371,17 +371,17 @@ bookmarks may allow a later write to fit. Save Project preserves document work, 
 
 ## Saving a reusable treatment
 
-Choose **Save These Steps as a Recipe…** from History's **More history actions** menu. Select **From** and **Through** to review
-the intended contiguous interval of applied commands. No interval is chosen automatically.
+Choose **Save These Steps…** from History's **More history actions** menu. Select **From** and **Through** to review
+the steps to save. It starts on every step in History.
 The review lists every unsupported command that blocks saving, along with the emitted steps'
 frozen values and replay scope. Several tuning commands may become one step with their final values.
 
 If History changes, **Review Current History** renews the source while preserving your name,
 description and surviving endpoint identities. A removed endpoint requires a new explicit choice.
-Saving creates a device-local recipe; it does not run or queue it, and the saved name, ID and
-step count remain visible until you close the review.
+Saving keeps the steps on this device; it does not run them. If the photo belongs to a project,
+**Apply to Photos…** then opens **Apply Recorded Steps** on that project, with this photo unticked.
 
-An uncertain save offers **Check Saved Recipe** for that exact attempted ID and content.
+An uncertain save offers **Check Saved Steps** for that exact attempted ID and content.
 **Retry This Save** keeps the same identity and frozen content. A conflicting ID or unreadable
 library refuses the write. Reading the recipe now does not prove how the original write settled,
 and localStorage does not provide a transaction across browser windows.

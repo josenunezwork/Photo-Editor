@@ -672,21 +672,19 @@ The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs
 ### From Apply Recorded Steps on the project grid
 
 Open a saved project from Project Hub and choose **Project options ▸ Apply Recorded Steps…**. A photo selection
-sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
-recipe and steps before queueing:
+sets the starting photos. With no selection, the dialog lists the whole project:
 
-1. **Sources** — every selected document with a status badge, plus a count line such as
-   *8 ready snapshots · 5 permission checks · 1 unavailable*. The heading notes: *No source is
-   opened or materialized during review.*
-2. **Recorded Steps** — **Choose recorded steps** from the same combined built-in and custom list.
-3. **Variables** — one labelled field per declared parameter; required ones are marked with `*`.
-4. **Review Plan** — potential inputs, steps per source, exports per source, operator notes, and the
-   full numbered step list with export settings spelled out (for example *JPEG · 1× · quality 92% ·
-   white background*).
+1. **Steps**: your own saved steps, newest first, then the built-in ones, with every step listed below.
+2. **Fill In**: one labelled field per value the steps ask for; required ones are marked with `*`.
+3. **Photos**: untick any photo to leave it out. A photo that can't be opened here is unticked and says why.
+   When the steps export, a line says how many files each photo also downloads.
 
-Choose **Add to Queue** in the footer. The **Added to Queue** screen shows the receipt and current
-run. Choose **View Activity** for status and results, or **Choose Other Recorded Steps** to set up another run.
-**Technical Details** shows the Run ID.
+Choose **Apply to N Photos** in the footer. The **Run Added** screen shows how many photos are done.
+Choose **View Activity** for status and results, or **Apply Other Steps** to set up another run.
+
+A photo whose selected layer is locked or can't take the steps, or that already has one of the
+changes, is skipped with that reason and the run goes on. Steps that also export files stop the run
+instead, because a file may already have downloaded.
 
 ### What a receipt means, and what it does not
 
@@ -698,16 +696,15 @@ edited or that a file reached your disk. Progress, results, and the final report
 Recipes containing `content-aware-fill`, `match-color-to-below`, or `extract-palette` are refused
 before queueing with a single stable message:
 
-> Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract Palette
-> without durable per-target selection, layer-topology, and workspace evidence. Use the reviewed
-> local region treatment for spatial edits, or choose a context-free photo action.
+> Content-Aware Fill, Match Color To Below and Extract Palette need a choice made on each photo, so
+> steps with them can’t run on many photos. Choose other steps.
 
 Other refusals you may meet at this boundary:
 
-- *Choose recorded steps before reviewing the plan.*
-- *Select one or more current project targets in project order.*
-- *This project has no available documents. Add a saved snapshot or re-grant an original file before
-  queueing automation.*
+- *Choose steps first.*
+- *Choose at least one photo.*
+- *Some photos you selected are no longer in this project. Choose the photos again.*
+- *None of these photos can be opened on this device. Open one and save it to this project first.*
 
 ---
 
@@ -1246,13 +1243,10 @@ Import validation failed. Read the listed paths; they point at the exact offendi
 project batch."** / **"This project has no documents to batch."**
 The corresponding source has not been chosen, or the chosen project is empty.
 
-**"This project has no available documents. Add a saved snapshot or re-grant an original file before
-queueing automation."**
-Every selected document is unavailable — a revoked file handle or an evicted snapshot. Re-grant or
-re-add before queueing.
+**"None of these photos can be opened on this device. Open one and save it to this project first."**
+Every photo is still in the cloud, on another device, or linked from a folder.
 
-**"Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract
-Palette…"**
+**"Content-Aware Fill, Match Color To Below and Extract Palette need a choice made on each photo…"**
 Swap the step for a context-free photo action, or use the reviewed local region treatment for
 spatial work.
 
