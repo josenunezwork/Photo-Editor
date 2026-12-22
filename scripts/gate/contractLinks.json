@@ -703,6 +703,10 @@
       "reason": "Reads temporary feature-annotate workflow directories created inside each test."
     },
     {
+      "test": "scripts/featureProjects/workingSet/entry.process.test.ts",
+      "reason": "Lists only the npx cache in the home folder to find an installed copy of the pinned Node."
+    },
+    {
       "test": "scripts/featureProjects/workingSet/lifecycle.process.test.ts",
       "reason": "Reads temporary working-set lifecycle directories created inside each test."
     },
