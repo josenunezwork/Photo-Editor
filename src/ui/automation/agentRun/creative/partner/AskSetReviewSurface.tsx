@@ -523,11 +523,11 @@ function InspectionOverlay({
         data-ask-set-inspection-viewport="true"
       >
         {inspection.loading ? (
-          <p role="status" className="p-6 text-center text-[12px] text-on-canvas">
+          <p role="status" className="place-self-center p-6 text-center text-[12px] text-on-canvas">
             {COPY.inspectLoading}
           </p>
         ) : inspection.error ? (
-          <p role="status" className="p-6 text-center text-[12px] text-on-canvas">
+          <p role="status" className="place-self-center p-6 text-center text-[12px] text-on-canvas">
             {inspection.error}
           </p>
         ) : activeUrl ? (
