@@ -738,6 +738,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.refine-edge': { tier: 'reviewed-local', rationale: 'The person chooses the edge area and reviews a locally refined mask before applying it.' },
   'editor.select.save-selection': { tier: 'reviewed-local', rationale: 'Needs a human-chosen artifact name; native metadata publication updates document revision and dirty state with reversible History.' },
   'editor.select.shrink': { tier: 'agent-run', rationale: 'manage_selection operation shrink with a bounded radius.' },
+  'editor.select.smooth': { tier: 'reviewed-local', rationale: 'The person reviews the radius and the edge in the refinement panel; manage_selection has no smooth operation.' },
   'editor.select.sky': { tier: 'manual-only', rationale: 'The experimental local sky estimate requires human review and acceptance; no agent spatial authority is granted.' },
   'editor.select.sam2': { tier: 'manual-only', rationale: 'A person pairs a local Mac service, supplies prompts, reviews an exact candidate, and explicitly accepts an ordinary selection.' },
   'editor.select.subject': { tier: 'reviewed-local', rationale: 'A person reviews and explicitly accepts an exact on-device candidate, and CR7 can then scope one reviewed non-destructive adjustment to it; providers never receive or choose spatial mask coverage.' },
