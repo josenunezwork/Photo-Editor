@@ -247,10 +247,11 @@ by the complete known local Library footprint: snapshot heads and retained versi
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
 known sorts after measured projects rather than pretending it is zero bytes.
 
-**Colour filter chips** render only the colours actually in use across your projects, with
-an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
-to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
-the colour filter. When a filter matches nothing you get *"No projects match the red color
+**Colour filter chips** render only the colours actually in use across your projects, after the
+status chips and a thin divider. Picking colours narrows the grid
+to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
+toggles off on a second click, and **Show All Projects** at the end of the row clears the status
+and colour filters together. When a filter matches nothing you get *"No projects match the red color
 tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
 If a selected colour is no longer used by any project, it is removed from the filter; any remaining
 valid colours stay selected. On a narrow window the toolbar wraps gracefully:

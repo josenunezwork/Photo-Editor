@@ -1275,7 +1275,7 @@ export function ProjectsSection() {
     if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
     const target = [
       'button[data-project-status-chip]',
-      'button[data-project-color-all]',
+      'button[data-project-color-chip]',
       'button[data-project-card]',
       '[data-project-sort] button',
     ].map((selector) => sectionRoot.querySelector<HTMLButtonElement>(`${selector}:not(:disabled)`))
@@ -1627,17 +1627,10 @@ export function ProjectsSection() {
                       </button>
                     );
                   })}
-                  {statusFilterActive ? (
-                    <button
-                      className={TEXT_LINK}
-                      data-project-status-reset="true"
-                      onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
-                      type="button"
-                    >
-                      {PROJECTS_SECTION_COPY.showAll}
-                    </button>
-                  ) : null}
                 </div>
+              ) : null}
+              {usedColorTags.length > 0 && (visibleRollupKinds.length > 0 || statusFilterActive) ? (
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-filter-divider="true" />
               ) : null}
               {usedColorTags.length > 0 ? (
                 <div
@@ -1646,21 +1639,6 @@ export function ProjectsSection() {
                   data-project-color-filter="true"
                   role="group"
                 >
-                  <button
-                    aria-label="Show all project colors"
-                    aria-pressed={!colorFilterActive}
-                    className={
-                      'focus-ring h-6 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
-                      (colorFilterActive
-                        ? 'text-secondary hover:bg-hover hover:text-primary'
-                        : 'bg-accent-surface text-primary')
-                    }
-                    data-project-color-all="true"
-                    onClick={() => setColorFilter(new Set())}
-                    type="button"
-                  >
-                    All
-                  </button>
                   {usedColorTags.map((tag) => {
                     const active = colorFilter.has(tag);
                     return (
@@ -1687,6 +1665,16 @@ export function ProjectsSection() {
                     );
                   })}
                 </div>
+              ) : null}
+              {statusFilterActive || colorFilterActive ? (
+                <button
+                  className={TEXT_LINK}
+                  data-project-status-reset="true"
+                  onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
+                  type="button"
+                >
+                  {PROJECTS_SECTION_COPY.showAll}
+                </button>
               ) : null}
             </div>
           ) : null}

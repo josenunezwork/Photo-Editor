@@ -514,6 +514,31 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
   });
 
+  it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {
+    seed([
+      project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }),
+      project({ id: 'p2', name: 'Tahoe', colorTag: 'blue' }),
+    ]);
+    const { container } = renderSection();
+    await screen.findByRole('button', { name: 'Filter by red' });
+    expect(screen.queryByRole('button', { name: 'Show all project colors' })).toBeNull();
+    expect(container.querySelector('[data-project-color-all]')).toBeNull();
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    const reset = await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.showAll });
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(1);
+
+    await userEvent.click(reset);
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toBeNull();
+
+    // A second click on a pressed dot still toggles it off.
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+  });
+
   it('keeps deletion focus through color-filter reconciliation when the deleted card was the final Red project', async () => {
     seed([
       project({ id: 'red', name: 'Red project', colorTag: 'red' }),
