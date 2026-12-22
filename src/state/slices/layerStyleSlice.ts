@@ -27,9 +27,8 @@ export interface LayerStyleSlice {
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
   reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
   /**
-   * Model-only, like Blend If: a live slider drag coalesces through `coalesceKey` +
-   * `undoDocument` rather than needing its own draft state, so the gesture is one entry
-   * whose undo returns to the pre-drag look.
+   * Model-only. A slider drag previews through `beginLayerPropertyDraft` instead; the color picker
+   * still coalesces its ticks here through `coalesceKey` + `undoDocument`, one entry per pick.
    */
   setLayerStyleParam: (
     styleId: string,
@@ -86,6 +85,14 @@ const LAYER_STYLE_PARAM_LABELS: Readonly<Record<string, string>> = {
 
 export function layerStyleParamLabel(param: string): string {
   return LAYER_STYLE_PARAM_LABELS[param] ?? (param.charAt(0).toUpperCase() + param.slice(1));
+}
+
+/** One style parameter set on one layer; the committed write and the live drag preview share it. */
+export function withLayerStyleParam(document: Document, layerId: string, styleId: string, param: string, value: number | string | boolean): Document {
+  return updateLayer(document, layerId, (current) => ({
+    ...current,
+    styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
+  }));
 }
 
 export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports: LayerStyleSlicePorts<State>): LayerStyleSlice {
@@ -185,22 +192,14 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
         style ? LAYER_STYLE_LABELS[style.type] + ' ' + layerStyleParamLabel(param) : 'Change layer style',
         (document) => {
           const layer = activeLayerOf(document);
-
-          if (!layer) {
-            return document;
-          }
-
-          return updateLayer(document, layer.id, (current) => ({
-            ...current,
-            styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
-          }));
+          return layer ? withLayerStyleParam(document, layer.id, styleId, param, value) : document;
         },
         undefined,
         undefined,
         undefined,
         undefined,
-        // Model-only, like Blend If: a whole slider drag collapses to one entry whose undo
-        // returns to the retained pre-drag document rather than to the penultimate step.
+        // A whole color pick collapses to one entry whose undo returns to the retained
+        // pre-pick document rather than to the penultimate tick.
         options?.coalesceKey
           ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument }
           : undefined,

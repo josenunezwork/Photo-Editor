@@ -3798,7 +3798,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       admitEdit={admitEdit}
                       defaultValue={numericDefault}
                       key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
-                      onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                      onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
                       spec={spec}
                       styleId={style.id}
                       value={numeric}
