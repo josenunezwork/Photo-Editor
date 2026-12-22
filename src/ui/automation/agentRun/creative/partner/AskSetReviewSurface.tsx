@@ -169,13 +169,13 @@ function stoppedGroupStatus(
   return { line: COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy), withEngine: remainingEngine, stopped: stoppedWithEngine, notSent };
 }
 
+/** The project grid's working light (`ProjectGridTile`); the run reports no per-photo fraction, so it travels. */
+const SET_TILE_WORKING_ENERGY = energyView('working');
+
 /**
  * Matches `GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained` (`src/lib/automation/generalImage/layerProgramCopy.ts`)
  * by value so `agent-ask-set` does not add a cross-chunk runtime import into `agent-pixel-math`.
  */
-/** The project grid's working light, scaled to the gap between tiles; the run reports no per-photo fraction, so it travels. */
-const SET_TILE_WORKING_ENERGY = energyView('working');
-
 const STOPPED_DRAFT_RETAINED_NOTE = 'The task stopped. The previous draft is ready to keep.';
 
 type PhotoPoint = { readonly x: number; readonly y: number };
