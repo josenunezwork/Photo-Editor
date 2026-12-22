@@ -42,7 +42,7 @@ describe('AskThreadScrollCues', () => {
 
   it('keeps a reader at the bottom there when the scroller shrinks under a taller composer, and leaves one who scrolled up', () => {
     let resized: (() => void) | null = null;
-    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    vi.stubGlobal('ResizeObserver', class { constructor(private readonly callback: () => void) {} observe(target: Element) { if (target.hasAttribute('data-testid')) resized = this.callback; } disconnect() {} });
     const { scroller } = mount({ top: 600, height: 1000, client: 400 });
     // A mark's chip grows the composer: the scroller is 60 px shorter and the newest row's controls fall below its edge.
     metrics(scroller, { top: 600, height: 1000, client: 340 });
@@ -56,6 +56,20 @@ describe('AskThreadScrollCues', () => {
     act(() => { resized!(); });
     expect(scroller.scrollTop).toBe(100);
     expect(pill()?.getAttribute('data-state')).toBe('open');
+  });
+
+  it('offers no pill in a thread that hardly scrolls, and takes it away when the rows shrink under it', () => {
+    let rowsResized: (() => void) | null = null;
+    vi.stubGlobal('ResizeObserver', class { constructor(private readonly callback: () => void) {} observe(target: Element) { if (!target.hasAttribute('data-testid')) rowsResized = this.callback; } disconnect() {} });
+    const { scroller } = mount({ top: 0, height: 480, client: 400 });
+    expect(pill()).toBeNull();
+    metrics(scroller, { top: 0, height: 1000, client: 400 });
+    act(() => { rowsResized!(); });
+    expect(pill()?.getAttribute('data-state')).toBe('open');
+    // A card closes: everything fits, with no scroll event to say so.
+    metrics(scroller, { top: 0, height: 400, client: 400 });
+    act(() => { rowsResized!(); });
+    expect(pill()?.getAttribute('data-state')).toBe('closed');
   });
 
   it('shows no cue when inactive', () => {
