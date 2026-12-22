@@ -1,12 +1,12 @@
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
-import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish } from './namedProblems';
+import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement } from './namedProblems';
 import { measuredEnhancement } from './measuredEnhancement';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
-import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from './steeringPhrases';
+import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
@@ -18,7 +18,7 @@ import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
-import { isContactShadowV1, readContactShadowIntentV1, stepContactShadowV1 } from './regions/contactShadowIntent';
+import { isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
   autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
@@ -381,7 +381,8 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
     // A named look ("undo the warm look") is read in context: see `readNamedUndoV1`.
     [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:look|edit|change)$/u, 'undo'],
-    [/^undo (?:what (?:i|you|we) did|everything (?:i|you|we) did)$/u, 'undo'],
+    // With an open draft "undo everything" clears it (`clearsDraft`); after a Keep there is that one change to undo.
+    [/^undo (?:what (?:i|you|we) did|everything(?: (?:i|you|we) did)?)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
     [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],
@@ -661,8 +662,82 @@ export function creativeAssignmentUndoWordsV1(wording: string, conversation: Cre
   return readNamedUndoV1(wording, conversation);
 }
 
+const UNDO_ALL_RE = /^(?:(?:undo|revert|reverse|clear) (?:it all|all|everything|all of (?:it|that|this|them)|all (?:my|the|your|these|those) (?:changes|edits|looks))|undo everything (?:i|you|we) did|take (?:everything|it all|all of it) (?:off|back))$/u;
+const UNDO_BOTH_RE = /^(?:undo|revert|reverse|take (?:off|back)) (?:both|both of (?:them|those|these)|both (?:changes|edits|looks))$/u;
+
+/** "Undo everything" clears the open draft; "undo both" does too, but only while the draft holds no third change. */
+function clearsDraft(wording: string, conversation: ProgramConversation | null | undefined): boolean {
+  const last = conversation?.lastStep;
+  if (!last) return false;
+  const words = stripClauseEdges(wording.toLowerCase());
+  if (UNDO_ALL_RE.test(words)) return true;
+  const first = conversation.firstStep;
+  return UNDO_BOTH_RE.test(words) && !!first && (creativeAssignmentFieldChangesV1(first.after, last.before).length === 0
+    || creativeAssignmentFieldChangesV1(first.after, last.after).length === 0);
+}
+
+const NAMED_CHANGE_RE = /^(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of) (?:(?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
+/** Names of an effect rather than of something in the photo: "remove the shadow", "the glare" or "the yellow" stay removals. */
+const EFFECT_NAMES: ReadonlySet<string> = new Set('warmth|coolness|brightness|darkness|contrast|saturation|vibrance|clarity|sharpness|sharpening|grain|film grain|vignette|sepia|glow|blur'.split('|'));
+const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ coolness: 'cool', darkness: 'dark', brightening: 'bright', darkening: 'dark',
+  sharpening: 'sharpen', blurring: 'blur', whitening: 'whiten' });
+
+/** The quality a clause asks to take back out ("undo the warmth" is temperature), or null when it names none. */
+function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
+  const match = NAMED_CHANGE_RE.exec(stripClauseEdges(repairAskSpellingV1(wording).text.toLowerCase()));
+  if (!match) return null;
+  const [, verb, name, suffix] = match;
+  if (!/^(?:undo|revert|reverse|cancel)$/u.test(verb!) && !suffix && !EFFECT_NAMES.has(name!)) return null;
+  const tokens = read(CHANGE_NAMES[name!] ?? name!).tokens;
+  const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  const known = tokens.length === 1 ? vocabulary.adjectives[tokens[0]!] ?? vocabulary.nouns[tokens[0]!] : undefined;
+  // A noun such as "contrast" names the change whichever way it went.
+  return known ? { property: known[0], implied: vocabulary.adjectives[tokens[0]!] ? known[1] : 0 } : null;
+}
+/** Whether the words name one change to take out of a draft, for the reply that says it was undone. */
+export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => readNamedChange(wording) !== null;
+
+/**
+ * "Undo the warmth": takes the named change out of the open draft, back to what is kept beneath it, and leaves the
+ * others. Null when the draft holds no such change, so the words keep their ordinary reading and nothing is guessed.
+ */
+function namedChangeRemoval(wording: string, request: ProgramInput): readonly ParsedItem[] | null {
+  const named = request.conversation?.lastStep && !readNamedUndoV1(wording, request.conversation) ? readNamedChange(wording) : null;
+  if (!named) return null;
+  const baseline = request.conversation?.baselineGraph ?? request.conversation?.firstStep?.before ?? null;
+  if (!baseline) return null;
+  const changes = creativeAssignmentFieldChangesV1(baseline, request.program);
+  const { property } = named;
+  const steps = property === 'exposure' || property === 'brightness'
+    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps] : CREATIVE_ASSIGNMENT_STEPS_V1[property].steps;
+  const isNamed = (change: CreativeAssignmentFieldChangeV1) => steps.some(([kind, field, step]) => change.kind === kind && change.field === field
+    && (named.implied === 0 || step === 0 || (change.to - change.from) * step * named.implied > 0));
+  // One request can move several controls (a warmer photo may be darkened a little to keep its highlights). Those its
+  // clauses recorded under words naming the same quality go too.
+  const clauses = request.brief.clauses.filter(clause => clause.operation !== null && scanTokens(read(clause.wording).tokens).properties.has(property));
+  const isCompanion = (change: CreativeAssignmentFieldChangeV1) => clauses.some(clause => clause.operation!.kind === change.kind && sameScope(clause.scope, change.scope));
+  const recipe = CREATIVE_ASSIGNMENT_STEPS_V1[property].label !== null;
+  if (!changes.some(change => isNamed(change) || recipe && isCompanion(change))) return null;
+  // A later request moved one of the recipe's own controls: its share can no longer be told apart, so nothing is guessed.
+  if (recipe && changes.some(change => isNamed(change) && !isCompanion(change))) return null;
+  const slots = new Map<string, { change: CreativeAssignmentFieldChangeV1; values: Values }>();
+  for (const change of changes.filter(item => isNamed(item) || isCompanion(item))) {
+    const key = `${scopeKey(change.scope)}:${change.kind}`;
+    const slot = slots.get(key) ?? { change, values: { ...valuesOf(findOperation(request.program, change.kind, change.scope))! } };
+    slot.values[change.field] = change.from;
+    slots.set(key, slot);
+  }
+  return [...slots.values()].map(({ change: { kind, scope }, values }) => {
+    const operation = operationOf('local', kind, values);
+    if (!operation) return { operation: null, scope, support: 'needs-clarification' };
+    return { operation, scope, support: supportAt(request, operation, scope),
+      ...(isNeutralOperationValue(operation) && !findOperation(baseline, kind, scope) ? { remove: true } : {}) };
+  });
+}
+
 /** Interpret intensity words only for the private background blur they continue. */
 function contextualFollowUp(wording: string, request: ProgramInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  if (request.attempt.origin === 'local' && clearsDraft(wording, request.conversation)) return { kind: 'reset', small: false };
   const ordinary = creativeAssignmentFollowUpV1(wording);
   if (ordinary) return ordinary;
   if (readNamedUndoV1(wording, request.conversation)) return { kind: 'undo', small: false };
@@ -1474,6 +1549,33 @@ function smallSteeringStep(current: number, halved: number, baseline: number | u
   return baseline !== undefined && (current - baseline) * (step - baseline) < 0 ? baseline : step;
 }
 
+/** The step a first request for this control takes, so "brighter" after "brighten it" moves as far as "brighten it" did. */
+function steeringSteps(kind: OperationKind, field: string): Readonly<{ normal: number; small: number }> | null {
+  if (kind === 'floor-shadow') return SHADOW_SOFTNESS_STEP_V1;
+  for (const { steps: [step, ...others] } of Object.values(CREATIVE_ASSIGNMENT_STEPS_V1)) {
+    if (step && others.length === 0 && step[0] === kind && step[1] === field) return { normal: Math.abs(step[2]), small: Math.abs(step[3]) };
+  }
+  return null;
+}
+
+/**
+ * What a statement about the photo asks for: "it's a bit dark" becomes "a bit too dark". Null when it states a quality
+ * that may be praise ("it's sharp", "it's cinematic"): Ask then asks, and never adds more of what is already there.
+ */
+function photoStatementRequest(wording: string, request: ProgramInput): string | null {
+  const text = repairAskSpellingV1(wording).text, statement = readPhotoStatement(text);
+  if (!statement) return wording;
+  if (readPhotoComplaint(text)) {
+    return photoComplaintCorrectionWords(text, { blur: operationsOf(request.program).some(operation => operation.kind === 'gaussian-blur') });
+  }
+  const tokens = read(statement.quality).tokens;
+  if (tokens.length !== 1 || !CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[tokens[0]!]) return wording;
+  // "Still darker" and "look vintage" can be requests.
+  if (!statement.tooMuch && !statement.ofPhoto) return wording;
+  if (!statement.fault || !statement.tooMuch && /er$/u.test(statement.quality)) return null;
+  return `${statement.degree === 'small' ? 'a bit ' : statement.degree === 'large' ? 'way ' : ''}too ${statement.quality}`;
+}
+
 function steerComparativeDraft(wording: string, request: ProgramInput): ParsedItem | null {
   const phrase = readComparativeSteeringV1(wording);
   const conversation = request.conversation;
@@ -1545,6 +1647,12 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   const direction = 'direction' in phrase ? phrase.direction
     : phrase.axis === 'reverse' && lastDirection !== null ? lastDirection === 1 ? -1 : 1 : towardPhoto;
   if (direction === null) return fallback;
+  if ('direction' in phrase && (direction < 0 ? lo === allowed[1] : hi === allowed[2])) {
+    const steps = steeringSteps(kind, field);
+    const next = steps && stepSteeringValueV1(current, direction, steps, phrase, baseline ?? null, lastDirection === direction);
+    const operation = next === null ? null : operationOf('local', kind, { ...values, [field]: Math.min(allowed[2], Math.max(allowed[1], next)) });
+    return operation ? { operation, scope, support: supportAt(request, operation, scope) } : fallback;
+  }
   if ((phrase.axis === 'intensity' || phrase.axis === 'reverse' && lastDirection === null) && baseline !== undefined) {
     if (direction < 0) lo = Math.max(lo, baseline);
     else hi = Math.min(hi, baseline);
@@ -1668,9 +1776,12 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       return followUp(amount.kind, amount.small, request, request.scope, steps);
     }
   }
+  const undone = request.attempt.origin === 'local' ? namedChangeRemoval(wording, request) : null;
+  if (undone) return undone;
   const earlierReference = parseEarlierReferenceClause(wording, request, singleClause, siblingAddsGrain);
   if (earlierReference) return earlierReference;
-  const reading = read(request.attempt.origin === 'local' ? photoComplaintCorrectionWords(wording) : wording);
+  const requested = request.attempt.origin === 'local' ? photoStatementRequest(wording, request) : wording;
+  const reading = read(requested ?? wording);
   const text = reading.text;
   const explicitWhole = namesCreativeAssignmentWholePhotoV1(text);
   const inherited = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && singleClause
@@ -1680,6 +1791,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : inherited ?? request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
+  if (requested === null) return failure('needs-clarification');
   if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady
     && readMarkRemovalRequest(wording, { markedArea: request.markRemovalInMarkedArea === true })?.supported) {
     const operation = { kind: 'mark-removal', retouchPermille: MARK_REMOVAL_INITIAL_PERMILLE } as const;
@@ -1848,7 +1960,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     return one({ operation: op, scope: wholeScope, support: supportAt(request, op, wholeScope) });
   }
   // Every noise phrasing Search Commands knows reaches the same denoise draft; the Denoise tool stays the fallback when no draft can run.
-  const denoiseIntent = readDenoiseIntentV1(wording) ?? (isNoiseReductionRequest(wording)
+  const denoiseIntent = readDenoiseIntentV1(requested) ?? (isNoiseReductionRequest(wording)
     ? { direction: 1 as const, scale: 'normal' as const, explicitPermille: null, outOfRange: false, fromGrainWording: /\bgrain(?:y)?\b/iu.test(wording) }
     : null);
   if (denoiseIntent) {
@@ -2080,7 +2192,10 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
   const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
-  return splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
+  const pieces = splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
+  // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
+  return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
+    ? `it's ${piece}` : piece);
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
@@ -2310,7 +2425,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {
-    const direction = creativeAssignmentFollowUpV1(words[0])?.kind;
+    const direction = clearsDraft(words[0], input.conversation) ? 'reset' : creativeAssignmentFollowUpV1(words[0])?.kind;
     const previous = direction === 'undo' ? input.conversation?.lastStep?.before
       : direction === 'first' ? input.conversation?.firstStep?.after
         : direction === 'reset' ? input.conversation?.baselineGraph : null;
