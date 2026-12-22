@@ -37,6 +37,12 @@
 
 :root[data-theme='light'] :is(.bg-panel, .bg-app) {
   --bg-inset: var(--bg-input);
+  --bg-panel-raised: #fcfcfc;
+}
+
+/* A raised card on a white dialog has nowhere lighter to go, so it steps down to the panel grey; on a panel it lifts again. */
+:root[data-theme='light'] .bg-elevated {
+  --bg-panel-raised: var(--bg-panel);
 }
 
 @media (prefers-contrast: more) {

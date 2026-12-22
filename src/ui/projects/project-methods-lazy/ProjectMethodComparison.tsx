@@ -63,12 +63,14 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 
 // A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
 const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded';
+// A white result on a light card, and a black one on a dark card, still show where the picture ends.
+const EDGE = 'outline outline-1 -outline-offset-1 outline-[var(--tile-edge)]';
 // The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
-const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
+const FITTED_IMAGE = `max-h-full max-w-full rounded bg-inset ${EDGE}`;
 const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
 const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 bg-inset';
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
-const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
+const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY} ${EDGE}`;
 // Long enough for a half-width Review card; names differ at their end, so the middle goes.
 const NAME_MAX = 60;
 

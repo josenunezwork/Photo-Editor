@@ -151,7 +151,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 ```
 
 `--bg-inset` holds nested editor controls and their labels, including tone, range, gradient and style editors.
-It retains the dark inset fill and becomes white in light appearance. Reserve `--bg-canvas` for image stages;
+It retains the dark inset fill and becomes white in light appearance.
+In light, `bg-panel-raised` on a white dialog (`bg-elevated`) steps down to `--bg-panel`, because nothing is lighter than white. Reserve `--bg-canvas` for image stages;
 only `--text-on-canvas` carries prose on that surround.
 
 Light overrides every colour role; dimensions and radii are shared. Its opaque floating material
