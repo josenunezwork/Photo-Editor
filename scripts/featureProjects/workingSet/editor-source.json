@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "28a7eb4b25c769c82f9d4954fab815822b41f743",
-  "editorRevision": "28a7eb4b25c769c82f9d4954fab815822b41f743",
+  "qualifiedBase": "21e0181104b3fb2d91077a4bc717055fdeb9103d",
+  "editorRevision": "21e0181104b3fb2d91077a4bc717055fdeb9103d",
   "files": [
     {
       "path": "index.html",
@@ -158,6 +158,11 @@
       "path": "scripts/automation-tool-call.ts",
       "sha256": "a678d4cb2de970c20ce6b91759264059a2fe0e868bcccf9104ec2ba6c0077269",
       "bytes": 3562
+    },
+    {
+      "path": "scripts/build-cache.ts",
+      "sha256": "90003c956896cb61dcd6cd08846831cc5321a78bed94b14f0dabdf2df0bd3f09",
+      "bytes": 10064
     },
     {
       "path": "scripts/cameraIntake/appearanceAdmission.ts",
@@ -706,8 +711,8 @@
     },
     {
       "path": "scripts/check-comment-conventions.ts",
-      "sha256": "32d56954549703c9442a4b6c17a5ccfd5e7c549a66f186411f5eb30fa18400df",
-      "bytes": 24199
+      "sha256": "04c3eb2dbf9ae08bc5fa52bf480949ed6b8a042f60abac480d3e579a68b1a7d4",
+      "bytes": 25134
     },
     {
       "path": "scripts/check-docs-indexes.ts",
@@ -716,8 +721,8 @@
     },
     {
       "path": "scripts/check-docs.ts",
-      "sha256": "b29505a9fcefef77d348ff6e3d9e32710a66754ff7db195b63f6e6eb228d1808",
-      "bytes": 56437
+      "sha256": "1d2c0ae094e6707beb7fcf5caa80740de075db70e2a4fc4f1f83e3a3d3bcd3ab",
+      "bytes": 56848
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
@@ -741,8 +746,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "c7f365a62812ae645c03fc25fa670d4f952055b31fe9f44f6c51e74b1d6c5583",
-      "bytes": 108760
+      "sha256": "8f2bb7c2c407dbc534cd97762487c86fd60f6c5403d42c3e6dc4e520178536b6",
+      "bytes": 111252
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -911,8 +916,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "b06ac50a5fd3e684de8c25b52185b0e94f419aeac6b4ee0e644fa550881e3e2e",
-      "bytes": 80541
+      "sha256": "5d5e5c906f83e19c53b8aa855e5b0f3a5b69c477e529e4470dcd571066baa237",
+      "bytes": 81573
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -1971,8 +1976,8 @@
     },
     {
       "path": "scripts/list-source-pins.ts",
-      "sha256": "47aef05770b72149ca92f8a6f893241b9d4d5b2d8eda86b0197f86f49fce4f15",
-      "bytes": 119197
+      "sha256": "ab91a205ac7992038105547b1666e501bd035c4d9383a5912143f56253280df6",
+      "bytes": 119690
     },
     {
       "path": "scripts/local-ai-companion-plugin.ts",
@@ -23596,8 +23601,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "2cd58b2af6e6d4b3a396d27f925c3daa039ea818b51d2f6ead9bf2ba17f56752",
-      "bytes": 227817
+      "sha256": "96b6182977484d1d9f02a647b20c4d0c3778cb4e24c125525fb0bfc8d90da418",
+      "bytes": 227971
     }
   ]
 }
