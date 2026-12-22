@@ -212,6 +212,8 @@ export const toolOptionsBarCopy = {
   smudgeRateTooltip: 'How far each stroke drags color',
   liquifySizeTooltip: 'Diameter of the liquify brush, in pixels',
   liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
+  /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
+  shapeNeedsPaint: 'Turn on Fill or Stroke to draw',
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',

@@ -495,8 +495,8 @@ Three guards apply on release:
 
 - A click with no drag creates nothing — a zero-area layer is refused rather than added
   invisibly.
-- With both fill and stroke off, the gesture is refused with the toast **Enable fill or
-  stroke before drawing a shape.**
+- With both fill and stroke off, the options bar reads **Turn on Fill or Stroke to draw**, and
+  the gesture is refused with the toast **Turn on Fill or Stroke, then draw the shape again.**
 - A **Line** is an open subpath and so has no interior to fill. It is always drawn with a
   stroke (width at least 1), whatever Fill and Stroke were set to for other shapes.
 
@@ -800,7 +800,7 @@ first*, *Make a selection first*, or *Select a shape or path layer first*.
 
 ## What can go wrong
 
-**"Enable fill or stroke before drawing a shape."**
+**"Turn on Fill or Stroke, then draw the shape again."**
 Both fill and stroke are off in the Shape options bar. The gesture is refused outright rather
 than adding an invisible layer. Turn one on and drag again.
 

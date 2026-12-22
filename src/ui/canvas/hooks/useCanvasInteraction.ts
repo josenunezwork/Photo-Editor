@@ -5715,7 +5715,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
-      showToast('Enable fill or stroke before drawing a shape.', 'error');
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'error');
       return;
     }
 

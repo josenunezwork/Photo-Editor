@@ -2096,6 +2096,18 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
   });
 
+  it('says a shape needs Fill or Stroke before the drag, and not for the Pen, which adds its own stroke', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'rect', vectorFillEnabled: false, vectorStrokeEnabled: false });
+    expect(screen.getByText(toolOptionsBarCopy.shapeNeedsPaint).getAttribute('role')).toBe('status');
+
+    setTool('pen');
+    expect(screen.queryByText(toolOptionsBarCopy.shapeNeedsPaint)).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    setOptions({ vectorFillEnabled: true });
+    expect(screen.queryByRole('slider', { name: 'Vector stroke width' })).toBeNull();
+  });
+
   it('offers a line only its width: Fill and Stroke cannot change it', () => {
     renderReadyBar('shape');
     setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });

@@ -1204,7 +1204,7 @@ export function ToolOptionsBar() {
             fillEnabled={vectorPaint.fill}
             foregroundColor={foregroundColor}
             strokeEnabled={vectorPaint.stroke}
-          />) : null}
+          />) : <p className="shrink-0 whitespace-nowrap text-[11px] text-secondary" role="status">{toolOptionsBarCopy.shapeNeedsPaint}</p>}
         </>
       ) : null}
 
