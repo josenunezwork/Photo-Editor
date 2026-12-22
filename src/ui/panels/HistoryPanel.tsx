@@ -203,7 +203,7 @@ import {
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
-import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
+import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -768,6 +768,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     setHistoryKindFilter(null);
   }, []);
   const timelineReturn = useHistoryTimelineReturn(history, historyTimelineRef, clearHistoryPreview, clearTimelineReturnFilters, filtering);
+  const returnNeedsAttention = historyTimelineReturnNeedsAttention(timelineReturn.outcome);
 
   // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
   const handleHistoryRowFocus = useCallback((index: number, thumbnailKey: string) => {
@@ -1448,14 +1449,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div
           className={clsx(
             'focus-ring',
-            currentStateHidden || timelineReturn.outcome
+            currentStateHidden || returnNeedsAttention
               ? 'rounded-floating bg-control-fill px-2.5 py-2'
               : '!mt-0',
           )}
           data-history-current-state="true"
           tabIndex={-1}
         >
-          <p className={currentStateHidden || timelineReturn.outcome ? 'break-words text-[11px] font-medium text-primary' : 'sr-only'}>
+          <p className={currentStateHidden || returnNeedsAttention ? 'break-words text-[11px] font-medium text-primary' : 'sr-only'}>
             {historyCurrentStateReadout(currentIndex, currentEntry.label)}
           </p>
           {currentStateHidden ? (

@@ -44,7 +44,7 @@ export function historySnapshotRetentionCount(saved: number, limit: number): str
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
   'The current step is hidden by the active filters.';
 
-export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'The requested step is current in History.';
+export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'You are now at this step.';
 export const HISTORY_TIMELINE_RETURN_REFUSED =
   'The requested step was not reached. Review the current timeline before trying again.';
 export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
