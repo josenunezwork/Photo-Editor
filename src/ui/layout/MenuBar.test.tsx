@@ -319,6 +319,9 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
   ),
 }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
+  DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
+}));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
