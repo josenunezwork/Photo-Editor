@@ -133,8 +133,11 @@ export function recipeFingerprint(recipe: DestinationRecipe): string {
   ]));
 }
 
+/** Exported pixels, not interface color: what sits behind a photo until the person picks another. */
+export const DEFAULT_DESTINATION_BACKGROUND = '#ffffff';
+
 const BASE_RECIPE: DestinationRecipe = Object.freeze({
-  shape: 'fit', longEdge: 2048, width: 2000, height: 2000, background: '#ffffff', format: 'jpeg', quality: 85,
+  shape: 'fit', longEdge: 2048, width: 2000, height: 2000, background: DEFAULT_DESTINATION_BACKGROUND, format: 'jpeg', quality: 85,
   nameTemplate: '{title}', maxFileKb: null,
 });
 

@@ -124,6 +124,7 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-spatial-masks',
       'gimpshop-generated-references',
       'gimpshop-batch-result-previews',
+      'gimpshop-project-deliveries',
     ]);
   });
 

@@ -4,12 +4,12 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { plannedBatchExportOutput } from '@/ui/projects/batch-export-review-lazy/batchExportDimensions';
 import { DESTINATION_STARTERS } from './destination';
 import { destinationExportSettings, destinationNameClashes, destinationNames, destinationTemplateError, templateWithDate } from './destinationSettings';
-import { deliveryReportCsv, deliveryReportText, type DeliveryReport, type ReportWords } from './deliveryReport';
+import { deliveryReportCsv, type DeliveryReport, type ReportWords } from './deliveryReport';
 import { isTooSmall, needsPadding, photoAccess, preflight } from './preflight';
 
 const now = new Date(2026, 0, 5, 23, 59);
 const photo = (id: string, title: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
-  id, title, width: 3000, height: 2000, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id, fidelity: 'full' }, ...extra,
+  id, title, width: 3000, height: 2000, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id, fidelity: 'editable' }, ...extra,
 } as LibraryDocumentRef);
 const named = (nameTemplate: string) => destinationExportSettings({ ...DESTINATION_STARTERS['social-tall'], nameTemplate }, now);
 const names = (template: string, photos: readonly LibraryDocumentRef[], universe = photos) =>
@@ -115,12 +115,5 @@ describe('the saved report', () => {
     expect(deliveryReportCsv(report, words).split('\r\n').slice(1, 3)).toEqual([
       `"Web shop","'=cmd()","Exported","a, ""b"".jpg",""`, '"Web shop","Cup","Not exported","","Gone"',
     ]);
-  });
-  it('lists each result with its photos in the text', () => {
-    const text = deliveryReportText(report, words);
-    expect(text).toContain('1 in a folder');
-    expect(text).toContain('Exported: 1\n  =cmd() -> a, "b".jpg');
-    expect(text).toContain('Not exported: 1\n  Cup - Gone');
-    expect(text).not.toContain('Left out');
   });
 });

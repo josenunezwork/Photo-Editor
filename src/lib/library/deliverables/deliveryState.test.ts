@@ -7,7 +7,7 @@ import { destinationDelivery, parseDeliveryRow, photoVersionKey, photosToDeliver
 
 const photo = (id: string, tile: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id, title: id, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 5, revisionAtAdd: 1,
-  source: { kind: 'snapshot', tileDocumentId: tile, fidelity: 'full' }, ...extra,
+  source: { kind: 'snapshot', tileDocumentId: tile, fidelity: 'editable' }, ...extra,
 } as LibraryDocumentRef);
 
 const shop: ProjectDestination = {
@@ -35,7 +35,7 @@ describe('where a photo stands with a destination', () => {
     const exported = photo('a', 't1');
     const edited = photo('a', 't2', {
       revisionAtAdd: 2,
-      versions: [{ id: 'v1', tileDocumentId: 't1', savedAt: 20, estimatedBytes: 1, revisionAtSave: 1, fidelity: 'full' }],
+      versions: [{ id: 'v1', tileDocumentId: 't1', savedAt: 20, estimatedBytes: 1, revisionAtSave: 1, fidelity: 'editable' }],
     } as Partial<LibraryDocumentRef>);
     const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 30, documents: [edited] } as unknown as LibraryProject;
     const restored = planRestoreProjectDocumentVersionV1(project, 'a', 'v1', 'v2', 40).project!.documents[0]!;

@@ -3,6 +3,7 @@
  * file names and reasons are never stored.
  */
 import { quoteCsvCell } from '@/lib/library/batchExportSettings';
+import { arrowText } from '@/lib/shell/copyFormat';
 import type { DeliveryVia } from './deliveryState';
 
 export type ReportOutcome = 'exported' | 'problem' | 'not-reached' | 'left-out';
@@ -19,6 +20,8 @@ export interface ReportSection {
   readonly destinationId: string;
   readonly name: string;
   readonly recipe: string;
+  /** One more line about the section, such as how many photos were already up to date. */
+  readonly note?: string;
   readonly rows: readonly ReportRow[];
 }
 
@@ -52,12 +55,13 @@ export function deliveryReportCsv(report: DeliveryReport, words: ReportWords): s
 export function deliveryReportText(report: DeliveryReport, words: ReportWords): string {
   const lines = [words.title(report.projectName), words.when(report.at)];
   for (const section of report.sections) {
-    lines.push('', `${section.name} (${section.recipe})`, words.where(countOutcome(section, 'exported'), report.via, report.folderName));
+    lines.push('', `${section.name} (${section.recipe})`, words.where(countOutcome(section, 'exported'), report.via, report.folderName),
+      ...(section.note ? [section.note] : []));
     for (const outcome of ['exported', 'problem', 'not-reached', 'left-out'] as const) {
       const rows = section.rows.filter(row => row.outcome === outcome);
       if (rows.length === 0) continue;
       lines.push('', `${words.outcome[outcome]}: ${rows.length.toString()}`);
-      for (const row of rows) lines.push(`  ${row.photo}${row.file ? ` -> ${row.file}` : ''}${row.reason ? ` - ${row.reason}` : ''}`);
+      for (const row of rows) lines.push(`  ${row.file ? arrowText(row.photo, row.file) : row.photo}${row.reason ? ` - ${row.reason}` : ''}`);
     }
   }
   return lines.join('\n') + '\n';
