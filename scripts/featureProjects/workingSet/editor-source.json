@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b8d4da8383fd9edac2ed48e54dcc8732e03a9d75",
-  "editorRevision": "b8d4da8383fd9edac2ed48e54dcc8732e03a9d75",
+  "qualifiedBase": "768b6ca55cfa27d715b8912912c0080d75f66d70",
+  "editorRevision": "768b6ca55cfa27d715b8912912c0080d75f66d70",
   "files": [
     {
       "path": "index.html",
@@ -9616,8 +9616,8 @@
     },
     {
       "path": "src/lib/layer/layerDuplicateRequest.ts",
-      "sha256": "9d023665f8edadbea78f0bd49a1c63871974c9b69e3cfd3ebf5bf8b5805136fc",
-      "bytes": 516
+      "sha256": "bdcd0f187365d30d5581361905df9577fcf6846359b976a750bbec68b1216b05",
+      "bytes": 839
     },
     {
       "path": "src/lib/layer/layerGrouping.ts",
@@ -9636,8 +9636,8 @@
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "e56921b800b4790f91398db4d74f40d3aacac6f73e85c660e316fb139d9804aa",
-      "bytes": 29508
+      "sha256": "0a439881b5f8d50ff748f0b11e0db8178559e6f18b407015a77cb5ad3a41e69d",
+      "bytes": 29602
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -15416,8 +15416,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "05df3e6d3a3452f88677208f1a44daecc4f2031f5914d2d2262fcb4b399f8a46",
-      "bytes": 625393
+      "sha256": "753aeadecc844ee2e97346d3f70b2ce6694585596c48bc7bc72f62943513e9f3",
+      "bytes": 625564
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15951,8 +15951,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "e5aa6fdacef652e04e78ca2031628e29887a230ea6a5d1d116376fb5ec26cfc1",
-      "bytes": 22452
+      "sha256": "08ace6fce0ce2c937a910e24fb6df56b359a09460c7aa6803c60823f7575967a",
+      "bytes": 22277
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
@@ -16066,8 +16066,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "e582f12bcf8b7cf777d2cac9909898d6eb9abd84fd6972d87384d76983f982d4",
-      "bytes": 430314
+      "sha256": "0053feeae88c9a513bbb27a3dc4b6f59b8a8d81a473d18ee2d61683036aa3a84",
+      "bytes": 430329
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16211,8 +16211,8 @@
     },
     {
       "path": "src/ui/canvas/inlineTextDraftBounds.ts",
-      "sha256": "4b6d38311d56b673ce1cb19422eb74acf9d9e6adc1bf887c99e08c5dc1f28466",
-      "bytes": 1084
+      "sha256": "19eab244330134c1ed6b7a805fc379899b2224a79e742e3e872d8d7b5c8b6650",
+      "bytes": 2386
     },
     {
       "path": "src/ui/canvas/missingLayerMasks.ts",
@@ -17076,8 +17076,8 @@
     },
     {
       "path": "src/ui/canvas/textEditCopy.ts",
-      "sha256": "8dc54c522ff106947902a848c8453c3d7fef874a3e00f733878a0e82dd585dba",
-      "bytes": 4473
+      "sha256": "547af0722122e931a1b5154c5dc21d39c4c9b8599e351ff78582ac577956a521",
+      "bytes": 4893
     },
     {
       "path": "src/ui/canvas/transformRotating.ts",
@@ -18271,8 +18271,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "75d1bed98fc3cff66418adf7dfc6dfe248c7022d6a526a301ad2e3be0f23127d",
-      "bytes": 138449
+      "sha256": "b8035ae48f607259deb3641095fa69265624fd4f3bda3e063880429a735f422e",
+      "bytes": 138557
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -18361,8 +18361,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/useLayerDuplicateWorkflow.ts",
-      "sha256": "edd0b5119973048cef18a6b46a49aea0ca4646b46b10e5f2eb0b8839b7f5018a",
-      "bytes": 20514
+      "sha256": "d20a509ab65aa3144d671ae3d9a923bf322ea485325311ebcd7875b187611e11",
+      "bytes": 20710
     },
     {
       "path": "src/ui/layout/menuBarCopy.ts",
@@ -18581,8 +18581,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "564045de5b2272417dfc57a1a2de96d6ca498a8d38ef66ba2b270118433b3736",
-      "bytes": 202527
+      "sha256": "c5898b324932e467b9e24cf8be604407216211f8baec80e110c948bee87fee35",
+      "bytes": 205268
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -18606,8 +18606,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "9fee462441a3cdb3f87f37aae747ada7a4679be58502aba1081c3d51f482b231",
-      "bytes": 211224
+      "sha256": "6ab802df535d21b9e0eb642ab1c9eae005dc08d77cf4004f7282612962def032",
+      "bytes": 211275
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
