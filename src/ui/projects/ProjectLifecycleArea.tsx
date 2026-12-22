@@ -184,7 +184,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button[aria-current="page"]')
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} data-activity-clearance="true" ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}

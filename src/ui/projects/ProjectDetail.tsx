@@ -3730,6 +3730,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
       }}
+      data-activity-clearance={selectionBarVisible ? undefined : 'true'}
       data-project-detail={project.id}
       data-project-scroll-pending={grid.scrollPending ? 'true' : undefined}
       data-project-ingest-drop="true"
