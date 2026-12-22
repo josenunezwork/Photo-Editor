@@ -1045,7 +1045,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
   /** Applies a caller-owned immutable preset definition without resolving mutable preset storage. */
-  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions) => void;
+  /** `strength` (0..1, 1 when omitted) fades the whole look for this one use. */
+  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions, strength?: number) => void;
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
@@ -6636,7 +6637,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       return true;
     },
-    applyPresetDefinition: (preset, options) => {
+    applyPresetDefinition: (preset, options, strength) => {
       flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
@@ -6652,6 +6653,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
         measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        strength,
       );
       if (nodes.length === 0) return;
 

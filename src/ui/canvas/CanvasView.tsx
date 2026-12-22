@@ -2911,7 +2911,7 @@ export function CanvasView() {
     }
 
     const currentPreview = lookPresetPreviewRef.current;
-    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset)) {
+    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset, request.strength)) {
       return true;
     }
 
@@ -2922,6 +2922,7 @@ export function CanvasView() {
       request.preset,
       renderRevision,
       measureLookPhoto(() => useEditorStore.getState().resourceBridge?.captureCompositeSample(256)),
+      request.strength,
     );
 
     if (!nextPreview) {
@@ -11248,7 +11249,7 @@ export function CanvasView() {
   const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
   const lookPresetPreviewVisible = lookPresetPreviewState !== null && !compareEffectsPeek;
   const lookPresetPreviewNodeLabel = lookPresetPreviewState
-    ? lookPresetPreviewState.nodeCount.toString() + ' editable ' + (lookPresetPreviewState.nodeCount === 1 ? 'node' : 'nodes')
+    ? lookPresetPreviewState.nodeCount.toString() + (lookPresetPreviewState.nodeCount === 1 ? ' effect' : ' effects')
     : '';
   const effectSoloPreviewVisible = effectSoloPreviewState !== null
     && !compareEffectsPeek

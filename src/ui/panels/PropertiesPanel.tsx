@@ -176,6 +176,7 @@ import { EffectColorReviewLauncher, type OpenEffectColorReview } from './propert
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
+import { LookStrengthRow } from './properties/LookStrengthRow';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
 import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
@@ -441,6 +442,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const focusedLookPresetIdRef = useRef<string | null>(null);
   const focusedLookPresetRef = useRef<OpPreset | null>(null);
   const suppressLookFocusPreviewRef = useRef(false);
+  const [lookStrengthPercent, setLookStrengthPercent] = useState(100);
+  const lookStrengthPercentRef = useRef(100);
+  /** The look Strength shows while it moves: the last one tried and not yet applied. */
+  const triedLookPresetRef = useRef<OpPreset | null>(null);
+  const lookStrengthFrameRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     const request = saveLook.consumeReveal();
     if (!request) return;
@@ -610,7 +616,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
     cancelPendingLookPreview();
     actions.previewEffectSolo(null);
-    const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset });
+    const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset, strength: lookStrengthPercentRef.current / 100 });
 
     if (!shown) {
       return false;
@@ -619,6 +625,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     setLookPresetAnnouncement('');
     previewingLookPresetIdRef.current = preset.id;
     previewingLookPresetRef.current = preset;
+    triedLookPresetRef.current = preset;
     previewingLookLayerIdRef.current = activeLayer.id;
     setPreviewingLookPresetId(preset.id);
     return true;
@@ -702,6 +709,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }
   }, [stopLookPresetPreview]);
 
+  const cancelLookStrengthFrame = useCallback(() => {
+    if (lookStrengthFrameRef.current !== null) window.cancelAnimationFrame(lookStrengthFrameRef.current);
+    lookStrengthFrameRef.current = null;
+  }, []);
+
+  useEffect(() => cancelLookStrengthFrame, [cancelLookStrengthFrame]);
+
   useEffect(() => {
     return () => {
       cancelPendingLookPreview();
@@ -717,6 +731,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   }, [active, activeLayerId, document?.id, document?.revision, stopOwnLookPresetPreview]);
 
   useEffect(() => {
+    triedLookPresetRef.current = null;
     setLookPresetAnnouncement('');
   }, [activeLayerId, document?.id]);
 
@@ -989,13 +1004,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   };
   const handleLookPresetKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'Escape') {
-      const canceledPreset = previewingLookPresetRef.current ?? pendingLookPresetRef.current;
-
-      if (canceledPreset) {
+      if (cancelLookPreview()) {
         event.preventDefault();
         event.stopPropagation();
-        stopLookPresetPreview();
-        setLookPresetAnnouncement(canceledPreset.label + ' preview canceled. Original appearance restored.');
       }
       return;
     }
@@ -1006,8 +1017,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   };
   const applyLookPreset = (preset: OpPreset) => {
     suppressLookFocusPreviewRef.current = false;
+    cancelLookStrengthFrame();
     stopLookPresetPreview(preset.id);
     if (!effectBrowser.admit()) return;
+    // An applied look is on the photo already: Strength must not show a second copy over it.
+    triedLookPresetRef.current = null;
     const owner = useEditorStore.getState();
     const documentId = owner.document?.id;
     const layerId = owner.activeLayerId;
@@ -1017,12 +1031,33 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       return state.document?.id === documentId && state.activeLayerId === layerId && state.documentReplacementEpoch === replacementEpoch;
     };
     try {
-      const published = effectBrowser.undo.observeMutation(() => applyPresetDefinition(preset), lookUndoLabel(preset.label));
+      const published = effectBrowser.undo.observeMutation(() => applyPresetDefinition(preset, undefined, lookStrengthPercentRef.current / 100), lookUndoLabel(preset.label));
       if (stillCurrent()) setLookPresetAnnouncement(published ? lookAppliedText(preset.label, validOpPresetNodeCount(preset)) : SAVE_LOOK_COPY.applyUnconfirmed);
     } catch {
       effectBrowser.undo.retire();
       if (stillCurrent()) setLookPresetAnnouncement(SAVE_LOOK_COPY.applyUnconfirmed);
     }
+  };
+  const changeLookStrength = (percent: number) => {
+    lookStrengthPercentRef.current = percent;
+    setLookStrengthPercent(percent);
+    // Each preview measures and redraws the whole photo, so a drag asks for at most one a frame.
+    lookStrengthFrameRef.current ??= window.requestAnimationFrame(() => {
+      lookStrengthFrameRef.current = null;
+      if (triedLookPresetRef.current) startLookPresetPreview(triedLookPresetRef.current);
+    });
+  };
+  const leaveLookStrength = () => {
+    cancelLookStrengthFrame();
+    stopOwnLookPresetPreview();
+  };
+  const cancelLookPreview = (): boolean => {
+    cancelLookStrengthFrame();
+    const canceledPreset = previewingLookPresetRef.current ?? pendingLookPresetRef.current;
+    if (!canceledPreset) return false;
+    stopLookPresetPreview();
+    setLookPresetAnnouncement(canceledPreset.label + ' preview canceled. Original appearance restored.');
+    return true;
   };
   const showSavedLook = (presetId: string): boolean => {
     if (!useEditorStore.getState().customPresets.some(preset => preset.id === presetId)) return false;
@@ -1483,6 +1518,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
           </div>
+          <LookStrengthRow
+            disabled={!canAddToLayer}
+            onApply={() => { if (previewingLookPresetRef.current) applyLookPreset(previewingLookPresetRef.current); }}
+            onCancel={cancelLookPreview}
+            onChange={changeLookStrength}
+            onLeave={leaveLookStrength}
+            percent={lookStrengthPercent}
+          />
           <p className="sr-only" id={LOOK_PRESET_AUDITION_HELP_ID}>
             Hover or focus to preview · click or press Enter to apply · Esc restores
           </p>

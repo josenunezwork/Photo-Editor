@@ -96,8 +96,17 @@ export interface LookPhotoAdaptation {
   safeTemperaturePermille(wantedTemperaturePermille: number, tintPermille: number): number;
 }
 
-/** Materialize a validated preset stack with deterministic ids and procedural seeds. */
-export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, statistics?: LookPhotoAdaptation | null): AdjustmentNode[] {
+/**
+ * Materialize a validated preset stack with deterministic ids and procedural seeds. `strength` (0..1) fades every
+ * node by the same share; it is the caller's choice for one use and is never part of a stored preset.
+ */
+export function instantiateOpPresetNodes(
+  preset: OpPreset,
+  instanceKey: string,
+  statistics?: LookPhotoAdaptation | null,
+  strength = 1,
+): AdjustmentNode[] {
+  const fade = Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 1;
   const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
@@ -134,7 +143,7 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, 
         id: stablePresetNodeId(nodeKey),
         opacity: (builtin && statistics && adapted.type === 'clarity' && Number(adapted.params.amount) > 0 ? .55 : 1) * (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
           ? Math.min(1, Math.max(0, entryOpacity))
-          : (node.opacity ?? 1)) * legacyGradientMix,
+          : (node.opacity ?? 1)) * legacyGradientMix * fade,
         params: adapted.params,
       };
     });

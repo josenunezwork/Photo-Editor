@@ -176,6 +176,18 @@ describe('look preset preview documents', () => {
     expect(createLookPresetPreview(previewDocument(), 'subject', unsupported, -2)).toBeNull();
   });
 
+  it('fades every effect of a look by the chosen strength, and a new strength is a new preview', () => {
+    const document = previewDocument();
+    const preset = getPreset('portra-soft')!;
+    const full = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(null))!;
+    const half = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(null), null, 0.5)!;
+    expect(half.nodes.map((node) => node.id)).toEqual(full.nodes.map((node) => node.id));
+    expect(half.nodes.map((node) => node.params)).toEqual(full.nodes.map((node) => node.params));
+    half.nodes.forEach((node, index) => expect(node.opacity).toBeCloseTo((full.nodes[index]!.opacity ?? 1) / 2));
+    expect(lookPresetPreviewMatches(half, document, 'subject', preset, 0.5)).toBe(true);
+    expect(lookPresetPreviewMatches(half, document, 'subject', preset)).toBe(false);
+  });
+
   it('guards matching by canonical target and current custom-preset content', () => {
     const document = previewDocument();
     const preset: OpPreset = {
