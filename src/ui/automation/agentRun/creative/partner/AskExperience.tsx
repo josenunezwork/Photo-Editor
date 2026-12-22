@@ -742,7 +742,8 @@ export function AskExperience(props: AskExperienceProps) {
     onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? <>{askStarterGlyph(starter) ? <AskGlyph name={askStarterGlyph(starter)!} size={12} motion="twinkle" className="mr-1 text-secondary" /> : null}{starter.label}</> : <><AskGlyph name={askStarterGlyph(starter) ?? 'spark'} size={12} tone="ask" motion="twinkle" className="mr-1" />{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full bg-panel-raised px-1.5 text-[11px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   // The job list above the box is the one suggestion surface (EXPERIENCE decision 4). `auto` opens it on a fresh photo
   // and leaves it closed once there is a request; typing, Down Arrow in the empty box, Ideas and the mark's More open it.
-  const [jobListState, setJobListState] = useState<'auto' | 'open' | 'closed'>('auto');
+  // `all`: Ideas pressed over words no row fits, so every row shows until the words change; the words stay in the box.
+  const [jobListState, setJobListState] = useState<'auto' | 'open' | 'all' | 'closed'>('auto');
   const jobListRef = useRef<AskJobListHandle | null>(null);
   const jobListFocusPending = useRef(false);
   const openJobList = (focusFirst: boolean) => {
@@ -790,7 +791,7 @@ export function AskExperience(props: AskExperienceProps) {
     const timer = window.setTimeout(() => setStopSeatArmed(true), ASK_STOP_SEAT_GUARD_MS);
     return () => window.clearTimeout(timer);
   }, [sendCount]);
-  useEffect(() => { if (draft.text.length === 0) setJobListState(state => state === 'closed' ? 'auto' : state); }, [draft.text]);
+  useEffect(() => { setJobListState(state => state === 'all' || (state === 'closed' && draft.text.length === 0) ? 'auto' : state); }, [draft.text]);
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -978,19 +979,21 @@ export function AskExperience(props: AskExperienceProps) {
   const jobListAutoOpen = jobListMode === 'set'
     ? (setSelectedCount > 0 && !hasRequests) || draft.text.trim().length > 0
     : !hasRequests || draft.text.trim().length > 0;
+  const jobListFits = (text: string) => askJobList({
+    text,
+    area: jobListMode === 'photo' ? areaStarters : false,
+    engine: jobEngine,
+    jobs: jobListMode,
+    measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
+    recent: jobListRecent,
+    looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
+    setSize: jobListMode === 'set' ? setJobSize : undefined,
+    fit: photo?.starterFit,
+  }) !== null;
+  const jobListText = jobListState === 'all' ? '' : draft.text;
   // Open only when a row fits (using the same `recent` filter as AskJobList), so Esc and Down Arrow never hit an empty list.
-  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && jobListAutoOpen)
-    && askJobList({
-      text: draft.text,
-      area: jobListMode === 'photo' ? areaStarters : false,
-      engine: jobEngine,
-      jobs: jobListMode,
-      measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
-      recent: jobListRecent,
-      looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
-      setSize: jobListMode === 'set' ? setJobSize : undefined,
-      fit: photo?.starterFit,
-    }) !== null;
+  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'all' || jobListState === 'auto' && jobListAutoOpen)
+    && jobListFits(jobListText);
   const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const replySettled = viewSettled && pickedAt.current === null;
   // The request a one-click extension answered: its reply says what happened and its button is gone.
@@ -1930,7 +1933,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? `${messages.length ? 'border-t border-border ' : ''}px-3 pb-1.5 pt-2` : 'contents'}>
-        <AskJobList text={draft.text} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
+        <AskJobList text={jobListText} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
           onClose={() => { setJobListState('closed'); inputRef.current?.focus({ preventScroll: true }); }}
           onExitUp={() => inputRef.current?.focus({ preventScroll: true })}
           onLooksOpenChange={jobListMode === 'photo' ? photo?.onMoreMoodsOpenChange : undefined}
@@ -1965,7 +1968,7 @@ export function AskExperience(props: AskExperienceProps) {
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }}
-        onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else openJobList(false); } : undefined}
+        onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else if (jobListFits(draft.text)) openJobList(false); else setJobListState('all'); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />

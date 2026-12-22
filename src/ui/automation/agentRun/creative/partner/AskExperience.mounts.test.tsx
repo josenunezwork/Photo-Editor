@@ -58,6 +58,23 @@ describe('job list', () => {
     expect(document.activeElement).toBe(rows()[0]);
   });
 
+  it('opens every row from Ideas over words no job matches, keeps the words, and filters again once they change', () => {
+    const onDraftChange = vi.fn();
+    const typed = (text: string) => <AskExperience {...props({ onDraftChange, draft: { text, context: null } })} />;
+    const view = render(typed('Preserve the original texture'));
+    expect(rows()).toHaveLength(0);
+    const ideas = document.querySelector('[data-ask-composer-ideas]')!;
+    fireEvent.click(ideas);
+    expect(rows().length).toBeGreaterThan(1);
+    expect(ideas.getAttribute('aria-expanded')).toBe('true');
+    expect(onDraftChange).not.toHaveBeenCalled();
+    fireEvent.click(ideas);
+    expect(rows()).toHaveLength(0);
+    fireEvent.click(ideas);
+    view.rerender(typed('Preserve the original textures'));
+    expect(rows()).toHaveLength(0);
+  });
+
   it('stays shut for words no job matches, so Esc still clears the box at once', () => {
     const onDraftChange = vi.fn();
     render(<AskExperience {...props({ onDraftChange, draft: { text: 'Preserve the original shadows and texture.', context: null } })} />);
