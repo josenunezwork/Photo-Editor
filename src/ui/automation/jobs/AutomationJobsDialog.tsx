@@ -55,7 +55,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
+import { ActivityExportsSection, ActivityRunningExports, useActivityExportRows } from './ActivityExportsSection';
 import { RunStarterNote } from './RunStarterNote';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
@@ -2067,10 +2067,12 @@ export function AutomationJobsDialog({
     0,
   );
   const exportRows = useActivityExportRows(activeProjectId);
+  const runningExports = exportRows.filter(row => row.kind === 'running');
+  const finishedExports = exportRows.filter(row => row.kind === 'finished');
   const attentionCount =
     sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
   const activeCount =
-    sections.find((section) => section.id === 'running')?.jobs.length ?? 0;
+    (sections.find((section) => section.id === 'running')?.jobs.length ?? 0) + runningExports.length;
   const queuedCount =
     sections.find((section) => section.id === 'queued')?.jobs.length ?? 0;
   const activityCounts = [
@@ -3450,7 +3452,7 @@ export function AutomationJobsDialog({
                   {sections
                     .filter((section) => section.id !== 'history')
                     .map((section) => <Fragment key={section.id}>{
-                      section.jobs.length > 0 ? (
+                      section.jobs.length > 0 || (section.id === 'running' && runningExports.length > 0) ? (
                         <section
                           data-automation-jobs-section={section.id}
                           aria-labelledby={`automation-jobs-${section.id}`}
@@ -3464,7 +3466,7 @@ export function AutomationJobsDialog({
                               {section.label}
                             </h2>
                             <span className="rounded-full bg-control-fill px-2 text-[11px] tabular-nums text-muted">
-                              {section.jobs.length}
+                              {section.id === 'running' ? activeCount : section.jobs.length}
                             </span>
                           </div>
                           <div className="space-y-3">
@@ -3472,10 +3474,11 @@ export function AutomationJobsDialog({
                               compactLook: section.id === 'running' && job.plan.kind === 'project-method-v1',
                               queuePosition: section.id === 'queued' ? index + 1 : undefined,
                             }))}
+                            {section.id === 'running' ? <ActivityRunningExports rows={runningExports} /> : null}
                           </div>
                         </section>
                       ) : null}
-                      {section.id === 'queued' ? <ActivityExportsSection rows={exportRows} onOpenProject={onOpenProject ? handleOpenProject : undefined} /> : null}
+                      {section.id === 'queued' ? <ActivityExportsSection rows={finishedExports} onOpenProject={onOpenProject ? handleOpenProject : undefined} /> : null}
                     </Fragment>)}
                 </section>
                 <section

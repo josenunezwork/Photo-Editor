@@ -10,8 +10,9 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
-  /** Project exports from the last day, after Queued; a finished row reuses the Recents receipt line verbatim. */
+  /** Finished project exports, after Queued, each with the Recents receipt line verbatim. A running one is under Running. */
   exportsHeading: 'Exports',
+  exportsWindow: 'Last 24 hours',
   exporting: (done: number, total: number) => `Exporting ${done} of ${total}`,
   stopExport: PROJECT_BATCH_EXPORT_COPY.running,
   stoppingExport: PROJECT_BATCH_EXPORT_COPY.stopping,
@@ -61,7 +62,7 @@ export const ACTIVITY_COPY = {
   },
 };
 
-export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run on a project appear here.';
+export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run and photos you export appear here.';
 
 export const AUTOMATION_JOBS_LOADING_COPY = 'Loading activity…';
 

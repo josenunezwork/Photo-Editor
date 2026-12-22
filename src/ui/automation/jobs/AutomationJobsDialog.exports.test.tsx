@@ -93,3 +93,29 @@ it('shows a running export as "Exporting 14 of 40" with only Stop Export, which 
   act(() => clearRunningProjectExport('running-1'));
   expect(screen.queryByText(/Exporting \d+ of 40/)).toBeNull();
 });
+
+it('puts a running export under Running with its progress, and counts it there', () => {
+  publishRunningProjectExport({ id: 'running-1', projectId: project.id, projectCreatedAt: project.createdAt, processed: 10, total: 40, stopping: false, stop: vi.fn() });
+  recordProjectExportReceipt(receipt());
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} onOpenProject={vi.fn()} />);
+  const running = document.querySelector<HTMLElement>('[data-automation-jobs-section="running"]')!;
+  const bar = within(running).getByRole('progressbar', { name: 'Exporting 10 of 40' });
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['10', '40']);
+  const ended = document.querySelector<HTMLElement>('[data-automation-jobs-section="exports"]')!;
+  expect(within(ended).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(ended).queryByRole('progressbar')).toBeNull();
+});
+
+it('marks an export that did not come out as asked, and says what is missing', () => {
+  recordProjectExportReceipt(receipt({ requested: 37, failed: 1, unrequested: 2 }));
+  recordProjectExportReceipt(receipt({ id: 'receipt-2', requested: 5, unrequested: 35, outcome: 'stopped' }));
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-activity-export="finished"]')];
+  const partial = rows.find(row => row.textContent?.includes('37 of 40'))!;
+  expect(within(partial).getByText('1 photo to check · 2 photos not exported')).toBeTruthy();
+  expect(partial.querySelector('[data-activity-export-attention]')).not.toBeNull();
+  // Someone stopped the other one, so it waits on nobody.
+  const stopped = rows.find(row => row.textContent?.includes('5 of 40'))!;
+  expect(within(stopped).getByText('35 photos not exported')).toBeTruthy();
+  expect(stopped.querySelector('[data-activity-export-attention]')).toBeNull();
+});
