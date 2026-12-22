@@ -6,7 +6,7 @@ import type {
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
 import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
   readonly width: number;
@@ -29,6 +29,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
   presets: {
+    unreadable: (count: number) => (count === 1 ? 'A saved preset couldn’t be read, so it isn’t listed. It’s still on this device, unchanged.'
+      : `${count.toLocaleString('en-US')} saved presets couldn’t be read, so they aren’t listed. They’re still on this device, unchanged.`),
     label: 'Preset',
     none: 'No Preset',
     changed: (name: string) => `${name} (changed)`,
@@ -254,7 +256,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     : `${matched} matched · ${unmatched} will use photo names`,
   csvSkuCoverage: (matched: number, unmatched: number) => matched === 0
     ? noSkuMatches(unmatched)
-    : `${matched} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
+    : `${countText(matched)} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   includeExportAuditLabel: 'Also write an export audit (CSV)',

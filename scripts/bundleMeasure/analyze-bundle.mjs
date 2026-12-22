@@ -116,7 +116,7 @@ function walkFiles(dir) {
 
 export function analyzeDist(distDir) {
   const indexHtml = readFileSync(resolve(distDir, 'index.html'), 'utf8');
-  const entryMatch = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
+  const entryMatch = /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
   if (!entryMatch) throw new Error('Missing entry script in index.html');
   const entryRel = entryMatch[1].replace(/^\.?\/+/, '');
   const bootSet = new Set([entryRel]);

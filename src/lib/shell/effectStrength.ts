@@ -1,3 +1,5 @@
+import { getOpDefinition } from '@/engine/ops/registry';
+import { readsAsPercent } from '@/lib/effect/effectParamLabels';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
 export interface EffectStrengthControl {
@@ -80,6 +82,12 @@ export function steppedEffectParams(node: AdjustmentNode, control: EffectStrengt
 }
 
 export function effectStrengthText(node: AdjustmentNode, control: EffectStrengthControl): string {
-  const values = control.params.map((name) => Number((node.params[name] as number).toFixed(2)).toString());
+  // The on-photo figure reads like the panel's: a share is a percentage in both.
+  const specs = getOpDefinition(node.type).params;
+  const values = control.params.map((name) => {
+    const spec = specs.find((candidate) => candidate.name === name);
+    const value = node.params[name] as number;
+    return spec && readsAsPercent(spec) ? Number((value * 100).toFixed(1)) + '%' : Number(value.toFixed(2)).toString();
+  });
   return (control.label ? control.label + ' ' : '') + [...new Set(values)].join(' / ') + (control.suffix ?? '');
 }

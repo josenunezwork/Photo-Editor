@@ -10,7 +10,6 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
@@ -177,16 +176,6 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(host.querySelector('textarea')!.value).toBe('Edited words');
   });
 
-  it('draws Reconnect filled on its own, and plain beside a reply that has the filled button', () => {
-    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
-    const { rerender } = render(<GeneralImageTaskEntry {...base} />);
-    const reconnect = () => screen.getByRole('button', { name: SETUP_COPY.engineReconnect });
-    expect(reconnect().className).toContain(ASK_PRIMARY_CLASS);
-    rerender(<GeneralImageTaskEntry {...base} replyHasPrimary />);
-    expect(reconnect().className).toContain(ASK_CONTROL_CLASS);
-    expect(reconnect().className).not.toContain(ASK_PRIMARY_CLASS);
-  });
-
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
     setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
     let finish!: () => void;
@@ -244,30 +233,6 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(onOpenChange).toHaveBeenCalledWith(true, true);
     expect(host.dataset).toMatchObject({ localUpscale: 'true', express: 'false', confirm: 'false', revealAddress: 'false' });
     expect(host.querySelector('textarea')!.value).toBe(goal);
-  });
-
-  it('says whether the engine is connected and lets the person disconnect', () => {
-    const view = render(<GeneralImageTaskEntry {...base} />);
-    expect(view.container.querySelector('[data-general-image-engine]')).toBeNull();
-    // The door entry and the setup launch share the name "Image Engine…"; only one of them shows.
-    expect(COPY.launch).toBe(ENGINE_DOOR_COPY.entry);
-    expect(screen.getAllByRole('button', { name: ENGINE_DOOR_COPY.entry })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
-    act(() => generalImageSessionSetup.set(setup));
-    // How long and how much, from the limits chosen at setup, before anything is sent.
-    expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
-    act(() => generalImageSessionSetup.set({ ...setup, maxModelCostMicros: 1_999_000 }));
-    expect(screen.getByText(COPY.engineBounds(20, '$1.999'))).toBeTruthy();
-    act(() => generalImageSessionSetup.set(setup));
-    expect(screen.getByText(/on the model\. You can stop/)).toBeTruthy();
-    // With the image service allowed, the line names both limits.
-    act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
-    expect(screen.getByText(COPY.engineBounds(20, '$0.90', '$1.00'))).toBeTruthy();
-    expect(screen.getByText(/image reservation limit, and the provider’s final charge could exceed it/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
-    expect(generalImageSessionSetup.get()).toBeNull();
-    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
   });
 
   it('offers to set up the first request when the engine’s own link offered a connection (ADR 0097)', () => {

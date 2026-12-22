@@ -38,7 +38,7 @@ import {
 //   8. Target Criteria and Provider Modules — Criteria submission plus region, MCP, and Agent Run loaders share provider adapters.
 //   9. Region Suggestion Contract        — Strict response parsing and the closed tool schema define the reviewed region route.
 //  10. Vite Plugin Entrypoint            — Middleware admission and route dispatch remain in the development-only plugin owner.
-// Search for "── N." to jump. Readers that parse this file as text: gemini-model-literal.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Companion Constants and Routes ─────────────────────────────────────────
@@ -71,8 +71,7 @@ export const LOCAL_AGENT_RUN_TURN_ROUTE = '/agent/turn';
 // (src/lib/automation/provider/providerDefaults.ts). A value import would pull
 // application code into the Vite config bundle, breaking the dependency-free
 // rule stated above; this module may only take `import type` from that file.
-// Keep the two in step by hand — scripts/gemini-model-literal.test.ts names
-// this line as the single allowed exception and fails if a third copy appears.
+// Keep the two in step by hand; this line is the single allowed copy.
 export const LOCAL_AGENT_RUN_MODEL = 'gemini-4-carbon';
 export const LOCAL_AGENT_RUN_PROFILE = 'agentic-reasoning-v1';
 /** Evaluation-only, identity-free canary selector. Never use a user or project identifier. */

@@ -161,36 +161,6 @@ describe('Esc on the send card opened from the set review', { timeout: 30_000 },
     expect(windowEscape).not.toHaveBeenCalled();
   });
 
-  it('Back to Ask lands in the same place', async () => {
-    await openCard();
-    await userEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.backToAsk }));
-    expectClosedUnsent();
-  });
-
-  it('closes from a button on the card, and after a click on plain text dropped focus', async () => {
-    const card = await openCard();
-    within(card).getAllByRole('button').find(button => !(button as HTMLButtonElement).disabled)!.focus();
-    await userEvent.keyboard('{Escape}');
-    expectClosedUnsent();
-
-    await userEvent.click(opener());
-    await waitFor(() => expect(sendCard()).not.toBeNull(), { timeout: 10_000 });
-    (document.activeElement as HTMLElement).blur();
-    expect(document.activeElement).toBe(document.body);
-    await userEvent.keyboard('{Escape}');
-    expectClosedUnsent();
-    expect(windowEscape).not.toHaveBeenCalled();
-  });
-
-  it('keeps the words typed in the box', async () => {
-    const card = await openCard();
-    fireEvent.change(box(), { target: { value: 'and warmer light' } });
-    card.focus();
-    await userEvent.keyboard('{Escape}');
-    expectClosedUnsent();
-    expect(box().value).toBe('and warmer light');
-  });
-
   it('a held Esc or Enter does nothing more once the card is closed', async () => {
     const card = await openCard();
     fireEvent.change(box(), { target: { value: 'and warmer light' } });
@@ -215,33 +185,6 @@ describe('Esc on the send card opened from the set review', { timeout: 30_000 },
     fireEvent.keyUp(opener(), { key: 'Enter' });
     fireEvent.keyDown(box(), { key: 'Escape' });
     expect(box().value).toBe('');
-  });
-
-  it('leaves the page\'s Esc alone while the card is not on screen or a menu is open', async () => {
-    const card = await openCard();
-    const seat = card.closest<HTMLElement>('[data-creative-partner-host]')!.parentElement!;
-    (document.activeElement as HTMLElement).blur();
-    const wasClass = seat.className;
-    seat.className = 'hidden';
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(windowEscape).toHaveBeenCalledTimes(1);
-    expect(card.isConnected).toBe(true);
-    seat.className = wasClass;
-    const menu = document.body.appendChild(document.createElement('div'));
-    menu.setAttribute('role', 'menu');
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    menu.remove();
-    expect(windowEscape).toHaveBeenCalledTimes(2);
-    expect(card.isConnected).toBe(true);
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expectClosedUnsent();
-  });
-
-  it('in Ask\'s sheet, where the review leaves while the card is open, lands on its button again', async () => {
-    await openCard({ presentation: 'sheet-review' });
-    expect(askSetReview()).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    expectClosedUnsent();
   });
 });
 

@@ -1,6 +1,6 @@
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /**
  * What a folder scan was asked to do, which decides what the notice says
@@ -27,7 +27,7 @@ export function projectIngestStoppedOnLeave(projectName: string | undefined, add
 }
 
 export function projectIngestAdding(done: number, total: number): string {
-  return `Adding ${done.toString()} of ${total.toString()}…`;
+  return `Adding ${countText(done)} of ${countText(total)}…`;
 }
 
 export function projectIngestScanning(found: number): string {

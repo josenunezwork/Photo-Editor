@@ -457,7 +457,7 @@ it('2b. multi-run abort bug: after a second engine run, stop() fails to abort th
       finishThumbnail();
       await answering;
     });
-    // Just like useAskSetEngine.test.tsx ('stopped-thumbnail'), a stopped tile must not commit afterUrl after stop().
+    // A stopped tile must not commit afterUrl after stop().
     expect(result.current.view.tiles[0]?.afterUrl).toBeNull();
   } finally {
     finishThumbnail();

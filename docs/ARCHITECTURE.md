@@ -224,8 +224,7 @@ it had spent nothing.
 The accounting lives at the store's **two history push points** (`executeCommand` and
 `pushCompletedCommand`), not at the individual call sites, so a new selection op is billed by
 construction rather than by remembering to opt in;
-`src/state/selectionMemoryBilling.contract.test.ts` fails closed if a third push point appears or if
-either stops billing. The rule is *bill the mask a command introduces* — `after.selection` when it
+A third push point must bill too. The rule is *bill the mask a command introduces* — `after.selection` when it
 differs from `before.selection`. Commands chain (`after_i` is `before_{i+1}`), so billing `before`,
 or billing both, would charge the same mask twice on every ordinary paint command. See
 `documentPairSelectionBytes` in `src/model/Selection.ts` for the full argument, including the one
@@ -303,7 +302,7 @@ point, returning the capped page and the uncapped match total from one scan; `se
 it, so the twenty-result cap is applied in exactly one place and the announced total can never be measured
 against a different scan than the rendered rows. `src/lib/project/projectArchive.ts` (pillar 5)
 is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (metadata including
-`rating`/`flag`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
+`rating`/`flag`, and the optional parts named in `projectArchiveDetails.ts`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
 document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
 placeholder docs are excluded (placeholders reported in `manifest.excluded`), and import routes through
 `openFileByMode` (dispatched before `.gimpshop` so its sniff can't be shadowed) to mint a fresh Local project
@@ -544,8 +543,6 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
-src/ui/automation/agentRun/hooks/              retained shared hooks
-src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectMission/              project recipe runner and batch model
@@ -553,8 +550,12 @@ src/ui/automation/shared/                      cross-lane navigation and present
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
 src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
+src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
+src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
+src/ui/projects/overview-lazy/                 the project page's stage row, what happened while away, and delivery problems
+src/ui/projects/products-lazy/                 products table, product list import, shot list, and renaming from product data
 src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
@@ -583,7 +584,6 @@ src/lib/automation/agent/review/               observations, verification, and r
 src/lib/automation/agent/run/                  conversations, checkpoints, replay, continuation
 src/lib/automation/agent/selection/            selection proposals, bindings, execution
 src/lib/automation/agent/trust/                authority, consent, policy, graduation
-src/lib/automation/benchmark/                  provider-free task-success fixtures and predicates
 src/lib/automation/core/                       canonical data, parsers, digests, budgets, witnesses
 src/lib/automation/procedure/                  reviewed Procedure V1/V2/V3 contracts
 src/lib/automation/project/                    project planning, memory, and durable jobs
@@ -700,8 +700,7 @@ Two things follow, and both are enforced rather than advisory:
 
 Automation parses untrusted provider output, so "is this a record?" is a security question and not a
 convenience. IMP56 found that predicate existing as **23 private copies** that had drifted into
-**six semantics under two names** — including one in
-`src/lib/automation/provider/structuredOutcome.ts` *named*
+**six semantics under two names** — including one in a since-removed provider module *named*
 `isPlainRecord` whose body performed no prototype check at all.
 
 The vocabulary is now three tiers, and picking the right one is a real decision:
@@ -1749,7 +1748,8 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
 - **Selection fills** (`src/lib/fill/`) power Content-Aware Fill (`textureFill.ts`) and Smooth Fill
   (`smoothFill.ts`). Both finish at full size in a worker of their own. `prepareSelectionFill` crops the
   layer and marks each pixel known, hole or ignored; `applySelectionFill` blends the answer in by selection
-  strength; `runSelectionFill` commits it as one tile-scoped history step.
+  strength; `runSelectionFill` commits it as one tile-scoped history step. The texture fill's long loops also exist
+  in Rust (`native/fill-wasm`, loaded by the worker): the TypeScript is the reference, and both give the same bytes.
 - **PatchMatch inpainting** (`src/lib/patchMatch.ts`) is the earlier fill at a bounded size: a seeded PRNG, an
   integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop. The engine's
   image programs and the agent's reviewed-mask fill still use it, so its results must stay as they are.
@@ -1798,10 +1798,8 @@ When adding a tool:
    symmetry policy. Add a real-input browser canary because synthetic dispatch cannot prove canvas gestures.
 
 Step 1 replaces the metadata shotgun this checklist used to describe; steps 2-6 are the irreducible per-tool
-code. `src/model/toolRegistry.contract.test.ts` fails closed if a second per-tool record appears: any
-`Record<ToolId, …>` object literal or `new Set<ToolId>([…])` outside the registry is rejected unless it is on
-the one-entry allowlist (`toolIcons`, with its reason recorded inline), and the failure names the registry
-field to use instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
+code. Do not add a second per-tool record: no `Record<ToolId, …>` object literal or `new Set<ToolId>([…])` outside the
+registry except `toolIcons`; use a registry field instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
 they disagreed on Bucket Fill's name and nothing noticed.
 
 ## Reviewed workflow additions (UX266)

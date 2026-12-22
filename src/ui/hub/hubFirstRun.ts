@@ -32,6 +32,11 @@ export function firstRunHintState(): FirstRunHintState {
   return read() ?? 'done';
 }
 
+/** True until the Library has loaded once on this device; missing storage reads as false. */
+export function deviceNeverHadLibrary(): boolean {
+  return read() === null;
+}
+
 /** Arms the hint once, from the project count the Library loaded with (archived and deleted included). */
 export function noteLibraryHydrated(totalProjectCount: number): void {
   if (read() !== null) return;

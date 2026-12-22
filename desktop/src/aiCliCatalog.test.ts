@@ -1,9 +1,21 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 
-import { parseResponse } from '../../src/lib/platform/host/desktopBridgeContract';
+import { parseResponse, DESKTOP_CHANNELS, DESKTOP_EVENTS } from '../../src/lib/platform/host/desktopBridgeContract';
 import {
   candidatePaths,
   CODEX_CONFIG_OVERRIDES,
@@ -21,7 +33,38 @@ import {
   parseVersion,
   scrubbedEnvironment,
   type CatalogDeps,
+  SCRUBBED_PATH,
 } from './aiCliCatalog';
+import {
+  accountCandidates,
+  createCliAccounts,
+  OPEN,
+  SIGN_IN_ARGV,
+  SIGN_IN_CLEANUP_MS,
+  signInScript,
+  statusSandboxProfile,
+  type CliAccountsDeps,
+  type ProbeOutcome,
+} from './cliAccounts';
+import {
+  aliveReason,
+  closeAction,
+  hiddenNotice,
+  quitSheet,
+  unsavedChangesMessage,
+  type AliveReason,
+} from './stayAlive';
+import {
+  createGrantStore,
+  displayName,
+  FolderError,
+  GRANTS_FILE_NAME,
+  parseGrantsFile,
+  refusedRoot,
+  resolveInside,
+  type FolderGrantRecord,
+  type GrantStoreOptions,
+} from './folderGrants';
 
 // codex `debug prompt-input` output in the shape codex 0.174.0 prints (fix round 2).
 const PERMISSIONS = '<permissions instructions>\nFilesystem sandboxing defines which files can be read or written. `sandbox_mode` is `read-only`: The sandbox only permits reading files. Network access is restricted.\nApproval policy is currently never. Do not provide the `sandbox_permissions` for any reason, commands will be rejected.\n</permissions instructions>';
@@ -326,4 +369,519 @@ describe('rec-polish: the newest installed claude is listed and run', () => {
     expect(catalog.clis).toEqual([{ id: 'claude', version: '2.1.346' }]);
     expect(catalog.runnable.get('claude')).toMatchObject({ path: '/h/.local/bin/claude', version: '2.1.346' });
   });
+});
+
+describe('cliAccounts', () => {
+// CLI sign-in state and the Terminal sign-in, with fake stat, probes, files and `open`. No CLI runs here.
+
+
+
+const HOME = '/Users/person';
+const EXEC = { isFile: true, mode: 0o100755 };
+const CLAUDE_AUTH_HELP = 'Usage: claude auth [options] [command]\n\nCommands:\n  help [command]\n  login [options]   Sign in\n  logout\n  status [options]  Show authentication status\n';
+const CLAUDE_OLD_HELP = 'Usage: claude [options] [command] [prompt]\n\nCommands:\n  doctor\n  setup-token\n';
+
+interface Fake {
+  deps: CliAccountsDeps;
+  installed: Map<string, { isFile: boolean; mode: number }>;
+  versions: Map<string, string>;
+  sandboxedCalls: [string, readonly string[]][];
+  sandboxAnswers: Map<string, ProbeOutcome>;
+  files: Map<string, { text: string; mode: number }>;
+  folders: string[];
+  removed: string[];
+  opened: [string, readonly string[]][];
+  timers: { callback: () => void; ms: number; cleared: boolean }[];
+}
+
+function fake(): Fake {
+  const f: Fake = {
+    installed: new Map(),
+    versions: new Map(),
+    sandboxedCalls: [],
+    sandboxAnswers: new Map(),
+    files: new Map(),
+    folders: [],
+    removed: [],
+    opened: [],
+    timers: [],
+    deps: undefined as never,
+  };
+  let folderCount = 0;
+  f.deps = {
+    home: HOME,
+    stat: path => Promise.resolve(f.installed.get(path) ?? null),
+    version: path => (f.versions.has(path) ? Promise.resolve(f.versions.get(path)!) : Promise.reject(new Error('no'))),
+    sandboxed: (path, args) => {
+      f.sandboxedCalls.push([path, args]);
+      return Promise.resolve(f.sandboxAnswers.get(`${path} ${args.join(' ')}`) ?? { code: null, stdout: '' });
+    },
+    makePrivateFolder: () => {
+      folderCount += 1;
+      const folder = `/private/tmp/gimpshop-signin-${String(folderCount)}`;
+      f.folders.push(folder);
+      return Promise.resolve(folder);
+    },
+    writeExecutable: (path, text) => { f.files.set(path, { text, mode: 0o700 }); return Promise.resolve(); },
+    removeFolder: (path) => { f.removed.push(path); return Promise.resolve(); },
+    open: (file, args) => { f.opened.push([file, args]); return Promise.resolve(); },
+    setTimer: (callback, ms) => { const timer = { callback, ms, cleared: false }; f.timers.push(timer); return timer; },
+    clearTimer: (handle) => { (handle as { cleared: boolean }).cleared = true; },
+  };
+  return f;
+}
+
+function install(f: Fake, path: string, version: string): void {
+  f.installed.set(path, EXEC);
+  f.versions.set(path, version);
+}
+
+/** The four CLIs installed at the first candidate this Mac uses, claude with the auth commands. */
+function everyCli(): Fake {
+  const f = fake();
+  install(f, '/opt/homebrew/bin/claude', '2.1.340 (Claude Code)');
+  install(f, '/opt/homebrew/bin/codex', 'codex-cli 0.174.0');
+  install(f, '/opt/homebrew/bin/gemini', '0.65.0');
+  install(f, `${HOME}/.local/bin/agy`, '1.5.29');
+  f.sandboxAnswers.set('/opt/homebrew/bin/claude auth --help', { code: 0, stdout: CLAUDE_AUTH_HELP });
+  return f;
+}
+
+describe('candidates', () => {
+  it('gemini is looked for at the same four fixed directories as the catalogue CLIs', () => {
+    const candidates = accountCandidates(HOME);
+    expect(candidates.gemini).toEqual(['/opt/homebrew/bin/gemini', '/usr/local/bin/gemini', `${HOME}/.local/bin/gemini`, `${HOME}/.npm-global/bin/gemini`]);
+    expect(candidates.claude).toEqual(['/opt/homebrew/bin/claude', '/usr/local/bin/claude', `${HOME}/.local/bin/claude`, `${HOME}/.npm-global/bin/claude`]);
+  });
+});
+
+describe('accounts list', () => {
+  it('detects each CLI, including gemini, with its version; only claude and codex are probed for sign-in', async () => {
+    const f = everyCli();
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 1, stdout: '{"loggedIn":false,"authMethod":"none"}' });
+    f.sandboxAnswers.set('/opt/homebrew/bin/codex login status', { code: 0, stdout: '' });
+    const list = await createCliAccounts(f.deps).list();
+    expect(list).toEqual({
+      clis: [
+        { id: 'claude', installed: true, version: '2.1.340', signedIn: 'no' },
+        { id: 'codex', installed: true, version: '0.174.0', signedIn: 'yes' },
+        { id: 'gemini', installed: true, version: '0.65.0', signedIn: 'unknown' },
+        { id: 'agy', installed: true, version: '1.5.29', signedIn: 'unknown' },
+      ],
+    });
+    expect(DESKTOP_CHANNELS['accounts.list'].response(list)).toEqual(list);
+    expect(f.sandboxedCalls.map(([path, args]) => `${path} ${args.join(' ')}`).sort()).toEqual([
+      '/opt/homebrew/bin/claude auth --help', '/opt/homebrew/bin/claude auth status', '/opt/homebrew/bin/codex login status',
+    ]);
+  });
+
+  it('nothing installed: every CLI is not installed, state unknown, nothing run', async () => {
+    const f = fake();
+    expect(await createCliAccounts(f.deps).list()).toEqual({ clis: ['claude', 'codex', 'gemini', 'agy'].map(id => ({ id, installed: false, signedIn: 'unknown' })) });
+    expect(f.sandboxedCalls).toEqual([]);
+  });
+
+  it('a group-writable file is not a CLI', async () => {
+    const f = fake();
+    f.installed.set('/opt/homebrew/bin/gemini', { isFile: true, mode: 0o100775 });
+    expect((await createCliAccounts(f.deps).list()).clis[2]).toEqual({ id: 'gemini', installed: false, signedIn: 'unknown' });
+  });
+
+  it('claude yes needs loggedIn true and exit 0; codex exit 1 is no; anything else is unknown', async () => {
+    const f = everyCli();
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 0, stdout: '{"loggedIn":true}' });
+    f.sandboxAnswers.set('/opt/homebrew/bin/codex login status', { code: 1, stdout: '' });
+    let clis = (await createCliAccounts(f.deps).list()).clis;
+    expect([clis[0]!.signedIn, clis[1]!.signedIn]).toEqual(['yes', 'no']);
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: null, stdout: '{"loggedIn":true}' });
+    f.sandboxAnswers.set('/opt/homebrew/bin/codex login status', { code: 2, stdout: '' });
+    clis = (await createCliAccounts(f.deps).list()).clis;
+    expect([clis[0]!.signedIn, clis[1]!.signedIn]).toEqual(['unknown', 'unknown']);
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 0, stdout: 'not json' });
+    expect((await createCliAccounts(f.deps).list()).clis[0]!.signedIn).toBe('unknown');
+  });
+
+  it('a status probe that prints "token" never puts it in the reply', async () => {
+    const f = everyCli();
+    const secret = 'token sk-ant-oat01-SENTINEL refresh_token=SENTINEL person@example.com';
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 0, stdout: JSON.stringify({ loggedIn: true, email: secret, token: secret }) });
+    f.sandboxAnswers.set('/opt/homebrew/bin/codex login status', { code: 0, stdout: secret });
+    f.versions.set('/opt/homebrew/bin/gemini', `0.65.0 ${secret}`);
+    const list = await createCliAccounts(f.deps).list();
+    const text = JSON.stringify(list);
+    expect(text.includes('token')).toBe(false);
+    expect(text.includes('SENTINEL')).toBe(false);
+    expect(text.includes('@')).toBe(false);
+    expect(DESKTOP_EVENTS['accounts.changed'].parse(list)).toEqual(list);
+  });
+
+  it('an older claude without the auth commands is listed but never asked for its status', async () => {
+    const f = everyCli();
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth --help', { code: 0, stdout: CLAUDE_OLD_HELP });
+    f.versions.set('/opt/homebrew/bin/claude', '2.1.37 (Claude Code)');
+    const list = await createCliAccounts(f.deps).list();
+    expect(list.clis[0]).toEqual({ id: 'claude', installed: true, version: '2.1.37', signedIn: 'unknown' });
+    expect(f.sandboxedCalls.some(([, args]) => args.join(' ') === 'auth status')).toBe(false);
+  });
+
+  it('prefers a later claude that has the auth commands over an earlier one that has not', async () => {
+    const f = everyCli();
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth --help', { code: 0, stdout: CLAUDE_OLD_HELP });
+    install(f, `${HOME}/.local/bin/claude`, '2.1.340 (Claude Code)');
+    f.sandboxAnswers.set(`${HOME}/.local/bin/claude auth --help`, { code: 0, stdout: CLAUDE_AUTH_HELP });
+    f.sandboxAnswers.set(`${HOME}/.local/bin/claude auth status`, { code: 0, stdout: '{"loggedIn":true}' });
+    expect((await createCliAccounts(f.deps).list()).clis[0]).toEqual({ id: 'claude', installed: true, version: '2.1.340', signedIn: 'yes' });
+    expect(f.sandboxedCalls.some(([path, args]) => path === '/opt/homebrew/bin/claude' && args.join(' ') === 'auth status')).toBe(false);
+  });
+});
+
+describe('status sandbox profile', () => {
+  it('denies every network operation and reading the app data folder', () => {
+    expect(statusSandboxProfile('/Users/person/Library/Application Support/GIMPshop')).toBe(
+      '(version 1)(allow default)(deny network*)(deny file-read* (subpath "/Users/person/Library/Application Support/GIMPshop"))',
+    );
+  });
+  it('refuses a data folder it cannot quote', () => {
+    expect(statusSandboxProfile('/Users/person"b')).toBeNull();
+    expect(statusSandboxProfile('relative/path')).toBeNull();
+  });
+});
+
+describe('sign-in in Terminal', () => {
+  const expected: Record<string, [string, string]> = {
+    claude: ['/opt/homebrew/bin/claude', 'auth login'],
+    codex: ['/opt/homebrew/bin/codex', 'login'],
+    gemini: ['/opt/homebrew/bin/gemini', ''],
+    agy: [`${HOME}/.local/bin/agy`, 'login'],
+  };
+  it.each(Object.entries(expected))('%s: a 0700 signin.command execs the catalogued path with the fixed argv, opened by open -a Terminal', async (id, [path, argv]) => {
+    const f = everyCli();
+    const accounts = createCliAccounts(f.deps);
+    await accounts.signIn(id as never);
+    expect(f.folders).toEqual(['/private/tmp/gimpshop-signin-1']);
+    const file = '/private/tmp/gimpshop-signin-1/signin.command';
+    expect([...f.files.keys()]).toEqual([file]);
+    expect(f.files.get(file)).toEqual({
+      text: `#!/bin/zsh -f\nexport PATH=${SCRUBBED_PATH}\nexec '${path}'${argv === '' ? '' : ` ${argv}`}\n`,
+      mode: 0o700,
+    });
+    expect(f.opened).toEqual([[OPEN, ['-a', 'Terminal', file]]]);
+    expect(OPEN).toBe('/usr/bin/open');
+  });
+
+  it('the login argv per id is fixed', () => {
+    expect(SIGN_IN_ARGV).toEqual({ claude: ['auth', 'login'], codex: ['login'], gemini: [], agy: ['login'] });
+  });
+
+  it('refuses a path with a quote or $ (unavailable), writing and opening nothing', async () => {
+    for (const bad of [`${HOME}/.local/bin/it's/codex`, `${HOME}/$(touch x)/codex`, `${HOME}/a\`b/codex`, `${HOME}/a\\b/codex`, `${HOME}/a\nb/codex`]) {
+      expect(signInScript(bad, 'codex')).toBeNull();
+    }
+    const f = fake();
+    // Only the npm-global candidate can carry an odd home; give the fake a home with a quote.
+    const quoted = { ...f.deps, home: "/Users/test'q" };
+    f.installed.set("/Users/test'q/.local/bin/agy", EXEC);
+    await expect(createCliAccounts(quoted).signIn('agy')).rejects.toMatchObject({ desktopCode: 'unavailable' });
+    const dollar = { ...f.deps, home: '/Users/$HOME' };
+    f.installed.set('/Users/$HOME/.local/bin/agy', EXEC);
+    await expect(createCliAccounts(dollar).signIn('agy')).rejects.toMatchObject({ desktopCode: 'unavailable' });
+    expect(f.files.size).toBe(0);
+    expect(f.opened).toEqual([]);
+  });
+
+  it('refuses an id that is not installed with not-found, and an unknown id with bad-request', async () => {
+    const f = fake();
+    install(f, '/opt/homebrew/bin/codex', 'codex-cli 0.174.0');
+    const accounts = createCliAccounts(f.deps);
+    await expect(accounts.signIn('gemini')).rejects.toMatchObject({ desktopCode: 'not-found' });
+    await expect(accounts.signIn('bash' as never)).rejects.toMatchObject({ desktopCode: 'bad-request' });
+    expect(f.opened).toEqual([]);
+    expect(f.folders).toEqual([]);
+  });
+
+  it('refuses a claude without the auth commands (its "auth login" would be a prompt) with unavailable', async () => {
+    const f = everyCli();
+    f.sandboxAnswers.set('/opt/homebrew/bin/claude auth --help', { code: 0, stdout: CLAUDE_OLD_HELP });
+    await expect(createCliAccounts(f.deps).signIn('claude')).rejects.toMatchObject({ desktopCode: 'unavailable' });
+    expect(f.opened).toEqual([]);
+  });
+
+  it('removes the folder after 10 minutes, or at stop, whichever comes first', async () => {
+    const f = everyCli();
+    const accounts = createCliAccounts(f.deps);
+    await accounts.signIn('codex');
+    await accounts.signIn('agy');
+    expect(f.timers.map(timer => timer.ms)).toEqual([SIGN_IN_CLEANUP_MS, SIGN_IN_CLEANUP_MS]);
+    expect(SIGN_IN_CLEANUP_MS).toBe(600_000);
+    f.timers[0]!.callback();
+    expect(f.removed).toEqual(['/private/tmp/gimpshop-signin-1']);
+    await accounts.stop();
+    expect(f.removed).toEqual(['/private/tmp/gimpshop-signin-1', '/private/tmp/gimpshop-signin-2']);
+    expect(f.timers[1]!.cleared).toBe(true);
+  });
+
+  it('a failed open answers unavailable and still removes the folder later', async () => {
+    const f = everyCli();
+    const deps = { ...f.deps, open: vi.fn(() => Promise.reject(new Error('no Terminal'))) };
+    const accounts = createCliAccounts(deps);
+    await expect(accounts.signIn('codex')).rejects.toMatchObject({ desktopCode: 'unavailable' });
+    await accounts.stop();
+    expect(f.removed).toEqual(['/private/tmp/gimpshop-signin-1']);
+  });
+});
+});
+
+describe('stayAlive', () => {
+  const section = (answer: AliveReason | null) => ({ keepsAppAlive: () => answer });
+
+  describe('aliveReason', () => {
+    it('is null with no hold and no watch, work with a hold, watch with a watch, and work when both', () => {
+      expect(aliveReason([])).toBeNull();
+      expect(aliveReason([{}, section(null)])).toBeNull();
+      expect(aliveReason([section('work'), section(null)])).toBe('work');
+      expect(aliveReason([section(null), section('watch')])).toBe('watch');
+      expect(aliveReason([section('watch'), section('work')])).toBe('work');
+      expect(aliveReason([section('work'), section('watch')])).toBe('work');
+    });
+  });
+
+  describe('closeAction', () => {
+    it('hides for work or a watch when not quitting', () => {
+      expect(closeAction({ reason: 'work', quitting: false })).toBe('hide');
+      expect(closeAction({ reason: 'watch', quitting: false })).toBe('hide');
+    });
+
+    it('closes when quitting, whatever keeps the app alive', () => {
+      expect(closeAction({ reason: 'work', quitting: true })).toBe('close');
+      expect(closeAction({ reason: 'watch', quitting: true })).toBe('close');
+    });
+
+    it('closes when nothing keeps the app alive', () => {
+      expect(closeAction({ reason: null, quitting: false })).toBe('close');
+      expect(closeAction({ reason: null, quitting: true })).toBe('close');
+    });
+  });
+
+  describe('quitSheet', () => {
+    it('a quit with work on asks in run words, Cancel the default and the Escape answer', () => {
+      expect(quitSheet({ reason: 'work', kind: 'quit' })).toEqual({
+        type: 'warning',
+        message: 'Photos are still being worked on',
+        detail: 'If you quit now, the work stops where it is. What has been made so far stays on this device.',
+        buttons: ['Quit Anyway', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+    });
+
+    it('promises no pause or resume, since the hold may be an export, which is cut', () => {
+      expect(quitSheet({ reason: 'work', kind: 'quit' }).detail).not.toMatch(/pause|wait|resume|run/iu);
+    });
+
+    it('keeps the unsaved-changes sheet when no work is on, and for a close or reload', () => {
+      for (const kind of ['quit', 'close', 'reload'] as const) {
+        expect(quitSheet({ reason: null, kind })).toEqual(unsavedChangesMessage(kind));
+        expect(quitSheet({ reason: 'watch', kind })).toEqual(unsavedChangesMessage(kind));
+      }
+      expect(quitSheet({ reason: 'work', kind: 'reload' })).toEqual(unsavedChangesMessage('reload'));
+    });
+  });
+
+  describe('hiddenNotice', () => {
+    it('says the app is still working, or still watching the folder by its granted name', () => {
+      expect(hiddenNotice('work', 'Incoming')).toEqual({
+        title: 'GIMPshop is still working',
+        body: 'Closing the window doesn’t stop it. Click the Dock icon to see how it’s going.',
+      });
+      expect(hiddenNotice('watch', 'Incoming')).toEqual({
+        title: 'GIMPshop is still watching “Incoming”',
+        body: 'New photos are added while the window is closed. Click the Dock icon to open it.',
+      });
+      expect(hiddenNotice('watch', null).title).toBe('GIMPshop is still watching a folder');
+    });
+
+    it('uses none of the words the app never shows', () => {
+      const text = JSON.stringify([hiddenNotice('work', null), hiddenNotice('watch', 'Incoming'), quitSheet({ reason: 'work', kind: 'quit' })]);
+      expect(text).not.toMatch(/\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale|check)\b|%/iu);
+    });
+  });
+});
+
+describe('folderGrants', () => {
+// Folder grants: persistence, fail-closed loading, refused roots and `resolveInside` containment,
+// against real temporary folders with real symlinks. Nothing outside os.tmpdir() is touched.
+
+
+
+
+let base = '';
+let options: GrantStoreOptions;
+
+function refuse(path: string): void {
+  if (/hold-?out|held-?out/iu.test(path)) throw new Error('refused path');
+}
+
+beforeEach(() => {
+  base = realpathSync(mkdtempSync(nodePath.join(tmpdir(), 'gimpshop-grants-test-')));
+  refuse(base);
+  mkdirSync(nodePath.join(base, 'userData'));
+  mkdirSync(nodePath.join(base, 'home'));
+  mkdirSync(nodePath.join(base, 'home', 'engine'));
+  mkdirSync(nodePath.join(base, 'photos'));
+  options = {
+    userDataPath: nodePath.join(base, 'userData'),
+    homeDir: nodePath.join(base, 'home'),
+    engineDataPath: nodePath.join(base, 'home', 'engine'),
+  };
+});
+
+afterEach(() => {
+  if (base.startsWith(realpathSync(tmpdir()))) rmSync(base, { recursive: true, force: true });
+});
+
+async function codeOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+    return 'ok';
+  } catch (error) {
+    return error instanceof FolderError ? error.desktopCode : 'uncoded';
+  }
+}
+
+describe('grant store', () => {
+  it('round-trips grants through the file, ids are 32 hex, the renderer view has no path', async () => {
+    const store = createGrantStore(options);
+    const grant = await store.add(nodePath.join(base, 'photos'));
+    expect(grant.id).toMatch(/^[0-9a-f]{32}$/u);
+    expect(grant).toEqual({ id: grant.id, name: 'photos' });
+    expect(JSON.stringify(await store.list())).not.toContain(base);
+    // Same folder again: same grant.
+    expect(await store.add(nodePath.join(base, 'photos', '.'))).toEqual(grant);
+
+    const reopened = createGrantStore(options);
+    expect(await reopened.list()).toEqual([grant]);
+    expect((await reopened.get(grant.id)).root).toBe(nodePath.join(base, 'photos'));
+    // No temp file left behind by the atomic write.
+    expect(readdirSync(options.userDataPath)).toEqual([GRANTS_FILE_NAME]);
+  });
+
+  it('fails closed on corrupt JSON and keeps the corrupt bytes aside on the next write', async () => {
+    const file = nodePath.join(options.userDataPath, GRANTS_FILE_NAME);
+    writeFileSync(file, '{"version":1,"grants":[{"id":"zz"');
+    const store = createGrantStore(options);
+    expect(await store.list()).toEqual([]);
+    expect(await codeOf(store.get('0'.repeat(32)))).toBe('not-found');
+    await store.add(nodePath.join(base, 'photos'));
+    const names = readdirSync(options.userDataPath);
+    expect(names.some(name => name.startsWith(`${GRANTS_FILE_NAME}.corrupt-`))).toBe(true);
+  });
+
+  it('fails closed on a well-formed file with any off-shape record', () => {
+    const good = { id: 'a'.repeat(32), root: '/Users/dev/Pictures', name: 'Pictures' };
+    expect(parseGrantsFile(JSON.stringify({ version: 1, grants: [good] }))).toEqual([good]);
+    expect(parseGrantsFile(JSON.stringify({ version: 1, grants: [good, { ...good, id: 'b'.repeat(32), extra: 1 }] }))).toBeNull();
+    expect(parseGrantsFile(JSON.stringify({ version: 1, grants: [{ ...good, root: 'relative' }] }))).toBeNull();
+    expect(parseGrantsFile(JSON.stringify({ version: 1, grants: [good, good] }))).toBeNull();
+    expect(parseGrantsFile(JSON.stringify({ version: 2, grants: [] }))).toBeNull();
+    expect(parseGrantsFile('[]')).toBeNull();
+  });
+
+  it('refuses system roots, the home folder, userData, the engine folder and their ancestors, and holdout paths', async () => {
+    for (const root of ['/', '/Users', '/Volumes', '/System', '/System/Library', '/Library', '/Applications', '/Applications/Utilities']) {
+      expect(await refusedRoot(root, options), root).toBe('denied');
+    }
+    for (const root of [options.homeDir, options.userDataPath, nodePath.join(options.userDataPath, 'x'), options.engineDataPath, base]) {
+      expect(await refusedRoot(root, options), root).toBe('denied');
+    }
+    expect(await refusedRoot('/Users/dev/heldout-set', options)).toBe('denied');
+    expect(await refusedRoot('/Users/dev/HoldOut', options)).toBe('denied');
+    expect(await refusedRoot(nodePath.join(base, 'photos'), options)).toBeNull();
+    expect(await refusedRoot('/Volumes/Card', options)).toBeNull();
+
+    const store = createGrantStore(options);
+    expect(await codeOf(store.add(options.userDataPath))).toBe('denied');
+    expect(await codeOf(store.add(options.homeDir))).toBe('denied');
+    expect(await codeOf(store.add(nodePath.join(base, 'missing')))).toBe('not-found');
+    // A symlink to userData resolves to userData and is refused too.
+    symlinkSync(options.userDataPath, nodePath.join(base, 'link-to-userdata'));
+    expect(await codeOf(store.add(nodePath.join(base, 'link-to-userdata')))).toBe('denied');
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('forget removes the grant only, never the folder or its files', async () => {
+    writeFileSync(nodePath.join(base, 'photos', 'keep.jpg'), 'x');
+    const store = createGrantStore(options);
+    const grant = await store.add(nodePath.join(base, 'photos'));
+    await store.remove(grant.id);
+    expect(await store.list()).toEqual([]);
+    expect(readFileSync(nodePath.join(base, 'photos', 'keep.jpg'), 'utf8')).toBe('x');
+    expect(await codeOf(store.remove(grant.id))).toBe('not-found');
+  });
+
+  it('display names carry no slash or NUL and stay within 255', () => {
+    expect(displayName('/Users/dev/Pictures')).toBe('Pictures');
+    expect(displayName(`/Users/dev/${'n'.repeat(300)}`)).toHaveLength(255);
+  });
+});
+
+describe('resolveInside', () => {
+  let grant: FolderGrantRecord;
+  let root = '';
+
+  beforeEach(async () => {
+    root = nodePath.join(base, 'photos');
+    mkdirSync(nodePath.join(root, 'sub'));
+    writeFileSync(nodePath.join(root, 'sub', 'a.jpg'), 'a');
+    writeFileSync(nodePath.join(base, 'outside.jpg'), 'secret');
+    mkdirSync(nodePath.join(base, 'outside-dir'));
+    writeFileSync(nodePath.join(base, 'outside-dir', 'b.jpg'), 'secret');
+    const store = createGrantStore(options);
+    grant = await store.get((await store.add(root)).id);
+  });
+
+  it('resolves a plain file inside', async () => {
+    const resolved = await resolveInside(grant, 'sub/a.jpg');
+    expect(resolved.absolute).toBe(nodePath.join(root, 'sub', 'a.jpg'));
+    expect(resolved.exists).toBe(true);
+  });
+
+  it('refuses .., absolute paths and a name 1,025 characters long', async () => {
+    for (const path of ['..', '../outside.jpg', 'sub/../../outside.jpg', '/etc/hosts', nodePath.join(base, 'outside.jpg'), 'sub/./a.jpg', '']) {
+      expect(await codeOf(resolveInside(grant, path)), path).toBe('bad-request');
+    }
+    expect(await codeOf(resolveInside(grant, 'n'.repeat(1025), { allowMissing: true }))).toBe('bad-request');
+    // 1,024 is within the contract; the file system may still refuse the long leaf, but never with an escape.
+    expect(['ok', 'failed', 'not-found']).toContain(await codeOf(resolveInside(grant, `sub/${'n'.repeat(250)}`, { allowMissing: true })));
+  });
+
+  it('refuses a symlink file and a symlink folder pointing out', async () => {
+    symlinkSync(nodePath.join(base, 'outside.jpg'), nodePath.join(root, 'link.jpg'));
+    symlinkSync(nodePath.join(base, 'outside-dir'), nodePath.join(root, 'linkdir'));
+    expect(await codeOf(resolveInside(grant, 'link.jpg'))).toBe('denied');
+    expect(await codeOf(resolveInside(grant, 'linkdir/b.jpg'))).toBe('denied');
+    expect(await codeOf(resolveInside(grant, 'linkdir/new.jpg', { allowMissing: true }))).toBe('denied');
+    // Even a symlink leaf that points inside is refused: the leaf is never followed.
+    symlinkSync(nodePath.join(root, 'sub', 'a.jpg'), nodePath.join(root, 'inner-link.jpg'));
+    expect(await codeOf(resolveInside(grant, 'inner-link.jpg'))).toBe('denied');
+  });
+
+  it('handles NFC and NFD names without leaving the root', async () => {
+    const nfd = 'café.jpg';
+    const nfc = 'café.jpg';
+    writeFileSync(nodePath.join(root, nfd), 'u');
+    const viaNfd = await resolveInside(grant, nfd);
+    expect(viaNfd.absolute.startsWith(root + nodePath.sep)).toBe(true);
+    const viaNfc = await resolveInside(grant, nfc, { allowMissing: true });
+    expect(viaNfc.absolute.startsWith(root + nodePath.sep)).toBe(true);
+  });
+
+  it('a moved or deleted grant folder answers not-found and is never re-created', async () => {
+    renameSync(root, nodePath.join(base, 'moved'));
+    expect(await codeOf(resolveInside(grant, 'sub/a.jpg'))).toBe('not-found');
+    expect(readdirSync(base)).not.toContain('photos');
+    // Replaced by a symlink elsewhere: still not-found.
+    symlinkSync(nodePath.join(base, 'outside-dir'), root);
+    expect(await codeOf(resolveInside(grant, 'b.jpg'))).toBe('not-found');
+  });
+});
 });

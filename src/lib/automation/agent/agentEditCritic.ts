@@ -46,8 +46,7 @@ import {
  * measures whether pixels moved as claimed: clipping shares, gray-world
  * ratios, zone means, chroma coverage, histogram occupancy, mean ΔE00. None
  * of them measures the photograph itself, and no copy string here may imply
- * taste; `agentEditCritic.test.ts` holds a lexicon test over the emitted
- * copy.
+ * taste.
  *
  * FAIL-CLOSED RULES. A null inspection puts every inspection-sourced critic
  * in `unverifiable`; an absent `mean-delta-e` (the pair is optional on the

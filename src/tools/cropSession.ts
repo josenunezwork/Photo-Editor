@@ -4,9 +4,12 @@ import type { RectShape } from '@/lib/rect';
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
 import { centeredRectForRatio, cropAspectRatioValue } from './cropPresets';
 
+/** The guide lines drawn over an open crop box. */
+export type CropOverlay = 'diagonal' | 'golden' | 'grid' | 'none' | 'thirds';
+
 export const useCropSession = create<{
-  custom: boolean; width: number; height: number; flipped: boolean; constrain: boolean;
-}>(() => ({ custom: false, width: 3, height: 2, flipped: false, constrain: true }));
+  custom: boolean; width: number; height: number; flipped: boolean; constrain: boolean; overlay: CropOverlay;
+}>(() => ({ custom: false, width: 3, height: 2, flipped: false, constrain: true, overlay: 'thirds' }));
 
 export function sessionCropRatio(preset: CropAspectRatioPreset, document: { width: number; height: number } | null): number | null {
   const session = useCropSession.getState();

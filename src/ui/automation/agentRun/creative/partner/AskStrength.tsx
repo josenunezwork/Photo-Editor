@@ -222,7 +222,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
   return <AskTip content={ASK_COPY.strengthTip}><div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
     aria-valuemin={ASK_STRENGTH_MIN} aria-valuemax={ASK_STRENGTH_MAX} aria-valuenow={value} aria-valuetext={valueText}
     aria-disabled={enabled ? undefined : true} data-ask-dose="true" data-held={held || undefined} data-disabled={enabled ? undefined : ''}
-    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
+    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-dim'}`}
     onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerCancel} onDoubleClick={doubleClick}>
     {/* The label and the track share one box, so the label's `left` is the thumb's own. The line sits low in it
         (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}
@@ -237,7 +237,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
             {sheenRuns ? <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </linearGradient>
         </defs>
-        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--control-track)" />
+        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--slider-track)" />
         {direction === 'none' ? null : <rect data-ask-dose-fill={direction} x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1"
           fill="var(--ask-action)" fillOpacity={direction === 'less' ? 0.45 : 1} />}
         {sheenRuns ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}

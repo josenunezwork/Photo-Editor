@@ -11,7 +11,8 @@ const svg = el('overlay'), controls = el('controls');
 let index = 0, regionIndex = 0, targetIndex = 0, native = false, displayed: 'original' | 'actual' | 'center' = data.mode === 'prepare' ? 'original' : 'actual';
 let drawMode: 'rect' | 'focus' = 'rect', start: Point | null = null, draft: Box | null = null, loaded = false;
 let pendingCoordinates = false, pendingMargin = false, unsaved = false, revision = 0;
-let frames: Frame[] = data.photos.map((p, i) => data.mode === 'prepare' && data.draft?.rows[i]?.frame ? structuredClone(data.draft.rows[i]!.frame!) : ({ id: p.id, sourceSha256: p.sha256, width: p.width, height: p.height,
+const seeded = data.marks ?? data.draft?.rows;
+let frames: Frame[] = data.photos.map((p, i) => data.mode === 'prepare' && seeded?.[i]?.frame ? structuredClone(seeded[i]!.frame!) : ({ id: p.id, sourceSha256: p.sha256, width: p.width, height: p.height,
   orientation: 1, regions: [], focus: null, margin: 0, grant: false, scope: '' }));
 let choices: Choice[] = (data.rows ?? []).map(r => ({ id: r.id, sha256: r.sha256, decision: r.status === 'held' ? 'held' : 'undecided', fit: false, native: false, note: '' }));
 const currentRow = (): Row | undefined => data.rows?.[index];
@@ -109,6 +110,7 @@ function buildControls(): void {
     if (row.frame) controls.append(text('p', copy.draftReview));
   }
   if (p.status === 'held') { controls.append(text('p', copy.heldPhoto + ' ' + p.reason)); return; }
+  if (data.mode === 'prepare' && data.marks) { const { frame, reason } = data.marks[index]!; controls.append(text('p', [frame ? copy.suppliedMarks : '', reason].filter(Boolean).join(' '))); }
   if (data.mode === 'prepare') {
     const modes = document.createElement('div'); modes.className = 'toolbar'; controls.append(modes);
     button(copy.draw, 'draw', () => { if (pending()) return; drawMode = 'rect'; message(copy.keyboard); }, modes);

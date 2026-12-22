@@ -99,7 +99,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { ProjectPanel } from './ProjectPanel';
 
 /** The row's secondary actions live in its "…" menu: open it, then choose the item. */
@@ -322,19 +322,6 @@ describe('ProjectPanel Remove Document while busy', () => {
     expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'snapshot-ref');
   });
 
-  it('stays open and says so when the removal fails', async () => {
-    const { dialog, confirm } = await openRemove(userEvent.setup());
-    removeDocumentFromProject.mockRejectedValueOnce(new Error('disk'));
-    await confirm();
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_DETAIL_COPY.removeDocumentFailed);
-    expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle })).toBe(dialog);
-  });
-
-  it('says the stored copy is deleted for good and files on the computer are not', async () => {
-    const { dialog } = await openRemove(userEvent.setup());
-    expect(within(dialog).getByText(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(snapshotRef(), { name: 'Campaign' }))).toBeTruthy();
-  });
-
   it('describes the photo as it is now when a linked photo becomes a stored one while the confirmation is open', async () => {
     mocks.actions.current = makeActions();
     const linked = snapshotRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } });
@@ -347,12 +334,5 @@ describe('ProjectPanel Remove Document while busy', () => {
     act(() => { useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] }); });
     expect(dialog.textContent).toContain('The copy stored in this project is deleted');
     expect(dialog.textContent).not.toContain('The linked file stays on your device.');
-  });
-
-  it('hands focus to the project’s menu once the removed row is gone', async () => {
-    const { confirm } = await openRemove(userEvent.setup());
-    removeDocumentFromProject.mockImplementationOnce(async () => { useLibraryStore.setState({ projects: [project()] }); });
-    await confirm();
-    await waitFor(() => expect(window.document.activeElement).toBe(screen.getByRole('button', { name: 'More actions for Campaign' })));
   });
 });

@@ -34,7 +34,7 @@ for these reversible copy corrections; no test file changes.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/AgentDiffViewer.test.tsx src/ui/automation/agentRun/AgentConversationThread.test.tsx src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx
+npm test -- AgentDiffViewer.test.tsx src/ui/automation/agentRun/AgentConversationThread.test.tsx src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx
 npm run verify:quick
 npm run gate
 ```

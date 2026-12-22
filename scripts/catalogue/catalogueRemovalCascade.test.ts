@@ -19,6 +19,7 @@ import * as spend from './generatedCleanPlateSpend';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import * as plate from './generatedCleanPlate';
 import * as batchService from '../generalImageWorker/geminiBatchImageService';
+import { skipWithoutPillow } from './pillow.testFixture';
 import * as throughInk from './throughInkPrint';
 
 const execute = promisify(execFile);
@@ -79,7 +80,8 @@ it.concurrent.each([
   await expect(execute(process.execPath, [...mainFlags, ...flags], { timeout: 20_000 })).rejects.toThrow(error);
 });
 
-it('reaches the native catalogue runner with registered cases and preserves all unpublished originals', async () => {
+it('reaches the native catalogue runner with registered cases and preserves all unpublished originals', async context => {
+  skipWithoutPillow(context);
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-test-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
@@ -255,7 +257,8 @@ async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
   return { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure };
 }
 
-it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async () => {
+it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async context => {
+  skipWithoutPillow(context);
   const { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure } = await routesFixture(false, true);
   try {
     await mkdir(input);
@@ -351,7 +354,8 @@ async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, pai
   }
 }
 
-it('refuses every stage\'s draft that changed the product print seen through the ink, and publishes nothing', async () => {
+it('refuses every stage\'s draft that changed the product print seen through the ink, and publishes nothing', async context => {
+  skipWithoutPillow(context);
   const { base, input, out, census, run, send, sibling, localFailure } = await routesFixture();
   // Any non-null read stands for print found under the ink; every check says it changed. Reverting a stage's guard
   // lets that stage's draft through unchanged, which this test sees.
@@ -390,7 +394,8 @@ it('refuses every stage\'s draft that changed the product print seen through the
   }
 }, 75_000);
 
-it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async () => {
+it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async context => {
+  skipWithoutPillow(context);
   const runner = batchRunner('succeeded');
   const { summary, report, route, calls, requests } = await batchRun(runner, '0.50');
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 1 });
@@ -407,7 +412,8 @@ it('batches the paid clean plate: one job, half-rate settlement from usage, resu
   expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', envelopeReason: 'no-hard-mask-window' });
 }, 75_000);
 
-it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a batch, and composes the native reply', async () => {
+it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a batch, and composes the native reply', async context => {
+  skipWithoutPillow(context);
   const sync = await batchRun(batchRunner('succeeded'), '0.50', false, true);
   expect(sync.calls).toMatchObject({ send: 1, runner: 0, finish: 1 });
   expect(sync.sent[0]).toMatchObject({ model: 'gemini-nano-banana-3', hardMask: true, imageSize: '1K' });
@@ -430,7 +436,8 @@ it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a
     evidence: { spend: { jobName: 'batches/test' }, finish: { gridsFinished: 2 } } });
 }, 120_000);
 
-it.each([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', async requestsDeleted => {
+it.for([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', { timeout: 75_000 }, async (requestsDeleted, context) => {
+  skipWithoutPillow(context);
   // An opaque photo: today's planner would choose the hard mask, so only the saved request says it was an envelope.
   const { base, input, out, census } = await routesFixture(true);
   try {
@@ -467,9 +474,10 @@ it.each([false, true])('collects a pending batch on the route it was sent with: 
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 75_000);
+});
 
-it('keeps the on-device result and pays nothing when the batch job fails, never calling the provider synchronously', async () => {
+it('keeps the on-device result and pays nothing when the batch job fails, never calling the provider synchronously', async context => {
+  skipWithoutPillow(context);
   const runner = batchRunner('failed');
   const { summary, report, calls } = await batchRun(runner, '0.50');
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 0 });
@@ -481,7 +489,8 @@ it('keeps the on-device result and pays nothing when the batch job fails, never 
   expect(report.rows[2].approvedForRelease).toBe(false);
 }, 75_000);
 
-it('trims a batch the remaining cap cannot hold: nothing is submitted and the cap is not touched', async () => {
+it('trims a batch the remaining cap cannot hold: nothing is submitted and the cap is not touched', async context => {
+  skipWithoutPillow(context);
   const runner = batchRunner('succeeded');
   const { summary, report, calls } = await batchRun(runner, '0.00001');
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 0, defaultRunner: 0, finish: 0 });
@@ -489,7 +498,8 @@ it('trims a batch the remaining cap cannot hold: nothing is submitted and the ca
   expect(report.rows[2].routing).toMatchObject({ status: 'review', attempts: { 'clean-plate': { reason: 'clean-plate-reservation-denied' } } });
 }, 75_000);
 
-it('retries an empty batch reply once, as a second batch inside the same cap, and records both spends', async () => {
+it('retries an empty batch reply once, as a second batch inside the same cap, and records both spends', async context => {
+  skipWithoutPillow(context);
   const runner = batchRunner('empty-first');
   const { summary, report, calls } = await batchRun(runner, '0.50');
   expect(calls).toMatchObject({ send: 0, reserve: 0, runner: 2, finish: 1 });
@@ -497,7 +507,8 @@ it('retries an empty batch reply once, as a second batch inside the same cap, an
   expect(report.rows[2].routing.attempts['clean-plate'].evidence.spend.attempts).toHaveLength(2);
 }, 75_000);
 
-it('makes zero batch calls by default: the synchronous paid path runs and no batch object is built', async () => {
+it('makes zero batch calls by default: the synchronous paid path runs and no batch object is built', async context => {
+  skipWithoutPillow(context);
   const runner = batchRunner('succeeded');
   const { summary, calls } = await batchRun(runner, '0.50', false);
   expect(calls).toEqual({ send: 1, reserve: 1, runner: 0, defaultRunner: 0, finish: 1 });

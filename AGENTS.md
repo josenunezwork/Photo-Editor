@@ -4,7 +4,7 @@ Mechanical rules live in checks: run `npm run verify:quick` after each change. L
 checks before merge and the full `npm run gate` on main after; changes touching spending, consent,
 recipients, credentials, what leaves the device, deleting data, hosted code or a changed default keep
 the full gate before merge and land one at a time (docs/adr/0219-draft-adr-land-first-verify-on-main.md). A red check means fix the change, never the check, test or
-budget. Playbooks: docs/agents/README.md. Batch image work: read automation-agent-kit/AGENT_RULES.md
+budget (except a test of the kinds § Tests says not to write: delete it). Playbooks: docs/agents/README.md. Batch image work: read automation-agent-kit/AGENT_RULES.md
 in full first.
 
 ## Kept without exception
@@ -44,7 +44,7 @@ docs/HOSTED_DEPLOYMENT.md first.
 ## How to work
 - A lane owns a path from trigger to result; edit what lies on it and say so.
 - Fix the class, not the citation: sweep the pattern's other users.
-- Proof scales with risk: a test that fails without the change; break-and-restore for guards on
+- Proof scales with risk: for the subjects in § Tests, a test that fails without the change; break-and-restore for guards on
   consent, spending, recipients, credentials, document publication and stored data; a real-browser
   look with real mouse and keyboard at 1440×900 (and 1280×720 if layout changed) for anything a
   person sees. Don't measure what the change could not affect.
@@ -61,6 +61,15 @@ docs/HOSTED_DEPLOYMENT.md first.
 - One writer per checkout; parallel work gets its own worktree; copy (never symlink) node_modules.
   In a shared tree never `git stash`, `git checkout -- <file>`, `git restore`, `git reset --hard` or `git add -A`;
   never rewrite `baseline-green-*`, `release-*` or `gate-green` tags.
+
+## Tests
+- Test what would lose work, money, privacy or trust if it broke: spending, consent and what leaves the device,
+  credentials and security boundaries, stored data and file formats, Keep and Undo, saved and exported pixels,
+  image maths, engine protocol checks, bundle budgets, and any non-trivial algorithm. Each fixed bug gets one
+  regression test.
+- Do not test wording, labels, class names, layout, DOM structure or menu order; do not scan source files for strings
+  or imports unless a kept rule or a budget needs it; do not repeat a shared helper's test at each call site.
+- A brittle test that a product change breaks is deleted, not updated. Prefer a case in an existing file to a new file.
 
 ## Before you stop
 `verify:quick` is green, or you say plainly that it is not. Everything you started is stopped.

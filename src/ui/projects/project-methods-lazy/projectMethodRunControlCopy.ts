@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
 export type ProjectMethodUnreadableSource = { readonly title: string; readonly state: 'missing' | 'no-access' | 'unreadable' };
@@ -26,14 +26,14 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   paused: PROJECT_RUN_STATUS_COPY.paused,
   resume: 'Resume',
   checkingSources: (done: number, total: number) =>
-    total <= 10 ? 'Checking remaining photos…' : `Checking ${done} of ${countNoun(total, 'remaining photo')}…`,
+    total <= 10 ? 'Checking remaining photos…' : `Checking ${countText(done)} of ${countNoun(total, 'remaining photo')}…`,
   /** After the live progress line once one photo has been in a worker for a while. */
   stillWorking: (photo: string) => `Still working on ${photo}…`,
   resuming: 'Resuming…',
   cancelRun: 'Stop Run',
   cancelling: 'Stopping…',
   pausedProgress: (done: number, total: number, waiting: number) =>
-    `Paused. ${done} of ${countNoun(total, 'photo')} prepared or checked. ${countNoun(waiting, 'photo')} waiting.`,
+    `Paused. ${countText(done)} of ${countNoun(total, 'photo')} prepared or checked. ${countNoun(waiting, 'photo')} waiting.`,
   invalidTransition: 'This run can’t accept that request right now.',
   lockUnavailable: 'The editor couldn’t reserve access to resume this run. Try again in a moment.',
   attemptLimit: 'This run has reached its resume limit.',

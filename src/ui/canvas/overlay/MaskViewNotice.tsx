@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { Eye } from 'lucide-react';
 
+import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
+import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
 import { EDITOR_NOTICE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 
 const MASK_VIEW_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
@@ -13,6 +15,7 @@ export function MaskViewNotice({ document }: { document: Document | null }) {
   const mode = useMaskViewStore((state) => state.mode);
   const documentId = useMaskViewStore((state) => state.documentId);
   const layerId = useMaskViewStore((state) => state.layerId);
+  const tint = useMaskTintStore((state) => state.tint);
   const clear = useMaskViewStore((state) => state.clear);
   const toggle = useMaskViewStore((state) => state.toggle);
 
@@ -38,8 +41,9 @@ export function MaskViewNotice({ document }: { document: Document | null }) {
         <span className="min-w-0 truncate">
           <span className="font-medium">{alone ? 'Mask alone' : 'Mask overlay'}</span>{' · ' + layer.name}
         </span>
-        <span className="shrink-0 text-secondary">{alone ? 'Black is hidden' : 'Red is hidden'}</span>
+        <span className="shrink-0 text-secondary">{alone ? 'Black is hidden' : `${tint.label} is hidden`}</span>
       </span>
+      {alone ? null : <MaskTintSwatches />}
       <button
         className={MASK_VIEW_BUTTON_CLASS}
         onClick={() => toggle(document.id, layer.id, alone ? 'overlay' : 'alone')}

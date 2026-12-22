@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
 
@@ -16,7 +16,7 @@ vi.mock('@/lib/library/libraryDb', async (importOriginal) => {
   };
 });
 
-import { loadRecentAssetsStrict } from '@/lib/library/libraryDb';
+import { loadRecentAssetsStrict, runImageMethodTransaction } from '@/lib/library/libraryDb';
 import { useLibraryStore } from './libraryStore';
 
 beforeEach(() => {
@@ -45,4 +45,15 @@ it('keeps a recent file saved while hydration was still reading', async () => {
   expect(state.hydrationStatus).toBe('ready');
   expect(state.getRecentAsset('image:old.png')?.updatedAt).toBe(1);
   expect(state.getRecentAsset('image:new.png')?.updatedAt).toBe(2);
+});
+
+it('removes a deleted look an older build left behind with its project', async () => {
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  await runImageMethodTransaction('gone', 'readwrite', (_incarnation, _rows, store) => {
+    store.put({ id: JSON.stringify(['image-method-deleted', 'gone', 'look', 'deletion']), projectId: 'gone', deletedAt: 1, rows: [] });
+  });
+  const left = () => runImageMethodTransaction('gone', 'readonly', (_incarnation, rows) => rows.length, 'deleted');
+  expect(await left()).toBe(1);
+  await useLibraryStore.getState().hydrateLibrary();
+  await vi.waitFor(async () => expect(await left()).toBe(0));
 });

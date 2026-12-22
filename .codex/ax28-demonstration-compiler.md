@@ -352,7 +352,7 @@ An implementer lane may create or edit **only** these:
 - `src/lib/automation/recipe/historyRecipeRecorder.test.ts`
 - `src/state/editorStore.ts`
 - `src/ui/panels/HistoryRecipeRecorderDialog.tsx`
-- `src/ui/panels/HistoryRecipeRecorderDialog.test.tsx`
+- `HistoryRecipeRecorderDialog.test.tsx`
 - `docs/AUTOMATION.md` *(the History-recorder section only)*
 - `CHANGELOG.md` *(`[Unreleased]`)*
 - `.codex/ax28-demonstration-compiler.md` *(deviation blockquotes only)*

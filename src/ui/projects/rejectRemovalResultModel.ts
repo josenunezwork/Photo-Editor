@@ -1,6 +1,6 @@
 import type { ProjectBatchRemovalResult, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { REMOVE_DOCUMENTS_CHUNK_SIZE } from '@/state/libraryStore';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
@@ -97,12 +97,12 @@ export async function removeRejectedDocumentsInBatches(
 
 export function rejectRemovalSummary(result: RejectRemovalResult): string {
   if (result.stopped) {
-    const base = `Stopped after removing ${result.removed} of ${countNoun(result.attempted, 'rejected document')}.`;
+    const base = `Stopped after removing ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected document')}.`;
     if (result.failed.length === 0) return base;
     return `${base} ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
   }
   if (result.failed.length === 0) {
     return `Removed ${result.removed} ${result.removed === 1 ? 'rejected document' : 'rejected documents'}.`;
   }
-  return `Removed ${result.removed} of ${countNoun(result.attempted, 'rejected document')}. ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
+  return `Removed ${countText(result.removed)} of ${countNoun(result.attempted, 'rejected document')}. ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
 }

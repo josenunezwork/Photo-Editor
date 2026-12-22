@@ -1,9 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createAdjustmentLayer, createGroupLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
+import {
+  RAW_TEXTURE_SNAPSHOT_ORIGIN,
+  RAW_TEXTURE_SNAPSHOT_VERSION,
+  type RawTextureSnapshot,
+  type RawByteTextureSnapshot,
+  type RawFloatTextureSnapshot,
+  type RawHalfTextureSnapshot,
+} from './gl/rawTextureSnapshot';
 import {
   estimateDocumentGeometryResourceByteAccounting,
   inverseDocumentGeometryOperation,
@@ -13,6 +20,28 @@ import {
   sliceDocumentGeometryResourceWork,
   transformDocumentGeometryResourceBundle,
 } from './documentGeometryResources';
+import {
+  agentDocumentGeometryResourceBundlesEqual,
+  buildAgentDocumentGeometryResourcePlan,
+  normalizeAgentDocumentGeometryResourceBundle,
+  transformAgentDocumentGeometryResourceBundle,
+  type AgentDocumentGeometryResourceBundle,
+} from './agentDocumentGeometryResources';
+import {
+  agentLayerResourceSnapshotByteLength,
+  agentLayerResourceSnapshotsEqual,
+  assertValidAgentLayerResourceSnapshot,
+  flipRawTextureSnapshotHorizontally,
+  flipRawTextureSnapshotVertically,
+  rotateRawTextureSnapshot90Clockwise,
+  rotateRawTextureSnapshot90Counterclockwise,
+  rawTextureSnapshotsEqual,
+  transformRawTextureSnapshot,
+  transformAgentLayerResourceSnapshot,
+  type AgentLayerResourceSnapshot,
+} from './agentResourceSnapshot';
+import { IDBFactory } from 'fake-indexeddb';
+import { RESOURCE_PAGE_STRIP_BYTES, writeDocumentResourcePage } from './documentResourcePage';
 
 function snapshot(width: number, height: number, values: readonly number[], storage: 'rgba16f-float32' | 'rgba8' = 'rgba16f-float32', role: 'resource-color' | 'resource-mask' = 'resource-color'): RawTextureSnapshot {
   return storage === 'rgba16f-float32'
@@ -249,4 +278,478 @@ describe('straighten and between-pixel crops leave photo pixels alone', () => {
   it('refuses a crop that starts between pixels', () => {
     expect(planDocumentGeometry(document(false), { kind: 'crop', x: 0.5, y: 0, width: 6, height: 6 })).toEqual({ kind: 'refused', reason: 'invalid-operation' });
   });
+});
+
+describe('agentDocumentGeometryResources', () => {
+  function source(width: number, height: number, start = 1): RawTextureSnapshot {
+    return { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-color', width, height,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8', data: Uint8Array.from({ length: width * height * 4 }, (_, index) => start + index) };
+  }
+
+  function mask(width: number, height: number, start = 101): RawTextureSnapshot {
+    return { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-mask', width, height,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8', data: Uint8Array.from({ length: width * height * 4 }, (_, index) => start + index) };
+  }
+
+  function fixture() {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 3, height: 2, hasMask: true });
+    const raster = createRasterLayer({ id: 'raster', name: 'Raster', width: 3, height: 2, parentId: group.id, hasMask: true });
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 3, height: 2, effects: [] });
+    adjustment.hasMask = true;
+    const document = createDocument({ id: 'doc', name: 'Geometry', width: 3, height: 2, layers: [group, raster, adjustment] });
+    const plan = buildAgentDocumentGeometryResourcePlan(document);
+    const entries = [
+      { layerId: 'group', source: null, mask: mask(3, 2, 11) },
+      { layerId: 'raster', source: source(3, 2), mask: mask(3, 2) },
+      { layerId: 'adjustment', source: null, mask: mask(3, 2, 201) },
+    ];
+    const byteLength = entries.reduce((sum, entry) => sum + (entry.source?.data.byteLength ?? 0) + (entry.mask?.data.byteLength ?? 0), 0);
+    return { plan, bundle: { entries, byteLength } satisfies AgentDocumentGeometryResourceBundle };
+  }
+
+  describe('Agent document geometry resource bundles', () => {
+    it('builds stable source and mask membership including masked non-raster layers', () => {
+      expect(fixture().plan).toEqual([
+        { layerId: 'group', source: false, mask: true, width: 3, height: 2 },
+        { layerId: 'raster', source: true, mask: true, width: 3, height: 2 },
+        { layerId: 'adjustment', source: false, mask: true, width: 3, height: 2 },
+      ]);
+    });
+
+    it.each(['flip-horizontal', 'flip-vertical', 'rotate-90-clockwise', 'rotate-90-counterclockwise'] as const)(
+      'transforms every admitted source and mask exactly for %s',
+      (operation) => {
+        const { plan, bundle } = fixture();
+        const after = transformAgentDocumentGeometryResourceBundle(plan, bundle, operation, 4096);
+        const inverse = operation === 'rotate-90-clockwise' ? 'rotate-90-counterclockwise'
+          : operation === 'rotate-90-counterclockwise' ? 'rotate-90-clockwise' : operation;
+        const afterPlan = plan.map((entry) => operation.startsWith('rotate') ? { ...entry, width: entry.height, height: entry.width } : entry);
+        const restored = transformAgentDocumentGeometryResourceBundle(afterPlan, after, inverse, 4096);
+        expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, restored, 4096)).toBe(true);
+      },
+    );
+
+    it('rejects missing, extra, mismatched, duplicate, and over-budget bundles before transforming', () => {
+      const { plan, bundle } = fixture();
+      expect(() => normalizeAgentDocumentGeometryResourceBundle(plan, { ...bundle, entries: bundle.entries.slice(1) }, 4096)).toThrow();
+      expect(() => normalizeAgentDocumentGeometryResourceBundle(plan, { ...bundle, entries: bundle.entries.map((entry, index) => index === 0 ? { ...entry, source: source(3, 2) } : entry) }, 4096)).toThrow();
+      expect(() => normalizeAgentDocumentGeometryResourceBundle(plan, { ...bundle, entries: bundle.entries.map((entry, index) => index === 1 ? { ...entry, mask: mask(2, 3) } : entry) }, 4096)).toThrow();
+      expect(() => buildAgentDocumentGeometryResourcePlan({ ...createDocument({ name: 'bad', width: 3, height: 2 }), layers: [createRasterLayer({ id: 'same', name: 'A', width: 3, height: 2 }), createRasterLayer({ id: 'same', name: 'B', width: 3, height: 2 })] })).toThrow();
+      expect(() => transformAgentDocumentGeometryResourceBundle(plan, bundle, 'flip-horizontal', bundle.byteLength - 1)).toThrow();
+    });
+  });
+});
+
+describe('agentResourceSnapshot', () => {
+  function pixels(width: number, height: number, start: number): Float32Array {
+    const values = new Float32Array(width * height * 4);
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      const offset = pixel * 4;
+      values[offset] = start + pixel;
+      values[offset + 1] = start + pixel + 0.1;
+      values[offset + 2] = start + pixel + 0.2;
+      values[offset + 3] = start + pixel + 0.3;
+    }
+    return values;
+  }
+
+  function fixture(): AgentLayerResourceSnapshot {
+    const source: RawFloatTextureSnapshot = {
+      version: RAW_TEXTURE_SNAPSHOT_VERSION,
+      role: 'resource-color',
+      width: 2,
+      height: 3,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
+      storage: 'rgba16f-float32',
+      data: pixels(2, 3, 10),
+    };
+    const mask: RawByteTextureSnapshot = {
+      version: RAW_TEXTURE_SNAPSHOT_VERSION,
+      role: 'resource-mask',
+      width: 2,
+      height: 3,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
+      storage: 'rgba8',
+      data: new Uint8Array([
+        1, 2, 3, 4, 11, 12, 13, 14,
+        21, 22, 23, 24, 31, 32, 33, 34,
+        41, 42, 43, 44, 51, 52, 53, 54,
+      ]),
+    };
+    return { id: 'layer', source, mask };
+  }
+
+  function firstChannels(snapshot: RawFloatTextureSnapshot | RawHalfTextureSnapshot | RawByteTextureSnapshot): number[] {
+    return Array.from(snapshot.data).filter((_, index) => index % 4 === 0);
+  }
+
+  describe('agent resource snapshots', () => {
+    it('compares and transforms exact single-channel selection carriers', () => {
+      const selection: RawHalfTextureSnapshot = {
+        version: RAW_TEXTURE_SNAPSHOT_VERSION,
+        role: 'selection-mask',
+        width: 2,
+        height: 2,
+        origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
+        storage: 'r16f-half',
+        data: new Uint16Array([0x0000, 0x3000, 0x3800, 0x3c00]),
+      };
+      expect(rawTextureSnapshotsEqual(selection, { ...selection, data: selection.data.slice() })).toBe(true);
+      expect(rawTextureSnapshotsEqual(selection, { ...selection, data: new Uint16Array([0, 0x3000, 0x3800, 0x3555]) })).toBe(false);
+      const flipped = transformRawTextureSnapshot(selection, 'flip-horizontal', 1024);
+      expect(flipped.storage).toBe('r16f-half');
+      expect(Array.from(flipped.data)).toEqual([0x3000, 0x0000, 0x3c00, 0x3800]);
+      const rotated = transformRawTextureSnapshot(selection, 'rotate-90-clockwise', 1024);
+      expect(Array.from(rotated.data)).toEqual([0x3000, 0x3c00, 0x0000, 0x3800]);
+    });
+
+    it('accounts for a distinct 2x3 source and mask before transformations', () => {
+      const snapshot = fixture();
+
+      expect(agentLayerResourceSnapshotByteLength(snapshot, 120)).toBe(120);
+      expect(() => agentLayerResourceSnapshotByteLength(snapshot, 119)).toThrow(/byte limit/);
+    });
+
+    it('flips raw source and mask channels without color conversion', () => {
+      const snapshot = fixture();
+      const horizontal = transformAgentLayerResourceSnapshot(snapshot, 'flip-horizontal', 120);
+      const vertical = transformAgentLayerResourceSnapshot(snapshot, 'flip-vertical', 120);
+
+      expect(firstChannels(horizontal.source)).toEqual([11, 10, 13, 12, 15, 14]);
+      expect(firstChannels(horizontal.mask!)).toEqual([11, 1, 31, 21, 51, 41]);
+      expect(firstChannels(vertical.source)).toEqual([14, 15, 12, 13, 10, 11]);
+      expect(firstChannels(vertical.mask!)).toEqual([41, 51, 21, 31, 1, 11]);
+      expect(horizontal.source.storage).toBe('rgba16f-float32');
+      expect(horizontal.mask?.storage).toBe('rgba8');
+      expect(horizontal.source.data).not.toBe(snapshot.source.data);
+      expect(flipRawTextureSnapshotHorizontally(snapshot.source, 120)).toEqual(horizontal.source);
+      expect(flipRawTextureSnapshotVertically(snapshot.source, 120)).toEqual(vertical.source);
+    });
+
+    it('rotates 2x3 typed channel buffers in both 90 degree directions', () => {
+      const snapshot = fixture();
+      const clockwise = transformAgentLayerResourceSnapshot(snapshot, 'rotate-90-clockwise', 120);
+      const counterclockwise = transformAgentLayerResourceSnapshot(snapshot, 'rotate-90-counterclockwise', 120);
+
+      expect([clockwise.source.width, clockwise.source.height]).toEqual([3, 2]);
+      expect(firstChannels(clockwise.source)).toEqual([11, 13, 15, 10, 12, 14]);
+      expect(firstChannels(clockwise.mask!)).toEqual([11, 31, 51, 1, 21, 41]);
+      expect(firstChannels(counterclockwise.source)).toEqual([14, 12, 10, 15, 13, 11]);
+      expect(firstChannels(counterclockwise.mask!)).toEqual([41, 21, 1, 51, 31, 11]);
+      expect(rotateRawTextureSnapshot90Clockwise(snapshot.source, 120)).toEqual(clockwise.source);
+      expect(rotateRawTextureSnapshot90Counterclockwise(snapshot.source, 120)).toEqual(counterclockwise.source);
+    });
+
+    it('compares exact source and mask bytes, not only dimensions', () => {
+      const left = fixture();
+      const right = fixture();
+      (right.mask!.data)[4] = 99;
+
+      expect(agentLayerResourceSnapshotsEqual(left, fixture(), 120)).toBe(true);
+      expect(agentLayerResourceSnapshotsEqual(left, right, 120)).toBe(false);
+
+      const negativeZero = fixture();
+      negativeZero.source.data[0] = -0;
+      expect(agentLayerResourceSnapshotsEqual(negativeZero, fixture(), 120)).toBe(false);
+    });
+
+    it('rejects accessors, SharedArrayBuffer backing, and invalid source/mask shapes', () => {
+      const accessed = fixture();
+      let getterRead = false;
+      Object.defineProperty(accessed.source, 'data', {
+        configurable: true,
+        get: () => {
+          getterRead = true;
+          return new Float32Array(24);
+        },
+      });
+      expect(() => assertValidAgentLayerResourceSnapshot(accessed, 120)).toThrow(/accessors/);
+      expect(getterRead).toBe(false);
+
+      if (typeof SharedArrayBuffer !== 'undefined') {
+        const shared = fixture();
+        shared.source.data = new Float32Array(new SharedArrayBuffer(96));
+        expect(() => assertValidAgentLayerResourceSnapshot(shared, 120)).toThrow(/SharedArrayBuffer/);
+      }
+
+      const mismatched = fixture();
+      const validMask = mismatched.mask;
+      if (!validMask || validMask.storage !== 'rgba8') throw new Error('Fixture must include an RGBA8 mask.');
+      mismatched.mask = { ...validMask, width: 1, data: new Uint8Array(12) };
+      expect(() => assertValidAgentLayerResourceSnapshot(mismatched, 120)).toThrow(/matching dimensions/);
+    });
+
+    it('accepts only exact ordinary record shapes and safely rejects hostile records', () => {
+      const exotic = fixture();
+      Object.setPrototypeOf(exotic, { inherited: true });
+      expect(() => assertValidAgentLayerResourceSnapshot(exotic, 120)).toThrow(/ordinary or null prototype/);
+
+      const hidden = fixture();
+      Object.defineProperty(hidden, 'debug', { value: true, enumerable: false });
+      expect(() => assertValidAgentLayerResourceSnapshot(hidden, 120)).toThrow(/exactly/);
+
+      const symbolic = fixture();
+      Object.defineProperty(symbolic.source, Symbol('hidden'), { value: true, enumerable: true });
+      expect(() => assertValidAgentLayerResourceSnapshot(symbolic, 120)).toThrow(/exactly/);
+
+      const proxied = new Proxy(fixture(), {
+        getPrototypeOf: () => {
+          throw new Error('trap');
+        },
+        get: () => {
+          throw new Error('getter trap must not run');
+        },
+      });
+      expect(() => assertValidAgentLayerResourceSnapshot(proxied, 120)).toThrow(/cannot be inspected safely/);
+    });
+  });
+});
+
+describe('documentResourcePage', () => {
+afterEach(() => vi.unstubAllGlobals());
+
+it('stores and restores exact History tiles with at most one bounded strip per readback', async () => {
+  const idb = new IDBFactory();
+  vi.stubGlobal('indexedDB', idb);
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  const source = { width: 2048, height: 600, storage: 'rgba16f-float32' as const };
+  let peak = 0;
+  const page = await writeDocumentResourcePage(source, null, (_kind, rect) => {
+    const data = new Float32Array(rect.width * rect.height * 4).fill(rect.y / 256);
+    peak = Math.max(peak, data.byteLength);
+    return { ...rect, data, role: 'resource-color', storage: source.storage, glY: source.height - rect.y - rect.height };
+  });
+  expect(peak).toBeLessThanOrEqual(RESOURCE_PAGE_STRIP_BYTES);
+  expect(peak).toBeLessThan(source.width * source.height * 16);
+  const [{ name }] = await idb.databases();
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = idb.open(name!); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+  });
+  const sizes: number[] = await new Promise((resolve, reject) => {
+    const request = database.transaction('pages').objectStore('pages').getAll();
+    request.onsuccess = () => resolve((request.result as Array<{ data: ArrayBuffer }>).map(tile => tile.data.byteLength)); request.onerror = () => reject(request.error);
+  });
+  expect(sizes).toHaveLength(2);
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(RESOURCE_PAGE_STRIP_BYTES);
+  let restoredRows = 0;
+  await page.restore((kind, tile) => {
+    expect(kind).toBe('layer');
+    expect(tile.data.byteLength).toBeLessThanOrEqual(RESOURCE_PAGE_STRIP_BYTES);
+    expect(tile.data.every(value => value === tile.y / 256)).toBe(true);
+    restoredRows += tile.height;
+  });
+  expect(restoredRows).toBe(source.height);
+  await page.remove();
+  await expect(page.restore(() => {})).rejects.toThrow(/unavailable/);
+  database.close();
+});
+
+it('streams exact native words to a local file and publishes no page when its final write has no room', async () => {
+  const files = new Map<string, Blob>();
+  let noRoom = false;
+  const abort = vi.fn();
+  const directory = {
+    getFileHandle: async (name: string) => {
+      files.set(name, new Blob());
+      return {
+        getFile: async () => { const file = files.get(name); if (!file) throw new Error('missing'); return file; },
+        createWritable: async () => {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return {
+            write: async (data: Uint8Array) => { chunks.push(new Uint8Array(data)); },
+            close: async () => { if (noRoom) throw new DOMException('full', 'QuotaExceededError'); files.set(name, new Blob(chunks)); },
+            abort,
+          };
+        },
+      };
+    },
+    removeEntry: async (name: string) => { files.delete(name); },
+  };
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+  vi.stubGlobal('FileSystemFileHandle', class { createWritable() {} });
+  const source = { width: 1024, height: 600, storage: 'rgba16f-half' as const };
+  const capture: Parameters<typeof writeDocumentResourcePage>[2] = (_kind, rect) => ({
+    ...rect, data: new Uint16Array(rect.width * rect.height * 4).fill(rect.y + 0x3c00), role: 'resource-color',
+    storage: source.storage, glY: source.height - rect.y - rect.height,
+  });
+  const page = await writeDocumentResourcePage(source, null, capture);
+  expect(files.size).toBe(1);
+  let rows = 0;
+  await page.restore((_kind, tile) => {
+    expect(tile.data).toBeInstanceOf(Uint16Array);
+    expect(tile.data.every(value => value === tile.y + 0x3c00)).toBe(true);
+    expect(tile.data.byteLength).toBeLessThanOrEqual(RESOURCE_PAGE_STRIP_BYTES);
+    rows += tile.height;
+  });
+  expect(rows).toBe(source.height);
+  noRoom = true;
+  await expect(writeDocumentResourcePage(source, null, capture)).rejects.toThrow('full');
+  expect(abort).toHaveBeenCalledOnce();
+  expect(files.size).toBe(1);
+  await page.remove();
+  expect(files.size).toBe(0);
+});
+
+const uuid = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`;
+const DEAD = `o-${uuid('a')}`;
+const LIVE = `o-${uuid('b')}`;
+const releases: Array<() => void> = [];
+afterEach(() => { for (const release of releases.splice(0)) release(); });
+
+function holdPageLockAsAnotherWindow(owner: string): Promise<void> {
+  return new Promise<void>(granted => {
+    void navigator.locks.request(`gimpshop-photo-pages-session:${owner}`, { mode: 'exclusive' }, () => {
+      granted();
+      return new Promise<void>(release => { releases.push(release); });
+    });
+  });
+}
+
+async function createDatabase(factory: IDBFactory, name: string): Promise<void> {
+  const request = factory.open(name, 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('pages');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  db.close();
+}
+
+it('sweeps only a crashed window\'s photo pages: a live window (restoring a crash) and older builds keep theirs, recovery is untouched', async () => {
+  vi.resetModules();
+  const realLocks = navigator.locks;
+  const idb = new IDBFactory();
+  const files = new Map<string, Blob>();
+  const directory = {
+    getFileHandle: async (name: string) => {
+      files.set(name, new Blob());
+      return {
+        getFile: async () => files.get(name)!,
+        createWritable: async () => {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return { write: async (data: Uint8Array) => { chunks.push(new Uint8Array(data)); }, close: async () => { files.set(name, new Blob(chunks)); } };
+        },
+      };
+    },
+    removeEntry: async (name: string) => { files.delete(name); },
+    keys: async function* () { yield* [...files.keys()]; },
+  };
+  vi.stubGlobal('indexedDB', idb);
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', { locks: realLocks, storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+
+  await holdPageLockAsAnotherWindow(LIVE);
+  const legacyFile = `${uuid('c')}.bin`;
+  for (const name of [`${DEAD}--${uuid('1')}.bin`, `${LIVE}--${uuid('2')}.bin`, legacyFile, 'notes.bin']) files.set(name, new Blob([new Uint8Array([1])]));
+  for (const name of [`gimpshop-resource-pages-${DEAD}`, `gimpshop-resource-pages-${LIVE}`, `gimpshop-resource-pages-${uuid('d')}`, 'gimpshop-recovery']) {
+    await createDatabase(idb, name);
+  }
+
+  const { writeDocumentResourcePage, documentResourcePageSweepForTests } = await import('./documentResourcePage');
+  const source = { width: 4, height: 2, storage: 'rgba8' as const };
+  const page = await writeDocumentResourcePage(source, null, (_kind, rect) => ({
+    ...rect, data: new Uint8Array(rect.width * rect.height * 4).fill(9), role: 'resource-color', storage: 'rgba8', glY: 0,
+  }));
+  await expect(documentResourcePageSweepForTests()).resolves.toBe(2);
+
+  const own = [...files.keys()].find(name => /^o-[0-9a-f-]{36}--[0-9a-f-]{36}\.bin$/.test(name) && !name.startsWith(LIVE));
+  expect(own).toBeDefined();
+  expect([...files.keys()].sort()).toEqual([own!, `${LIVE}--${uuid('2')}.bin`, legacyFile, 'notes.bin'].sort());
+  expect((await idb.databases()).map(({ name }) => name).sort()).toEqual(
+    [`gimpshop-resource-pages-${LIVE}`, `gimpshop-resource-pages-${uuid('d')}`, 'gimpshop-recovery'].sort(),
+  );
+  let restored = 0;
+  await page.restore((_kind, tile) => { restored += tile.height; expect(tile.data.every(value => value === 9)).toBe(true); });
+  expect(restored).toBe(source.height);
+});
+
+it('without a lock manager photo pages keep the older names and nothing is swept', async () => {
+  vi.resetModules();
+  const idb = new IDBFactory();
+  vi.stubGlobal('indexedDB', idb);
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', {});
+  await createDatabase(idb, `gimpshop-resource-pages-${DEAD}`);
+
+  const { writeDocumentResourcePage, documentResourcePageSweepForTests } = await import('./documentResourcePage');
+  await writeDocumentResourcePage({ width: 1, height: 1, storage: 'rgba8' }, null, (_kind, rect) => ({
+    ...rect, data: new Uint8Array(4), role: 'resource-color', storage: 'rgba8', glY: 0,
+  }));
+  await expect(documentResourcePageSweepForTests()).resolves.toBe(0);
+  const names = (await idb.databases()).map(({ name }) => name);
+  expect(names).toContain(`gimpshop-resource-pages-${DEAD}`);
+  expect(names.filter(name => name !== `gimpshop-resource-pages-${DEAD}`)).toEqual([expect.stringMatching(/^gimpshop-resource-pages-[0-9a-f-]{36}$/)]);
+});
+
+// A lock manager whose grants and refusals the test controls (from the review-1 repro).
+function controllableLocks() {
+  const held = new Set<string>();
+  const pending: Array<() => void> = [];
+  let rejectNext = false;
+  const locks = {
+    request(name: string, options: { ifAvailable?: boolean; mode?: 'exclusive' }, callback: (lock: unknown) => unknown): Promise<unknown> {
+      if (options.ifAvailable) {
+        if (held.has(name)) return Promise.resolve(callback(null));
+        held.add(name);
+        return Promise.resolve().then(() => callback({ name })).finally(() => { held.delete(name); });
+      }
+      if (rejectNext) {
+        rejectNext = false;
+        return Promise.reject(new DOMException('Lock request refused.', 'SecurityError'));
+      }
+      return new Promise((resolve, reject) => {
+        pending.push(() => {
+          held.add(name);
+          Promise.resolve().then(() => callback({ name })).then(resolve, reject).finally(() => { held.delete(name); });
+        });
+      });
+    },
+  };
+  return { locks, rejectNext: () => { rejectNext = true; }, grantAll: () => { for (const grant of pending.splice(0)) grant(); } };
+}
+
+function pagesOpfs() {
+  const files = new Map<string, Uint8Array>();
+  const directory = {
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      if (!options?.create && !files.has(name)) throw new Error(`Missing ${name}`);
+      let pending = new Uint8Array(0);
+      return {
+        createWritable: async () => ({ write: async (data: Uint8Array) => { pending = new Uint8Array(data); }, close: async () => { files.set(name, pending); } }),
+        getFile: async () => {
+          const data = files.get(name);
+          if (!data) throw new Error(`Missing ${name}`);
+          return new Blob([data.slice()]);
+        },
+      };
+    },
+    removeEntry: async (name: string) => { files.delete(name); },
+    keys: async function* () { yield* [...files.keys()]; },
+  };
+  return { files, storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } };
+}
+
+it.each(['refused', 'not yet granted'] as const)('a live window whose page lock was %s keeps its paged photo through a sibling\'s sweep', async (lockState) => {
+  const lm = controllableLocks();
+  if (lockState === 'refused') lm.rejectNext();
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', { storage: pagesOpfs().storage, locks: lm.locks });
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const source = { width: 4, height: 2, storage: 'rgba8' as const };
+  const capture = (fill: number): Parameters<typeof writeDocumentResourcePage>[2] => (_kind, rect) => ({
+    ...rect, data: new Uint8Array(rect.width * rect.height * 4).fill(fill), role: 'resource-color', storage: 'rgba8', glY: 0,
+  });
+
+  vi.resetModules();
+  const windowA = await import('./documentResourcePage');
+  const pageA = await windowA.writeDocumentResourcePage(source, null, capture(5));
+  vi.resetModules();
+  const windowB = await import('./documentResourcePage');
+  const writeB = windowB.writeDocumentResourcePage(source, null, capture(6));
+  if (lockState === 'refused') lm.grantAll();
+  await writeB;
+  await windowB.documentResourcePageSweepForTests();
+  lm.grantAll();
+
+  let rows = 0;
+  await pageA.restore((_kind, tile) => { rows += tile.height; });
+  expect(rows).toBe(source.height);
+});
 });

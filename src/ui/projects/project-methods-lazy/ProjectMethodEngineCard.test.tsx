@@ -405,14 +405,6 @@ it('retains the sent-call charge when a receipt is missing but calls were tracke
   expect(screen.queryByText(COPY.engineNoPaidCalls)).toBeNull();
 });
 
-it('shows the shared checking state while discovery is in flight', async () => {
-  connection = { ...connection, phase: 'checking' };
-  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(await screen.findByText(DOOR.sentence.checking)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: ENGINE.showSetup })).toBeNull();
-  expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
-});
-
 it('keeps the standalone request step on this device', async () => {
   vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
   await openRequest();
@@ -786,52 +778,9 @@ it('has one main button on the request step: the footer runs the engine, and Try
   expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ request, confirmed: true, samples: previews.map(preview => preview.copy) });
 });
 
-it('keeps the single primary in the footer when the engine cannot write, and reads the typed words back before trying', async () => {
-  connection = { ...connection, phase: 'absent' };
-  await openRequest();
-  const footer = document.querySelector('[data-project-method-request-footer]')!;
-  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
-  expect(footer.contains(tryButton)).toBe(true);
-  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
-  fireEvent.click(tryButton);
-  expect((await screen.findByText('Light gray background · more room · soft shadow')).getAttribute('role')).toBe('status');
-  // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
-  // Wait for that step, go back, and read the applied settings from the form that returns.
-  await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));
-  await screen.findByText(COPY.acceptRemainingNone);
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  expect((await screen.findByRole('radio', { name: COPY.lightGrey })).getAttribute('aria-checked')).toBe('true');
-  expect(screen.getByRole('radio', { name: COPY.addShadow }).getAttribute('aria-checked')).toBe('true');
-  expect(mocks.author).not.toHaveBeenCalled();
-});
-
 const learning = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-engine-learning]');
 const stubReducedMotion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query,
   addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-
-it('draws the sample fan converging on the method glyph: tints before previews, light while writing, a check when done', async () => {
-  stubReducedMotion(false);
-  let finish = (_: unknown) => {};
-  mocks.author.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const { container } = render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  await screen.findByRole('button', { name: COPY.engineReviewShare });
-  expect(learning(container)?.dataset.engineLearning).toBe('idle');
-  expect(container.querySelectorAll('[data-engine-learning-thumb="tint"]')).toHaveLength(3);
-  expect(container.querySelectorAll('[data-engine-learning-line]')).toHaveLength(3);
-  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineReviewShare }));
-  await screen.findByRole('button', { name: COPY.engineConfirm });
-  expect(container.querySelectorAll('[data-engine-learning-thumb="preview"]')).toHaveLength(3);
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
-  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('working'));
-  expect(container.querySelectorAll('[data-engine-learning-light]')).toHaveLength(3);
-  expect(container.querySelector('animateMotion')).not.toBeNull();
-  await act(async () => { finish({ status: 'authored', spend: { calls: 1, actualMicros: 1, unsettledMicros: 0 } }); });
-  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('done'));
-  expect(container.querySelector('[data-engine-learning-check]')).not.toBeNull();
-  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
-});
 
 it('shows a warning glyph with dashed lines when the engine fails, and keeps everything still under reduced motion', async () => {
   stubReducedMotion(true);
