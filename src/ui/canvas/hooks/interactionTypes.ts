@@ -25,6 +25,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -45,6 +46,8 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
   /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;

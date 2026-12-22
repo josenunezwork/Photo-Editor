@@ -188,6 +188,7 @@ It then runs local image tools in a container sandbox on your machine. To try it
 
 ```bash
 npm run engine:doctor   # check what the engine needs
+npm run engine:setup-fill  # optional: build the sandbox with the local fill model (downloads about 204 MB)
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
@@ -259,9 +260,9 @@ npm run verify:quick   # typecheck, cached lint and the tests for your uncommitt
 npm run gate           # landing check: pins, static checks, build, related tests, bundle checks
 ```
 
-To deploy, serve `dist/` as static files from a host that applies `public/_headers`. Its
-cross-origin isolation header goes live over two releases, published in order, and a rollback must
-never go back past the first. See [Deployment](./docs/DEPLOYMENT.md).
+To deploy, serve `dist/` as static files from a host that applies `public/_headers`. A
+site that already runs a build from before 2026-12-16 takes two releases, in order, and must never
+roll back past the first. See [Deployment](./docs/DEPLOYMENT.md).
 
 ### Install as an app (PWA)
 
