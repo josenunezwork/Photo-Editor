@@ -756,7 +756,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual([
       'Brush stroke',
       'Bucket fill',
-      'Gradient fill',
+      'Linear gradient',
     ]);
 
     // Undo all 3 one by one back to original pixels
@@ -875,6 +875,52 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     unmount();
   });
 
+  it('paints a Gradient live, puts the photo back on Escape, and keeps the line after the release', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [20, 40, 60, 255]);
+    // Stands in for the shader: the ramp's own math is covered elsewhere.
+    const bridge = {
+      ...env.bridge,
+      applyGradient: vi.fn((layerId: string) => { env.fillLayer(layerId, [200, 0, 0, 255]); return true; }),
+    };
+    const doc = createDocument({ name: 'Live gradient', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'gradient');
+    useEditorStore.setState({ resourceBridge: bridge });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+    const frame = () => act(() => { for (const run of frames.splice(0)) run(0); });
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    const { history } = useEditorStore.getState();
+    const drag = (pointerId: number) => {
+      act(() => { result.current.interaction.onPointerDown(pointerEvent('pointerdown', 8, 28, { target: targetEl, pointerId })); });
+      act(() => { result.current.interaction.onPointerMove(pointerEvent('pointermove', 50, 28, { target: targetEl, pointerId })); });
+      frame();
+    };
+
+    drag(1);
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([200, 0, 0, 255]);
+    expect(result.current.interaction.gradientLine).toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([20, 40, 60, 255]);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    drag(2);
+    act(() => { result.current.interaction.endPointer(pointerEvent('pointerup', 50, 28, { target: targetEl, pointerId: 2 })); });
+    expect(result.current.interaction.gradientLine).toEqual({ start: { x: 8, y: 28 }, end: { x: 50, y: 28 } });
+    const committed = useEditorStore.getState().history;
+    expect(committed.undoStack.map((command) => command.label)).toEqual(['Linear gradient']);
+
+    // Escape now only puts the handles away.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(result.current.interaction.gradientLine).toBeNull();
+    expect(useEditorStore.getState().history).toBe(committed);
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([20, 40, 60, 255]);
+    unmount();
+  });
+
   it('snaps a Shift-dragged Gradient to the horizontal, in the live line and the committed fill', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
@@ -897,7 +943,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     act(() => {
       result.current.interaction.endPointer(pointerEvent('pointerup', 56, 36, { target: targetEl, pointerId: 5, shiftKey: true }));
     });
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Gradient fill']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Linear gradient']);
     // A horizontal ramp is the same down every column.
     for (const x of [4, 20, 32, 44, 60]) {
       expect(env.pixelOf('layer', layer.id, x, 2), String(x)).toEqual(env.pixelOf('layer', layer.id, x, 61));

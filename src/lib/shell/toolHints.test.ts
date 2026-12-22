@@ -125,7 +125,7 @@ describe('toolHintText', () => {
   });
 
   it('tells Gradient users that Shift snaps to 45°', () => {
-    expect(toolHintText('gradient', rasterContext)).toBe('Drag from where the gradient should start to where it should end; Shift snaps to 45°.');
+    expect(toolHintText('gradient', rasterContext)).toBe('Drag from where it should start to where it should end, then adjust its handles; Shift snaps to 45°.');
   });
 
   it('refuses Healing Brush while editing a mask', () => {

@@ -375,6 +375,10 @@ Tool hint: *"Click to fill similar pixels with the foreground color."*
   past the threshold; it has no effect when the threshold is 0.
 - **Opacity** — *How opaque the fill is.*
 
+**The outline under the pointer.** As the pointer moves over the photo, an outline shows the area a click
+would fill with the current options. There is none while painting a mask from its own pixels, or at 0% opacity.
+Clicking a spot the layer does not reach says so instead of doing nothing.
+
 **Interaction with selections.** The matched region is multiplied by the current selection, so a
 bucket click can never paint outside the selection.
 
@@ -392,9 +396,19 @@ written and nothing enters History.
 ## Gradient
 
 Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
-*"Drag from where the gradient should start to where it should end; Shift snaps to 45°."* Holding
-**Shift** turns the line to the nearest 45° step at the same length. One drag commits one
-**Gradient fill** step.
+*"Drag from where it should start to where it should end, then adjust its handles; Shift
+snaps to 45°."* The gradient paints as you drag, and a small readout shows the line's length and angle.
+Holding **Shift** turns the line to the nearest 45° step at the same length. Escape during the drag puts
+the pixels back and leaves History as it was.
+
+**Editing it on the canvas.** After the drag the line stays on the canvas. Drag either end to move the
+gradient, or click an end to change its color. With **Custom colors** the stops sit beside the line: drag one
+to slide it, pull it well away from the line to remove it, click it to change its color, or click the line to add
+one. The arrow keys move a focused handle (hold Shift for ten times the step), and Delete removes a focused
+stop. Changing the shape, colors, opacity or any other option redraws the same gradient. All of this stays
+**one** History step, named for its shape (**Linear gradient**, **Radial gradient**, **Conical gradient** or
+**Reflected gradient**), so one Undo removes it. Enter, Escape, a plain click, another edit or another tool
+puts the handles away and keeps the gradient.
 
 - **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the
   drag axis; Radial uses distance from the start point; Conical sweeps the angle around the start
@@ -404,7 +418,7 @@ Gradient (`G`) is a drag: press where the ramp should start, release where it sh
 - **Gradient blend space** — **sRGB** (*Blend evenly to the eye*) or
   **Linear light** (*Blend the way light mixes, with brighter middles*). The default
   is sRGB.
-- **Reverse** — *Swap the gradient start and end colors for the next drag.*
+- **Reverse** — *Swap the start and end colors.*
 - **Dither** — *Add subtle noise to reduce visible banding in smooth gradients.* It is on by default.
 - **Opacity** — the same fill-opacity slider the Bucket uses.
 
@@ -417,7 +431,7 @@ Clicking it opens the **Custom gradient** editor:
 - Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
   delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
 - **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
-  shows there, so nothing changes until you edit it.
+  shows there, so nothing changes until you edit it. Clicking the ramp adds one right there.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default
   three-stop ramp.
 
@@ -676,7 +690,7 @@ All of these are suppressed while focus is inside a text field.
 **History.** Every completed gesture is one row in the History panel with a plain label: *Brush
 stroke*, *Pencil stroke*, *Erase stroke*, *Dodge stroke*, *Burn stroke*, *Sponge stroke*, *Blur
 stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stamp*, *Healing brush*, *Bucket fill*,
-*Gradient fill*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
+*Linear gradient*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
 carry composite thumbnails: **hovering a row, or moving keyboard focus to it, scrubs that past state
 onto the canvas without committing anything**, and moving away restores the current state. Clicking
 the row is what actually jumps there.

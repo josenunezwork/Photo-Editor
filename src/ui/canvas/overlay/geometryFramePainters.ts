@@ -4,6 +4,7 @@
  */
 
 import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
+import { inkCasing, type CanvasInk } from './canvasInk';
 
 export interface ScreenBox {
   x: number;
@@ -110,6 +111,31 @@ export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalP
     context.fill();
     context.strokeStyle = FRAME_CASING;
     context.lineWidth = 1;
+    context.stroke();
+  }
+  context.restore();
+}
+
+/** The line a Gradient drag is drawing, with a ring at each end; the HTML handles take its place on release. */
+export function drawGradientLine(context: CanvasRenderingContext2D, start: LocalPoint, end: LocalPoint, canvasInk: CanvasInk): void {
+  const casing = inkCasing(canvasInk, 0.6);
+  context.save();
+  context.setLineDash([]);
+  tracePath(context, [start, end]);
+  context.strokeStyle = casing;
+  context.lineWidth = 3;
+  context.stroke();
+  context.strokeStyle = canvasInk.ink;
+  context.lineWidth = 1.25;
+  context.stroke();
+  for (const point of [start, end]) {
+    context.beginPath();
+    context.arc(point.x, point.y, 6, 0, Math.PI * 2);
+    context.strokeStyle = casing;
+    context.lineWidth = 4;
+    context.stroke();
+    context.strokeStyle = canvasInk.ink;
+    context.lineWidth = 2;
     context.stroke();
   }
   context.restore();

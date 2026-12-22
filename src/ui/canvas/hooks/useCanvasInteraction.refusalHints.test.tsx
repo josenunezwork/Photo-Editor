@@ -40,6 +40,7 @@ import {
   useCanvasInteractionState,
   type CanvasInteractionPorts,
   type InlineTextEditSettlement,
+  BUCKET_OUTSIDE_LAYER_HINT,
 } from './useCanvasInteraction';
 import type { InlineTextEditState } from './interactionTypes';
 
@@ -573,7 +574,7 @@ describe('Gradient gestures', () => {
     expect(Buffer.from(pixels).equals(Buffer.from(expected)), 'The released ramp must match every expected byte').toBe(true);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(
       vi.mocked(bridge.copyLayer).mock.calls[0][1], layer.id,
@@ -599,7 +600,7 @@ describe('Gradient gestures', () => {
     expect(bridge.applyImage).toHaveBeenCalledTimes(accepts ? 0 : 1);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(vi.mocked(bridge.copyLayer).mock.calls[0]![1], layer.id);
   });
@@ -1289,6 +1290,66 @@ describe('Magic Wand and Magnetic Lasso on locked layers and All Layers', () => 
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
     expect(showToast).not.toHaveBeenCalled();
 
+    unmount();
+  });
+
+  it('outlines what a Bucket click would fill, inside the selection only, until the click', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const runFrames = () => act(async () => {
+      for (const callback of frames.splice(0)) callback(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const blank = createBlankDocument(64, 64, 'bucket-hover');
+    const selection = rasterizeRectangle({ x: 4, y: 6, w: 40, h: 20 }, { width: 64, height: 64, antialias: false });
+    act(() => {
+      useEditorStore.getState().setDocument({ ...blank, selection });
+      useEditorStore.getState().setActiveTool('bucket');
+      useEditorStore.getState().updateToolOptions({ bucketAntialias: false, bucketSampleMerged: false, fillOpacity: 100 });
+    });
+    const pixels = splitHalvesBuffer();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgb: vi.fn(() => pixels) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast: vi.fn(), compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 4, y: 6, w: 28, h: 20 });
+
+    // At 0% a click paints nothing, so nothing is promised.
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 0 }));
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 100 }));
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).not.toBeNull();
+
+    act(() => result.current.interaction.onPointerDown(pointerDown(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    unmount();
+  });
+
+  it('says why a Bucket click beyond the layer fills nothing', () => {
+    const blank = createBlankDocument(64, 64, 'bucket-outside');
+    const small = updateLayer(blank, blank.activeLayerId!, (layer) => ({ ...layer, offset: { x: 40, y: 0 } }));
+    act(() => {
+      useEditorStore.getState().setDocument(small);
+      useEditorStore.getState().setActiveTool('bucket');
+      useEditorStore.getState().updateToolOptions({ bucketSampleMerged: false, fillOpacity: 100 });
+    });
+    const { history } = useEditorStore.getState();
+    const showToast = vi.fn();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => splitHalvesBuffer()) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast, compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+    act(() => result.current.interaction.onPointerDown(pointerDown(8, 12)));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(BUCKET_OUTSIDE_LAYER_HINT, 'info');
+    expect(useEditorStore.getState().history).toBe(history);
     unmount();
   });
 

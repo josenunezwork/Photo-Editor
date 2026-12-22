@@ -360,7 +360,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return GRADIENT_TARGET_REQUIRED_HINT;
     }
 
-    return 'Drag from where the gradient should start to where it should end; Shift snaps to 45°.';
+    return 'Drag from where it should start to where it should end, then adjust its handles; Shift snaps to 45°.';
   }
 
   if (activeTool === 'text') {

@@ -1516,6 +1516,14 @@ function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpa
   return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
 }
 
+/** Stop ids differ on every apply, so a preset is recognized by what it paints. */
+function sameRamp(a: readonly GradientStop[], b: readonly GradientStop[]): boolean {
+  return a.length === b.length && a.every((stop, index) => {
+    const other = b[index]!;
+    return stop.offset === other.offset && stop.opacity === other.opacity && stop.color.toLowerCase() === other.color.toLowerCase();
+  });
+}
+
 function GradientRampEditor({
   blendSpace,
   onChange,
@@ -1546,6 +1554,12 @@ function GradientRampEditor({
   const updateStop = (id: string, patch: Partial<GradientStop>) => {
     onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
   };
+  const addStopAt = (offset: number) => {
+    onChange(normalizeGradientStops([
+      ...normalized,
+      { id: nextGradientStopId(normalized), offset, ...gradientStopAt(normalized, offset, blendSpace) },
+    ]));
+  };
   const addStop = () => {
     let widestStart = 0;
     let widestEnd = 1;
@@ -1562,11 +1576,7 @@ function GradientRampEditor({
       }
     }
 
-    const offset = (widestStart + widestEnd) / 2;
-    onChange(normalizeGradientStops([
-      ...normalized,
-      { id: nextGradientStopId(normalized), offset, ...gradientStopAt(normalized, offset, blendSpace) },
-    ]));
+    addStopAt((widestStart + widestEnd) / 2);
   };
 
   return (
@@ -1606,14 +1616,29 @@ function GradientRampEditor({
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           </div>
-          <GradientStrip className="mb-2 h-8 rounded" stops={cssGradient} />
+          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="bottom">
+            <button
+              aria-label={toolOptionsBarCopy.gradientAddStopHere}
+              className="focus-ring mb-2 block w-full cursor-copy rounded"
+              onClick={(event) => {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                // A key press has no pointer position; it takes the widest gap, as Add stop does.
+                if (event.detail === 0 || bounds.width <= 0) addStop();
+                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 1000) / 1000);
+              }}
+              type="button"
+            >
+              <GradientStrip className="h-8 rounded" stops={cssGradient} />
+            </button>
+          </Tooltip>
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
 
               return (
                 <button
-                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1'}
+                  aria-pressed={sameRamp(presetStops, normalized)}
+                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1 aria-pressed:bg-accent-surface-strong'}
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
