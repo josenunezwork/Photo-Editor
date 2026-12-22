@@ -1,4 +1,4 @@
-# Draft ADR: photo crops take ordinary shop photos and supplied marks
+# ADR 0345 — Draft ADR: photo crops take ordinary shop photos and supplied marks
 
 - Status: accepted (decided by the lane under the owner's delegated product decisions, 2026-12-22)
 
