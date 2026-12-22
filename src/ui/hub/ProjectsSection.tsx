@@ -1586,7 +1586,7 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
-          {!hasNothing && !landingInFlight ? (
+          {!hasNothing && !landingInFlight && projects.length <= 3 ? (
             <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               {PROJECTS_SECTION_COPY.dropHint}

@@ -181,6 +181,16 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
 });
 
+it('keeps the drop hint for a small library and drops it once there are four projects (the drag itself says it then)', () => {
+  seed([1, 2, 3].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
+  const small = renderSection();
+  expect(small.container.querySelector('[data-hub-drop-hint="true"]')).not.toBeNull();
+  small.unmount();
+  seed([1, 2, 3, 4].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
+  const four = renderSection();
+  expect(four.container.querySelector('[data-hub-drop-hint="true"]')).toBeNull();
+});
+
 it('orders the Projects header select, icon-only Brand Kits, New Project…, then Import Folder… as the one filled button', () => {
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const { container } = renderSection();
