@@ -44,7 +44,8 @@ import { LAYER_CLIPPING_WORKFLOW_COPY as CLIPPING_COPY } from './layerClippingWo
 import { MASK_REUSE_LAUNCH_COPY as MASK_REUSE_COPY } from './maskReuseCopy';
 import { layerPanelFooterActionMeta } from '@/lib/layer/layerMeta';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
-import { closeLayerUngroupReview, confirmLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
+import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
+import { confirmLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewConfirm';
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
 const originalHasPointerCaptureDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');

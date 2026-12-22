@@ -22,7 +22,7 @@ import { sortDocuments } from './browserModel';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
-import { recordFix } from './projectMethodFixes';
+import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';

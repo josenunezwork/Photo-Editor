@@ -1,5 +1,5 @@
 import { insertLayer } from '@/state/layerStateHelpers';
-import { useEditorStore, type EditorState } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Rgb } from '@/lib/document/canvasFrame';
@@ -46,28 +46,3 @@ export function canvasFillCompanion(color: Rgb): GeometryCompanion {
   };
 }
 
-/**
- * The same store, whose completed geometry command also replays the companion. Compensation mirrors it: a Redo that
- * fails takes the pixels out again, and an Undo that fails puts them back.
- */
-export function withGeometryCompanion(state: EditorState, companion: GeometryCompanion | undefined): EditorState {
-  if (!companion) return state;
-  return {
-    ...state,
-    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
-      const recovery = options?.resourceReplayRecovery;
-      return state.commitCompletedDocumentResourceCommand(label, before, after,
-        () => { redo(); companion.install(); },
-        () => { undo(); companion.remove(); },
-        backupIds, memoryBytes,
-        recovery && options ? {
-          ...options,
-          resourceReplayRecovery: {
-            ...recovery,
-            compensateRedo: () => { companion.remove(); recovery.compensateRedo(); },
-            compensateUndo: () => { recovery.compensateUndo(); companion.install(); },
-          },
-        } : options);
-    },
-  };
-}

@@ -15,7 +15,8 @@ vi.mock('./projectDocuments', () => ({
 
 import { openImageFile } from '@/lib/image/open';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearPendingDropProjects, DROP_STAGING_PROJECT_ID, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
+import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
+import { dropIngestSources, DROP_STAGING_PROJECT_ID } from '@/ui/hub/hubDropPreviews';
 import { pickFolderAsProject } from '@/ui/hub/pickFolderAsProject';
 import { saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
 import { FOLDER_IMPORT_MAX_TRANSFER_BYTES, INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';

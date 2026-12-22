@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
-import { KEPT_FILES_WAIT_MS, keptFilePort, type KeptFilesFolder } from './keptFiles';
+import { KEPT_FILES_WAIT_MS, type KeptFilesFolder } from './keptFiles';
+import { keptFilePort } from './keptFileRecords';
 import { KEPT_FILES_COPY as COPY } from './keptFilesCopy';
 import { KeptFilesLine } from './KeptFilesLine';
 

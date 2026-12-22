@@ -9,7 +9,7 @@ describe('buildSpeedOptions', () => {
       expect(buildSpeedOptions(env)).toEqual({
         fast: false,
         minify: 'terser',
-        terserOptions: { compress: { passes: 2 }, maxWorkers: terserWorkerCount(undefined) },
+        terserOptions: { safari10: false, compress: { passes: 2 }, maxWorkers: terserWorkerCount(undefined) },
         sourcemap: 'hidden',
         reportCompressedSize: false,
       });

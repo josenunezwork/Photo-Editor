@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   analyseLightBackground,
-  excludeFlatBackdropFromLettering,
-  expandLightBackgroundMask,
   lightBackgroundSubjectMask,
   type LightBackgroundMask,
   type LightBackgroundReference,
   type LightBackgroundSample,
 } from './lightBackground';
+import {
+  excludeFlatBackdropFromLettering,
+  expandLightBackgroundMask
+} from './lightBackgroundProduct';
 
 // Frozen copy of main (17f1c164d9d7) for byte-identical verification.
 const MAIN_BORDER_FRACTION = 0.06;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { type CullAction, CULL_SHORTCUT_HINTS, cullActionAdvances, cullKeyAction, cullShortcutRows } from './cullKeys';
+import { type CullAction, cullActionAdvances, cullKeyAction, cullShortcutRows } from './cullKeys';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import * as cullModeCopy from '@/ui/projects/cullModeCopy';
 
 describe('cullKeyAction', () => {

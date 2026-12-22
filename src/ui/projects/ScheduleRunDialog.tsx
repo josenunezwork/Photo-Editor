@@ -42,7 +42,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart } from './away/unattended';
+import { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';

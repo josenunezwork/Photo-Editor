@@ -71,8 +71,8 @@ export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecord
   };
 }
 
-type Destination = 'downloads' | 'folder' | 'zip';
-type Outcome = 'completed' | 'stopped' | 'unconfirmed';
+export type Destination = 'downloads' | 'folder' | 'zip';
+export type Outcome = 'completed' | 'stopped' | 'unconfirmed';
 
 /** Rows appended per record transaction; matches `projectRecordDb`'s batch ceiling without importing its chunk. */
 const APPEND_BATCH_SIZE = 250;
@@ -97,7 +97,7 @@ async function appendOneByOne<T extends { readonly event: unknown }>(
   }
 }
 
-async function appendExportRows<T extends { readonly event: unknown }>(
+export async function appendExportRows<T extends { readonly event: unknown }>(
   port: ExportRecordPort,
   items: readonly T[],
 ): Promise<T[]> {
@@ -125,7 +125,7 @@ async function appendExportRows<T extends { readonly event: unknown }>(
   return succeeded;
 }
 
-const listeners = new Set<() => void>();
+export const listeners = new Set<() => void>();
 /** Called after each export's rows are written (or given up on), so a reader can read again. */
 export function subscribeExportRecord(listener: () => void): () => void {
   listeners.add(listener);
@@ -138,7 +138,7 @@ const projectWriteQueues = new Map<string, Promise<void>>();
  * Serializes record appends per project in settlement order so a slower earlier export cannot append after a faster
  * later export and overwrite it as the newest export, content baseline, or written-name owner.
  */
-function enqueueProjectWrite(project: ProjectKeyV1, task: () => Promise<void>): Promise<void> {
+export function enqueueProjectWrite(project: ProjectKeyV1, task: () => Promise<void>): Promise<void> {
   const key = `${project.projectCreatedAt}\u0000${project.projectId}`;
   const previous = projectWriteQueues.get(key) ?? Promise.resolve();
   const run = previous.then(task, task);
@@ -211,100 +211,3 @@ export interface MultiPresetExportRecordPart {
   readonly result: SettledExportResult | null;
 }
 
-/**
- * Writes ONE `export-finished` row for a multi-preset export whose `exported` rows include every file written by
- * every preset (each carrying its preset folder prefix and real collision-renamed filename). Only photos written by
- * every preset (`deliveredIds`) receive a non-null `contentKey`, so partial runs never mark a photo up to date.
- */
-export async function writeMultiPresetExportRecord(input: {
-  readonly port: () => Promise<ExportRecordPort>;
-  readonly project: ProjectKeyV1;
-  readonly receiptId: string;
-  readonly destination: Destination;
-  readonly outcome: Outcome;
-  readonly projectPhotoIds: readonly string[];
-  readonly askedIds: readonly string[];
-  readonly mergedResult: SettledExportResult | null;
-  readonly deliveredIds: ReadonlySet<string>;
-  readonly parts: readonly MultiPresetExportRecordPart[];
-  readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
-}): Promise<void> {
-  const prepared = Promise.all([
-    Promise.all(input.parts.map(async part => ({ part, settled: await part.tee.settle() }))),
-    input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
-    input.port(),
-  ]).then(
-    value => ({ ok: true as const, value }),
-    () => ({ ok: false as const }),
-  );
-  return enqueueProjectWrite(input.project, async () => {
-    try {
-      const ready = await prepared;
-      if (!ready.ok) return;
-      const { project, receiptId } = input;
-      const [settledParts, keys, port] = ready.value;
-      // Photos handed off by every settled preset (or union when unconfirmed with no merged result).
-      let handedOffAll: Set<string>;
-      if (settledParts.length === 0) {
-        handedOffAll = new Set();
-      } else if (input.mergedResult === null) {
-        handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
-      } else {
-        handedOffAll = new Set(settledParts[0]!.settled.handedOff);
-        for (const { settled } of settledParts.slice(1)) {
-          const next = new Set(settled.handedOff);
-          for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
-        }
-      }
-      const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
-      const writtenPhotos = new Set(account.written);
-      const unhashedPhotos = new Set<string>();
-      const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
-      const pending: { readonly partIndex: number; readonly photoId: string; readonly event: unknown }[] = [];
-      for (let partIndex = 0; partIndex < settledParts.length; partIndex += 1) {
-        const { part, settled } = settledParts[partIndex]!;
-        const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
-        const partWritten = new Set(partAccount.written);
-        for (const file of settled.files) {
-          if (!partWritten.has(file.photoId)) continue;
-          // At most one row per photo per preset.
-          partWritten.delete(file.photoId);
-          pending.push({
-            partIndex,
-            photoId: file.photoId,
-            event: {
-              ...base,
-              refId: file.photoId,
-              type: 'exported',
-              receiptId,
-              fileName: await storedExportFileName(file.fileName),
-              fileDigest: file.fileDigest,
-              fileByteLength: file.fileByteLength,
-              contentKey: input.deliveredIds.has(file.photoId) ? (keys.get(file.photoId) ?? null) : null,
-            },
-          });
-        }
-      }
-      const appendedByPart = settledParts.map(() => new Set<string>());
-      for (const item of await appendExportRows(port, pending)) {
-        appendedByPart[item.partIndex]!.add(item.photoId);
-      }
-      for (const appendedInPart of appendedByPart) {
-        for (const photoId of writtenPhotos) {
-          if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
-        }
-      }
-      await port.appendEvent({
-        ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
-        inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
-        notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: unhashedPhotos.size,
-      });
-    } catch {
-      // The record is a by-product of the export; losing it changes nothing the person was told.
-    } finally {
-      for (const listener of [...listeners]) {
-        try { listener(); } catch { /* a reader's failure is the reader's */ }
-      }
-    }
-  });
-}

@@ -15,7 +15,7 @@ import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
-import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
+import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHintText';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
 import { activeLayerOf, createGroupLayer, createTextContent, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';

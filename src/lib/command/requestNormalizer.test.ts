@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readColorTreatment } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readDraftScopeFollowUpV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';

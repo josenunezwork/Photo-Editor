@@ -9,11 +9,15 @@ import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import {
   ACTIVITY_COPY,
+} from './automationJobsCopy';
+import {
   AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_LOADING_COPY,
   automationJobsEmptyPresentation,
-} from './automationJobsCopy';
+  AUTOMATION_JOBS_REFRESH_LABEL,
+  AUTOMATION_JOBS_RESUME_SAVED_COPY,
+} from './automationJobsDialogCopy';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
@@ -41,10 +45,6 @@ import {
   refreshAutomationJobsWithoutUnhandledRejection,
 } from './AutomationJobsDialog';
 import { automationJobsHealth } from './automationJobsHealth';
-import {
-  AUTOMATION_JOBS_REFRESH_LABEL,
-  AUTOMATION_JOBS_RESUME_SAVED_COPY,
-} from './automationJobsCopy';
 
 describe('Automation Jobs dialog contracts', () => {
   it('uses the bounded announcement duration', () => {

@@ -7,7 +7,7 @@ import {
   loadProject,
   mutateProject,
 } from '@/lib/library/libraryDb';
-import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from './libraryStore';
 

@@ -35,7 +35,7 @@ import {
   filterShortcutSections,
   shortcutSearchEmptyState,
 } from './shortcutHelp';
-import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolStatus';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry

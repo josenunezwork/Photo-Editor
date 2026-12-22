@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyCanvasDropOverlayMeta,
   FILE_DROP_OVERLAY_LABELS,
-  layersPanelExtraDroppedFilesMessage,
 } from '@/lib/shell/emptyCanvas';
+import {
+  layersPanelExtraDroppedFilesMessage
+} from '@/lib/shell/layersPanelDropCopy';
 import { createDocument } from '@/model/Document';
 import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
 import { createRasterLayer } from '@/model/Layer';

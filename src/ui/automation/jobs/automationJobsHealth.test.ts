@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { automationJobsHealth, automationJobsHealthBody, automationJobsRunnerUnavailableBody } from './automationJobsHealth';
+import { automationJobsHealth } from './automationJobsHealth';
+import { automationJobsHealthBody, automationJobsRunnerUnavailableBody } from './automationJobsHealthCopy';
 
 const clear = { fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: false };
 

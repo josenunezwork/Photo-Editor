@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, estimateWhiteBalance,
-  safeNegativeExposureMilliEv, safeTintPermille, solveSafeContrast,
+  analysePhotoStatistics, 
+  safeTintPermille,
 } from './photoStatistics';
+import { safeNegativeExposureMilliEv, solveSafeContrast, analysePhotoRegionStatistics, autoCorrection, estimateWhiteBalance } from './photoCorrection';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {

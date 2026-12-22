@@ -7,10 +7,10 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 
 import {
   autosaveProtectionForTab,
-  autosaveProtectionSnapshot,
   autosaveUnprotectedTabsSnapshot,
   resetAutosaveProtection,
 } from './autosaveStatus';
+import { autosaveProtectionSnapshot } from './autosaveProtection';
 import {
   cleanupRecoveryCheckpoint,
   clearRecoverySession,

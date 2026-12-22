@@ -17,7 +17,7 @@ describe('split handle knobs share one focus ring', () => {
   });
 
   it('the shared grip takes --ask-hover or --accent-hover, never its own tone, with the same offset', () => {
-    const source = read('src/ui/primitives/compareSplit.tsx');
+    const source = read('src/ui/primitives/compareSplitControls.tsx');
     expect(source).toContain('group-focus-visible:ring-[var(--ask-hover)]');
     expect(source).toContain('group-focus-visible:ring-[var(--accent-hover)]');
     expect(source).not.toContain('ring-[var(--grip-tone)]');

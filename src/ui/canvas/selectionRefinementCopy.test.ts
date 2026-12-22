@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { refinementApplyBlockedReason, refinementApplyOutcomeText, SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
+import { refinementApplyOutcomeText, SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
+import { refinementApplyBlockedReason } from './selectionRefinementControlsCopy';
 
 describe('refinementApplyBlockedReason', () => {
   it('blocks every radius-driven adjustment at 0 px with one plain reason', () => {

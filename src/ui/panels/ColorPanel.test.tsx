@@ -32,7 +32,8 @@ vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
 
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
-import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
+import { colorContrastSummary } from '@/lib/color/colorContrast';
+import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
 import { savedPaletteCssTokensText, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';

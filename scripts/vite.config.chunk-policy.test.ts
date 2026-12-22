@@ -675,7 +675,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     // this is a boot-parse eviction, not an on-demand network family.
     for (const path of [
       'src/lib/automation/spatial/approvedMaskAuthority.ts',
-      'src/lib/automation/spatial/spatialMaskStore.ts',
+      'src/lib/automation/spatial/spatialMaskLimits.ts',
       'src/lib/automation/spatial/localSegmentationAcceptedStore.ts',
     ]) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('approved-mask-authority');
@@ -1127,6 +1127,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-run'],
@@ -1435,6 +1436,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
   'src/lib/marketplace/setSummary.ts': ['ask-set-compare', 'marketplace-batch'],
+  'src/lib/marketplace/smoothBackdropCutout.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/subject.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneAnchorEvidence.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneAnchors.ts': ['set-photo-math', 'marketplace-batch'],
@@ -1814,6 +1816,14 @@ function sourcePinCollisions(paths: readonly string[]): Record<string, string[]>
 
 /** Source admission oracle, separate from the production pin registry. */
 const REVIEWED_WORKFLOW_SOURCE_PINS = [
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationRunReports.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationPanelReports.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationBridgeHealth.ts' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/layerMaskReviewConfirm.ts' },
+  { chunk: 'library-version-review', match: 'exact', path: 'src/ui/primitives/compareSplitControls.tsx' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportRecord/multiPresetExportRecord.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/projectBatchExportRecords.ts' },
+  { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/properties/channelMixerEditorCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/workspace.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
@@ -1873,6 +1883,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
+  { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/snapshot/exportRegions16.ts' },
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
@@ -1968,6 +1979,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
@@ -2771,7 +2783,7 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
   });
 
   it('keeps the project menu copy precached, since the project page imports it statically', () => {
-    expect(manualChunkForPinnedSource('/repo/src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts')).toBeUndefined();
+    expect(manualChunkForPinnedSource('/repo/src/ui/projects/recorded-lazy/projectRunAutomationMenuCopy.ts')).toBeUndefined();
   });
 });
 

@@ -5,7 +5,8 @@ import { keepProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { catalogueStatusCounts } from '@/ui/projects/catalogue-flow/catalogueStage';
-import { loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
 
 function memoryStorage() {

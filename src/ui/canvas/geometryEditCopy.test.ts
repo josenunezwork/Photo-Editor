@@ -3,17 +3,19 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 import {
-  geometryEditBusyMessage,
   geometryEditDocumentChangedMessage,
-  geometryEditFailedMessage,
-  geometryEditHistoryLabel,
   geometryEditNotReadyMessage,
-  geometryEditRecoveryRequiredMessage,
-  geometryEditRendererUnavailableMessage,
   geometryEditResourceLimitMessage,
-  geometryEditSuccessMessage,
   geometryEditUnrepresentableMessage,
 } from './geometryEditCopy';
+import {
+  geometryEditRendererUnavailableMessage,
+  geometryEditBusyMessage,
+  geometryEditFailedMessage,
+  geometryEditRecoveryRequiredMessage,
+  geometryEditSuccessMessage,
+  geometryEditHistoryLabel,
+} from './geometryEditResultCopy';
 
 const CROP: DocumentGeometryOperation = { kind: 'crop', x: 0, y: 0, width: 2, height: 2 };
 const SCALE: DocumentGeometryOperation = { kind: 'scale-image', width: 2, height: 2 };

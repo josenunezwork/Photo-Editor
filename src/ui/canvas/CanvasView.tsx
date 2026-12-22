@@ -18,7 +18,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
-import { canvasFillCompanion, withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
+import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
 import { TRIM_COPY } from './trimCopy';
 import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
@@ -93,7 +93,6 @@ import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
-import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
@@ -103,20 +102,7 @@ import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
-import {
-  geometryEditBusyMessage,
-  geometryEditCanvasLimitMessage,
-  geometryEditDocumentChangedMessage,
-  geometryEditFailedMessage,
-  geometryEditHistoryLabel,
-  geometryEditLayerLimitMessage,
-  geometryEditNotReadyMessage,
-  geometryEditRecoveryRequiredMessage,
-  geometryEditRendererUnavailableMessage,
-  geometryEditResourceLimitMessage,
-  geometryEditSuccessMessage,
-  geometryEditUnrepresentableMessage,
-} from './geometryEditCopy';
+import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
   createSelectionFromMask,
   type PointShape,
@@ -201,7 +187,6 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { cropOutputRect, documentForCropRotation, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
-import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -325,12 +310,7 @@ import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
-import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
-import {
-  wholeLayerFilterCoverage,
-  type WholeLayerFilterCoverage,
-  type WholeLayerFilterSelectionScope,
-} from './pixelOps/wholeLayerFilterSelection';
+import { type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -443,22 +423,8 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
-import {
-  commitSpatialContentAwareFillResourceTransaction,
-  spatialContentAwareFillMutationIsAllowed,
-  sourceRasterEditSessionBlocksTransientDocument,
-  sourceDocumentDraftBlocksTransientDocument,
-  SpatialContentAwareFillIntegrityError,
-  selectionFromSpatialContentAwareFillMask,
-  snapshotSpatialContentAwareFillRequest,
-  type SpatialContentAwareFillRequest,
-} from './pixelOps/spatialContentAwareFill';
-import {
-  commitSpatialOpaqueCoverResourceTransaction,
-  opaqueCoverReviewedMask as applyOpaqueCoverReviewedMask,
-  SpatialOpaqueCoverIntegrityError,
-  type SpatialOpaqueCoverRequest,
-} from './pixelOps/spatialOpaqueCover';
+import { spatialContentAwareFillMutationIsAllowed, sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
+import { type SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
 // runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
 // an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
@@ -471,14 +437,6 @@ import type { SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegio
 // that first use instead of boot. It drags spatialMaskStore and
 // localSegmentationAcceptedStore with it; a static import here was the only
 // boot-path edge to all three.
-import {
-  commitWholeLayerPixelOpTransaction,
-  wholeLayerPixelOpPublicationIsExact,
-  wholeLayerPixelOpReadbackMatches,
-  WholeLayerPixelOpIntegrityError,
-} from './pixelOps/wholeLayerPixelOpTransaction';
-import { planWholeLayerFilterUpload } from './pixelOps/wholeLayerFilterUploadPlan';
-import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -503,21 +461,8 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
-import {
-  eraseCoverageForTarget,
-  fillSelectionRegion,
-  selectionValue,
-} from './pixelOps/coverage';
-import {
-  createCompatibleRegionTileDiffCommandParts,
-  fullLayerHistoryBytes,
-  imagePixelsRegion,
-  planRegionTileHistory,
-  regionTileRects,
-  type PixelRegionRect,
-  type RegionTileDiff,
-  type RegionTileHistoryPlan,
-} from './pixelOps/regionTileHistory';
+import { eraseCoverageForTarget, selectionValue } from './pixelOps/coverage';
+import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
 import { brushStampOptions } from './pixelOps/strokeSamples';
@@ -6058,6 +6003,9 @@ export function CanvasView() {
    * kernel.
    */
   const wholeLayerWorkerHostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
+  // Loaded with the worker host and kept, so a later run reaches its busy check without yielding.
+  const wholeLayerPixelOpRunRef = useRef<typeof import('./pixelOps/wholeLayerPixelOpRun') | null>(null);
+  const matchColorRunRef = useRef<typeof import('./pixelOps/matchColorRun') | null>(null);
   /** The exact controller that owns the in-flight cooperative Content-Aware Scale job. */
   const contentAwareScaleOperationRef = useRef<AbortController | null>(null);
   /** Set once the view is tearing down, so a host constructed across an await is not retained. */
@@ -7958,113 +7906,12 @@ export function CanvasView() {
       return canvasActionNoOp(reason, revisionBefore);
     }
 
-    const { inpaint } = await import('@/lib/patchMatch');
-    let noOpReason: string | null = null;
-    const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
-    await deferHeavyWork('Content-aware fill', () => {
-      // Recheck after the heavy-work yield and immediately before touching GPU pixels.
-      const currentState = useEditorStore.getState();
-      const currentDocument = currentState.document;
-      const currentLayer = activeRasterLayer(currentDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!currentDocument || !currentLayer || currentState.resourceBridge !== resourceBridge || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-        documentId: currentDocument.id,
-        revision: currentDocument.revision,
-        activeRasterLayerId: currentDocument.activeLayerId,
-        width: currentDocument.width,
-        height: currentDocument.height,
-      }, hasActiveRasterEditSession(currentLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      // Read only after deferred work has established the exact live lease,
-      // document/layer fence, and no concurrent raster edit session.
-      const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) {
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-        return;
-      }
-
-      const result = fillSelectionRegion(
-        currentLayer,
-        sourcePixels,
-        mask.selection,
-        { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
-        (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 }),
-      );
-      if ('skip' in result) {
-        noOpReason = result.skip.message;
-        return;
-      }
-
-      // The source/session is checked again directly before the pixel mutation.
-      const beforeMutation = useEditorStore.getState();
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      const mutationDocument = beforeMutation.document;
-      const mutationLayer = activeRasterLayer(mutationDocument);
-      if (!mutationDocument || !mutationLayer || beforeMutation.resourceBridge !== resourceBridge || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-        documentId: mutationDocument.id,
-        revision: mutationDocument.revision,
-        activeRasterLayerId: mutationDocument.activeLayerId,
-        width: mutationDocument.width,
-        height: mutationDocument.height,
-      }, hasActiveRasterEditSession(mutationLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const backupId = createId('fill-backup');
-      const finalId = createId('fill-final');
-      try {
-        commitSpatialContentAwareFillResourceTransaction({
-          backupId,
-          finalId,
-          layerId: currentLayer.id,
-          original: sourcePixels,
-          copyLayer: copyLayerChecked,
-          upload: () => compositor.uploadPixelsToLayer(currentLayer.id, sourcePixels.width, sourcePixels.height, result.output),
-          readback: () => compositor.readLayerPixelsSrgb(currentLayer),
-          restoreLayer: restoreLayerChecked,
-          disposeBackup: resourceBridge.disposeBackup,
-          commit: () => {
-            const isolation = activeSpatialDocumentIsolationRef.current;
-            commitResult.witness = commitCompletedResourceCommand(
-              'Content-aware fill',
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
-            );
-          },
-        });
-        dirtyRef.current = true;
-      } catch (error) {
-        if (error instanceof SpatialContentAwareFillIntegrityError) {
-          throw error;
-        }
-        noOpReason = 'Could not apply Content-Aware Fill.';
-      }
+    const [{ inpaint }, { executeReviewedContentAwareFill }] = await Promise.all([import('@/lib/patchMatch'), import('./pixelOps/reviewedMaskFillRun')]);
+    return await executeReviewedContentAwareFill({
+      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
+      activeSpatialContentAwareFillLeaseRef, compositor, mask, inpaint, copyLayerChecked, restoreLayerChecked,
+      activeSpatialDocumentIsolationRef, commitCompletedResourceCommand, dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
     });
-
-    if (noOpReason) return canvasActionNoOp(noOpReason, revisionBefore);
-    const commitWitness = commitResult.witness;
-    if (!commitWitness || commitWitness.documentId !== snapshot.expectedDocumentId
-      || commitWitness.revision !== snapshot.expectedDocumentRevision + 1) {
-      return canvasActionNoOp('Could not confirm the Content-Aware Fill revision.', revisionBefore);
-    }
-    return canvasActionAppliedAtRevision('Content-aware fill', revisionBefore, commitWitness.revision);
   }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const opaqueCoverReviewedMask = useCallback(async (
@@ -8113,103 +7960,12 @@ export function CanvasView() {
       return canvasActionNoOp('Select an unlocked raster layer to cover.', revisionBefore);
     }
 
-    let noOpReason: string | null = null;
-    const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
-    await deferHeavyWork('Opaque cover', () => {
-      const currentState = useEditorStore.getState();
-      const currentDocument = currentState.document;
-      const currentLayer = activeRasterLayer(currentDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!currentDocument || !currentLayer || currentState.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: currentDocument.id,
-          revision: currentDocument.revision,
-          activeRasterLayerId: currentDocument.activeLayerId,
-          width: currentDocument.width,
-          height: currentDocument.height,
-        }, hasActiveRasterEditSession(currentLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) {
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-        return;
-      }
-      const result = applyOpaqueCoverReviewedMask(currentLayer, sourcePixels, snapshot);
-      if (!result.ok) {
-        noOpReason = result.reason;
-        return;
-      }
-
-      // Fence the exact live lease/document/layer immediately before upload.
-      const beforeMutation = useEditorStore.getState();
-      const mutationDocument = beforeMutation.document;
-      const mutationLayer = activeRasterLayer(mutationDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!mutationDocument || !mutationLayer || beforeMutation.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: mutationDocument.id,
-          revision: mutationDocument.revision,
-          activeRasterLayerId: mutationDocument.activeLayerId,
-          width: mutationDocument.width,
-          height: mutationDocument.height,
-        }, hasActiveRasterEditSession(mutationLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const backupId = createId('opaque-cover-backup');
-      const finalId = createId('opaque-cover-final');
-      try {
-        commitSpatialOpaqueCoverResourceTransaction({
-          backupId,
-          finalId,
-          layerId: currentLayer.id,
-          original: sourcePixels,
-          expected: { width: sourcePixels.width, height: sourcePixels.height, data: result.output },
-          copyLayer: copyLayerChecked,
-          upload: () => compositor.uploadPixelsToLayer(currentLayer.id, sourcePixels.width, sourcePixels.height, result.output),
-          readback: () => compositor.readLayerPixelsSrgb(currentLayer),
-          restoreLayer: restoreLayerChecked,
-          disposeBackup: resourceBridge.disposeBackup,
-          commit: () => {
-            const isolation = activeSpatialDocumentIsolationRef.current;
-            commitResult.witness = commitCompletedResourceCommand(
-              'Opaque cover',
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
-            );
-          },
-        });
-        dirtyRef.current = true;
-      } catch (error) {
-        if (error instanceof SpatialOpaqueCoverIntegrityError) throw error;
-        noOpReason = 'Could not apply Opaque cover.';
-      }
+    const { executeReviewedOpaqueCover } = await import('./pixelOps/reviewedMaskFillRun');
+    return await executeReviewedOpaqueCover({
+      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
+      activeSpatialContentAwareFillLeaseRef, compositor, copyLayerChecked, restoreLayerChecked, activeSpatialDocumentIsolationRef, commitCompletedResourceCommand,
+      dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
     });
-
-    if (noOpReason) return canvasActionNoOp(noOpReason, revisionBefore);
-    const commitWitness = commitResult.witness;
-    if (!commitWitness || commitWitness.documentId !== snapshot.expectedDocumentId
-      || commitWitness.revision !== snapshot.expectedDocumentRevision + 1) {
-      return canvasActionNoOp('Could not confirm the Opaque Cover revision.', revisionBefore);
-    }
-    return canvasActionAppliedAtRevision('Opaque cover', revisionBefore, commitWitness.revision);
   }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
@@ -8514,10 +8270,14 @@ export function CanvasView() {
       useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
 
       let host = wholeLayerWorkerHostRef.current;
-      if (!host) {
+      let runModule = wholeLayerPixelOpRunRef.current;
+      if (!host || !runModule) {
         try {
-          const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
-          host = createWholeLayerFilterWorkerHost();
+          const [{ createWholeLayerFilterWorkerHost }, loadedRun] = await Promise.all([
+            import('./pixelOps/wholeLayerFilterWorkerFactory'), import('./pixelOps/wholeLayerPixelOpRun'),
+          ]);
+          runModule = loadedRun;
+          host ??= createWholeLayerFilterWorkerHost();
         } catch {
           const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
           showToast(reason, 'error');
@@ -8528,6 +8288,7 @@ export function CanvasView() {
           const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
           return canvasActionNoOp(reason, revisionBefore);
         }
+        wholeLayerPixelOpRunRef.current = runModule;
         wholeLayerWorkerHostRef.current ??= host;
         host = wholeLayerWorkerHostRef.current;
       }
@@ -8543,340 +8304,13 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
-      // Minted HERE, before the Cancel control below is exposed, and deliberately not after the
-      // two-frame yield. `cancel()` bumps the host generation unconditionally, but with no pending
-      // job it leaves no other record; an identity minted after the yield would carry the bumped
-      // generation and `run` would admit the very job the operator just cancelled. Minted from the
-      // retained pre-defer captures, which the in-defer fence below proves are still the live
-      // document/layer/revision, so every scalar is byte-identical to the old post-defer mint on
-      // every path that proceeds. Nothing else crosses: no registry function, no store, no GPU
-      // resource, no authority object.
-      const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
-
-      /**
-       * True while a pointer-driven raster gesture owns this layer's GPU pixels.
-       *
-       * Those tools write coverage on every pointer event and publish to history only when the
-       * gesture completes, so the document revision can be unchanged while the layer's pixels are
-       * not. Follows the reviewed Regional Blur precedent exactly.
-       */
-      const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-        || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-        || liquifyRef.current?.layerId === layerId;
-
-      let noOpReason: string | null = null;
-      let cancelledBeforeAdmission = false;
-      const staged: {
-        original: StagedWholeLayerReadback | null;
-        coverage: { width: number; height: number; value: WholeLayerFilterCoverage } | null;
-      } = { original: null, coverage: null };
-
-      const readbackAbort = new AbortController();
-      const abortReadback = () => { readbackAbort.abort(); };
-      options?.signal?.addEventListener('abort', abortReadback, { once: true });
-
-      // The busy label is registered here, around the whole asynchronous job, so it survives the
-      // worker round trip; `deferHeavyWork` below pushes and pops its own entry underneath it.
-      // `reject` is what the teardown effect calls, so unmount terminates the worker.
-      const busyEntry = {
-        firstFrame: null as number | null,
-        label: entry.label,
-        reject: () => {
-          readbackAbort.abort();
-          workerHost.cancel('The filter was canceled because the editor view closed.');
-        },
-        resolve: () => { /* settled by this function's own control flow */ },
-        secondFrame: null as number | null,
-        settled: false,
-        timer: null as number | null,
-      };
-      deferHeavyWorkRef.current.add(busyEntry);
-      // The filter's name alone: its settings belong to the History row, not to a wait or to Cancel's name.
-      setBusyLabel(entry.label);
-      setCancellableBusyWork({
-        cancel: () => {
-          readbackAbort.abort();
-          workerHost.cancel('The filter was canceled.');
-        },
-        label: entry.label,
-        owner: busyEntry,
+      return await runModule.executeWholeLayerPixelOp({
+        workerHost, currentDocument, layer, strokeRef, healStrokeRef, cloneRef, liquifyRef,
+        options, entry, deferHeavyWorkRef, setBusyLabel, setCancellableBusyWork, deferHeavyWork, assertCanvasMutationActive,
+        activeRasterLayer, compositorRef, compositor, resourceBridge, method, selectionScope, showToast,
+        canvasActionNoOp, revisionBefore, params, commitLayerTileCommand, label, copyLayerChecked, restoreLayerChecked,
+        commitCompletedResourceCommand, successMsg, dirtyRef, canvasActionAppliedAtRevision,
       });
-
-      try {
-        await deferHeavyWork(entry.label, async () => {
-          // This is deliberately the first work after the two-frame yield. Do
-          // not move a GPU readback, CPU process, or resource allocation above
-          // this exact identity/revision fence.
-          // First instruction after deferHeavyWork resolves: Stop must win
-          // before identity checks, readback, allocation, or processing.
-          assertCanvasMutationActive(options);
-          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-          // Cancel is clickable from the moment the busy overlay first paints, which is a whole
-          // frame before this callback runs. `cancel()` on an idle host records nothing except the
-          // generation bump, so this comparison against the pre-yield identity is the only thing
-          // that sees such a click — and seeing it here is what saves the operator the full-layer
-          // GPU readback below. `run`'s own stale-identity refusal remains the backstop.
-          if (workerHost.generation !== identity.generation) {
-            cancelledBeforeAdmission = true;
-            return;
-          }
-          const liveState = useEditorStore.getState();
-          const liveDocument = liveState.document;
-          const liveLayer = activeRasterLayer(liveDocument);
-          if (compositorRef.current !== compositor
-            || liveState.resourceBridge !== resourceBridge
-            || liveDocument !== currentDocument
-            || liveDocument.revision !== currentDocument.revision
-            || !liveLayer
-            || liveLayer.id !== layer.id
-            || hasActiveRasterEditSession(liveLayer.id)) {
-            noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
-            return;
-          }
-
-          // Fail fast before paying for a full-layer GPU→CPU readback when the selection misses this layer,
-          // and keep the computed mask so the worker call below does not scan 24 MP a second time.
-          const liveSourceSize = layerSourceSize(liveLayer);
-          const coverage = wholeLayerFilterCoverage(
-            method,
-            selectionScope,
-            liveLayer,
-            { width: liveSourceSize.w, height: liveSourceSize.h },
-            liveDocument.selection,
-          );
-          if (coverage === 'none') {
-            noOpReason = 'The selection does not overlap the active layer.';
-            return;
-          }
-          staged.coverage = { width: liveSourceSize.w, height: liveSourceSize.h, value: coverage };
-
-          // Re-check immediately before the first expensive GPU→CPU readback.
-          assertCanvasMutationActive(options);
-          const sourcePixels = liveLayer.size.w * liveLayer.size.h > 262_144
-            ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
-            : compositor.readLayerPixelsSrgb(liveLayer);
-          if (!sourcePixels) {
-            if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
-              cancelledBeforeAdmission = true;
-              return;
-            }
-            assertCanvasMutationActive(options);
-            noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-            return;
-          }
-          // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
-          // is verified on the GPU against the backup (`verifyRollback`), so no CPU copy is kept.
-          staged.original = stageWholeLayerReadbackForWorker(sourcePixels);
-        });
-
-        if (cancelledBeforeAdmission) {
-          // 'info', not 'error': the operator asked for this, exactly as with the worker's own
-          // `kind: 'cancelled'` outcome. `noOpReason` is deliberately not reused — it is surfaced
-          // as an error, and an honoured Cancel is not a failure.
-          const reason = 'The filter was canceled.';
-          showToast(reason, 'info');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const sourcePixels = staged.original;
-        if (noOpReason || !sourcePixels) {
-          const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const runCoverage = staged.coverage
-          && staged.coverage.width === sourcePixels.width
-          && staged.coverage.height === sourcePixels.height
-          ? staged.coverage.value
-          : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection);
-        const outcome = await workerHost.run({
-          coverage: runCoverage,
-          height: sourcePixels.height,
-          identity,
-          method,
-          // Resolved here, against the authoritative descriptor table, so the worker carries no
-          // copy of it and only the closed scalar vocabulary crosses.
-          params: resolveWholeLayerFilterParams(method, params),
-          pixels: sourcePixels.pixels,
-          width: sourcePixels.width,
-        }, options?.signal);
-
-        if (outcome.kind !== 'ok') {
-          showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
-          return canvasActionNoOp(outcome.reason, revisionBefore);
-        }
-        if (outcome.width !== sourcePixels.width
-          || outcome.height !== sourcePixels.height
-          || outcome.data.byteLength !== sourcePixels.byteLength) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
-        const backupId = createId('op-backup');
-        const finalId = createId('op-final');
-        // With a selection, write back only its rectangle: a full 8-bit upload would requantise
-        // every stored texel outside it. Whole scope keeps exactly the full-layer path.
-        const uploadPlan = planWholeLayerFilterUpload({
-          coverage: runCoverage,
-          width: sourcePixels.width,
-          height: sourcePixels.height,
-          regionSupported: !layer.quad && !!resourceBridge.applyImageRegion
-            && !!resourceBridge.captureDrawableTiles && !!resourceBridge.restoreDrawableTilesChecked,
-        });
-        const regionPlan = uploadPlan.kind === 'region' ? uploadPlan : null;
-        const regionExpected = regionPlan
-          ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(output, sourcePixels.width, regionPlan.rect) }
-          : null;
-        const preparedUpload = !regionPlan && output.byteLength > 1_048_576
-          && await compositor.prepareWholeLayerPixelsAsync(
-            backupId,
-            finalId,
-            sourcePixels.width,
-            sourcePixels.height,
-            output,
-            readbackAbort.signal,
-          );
-        let historyOwnsSnapshots = false;
-
-        try {
-          // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
-          // Everything from here to the transaction is one synchronous run. No await, no yield, no
-          // allocation that could trigger one. The store's resource-only commit cannot reject a
-          // stale result after the GPU has been written, so this is the only thing standing between
-          // a superseded computation and the wrong layer's pixels.
-          assertCanvasMutationActive(options);
-          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-          const mutationState = useEditorStore.getState();
-          const mutationDocument = mutationState.document;
-          const mutationLayer = activeRasterLayer(mutationDocument);
-          if (workerHost.generation !== identity.generation) {
-            const reason = 'The filter was canceled.';
-            showToast(reason, 'info');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          if (compositorRef.current !== compositor
-            || compositor.isContextLost()
-            || mutationState.resourceBridge !== resourceBridge
-            || mutationDocument !== currentDocument
-            || mutationDocument.revision !== currentDocument.revision
-            || !mutationLayer
-            || mutationLayer.id !== layer.id
-            || hasActiveRasterEditSession(mutationLayer.id)) {
-            const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-
-          // Region write-back (selection scope only): read the live rect inside this fence, upload
-          // only that rect, and verify the same rect. Undo/redo then never touch texels outside it.
-          const regionOriginal = regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
-          if (regionPlan && regionExpected && (!regionOriginal || wholeLayerPixelOpReadbackMatches(regionExpected, regionOriginal))) {
-            const reason = regionOriginal ? 'The filter did not change the selected area.' : PIXEL_EDIT_FAILURE_COPY.unreadable;
-            showToast(reason, regionOriginal ? 'info' : 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          const uploadRegion = (): boolean => !!regionPlan && !!regionExpected && resourceBridge.applyImageRegion?.(
-            layer.id, 'layer', layer.id, sourcePixels.width, sourcePixels.height, regionPlan.rect, regionExpected.data, 1, true,
-          ) === true;
-          const readRegion = () => regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
-          const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
-
-          let commitWitness: DocumentCommitWitness;
-          try {
-            if (regionPlan?.history === 'tiles' && regionOriginal && regionExpected) commitWitness = commitBoundedRegionPixelOpTransaction({
-              expectedDocumentId: currentDocument.id,
-              expectedRevision: currentDocument.revision + 1,
-              original: regionOriginal,
-              expected: regionExpected,
-              rects: regionPlan.tileRects,
-              captureTiles: (rects) => resourceBridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects, { preferHalfFloat: true }),
-              uploadReplaceRegion: uploadRegion,
-              readbackRegion: readRegion,
-              restoreTilesChecked: (desired, current) => resourceBridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
-              commit: (diff) => commitLayerTileCommand(label, layer.id, diff, isolation),
-            });
-            else commitWitness = commitWholeLayerPixelOpTransaction({
-              backupId,
-              finalId,
-              layerId: layer.id,
-              expectedDocumentId: currentDocument.id,
-              expectedRevision: currentDocument.revision + 1,
-              original: null,
-              expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-              copyLayer: (sourceId, targetId) => (
-                preparedUpload && sourceId === layer.id && targetId === finalId
-                  ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-                  : copyLayerChecked(sourceId, targetId)
-              ),
-              upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
-              readback: () => compositor.readLayerPixelsSrgb(layer),
-              uploadAndVerify: () => regionExpected
-                ? uploadRegion() && wholeLayerPixelOpReadbackMatches(regionExpected, readRegion())
-                : preparedUpload
-                ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
-                : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
-              verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
-              restoreLayer: restoreLayerChecked,
-              disposeBackup: resourceBridge.disposeBackup,
-              commit: () => {
-                const witness = commitCompletedResourceCommand(
-                  label,
-                  () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-                  () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-                  [finalId, backupId],
-                  fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-                  isolation,
-                );
-                if (witness) historyOwnsSnapshots = true;
-                return witness;
-              },
-            });
-          } catch (error) {
-            if (error instanceof WholeLayerPixelOpIntegrityError || error instanceof BoundedRegionPixelOpIntegrityError) {
-              historyOwnsSnapshots = true;
-              throw error;
-            }
-            const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-
-          const publishedState = useEditorStore.getState();
-          const published = publishedState.document;
-          const publishedCommand = commandPublishedForDocument(published);
-          const publication = {
-            witness: commitWitness,
-            published,
-            publishedCommand,
-            topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-          };
-          if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-            const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
-
-          showDocumentEditSuccess(showToast, successMsg, commitWitness);
-          dirtyRef.current = true;
-          return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
-        } finally {
-          if (preparedUpload && !historyOwnsSnapshots) {
-            try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-            try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-          }
-        }
-      } finally {
-        options?.signal?.removeEventListener('abort', abortReadback);
-        busyEntry.settled = true;
-        deferHeavyWorkRef.current.delete(busyEntry);
-        const remaining = Array.from(deferHeavyWorkRef.current);
-        setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-        setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
-      }
     },
     [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
   );
@@ -9001,10 +8435,14 @@ export function CanvasView() {
     useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
 
     let host = wholeLayerWorkerHostRef.current;
-    if (!host) {
+    let runModule = matchColorRunRef.current;
+    if (!host || !runModule) {
       try {
-        const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
-        host = createWholeLayerFilterWorkerHost();
+        const [{ createWholeLayerFilterWorkerHost }, loadedRun] = await Promise.all([
+          import('./pixelOps/wholeLayerFilterWorkerFactory'), import('./pixelOps/matchColorRun'),
+        ]);
+        runModule = loadedRun;
+        host ??= createWholeLayerFilterWorkerHost();
       } catch {
         const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
         showToast(reason, 'error');
@@ -9014,6 +8452,7 @@ export function CanvasView() {
         host.dispose();
         return canvasActionNoOp(featureLoadDocumentChanged, revisionBefore);
       }
+      matchColorRunRef.current = runModule;
       wholeLayerWorkerHostRef.current ??= host;
       host = wholeLayerWorkerHostRef.current;
     }
@@ -9034,259 +8473,12 @@ export function CanvasView() {
 
     const label = 'Match color';
     const referenceLayer = reference;
-    const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
-    const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-      || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-      || liquifyRef.current?.layerId === layerId;
-
-    let noOpReason: string | null = null;
-    let cancelledBeforeAdmission = false;
-    const staged: {
-      original: StagedWholeLayerReadback | null;
-      targetCopy: Uint8ClampedArray | null;
-      refCopy: Uint8ClampedArray | null;
-      refWidth: number;
-      refHeight: number;
-    } = {
-      original: null,
-      targetCopy: null,
-      refCopy: null,
-      refWidth: 0,
-      refHeight: 0,
-    };
-
-    const readbackAbort = new AbortController();
-    const abortReadback = () => { readbackAbort.abort(); };
-    options?.signal?.addEventListener('abort', abortReadback, { once: true });
-
-    const busyEntry = {
-      firstFrame: null as number | null,
-      label,
-      reject: () => {
-        readbackAbort.abort();
-        workerHost.cancel('Match color was canceled because the editor view closed.');
-      },
-      resolve: () => { /* settled by this function's own control flow */ },
-      secondFrame: null as number | null,
-      settled: false,
-      timer: null as number | null,
-    };
-    deferHeavyWorkRef.current.add(busyEntry);
-    setBusyLabel(label);
-    setCancellableBusyWork({
-      cancel: () => {
-        readbackAbort.abort();
-        workerHost.cancel('Match color was canceled.');
-      },
-      label,
-      owner: busyEntry,
-    });
-
-    try {
-      await deferHeavyWork(label, async () => {
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        if (workerHost.generation !== identity.generation) {
-          cancelledBeforeAdmission = true;
-          return;
-        }
-        const liveState = useEditorStore.getState();
-        const liveDocument = liveState.document;
-        const liveLayer = activeRasterLayer(liveDocument);
-        const liveRef = liveDocument?.layers.find((cand) => cand.id === referenceLayer.id && cand.type === 'raster') ?? null;
-        if (compositorRef.current !== compositor
-          || liveState.resourceBridge !== resourceBridge
-          || liveDocument !== currentDocument
-          || liveDocument.revision !== currentDocument.revision
-          || !liveLayer
-          || liveLayer.id !== layer.id
-          || !liveRef
-          || hasActiveRasterEditSession(liveLayer.id)
-          || hasActiveRasterEditSession(liveRef.id)) {
-          noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
-          return;
-        }
-
-        assertCanvasMutationActive(options);
-        const targetPixels = liveLayer.size.w * liveLayer.size.h > 262_144
-          ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
-          : compositor.readLayerPixelsSrgb(liveLayer);
-        const refPixels = targetPixels
-          ? (liveRef.size.w * liveRef.size.h > 262_144
-            ? await compositor.readLayerPixelsSrgbAsync(liveRef, readbackAbort.signal)
-            : compositor.readLayerPixelsSrgb(liveRef))
-          : null;
-        if (!targetPixels || !refPixels) {
-          if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
-            cancelledBeforeAdmission = true;
-            return;
-          }
-          assertCanvasMutationActive(options);
-          noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-          return;
-        }
-        // Both readbacks' own buffers cross to the worker; neither is read here again.
-        staged.original = stageWholeLayerReadbackForWorker(targetPixels);
-        staged.targetCopy = staged.original.pixels;
-        staged.refCopy = stageWholeLayerReadbackForWorker(refPixels).pixels;
-        staged.refWidth = refPixels.width;
-        staged.refHeight = refPixels.height;
+    return await runModule.executeMatchColor({
+      workerHost, currentDocument, layer, strokeRef, healStrokeRef, cloneRef, liquifyRef,
+      options, label, deferHeavyWorkRef, setBusyLabel, setCancellableBusyWork, deferHeavyWork, assertCanvasMutationActive,
+      activeRasterLayer, referenceLayer, compositorRef, compositor, resourceBridge, showToast, canvasActionNoOp,
+      revisionBefore, copyLayerChecked, restoreLayerChecked, commitCompletedResourceCommand, dirtyRef, canvasActionAppliedAtRevision,
       });
-
-      if (cancelledBeforeAdmission) {
-        const reason = 'Match color was canceled.';
-        showToast(reason, 'info');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-
-      const targetPixels = staged.original;
-      const targetCopy = staged.targetCopy;
-      const refCopy = staged.refCopy;
-      if (noOpReason || !targetPixels || !targetCopy || !refCopy) {
-        const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
-        showToast(reason, 'error');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-
-      const outcome = await workerHost.runMatchColor({
-        identity,
-        width: targetPixels.width,
-        height: targetPixels.height,
-        pixels: targetCopy,
-        referenceWidth: staged.refWidth,
-        referenceHeight: staged.refHeight,
-        referencePixels: refCopy,
-      }, options?.signal);
-
-      if (outcome.kind !== 'ok') {
-        showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
-        return canvasActionNoOp(outcome.reason, revisionBefore);
-      }
-      if (outcome.width !== targetPixels.width
-        || outcome.height !== targetPixels.height
-        || outcome.data.byteLength !== targetPixels.byteLength) {
-        const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-        showToast(reason, 'error');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-      const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
-      const backupId = createId('match-backup');
-      const finalId = createId('match-final');
-      const preparedUpload = output.byteLength > 1_048_576
-        && await compositor.prepareWholeLayerPixelsAsync(
-          backupId,
-          finalId,
-          targetPixels.width,
-          targetPixels.height,
-          output,
-          readbackAbort.signal,
-        );
-      let historyOwnsSnapshots = false;
-
-      try {
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        const mutationState = useEditorStore.getState();
-        const mutationDocument = mutationState.document;
-        const mutationLayer = activeRasterLayer(mutationDocument);
-        if (workerHost.generation !== identity.generation) {
-          const reason = 'Match color was canceled.';
-          showToast(reason, 'info');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        if (compositorRef.current !== compositor
-          || compositor.isContextLost()
-          || mutationState.resourceBridge !== resourceBridge
-          || mutationDocument !== currentDocument
-          || mutationDocument.revision !== currentDocument.revision
-          || !mutationLayer
-          || mutationLayer.id !== layer.id
-          || hasActiveRasterEditSession(mutationLayer.id)) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        let commitWitness: DocumentCommitWitness;
-        try {
-          commitWitness = commitWholeLayerPixelOpTransaction({
-            backupId,
-            finalId,
-            layerId: layer.id,
-            expectedDocumentId: currentDocument.id,
-            expectedRevision: currentDocument.revision + 1,
-            original: null,
-            expected: { width: targetPixels.width, height: targetPixels.height, data: output },
-            copyLayer: (sourceId, targetId) => (
-              preparedUpload && sourceId === layer.id && targetId === finalId
-                ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-                : copyLayerChecked(sourceId, targetId)
-            ),
-            upload: () => compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output),
-            readback: () => compositor.readLayerPixelsSrgb(layer),
-            uploadAndVerify: () => preparedUpload
-              ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, targetPixels.width, targetPixels.height)
-              : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, targetPixels.width, targetPixels.height, output),
-            verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
-            restoreLayer: restoreLayerChecked,
-            disposeBackup: resourceBridge.disposeBackup,
-            commit: () => {
-              const witness = commitCompletedResourceCommand(
-                label,
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-                [finalId, backupId],
-                fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
-                options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-              );
-              if (witness) historyOwnsSnapshots = true;
-              return witness;
-            },
-          });
-        } catch (error) {
-          if (error instanceof WholeLayerPixelOpIntegrityError) {
-            historyOwnsSnapshots = true;
-            throw error;
-          }
-          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const publishedState = useEditorStore.getState();
-        const published = publishedState.document;
-        const publishedCommand = commandPublishedForDocument(published);
-        const publication = {
-          witness: commitWitness,
-          published,
-          publishedCommand,
-          topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-        };
-        if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
-
-        dirtyRef.current = true;
-        showDocumentEditSuccess(showToast, `Matched color to ${referenceLayer.name}`, commitWitness);
-        return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
-      } finally {
-        if (preparedUpload && !historyOwnsSnapshots) {
-          try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-          try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-        }
-      }
-    } finally {
-      options?.signal?.removeEventListener('abort', abortReadback);
-      busyEntry.settled = true;
-      deferHeavyWorkRef.current.delete(busyEntry);
-      const remaining = Array.from(deferHeavyWorkRef.current);
-      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-      setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
-    }
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
   const pasteImageFromClipboard = useCallback(async () => {
@@ -9332,6 +8524,7 @@ export function CanvasView() {
       let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
       let resourceModule: typeof import('@/engine/documentGeometryResources');
       let bundleModule: typeof import('@/engine/agentDocumentGeometryResources');
+      let transactionModule: typeof import('./manualGeometryTransaction');
       let work: ReturnType<typeof import('@/engine/documentGeometryResources').planDocumentGeometryResources>;
       let accounting;
       let planned: Extract<ReturnType<typeof import('@/lib/document/documentGeometry').planDocumentGeometry>, { readonly kind: 'planned' }>;
@@ -9339,10 +8532,11 @@ export function CanvasView() {
         // These helpers are cold-path only. Module loading happens before the
         // strict mutation lease; this gesture remains tied to its original
         // document and refuses if that source changes while loading.
-        [documentGeometryModule, resourceModule, bundleModule] = await Promise.all([
+        [documentGeometryModule, resourceModule, bundleModule, transactionModule] = await Promise.all([
           import('@/lib/document/documentGeometry'),
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
+          import('./manualGeometryTransaction'),
         ]);
         // Before the resize: a recovered mask fits the layer's present size only.
         const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
@@ -9391,211 +8585,11 @@ export function CanvasView() {
         showToast(geometryEditResourceLimitMessage, 'error');
         return;
       }
-      if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
-        showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return;
-      }
-      if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
-        showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return;
-      }
-      const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
-      const durableAdmission = admitPredictedDocumentByteGrowth({
-        beforeDocument,
-        predictedAfterRetainedBytes: planned.predictedRetainedBytes,
-        historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: accounting.retainedCpuBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+      return await transactionModule.executeCheckedGeometry({
+        planned, runtime, showToast, work, beforeDocument, initial, accounting,
+        companion, bridge, compositorRef, sourceDocumentEditIsActive, bundleModule, documentGeometryModule, afterTransform,
+        historyLabel, operation, fitViewportOnAspectChange, fitViewportOnSizeChange, resourceModule,
       });
-      const transientAdmission = admitPredictedDocumentByteGrowth({
-        beforeDocument,
-        // Canvas performs a complete post-swap recapture for its publication
-        // witness. The adapter accounts only its largest staged-component
-        // readback, so reserve a complete retained bundle as well.
-        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(beforeDocument) + accounting.incrementalPeakBytes
-          + accounting.retainedCpuBytes + plannedSelectionBytes,
-        historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: 0,
-      });
-      const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
-      if (!admission.admitted) {
-        showToast(admission.refusal.message, 'error');
-        return;
-      }
-      try {
-        await runtime.prepareAgentDocumentGeometryResources();
-      } catch {
-        showToast(geometryEditRendererUnavailableMessage, 'error');
-        return;
-      }
-      const prepared = withGeometryCompanion(useEditorStore.getState(), companion);
-      if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
-        || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
-        showToast(geometryEditDocumentChangedMessage, 'error');
-        return;
-      }
-      let token: DocumentIsolationToken;
-      try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
-      catch { showToast(geometryEditBusyMessage, 'error'); return; }
-      let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
-      let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
-      let released = false;
-      let resourcesMutated = false;
-      let publicationStarted = false;
-      const current = () => {
-        const state = useEditorStore.getState();
-        return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
-          && compositorRef.current === runtime && !runtime.isContextLost();
-      };
-      const captureEquals = (targetRuntime: Compositor, plan: typeof work.beforePlan, expected: AgentDocumentGeometryResourceBundle): boolean => {
-        let captured: AgentDocumentGeometryResourceBundle | null = null;
-        try {
-          captured = targetRuntime.captureAgentDocumentGeometryResources(plan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          return bundleModule.agentDocumentGeometryResourceBundlesEqual(plan, expected, captured, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        } finally { if (captured) bundleModule.disposeAgentDocumentGeometryResourceBundle(captured); }
-      };
-      const release = (postcondition: () => boolean) => {
-        prepared.releaseDocumentIsolation(token, postcondition);
-        released = true;
-      };
-      const quarantine = () => {
-        try { useEditorStore.getState().quarantineDocumentIsolation(token, 'restore-integrity-failed'); } catch { /* terminal state is already retained */ }
-      };
-      const rollback = (): boolean => {
-        try {
-          if (!resourcesMutated) return current();
-          if (!beforeBundle) return false;
-          runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          return captureEquals(runtime, work.beforePlan, beforeBundle) && current();
-        } catch { return false; }
-      };
-      try {
-        if (!current()) throw new Error('Geometry transaction lost currentness.');
-        const rawAfter = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
-        const afterDocument = rawAfter && afterTransform ? afterTransform(rawAfter) : rawAfter;
-        if (!afterDocument) throw new Error('Geometry plan is stale.');
-        if (work.beforePlan.length === 0) {
-          // Resource-free geometry still needs the completed-resource command
-          // replay route: its History-owned replay deliberately does not reuse
-          // this released strict isolation token.
-          const witness = prepared.commitCompletedDocumentResourceCommand(
-            historyLabel ?? geometryEditHistoryLabel(operation),
-            beforeDocument,
-            afterDocument,
-            () => {},
-            () => {},
-            undefined,
-            0,
-            { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
-          );
-          const published = useEditorStore.getState().document;
-          publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
-          if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
-          release(() => useEditorStore.getState().document === published);
-          if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
-          return witness;
-        }
-        beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        resourcesMutated = true;
-        runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        if (!captureEquals(runtime, work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
-        const retainedBefore = beforeBundle;
-        const retainedAfter = afterBundle;
-        let retired = false;
-        const retire = () => {
-          if (retired) return;
-          retired = true;
-          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedBefore);
-          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedAfter);
-        };
-        // History has already matched the document to this step; a Redo republishes it as a new object, so only the pixels are compared here.
-        const restore = (predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
-          targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
-          const replayRuntime = compositorRef.current;
-          const replayBridge = useEditorStore.getState().resourceBridge;
-          if (!replayRuntime || !replayBridge || replayRuntime.isContextLost()
-            || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) {
-            throw new Error('Geometry history predecessor is unavailable.');
-          }
-          replayRuntime.restoreAgentDocumentGeometryResourcesChecked(targetPlan, targetBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          if (compositorRef.current !== replayRuntime || useEditorStore.getState().resourceBridge !== replayBridge || replayRuntime.isContextLost()
-            || !captureEquals(replayRuntime, targetPlan, targetBundle)) {
-            throw new Error('Geometry history restore could not be verified.');
-          }
-          replayVerification = Object.freeze({ runtime: replayRuntime, bridge: replayBridge, plan: targetPlan, bundle: targetBundle });
-        };
-        let replayVerification: Readonly<{ runtime: Compositor; bridge: LayerResourceBridge; plan: typeof work.beforePlan; bundle: AgentDocumentGeometryResourceBundle }> | null = null;
-        const compensate = (plan: typeof work.beforePlan, bundle: AgentDocumentGeometryResourceBundle) => {
-          const recoveryRuntime = compositorRef.current;
-          const recoveryBridge = useEditorStore.getState().resourceBridge;
-          if (!recoveryRuntime || !recoveryBridge || recoveryRuntime.isContextLost()) throw new Error('Geometry history compensation runtime is unavailable.');
-          recoveryRuntime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          if (compositorRef.current !== recoveryRuntime || useEditorStore.getState().resourceBridge !== recoveryBridge
-            || !captureEquals(recoveryRuntime, plan, bundle)) throw new Error('Geometry history compensation could not be verified.');
-        };
-        const verifyReplay = () => {
-          const witness = replayVerification;
-          if (!witness || compositorRef.current !== witness.runtime || useEditorStore.getState().resourceBridge !== witness.bridge
-            || witness.runtime.isContextLost() || !captureEquals(witness.runtime, witness.plan, witness.bundle)) {
-            throw new Error('Published geometry history resources could not be verified.');
-          }
-        };
-        const witness = prepared.commitCompletedDocumentResourceCommand(
-          historyLabel ?? geometryEditHistoryLabel(operation),
-          beforeDocument,
-          afterDocument,
-          () => restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-          () => restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
-          undefined,
-          accounting.retainedCpuBytes,
-          {
-            isolationToken: token,
-            fitViewportOnAspectChange,
-            fitViewportOnSizeChange,
-            disposeRetainedSnapshots: retire,
-            resourceReplayRecovery: {
-              compensateRedo: () => compensate(work.beforePlan, retainedBefore),
-              compensateUndo: () => compensate(work.afterPlan, retainedAfter),
-              verifyPublishedRedo: verifyReplay,
-              verifyPublishedUndo: verifyReplay,
-            },
-          },
-        );
-        const committedAfter = useEditorStore.getState().document;
-        publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
-        if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
-        const liveRuntime = compositorRef.current;
-        const liveBridge = useEditorStore.getState().resourceBridge;
-        if (!liveRuntime || !liveBridge || liveRuntime.isContextLost()) throw new Error('Published geometry renderer is unavailable.');
-        if (liveRuntime !== runtime) liveRuntime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
-          && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
-          && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
-        return witness;
-      } catch {
-        const state = useEditorStore.getState();
-        if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
-          quarantine();
-          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
-            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
-          });
-          return;
-        }
-        const restored = rollback();
-        if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
-        if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) {
-          quarantine();
-          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
-            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
-          });
-          return;
-        }
-        try { if (!released) release(current); } catch { quarantine(); }
-        showToast(geometryEditFailedMessage(operation), 'error');
-        return;
-      }
     })();
   }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(

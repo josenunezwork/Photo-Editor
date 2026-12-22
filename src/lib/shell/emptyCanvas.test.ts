@@ -6,8 +6,10 @@ import {
   emptyCanvasPresetMeta,
   emptyCanvasSampleTourItems,
   FILE_DROP_OVERLAY_LABELS,
-  layersPanelExtraDroppedFilesMessage,
 } from './emptyCanvas';
+import {
+  layersPanelExtraDroppedFilesMessage
+} from './layersPanelDropCopy';
 import type { DocumentSizePreset } from '@/lib/document/documentPresets';
 
 const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };

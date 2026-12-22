@@ -55,7 +55,7 @@ it('formats compact finished Look counts without zeros', async () => {
 });
 
 it('speaks of photos, not targets, in the batch summary and the results buttons', async () => {
-  const { automationJobsBatchOutcomeSummary } = await import('./automationJobsCopy');
+  const { automationJobsBatchOutcomeSummary } = await import('./automationJobsDialogCopy');
   const { AUTOMATION_JOB_TARGET_RESULTS_COPY } = await import('./automationJobTargetResultsCopy');
   expect(automationJobsBatchOutcomeSummary('Done', { processed: 10, skipped: 2, exported: 10 }))
     .toBe('Done: 12 photos. 10 processed · 2 skipped · 10 photos sent to your browser downloads.');
@@ -72,11 +72,13 @@ it('names photos waiting on the person "need you", the same name as Review and t
 });
 
 it('calls the work photos and a run a run, not targets or a batch', async () => {
-  const { ACTIVITY_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } = await import('./automationJobsCopy');
+  const { ACTIVITY_COPY } = await import('./automationJobsCopy');
+  const { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } = await import('./automationJobsDialogCopy');
   expect(ACTIVITY_COPY.jobFailed).toBe('This run couldn’t finish. Some photos may already be done. Review the results before trying again.');
   expect(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY).toBe('Resume carries on with the photos that are left.');
-  const { ACTIVITY_COPY: _activity, ...rest } = await import('./automationJobsCopy');
-  const lines = Object.values(rest).flatMap(value => typeof value === 'string' ? [value]
+  const { ACTIVITY_COPY: _activity, ...shared } = await import('./automationJobsCopy');
+  const rest = await import('./automationJobsDialogCopy');
+  const lines = [...Object.values(shared), ...Object.values(rest)].flatMap(value => typeof value === 'string' ? [value]
     : typeof value === 'object' ? Object.values(value) : []);
   lines.push(rest.automationJobsHistorySearchCount(1, 3), rest.automationJobsArtifactPageSummary(1, 2, 2));
   for (const line of lines) expect(line).not.toMatch(/batch|artifact|recipe|entr(?:y|ies)|metadata/i);

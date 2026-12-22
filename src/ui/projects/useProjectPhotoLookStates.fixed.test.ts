@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { recordFix } from './projectMethodFixes';
+import { recordFix } from './projectMethodFixRecords';
 import { useProjectFixKinds, useProjectFixedPhotoIds } from './useProjectPhotoLookStates';
 
 const ref = (id: string, tileDocumentId: string): LibraryDocumentRef => ({

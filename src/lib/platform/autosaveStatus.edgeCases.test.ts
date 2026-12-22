@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   autosaveDocumentProtectionMessage,
   autosaveProtectionForTab,
-  autosaveProtectionSnapshot,
   autosaveUnprotectedTabsSnapshot,
   forgetAutosaveTab,
   reportAutosaveOutcome,
   resetAutosaveProtection,
   subscribeAutosaveProtection,
 } from './autosaveStatus';
+import { autosaveProtectionSnapshot } from './autosaveProtection';
 
 describe('autosaveStatus edge cases', () => {
   beforeEach(() => {

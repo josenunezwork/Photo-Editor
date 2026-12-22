@@ -93,6 +93,7 @@ import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { parseHeaderRules } from './scripts/check-isolation-headers';
 import { minifyLiteRtRuntime, withoutIsolation } from './scripts/minify-litert-runtime';
+import { stripShaderComments } from './scripts/strip-shader-comments';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
@@ -450,6 +451,40 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // The parts of installed modules that only these first-use chunks call. Each was cut from a file whose other half runs
+  // offline; without a pin Rollup gives it an `assets/` chunk of its own, which every install then stores for nothing.
+  // First, because folder prefixes below would claim some of them.
+  ...([
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogModel.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
+    ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationRunReports.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationPanelReports.ts'],
+    ['automation-panel', 'src/lib/automation/recipe/automationBridgeHealth.ts'],
+    ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderRun.ts'],
+    ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
+    ['menu-rare-desktop-runs', 'src/ui/projects/away/unattendedRun.ts'],
+    ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
+    ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
+    ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
+    ['agent-run', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
+    ['agent-run', 'src/lib/shell/askKeys.ts'],
+    ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
+    ['agent-run', 'src/ui/projects/projectMethodFixRecords.ts'],
+    ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
+    ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],
+    ['library-version-review', 'src/ui/primitives/compareSplitControls.tsx'],
+    ['cull-mode', 'src/lib/shell/cullKeys.ts'],
+    ['batch-export-review', 'src/lib/library/exportRecord/multiPresetExportRecord.ts'],
+    ['batch-export-review', 'src/ui/projects/projectBatchExportRecords.ts'],
+    ['channel-mixer-review', 'src/ui/panels/properties/channelMixerEditorCopy.ts'],
+    ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskStore.ts'],
+    ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskReferences.ts'],
+  ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
   // Ahead of every `agent-run` pin: the first match wins, and the folder prefixes below would take these back.
   ...AGENT_LEAF_SOURCE_PATHS.map((path) => ({ chunk: 'agent-leaf' as const, match: 'exact' as const, path })),
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
@@ -512,8 +547,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskReferences.ts' },
-  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskStore.ts' },
+  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
@@ -544,6 +578,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
+  // The Method engine cuts smooth backdrops out with it. On the marketplace/ prefix it put the batch dialog, and through
+  // it all of Ask, in the static closure of Make These Consistent.
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneSampling.ts' },
@@ -903,6 +940,116 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
+  { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/snapshot/exportRegions16.ts' },
+  // Copy, facts and small controls that several project, hub and dialog chunks share. Each was a file of a few hundred
+  // bytes; they import start-up code only, so holding them together loads no other chunk.
+  ...([
+    'src/lib/automation/project/context/contextTypes.ts',
+    'src/lib/automation/project/jobs/jobOutcomeCopy.ts',
+    'src/lib/automation/project/keepJoin/keepJoinPick.ts',
+    'src/lib/library/batchExportCopy.ts',
+    'src/lib/library/batchExportNames.ts',
+    'src/lib/library/exportRecord/exportAccount.ts',
+    'src/lib/library/exportRecord/exportRecordWriter.ts',
+    'src/lib/library/exportRecord/exportTee.ts',
+    'src/lib/library/projectDeliveryLedger.ts',
+    'src/lib/library/projectPhotoNames.ts',
+    'src/lib/library/projectPhotoTabCopy.ts',
+    'src/lib/library/projectThumbnailCache.ts',
+    'src/lib/library/transparentLookBackground.ts',
+    'src/lib/project/warningSummaryLine.ts',
+    'src/lib/shell/askDocumentPaging.ts',
+    'src/lib/shell/askEnergyChrome.ts',
+    'src/lib/shell/paidImageGenerationPreference.ts',
+    'src/ui/dialogs/projectSaveDetailsCopy.ts',
+    'src/ui/dialogs/selectionPreviewInk.ts',
+    'src/ui/hooks/useBeforePress.ts',
+    'src/ui/hub/brandKitsCopy.ts',
+    'src/ui/primitives/Checkbox.tsx',
+    'src/ui/primitives/TextField.tsx',
+    'src/ui/primitives/busyRefusal.ts',
+    'src/ui/primitives/clampNotice.tsx',
+    'src/ui/primitives/layoutMotion.tsx',
+    'src/ui/primitives/useDraftSubmitGuard.ts',
+    'src/ui/projects/ProgressStatus.tsx',
+    'src/ui/projects/ProjectFlagBadge.tsx',
+    'src/ui/projects/ProjectUndoButton.tsx',
+    'src/ui/projects/askProjectStanding.ts',
+    'src/ui/projects/catalogue-flow/exportHeldUnderPointer.ts',
+    'src/ui/projects/catalogue-flow/runPaceCopy.ts',
+    'src/ui/projects/projectArchiveReceiptCopy.ts',
+    'src/ui/projects/projectBatchExportCopy.ts',
+    'src/ui/projects/projectBatchExportPace.ts',
+    'src/ui/projects/projectCollectionAppendCopy.ts',
+    'src/ui/projects/projectCollectionSaveStatus.ts',
+    'src/ui/projects/projectDeleteCopy.ts',
+    'src/ui/projects/projectDetailCopy.ts',
+    'src/ui/projects/projectDocumentBatch.ts',
+    'src/ui/projects/projectDocumentSelectionInspectorCopy.ts',
+    'src/ui/projects/projectGridUndo.ts',
+    'src/ui/projects/projectHoldGlyphs.tsx',
+    'src/ui/projects/projectOpenSessionCopy.ts',
+    'src/ui/projects/projectSourceRecoveryCopy.ts',
+    'src/ui/projects/projectSubsetCopy.ts',
+    'src/ui/projects/projectVersionInspectionRequest.ts',
+    'src/ui/projects/refusedProjectControlCopy.ts',
+    'src/ui/projects/runningProjectExports.ts',
+    'src/ui/projects/useProjectSavedLookLabel.ts',
+  ] as const).map((path) => ({ chunk: 'project-shared-parts' as const, match: 'exact' as const, path })),
+  // The project grid's view, query and card models.
+  ...([
+    'src/ui/projects/browserModel.ts',
+    'src/ui/projects/detailModel.ts',
+    'src/ui/projects/projectGridViewState.ts',
+    'src/ui/projects/projectPhotoCardMeta.ts',
+    'src/ui/projects/projectPhotoQueryCopy.ts',
+    'src/ui/projects/projectPhotoQueryModel.ts',
+    'src/ui/projects/projectSourceDiscoveryModel.ts',
+  ] as const).map((path) => ({ chunk: 'project-grid-model' as const, match: 'exact' as const, path })),
+  // Number, slider and colour controls: every panel or dialog that uses one uses most of them.
+  ...([
+    'src/lib/color/hsl.ts',
+    'src/lib/platform/eyeDropper.ts',
+    'src/lib/shell/numberMath.ts',
+    'src/ui/canvas/SelectionRefinementNumberInput.tsx',
+    'src/ui/canvas/overlay/CropGeometryInput.tsx',
+    'src/ui/panels/properties/ParameterSliderControls.tsx',
+    'src/ui/panels/properties/adjustmentControlCopy.ts',
+    'src/ui/panels/properties/custom/RadiusGlyph.tsx',
+    'src/ui/primitives/ColorChannelInputs.tsx',
+    'src/ui/primitives/ColorPickerPopover.tsx',
+    'src/ui/primitives/ColorPickerSwatches.tsx',
+    'src/ui/primitives/ColorSwatch.tsx',
+    'src/ui/primitives/DraftNumberInput.tsx',
+    'src/ui/primitives/Slider.tsx',
+    'src/ui/primitives/sliderMeta.ts',
+    'src/ui/primitives/useBrandKitColors.ts',
+  ] as const).map((path) => ({ chunk: 'value-controls' as const, match: 'exact' as const, path })),
+  // What the editor's bars and panels show once the editor opens; the start-up halves of these modules stay in entry.
+  ...([
+    'src/lib/color/colorContrastReadout.ts',
+    'src/lib/layer/layerStackStatus.ts',
+    'src/lib/platform/autosaveProtection.ts',
+    'src/lib/shell/navigatorPanelView.ts',
+    'src/lib/shell/toolHintText.ts',
+    'src/lib/shell/toolbarColorLabels.ts',
+  ] as const).map((path) => ({ chunk: 'editor-panel-parts' as const, match: 'exact' as const, path })),
+  // The admitted halves of the canvas edits, loaded when one starts. One chunk: they repeat the same fence and commit
+  // code, which compresses to about half beside its copies.
+  ...([
+    'src/ui/canvas/hooks/layerMergeRun.ts',
+    'src/ui/canvas/hooks/replaceContentsMemory.ts',
+    'src/ui/canvas/hooks/replaceContentsRun.ts',
+    'src/ui/canvas/hooks/replaceContentsStage.ts',
+    'src/ui/canvas/manualGeometryTransaction.ts',
+    'src/ui/canvas/pixelOps/matchColorRun.ts',
+    'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
+    'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
+    'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
+    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
+    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
+  ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
@@ -1364,8 +1511,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
   // Precache orphans: installed for everyone, while only first-use chunks import them. The live region and the review
   // viewport share no first-use chunk, so each is a leaf of its own; the rest join a chunk all their importers already
-  // load. `automationJobControlOutcomeCopy` stays out: its own leaf split `timeFormat` out of `layerCopyList`, an extra
-  // import in about 45 precached chunks.
+  // load.
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
   { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },
@@ -2579,7 +2725,8 @@ export function buildSpeedOptions(env: Record<string, string | undefined>) {
   return {
     fast,
     minify: fast ? (false as const) : ('terser' as const),
-    terserOptions: fast ? undefined : { compress: { passes: 2 }, maxWorkers: terserWorkerCount(env.GIMPSHOP_TERSER_WORKERS) },
+    // Vite's default `safari10` workaround serves browsers older than the build target and than WebGL2.
+    terserOptions: fast ? undefined : { safari10: false, compress: { passes: 2 }, maxWorkers: terserWorkerCount(env.GIMPSHOP_TERSER_WORKERS) },
     sourcemap: fast ? (false as const) : ('hidden' as const),
     reportCompressedSize: false,
   };
@@ -2772,7 +2919,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
+    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
@@ -2787,7 +2934,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [localIsolation(hostedBuild), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [localIsolation(hostedBuild), stripShaderComments(), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

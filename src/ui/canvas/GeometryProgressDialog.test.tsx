@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryProgressDialog } from './GeometryProgressDialog';
-import { geometryEditProgressMessage, geometryEditProgressTitle, geometryEditRestoringMessage } from './geometryEditCopy';
+import { geometryEditProgressTitle } from './geometryEditCopy';
+import { geometryEditProgressMessage, geometryEditRestoringMessage } from './geometryEditResultCopy';
 import { busyWorkAnnouncement } from './busyOverlayCopy';
 
 const label = geometryEditProgressMessage({ kind: 'flip-horizontal' }, 65);

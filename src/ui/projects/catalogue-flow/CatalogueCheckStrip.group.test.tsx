@@ -6,7 +6,8 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { createProjectMethodGroupDecisions, decideOnePhoto } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { clearFix, loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));

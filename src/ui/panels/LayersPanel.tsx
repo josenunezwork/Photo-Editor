@@ -6,8 +6,10 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import {
   FILE_DROP_OVERLAY_LABELS,
-  layersPanelExtraDroppedFilesMessage,
 } from '@/lib/shell/emptyCanvas';
+import {
+  layersPanelExtraDroppedFilesMessage
+} from '@/lib/shell/layersPanelDropCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
@@ -56,10 +58,11 @@ import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/l
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
-import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
+import { layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
+import { layerStackSummaryCopyMeta, layerStackStatusMeta } from '@/lib/layer/layerStackStatus';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';

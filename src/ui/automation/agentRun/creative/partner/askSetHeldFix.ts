@@ -2,7 +2,8 @@ import type { ProjectHeldPhotoRun } from '@/lib/automation/project/jobs/projectM
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { clearFixes, recordFixesReplacing, type EvictedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { type EvictedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFixesReplacing, clearFixes } from '@/ui/projects/projectMethodFixRecords';
 
 /**
  * A held photo kept from Ask's set review is the person fixing it with Ask, as much as Fix with Ask in the editor is:

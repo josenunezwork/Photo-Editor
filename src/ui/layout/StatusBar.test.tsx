@@ -24,12 +24,9 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
 
 import { documentMemoryStatusMeta } from '@/lib/document/documentStats';
 import {
-  DIRECT_SELECT_LAYER_REQUIRED_HINT,
-  QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
-  askAreaHintText,
-  toolHintText,
 } from '@/lib/shell/toolHints';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT, QUICK_MASK_PAINT_HINT, askAreaHintText, toolHintText } from '@/lib/shell/toolHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
 import { createBlankDocument, updateLayer } from '@/model/Document';

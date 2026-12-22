@@ -7,14 +7,12 @@ import {
   conditionNotificationPolicy,
   retireNotificationCondition,
   notificationsAfterClear,
-  notificationsForDocument,
-  notificationAgeLabel,
-  notificationAutoDismissDelay,
   notificationWasSuperseded,
   snapshotNotificationDetails,
   undoableNotificationPolicy,
   type EditorNotification,
 } from './notifications';
+import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from './notificationTiming';
 import type { Command } from '@/state/history';
 
 function notice(id: number): EditorNotification {

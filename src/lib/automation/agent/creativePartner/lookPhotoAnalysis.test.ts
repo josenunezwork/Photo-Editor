@@ -5,7 +5,7 @@ import { analysePhotoStatistics } from './photoStatistics';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import { interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { lookRequestsMood, scopeLightBackgroundLook } from './lightBackground';
+import { lookRequestsMood, scopeLightBackgroundLook } from './lightBackgroundProduct';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 

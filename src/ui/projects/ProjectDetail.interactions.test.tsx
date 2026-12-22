@@ -31,7 +31,7 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_CO
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_LOOKS_LAUNCH } from './projectMethodsRequest';
-import { discardProjectBriefDraft, retainProjectBriefDraft } from './projectBriefDrafts';
+import { discardProjectBriefDraft, retainProjectBriefDraft } from './projectBriefDraftWrites';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';

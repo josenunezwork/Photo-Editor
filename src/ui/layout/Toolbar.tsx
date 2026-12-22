@@ -28,10 +28,13 @@ import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
+import {
+  type ToolbarColorTarget,
+} from '@/lib/shell/toolbarColors';
 import {
   toolbarColorAriaLabel,
   toolbarColorTooltip,
@@ -39,8 +42,7 @@ import {
   toolbarResetColorsTooltip,
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
-  type ToolbarColorTarget,
-} from '@/lib/shell/toolbarColors';
+} from '@/lib/shell/toolbarColorLabels';
 import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';

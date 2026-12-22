@@ -7,10 +7,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  automationBatchReportMarkdown,
   automationExportFileName,
-  automationRunReportMarkdown,
-  automationVariantReportMarkdown,
   materializeProjectDocuments,
   runAutomationBatch,
   runAutomationProjectBatch,
@@ -22,6 +19,10 @@ import {
   type AutomationRunGuard,
   type AutomationRuntimeSession,
 } from './runtime';
+import {
+  automationBatchReportMarkdown, automationRunReportMarkdown,
+  automationVariantReportMarkdown
+} from './automationRunReports';
 import { automationExecutionGate } from './executionGate';
 import type { AutomationRecipe } from './recipeTypes';
 import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';

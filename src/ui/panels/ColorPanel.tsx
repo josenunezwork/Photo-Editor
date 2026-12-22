@@ -15,11 +15,11 @@ import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/p
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
-  colorContrastReadoutMeta,
   colorContrastSummary,
   readableForegroundSuggestionMeta,
   type ColorContrastRating,
 } from '@/lib/color/colorContrast';
+import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
 import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/color/colorHarmony';
 import {
   hueControlMeta,
@@ -59,7 +59,7 @@ import {
   toolbarResetColorsTooltip,
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
-} from '@/lib/shell/toolbarColors';
+} from '@/lib/shell/toolbarColorLabels';
 import { ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';

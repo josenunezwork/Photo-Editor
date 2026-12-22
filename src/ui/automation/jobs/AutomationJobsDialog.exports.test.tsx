@@ -11,7 +11,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { clearRunningProjectExport, publishRunningProjectExport } from '@/ui/projects/runningProjectExports';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
-import { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
+import { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsDialogCopy';
 
 vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({ useAutomationJobCoordinator: () => ({ markJobReviewed: vi.fn(), requestJobControl: vi.fn(), setJobNotBefore: vi.fn(), setJobPinned: vi.fn() }) }));
 vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, useAutomationJobTerminalCriticSummary: () => null }));

@@ -10,8 +10,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { SettledExportResult } from './exportAccount';
 import {
   EXPORT_FILE_NAME_DIGEST_PREFIX, NO_EXPORT_CONTENT_KEYS, exportContentKeysFromRecord, storedExportFileName, subscribeExportRecord,
-  writeExportRecord, writeMultiPresetExportRecord, type ExportRecordPort,
+  writeExportRecord, type ExportRecordPort,
 } from './exportRecordWriter';
+import { writeMultiPresetExportRecord } from './multiPresetExportRecord';
 import type { ExportTee, TeeFile } from './exportTee';
 
 const H = (c: string) => c.repeat(64);

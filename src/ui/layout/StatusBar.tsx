@@ -28,7 +28,7 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';

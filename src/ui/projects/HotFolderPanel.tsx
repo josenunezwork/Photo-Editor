@@ -4,19 +4,21 @@ import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Pause, Play, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
-  HOT_FOLDER_DEFAULT_OUTPUT,
-  forgetSavedHotFolder,
-  hotFolderOutputName,
-  readSavedHotFolder,
   runningHotFolder,
-  saveHotFolder,
   subscribeHotFolders,
-  switchOffHotFolder,
-  switchOnHotFolder,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderStatus,
 } from '@/lib/automation/project/hotFolder/hotFolder';
+import {
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  hotFolderOutputName,
+  forgetSavedHotFolder,
+  readSavedHotFolder,
+  saveHotFolder,
+  switchOffHotFolder,
+  switchOnHotFolder,
+} from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -44,11 +46,12 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
-import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
+import { readUnattended, setUnattended, watchedFolderIdentity } from './away/unattended';
+import { bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { keptFilePort, recordKeptFiles } from './away/keptFiles';
-import { replacePort, reshotPort } from './away/reshot';
+import { keptFilePort, recordKeptFiles } from './away/keptFileRecords';
+import { reshotPort, replacePort } from './away/reshotPorts';
 import { startWatchRuntime } from './away/watchRuntime';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 

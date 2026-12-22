@@ -74,7 +74,7 @@ const EXCEPTIONS: readonly Exception[] = [
       'panels/NavigatorPanel.tsx': ['rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.55)'],
       'panels/palette-extraction-lazy/ExtractedPaletteReview.tsx': ['bg-black/30', 'ring-white/60'],
       'primitives/beforeCompare.tsx': ['bg-black/70'],
-      'primitives/compareSplit.tsx': ['bg-white', 'rgba(0,0,0,0.6)'],
+      'primitives/compareSplitControls.tsx': ['bg-white', 'rgba(0,0,0,0.6)'],
       'projects/ProjectGridThumbnail.tsx': ['bg-white', 'rgba(255,255,255,0.75)'],
       'projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx': ['bg-black', 'border-white'],
       'projects/project-methods-lazy/ProjectMethodStorefrontTile.tsx': ['bg-black/70'],
