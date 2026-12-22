@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -108,10 +108,15 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   }, [storage]);
   const inventory = loaded?.inventory ?? null;
   const rows = useMemo(() => (loaded && loaded.inventory.status === 'readable'
-    ? loaded.inventory.automations.map((automation) => ({ automation, route: loaded.routeOf(automation) }))
+    ? loaded.inventory.automations.map((automation) => {
+      // One saved automation that no longer compiles is refused on its own row; the others stay on offer.
+      try { return { automation, route: loaded.routeOf(automation), blocker: loaded.blockerOf(automation) }; }
+      catch { return { automation, route: null, blocker: 'cannot-repeat' as const }; }
+    })
     : []), [loaded]);
   // Rows this version skips stay in storage untouched; the picker only counts them.
   const skipped = inventory?.status === 'readable' ? inventory.unreadableRows.length : 0;
+  const detailId = useId();
   const [refused, setRefused] = useState<{ blocker: ProjectRunAutomationBlockerV1; name: string } | null>(null);
   const footer = (
     <>
@@ -121,6 +126,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   );
   return (
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} icon={Play} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
+      {inventory === null ? <p aria-busy="true" className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.loading}</p> : null}
       {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
       {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
       {skipped > 0 ? (
@@ -131,16 +137,18 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
       {refused ? <ProjectRunAutomationRefusal blocker={refused.blocker} name={refused.name} /> : null}
       {rows.length > 0 ? (
         <ul className="space-y-1">
-          {rows.map(({ automation, route }) => (
+          {rows.map(({ automation, route, blocker }, index) => (
             <li key={automation.id}>
-              <button aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
+              {/* Named by the automation alone; the step count or the refusal is its description. */}
+              <button aria-label={automation.name} aria-describedby={`${detailId}-${index}`} aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
                 className={ROW + (automation.id === preselectedId ? ' bg-accent-surface hover:bg-accent-surface-strong' : ' bg-control-fill hover:bg-control-fill-hover')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
-                const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
-                else onRoute(route);
+                else if (route) onRoute(route);
               }}>
                 <CircleDot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
-                <span className="min-w-0 flex-1 truncate">{automation.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={automation.name}>{automation.name}</span>
+                <span className="shrink-0 text-[12px] font-normal tabular-nums text-secondary" id={`${detailId}-${index}`}>
+                  {blocker ? PROJECT_RUN_AUTOMATION_COPY.cannotRun : PROJECT_RUN_AUTOMATION_COPY.steps(automation.steps.length)}</span>
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted group-hover:text-secondary" />
               </button>
             </li>

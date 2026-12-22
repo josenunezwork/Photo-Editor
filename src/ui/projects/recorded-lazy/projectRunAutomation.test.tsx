@@ -127,6 +127,15 @@ describe('project Run Automation… routing', () => {
     expect(screen.queryByText(/can't be opened in this version/)).toBeNull();
   });
 
+  it('each row says how many steps it has, or that it cannot run on a project, before it is chosen', async () => {
+    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={vi.fn()} storage={storageWith([resize, roleOnly])} />);
+    const describedBy = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby')!)!.textContent;
+    expect(describedBy(await screen.findByRole('button', { name: 'Square canvas' }))).toBe(PROJECT_RUN_AUTOMATION_COPY.cannotRun);
+    expect(describedBy(screen.getByRole('button', { name: 'Brighten' }))).toBe('1 step');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('counts skipped rows in plain words', () => {
     expect(PROJECT_RUN_AUTOMATION_COPY.label).toBe('Run Automation…');
     expect(PROJECT_RUN_AUTOMATION_COPY.close).toBe('Close');

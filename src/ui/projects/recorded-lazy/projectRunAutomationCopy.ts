@@ -13,6 +13,10 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   description: 'You review the results before anything is kept.',
   empty: 'No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps….',
   unreadable: 'Your saved automations couldn’t be read.',
+  loading: 'Loading automations…',
+  steps: (count: number) => countNoun(count, 'step'),
+  /** Beside a listed automation the project run refuses; choosing it says why. */
+  cannotRun: 'Can’t run on a project',
   close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in Editor',
