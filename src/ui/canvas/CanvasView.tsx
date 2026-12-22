@@ -215,6 +215,7 @@ import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
+import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -10626,6 +10627,7 @@ export function CanvasView() {
     void handleCanvasDrop(files, handles);
   }, [handleCanvasDrop]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
+  useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
