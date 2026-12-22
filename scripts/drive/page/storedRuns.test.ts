@@ -46,10 +46,11 @@ describe('seedStoredRun', () => {
     await expect(seedStoredRunWith(p, { kind: 'ask', ending: 'canceled' })).rejects.toThrow(/only stored cut off by a reload/u);
   });
 
-  it('is imported by nothing under src', () => {
+  it('is loaded by no app code, nor is any other part of the drive or the stand-in engine', () => {
     const src = join(__dirname, '../../../src');
+    const loaded = /['"`][^'"`\n]*scripts\/(?:drive|standin)\/[^'"`\n]*['"`]|storedRuns/u;
     const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
-      .filter(file => /\.tsx?$/u.test(file) && /scripts\/drive\/page|storedRuns/u.test(readFileSync(join(src, file), 'utf8')));
+      .filter(file => /\.[cm]?[jt]sx?$/u.test(file) && !/\.test\.tsx?$/u.test(file) && loaded.test(readFileSync(join(src, file), 'utf8')));
     expect(importers).toEqual([]);
   });
 });
