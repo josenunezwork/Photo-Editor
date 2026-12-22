@@ -297,9 +297,15 @@ are the subject.
 
 **Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
 open **Looks…**.
-To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It deletes every version of the look, and the question
-says how many photos in this project were made with it. Kept photos stay as they are, Undo works on them as before, and
-drafts can still be kept. While a run uses the look it cannot be deleted. Deleting a look cannot be undone.
+To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It moves the look, with every version,
+to **Recently deleted**, and the question says how many photos in this project were made with it. Kept photos stay as they
+are, Undo works on them as before, and drafts can still be kept. While a run uses the look it cannot be deleted. A
+deleted look is not listed and cannot run, also not in a watched folder or a scheduled run. **Undo** on the line above the
+list brings it back. Later, open **Recently deleted** under the saved looks and choose **Restore**, which brings back every
+version, or **Delete Permanently…**, which cannot be undone. Deleted looks stay until you delete them permanently, up to 20
+in each project; at 20, the next one cannot be deleted until you restore or permanently delete one. If the same look was
+saved to the project again meanwhile, Restore says so and keeps both. Under **Show Versions**, **Delete…** removes one
+version for good; on a look's only version it deletes the look.
 
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
