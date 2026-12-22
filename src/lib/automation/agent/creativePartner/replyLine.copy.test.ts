@@ -9,6 +9,7 @@ it.each([
   [COPY.scoped('sky', 'Darker'), 'Made the sky darker.'],
   [COPY.scoped('non-sky', 'Warmer'), 'Made everything except the sky warmer.'],
   [COPY.scoped('left', 'Cooler'), 'Made the left side cooler.'],
+  [COPY.scoped('left', 'Less bright'), 'Made the left side less bright.'],
   [COPY.scoped('right', 'Sharper'), 'Made the right side sharper.'],
   [COPY.scoped('top', 'Softer'), 'Made the top half softer.'],
   [COPY.scoped('bottom', 'More vivid'), 'Made the bottom half more vivid.'],

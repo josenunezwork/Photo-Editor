@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
@@ -93,6 +94,20 @@ it('answers the latest failure even when an earlier request retains an editor to
   const line = ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.capacity);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
+});
+
+it('drops an earlier request’s tool once the latest request has drafted its own change', async () => {
+  const checked = await singleOperationDraftFixture();
+  const exportWeb = { id: 'editor.file.export-as', title: 'Export for Web…', group: 'File', enabled: true, run: vi.fn() };
+  const clause = { ...checked.brief!.clauses[0]!, wording: 'export for a marketplace', support: 'unsupported' as const };
+  const view = { ...checked, brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, clause] } };
+  const { rerender } = render(<AskExperience {...input({ ...view, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport }, refusal: 'unsupported' })}
+    editorCommands={[exportWeb]} getEditorCommands={() => [exportWeb]} messages={[request, { id: 'export', role: 'user', text: clause.wording, replyDrafted: false }]} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport);
+  expect(screen.getByRole('button', { name: exportWeb.title })).toBeTruthy();
+  rerender(<AskExperience {...input({ ...view, reply: { kind: 'draft', text: 'Sharper, +90%', parts: [] } })} editorCommands={[exportWeb]} getEditorCommands={() => [exportWeb]}
+    messages={[request, { id: 'export', role: 'user', text: clause.wording, replyDrafted: false }, { id: 'sharp', role: 'user', text: 'make it sharper', replyDrafted: true, reply: 'Sharper, +90%' }]} />);
+  expect(screen.queryByRole('button', { name: exportWeb.title })).toBeNull();
 });
 
 it.each([

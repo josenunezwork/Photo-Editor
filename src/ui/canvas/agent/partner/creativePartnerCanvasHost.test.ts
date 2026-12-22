@@ -2627,6 +2627,26 @@ describe('Ask looks that leave a part of the photo out', () => {
     expect(view().currentDraft!.graph.operations).toEqual(before.operations);
   });
 
+  it.each([['darken only the product', INSIDE, 0], ['more contrast only on the product', INSIDE, 0], ['make the background warmer', 0, INSIDE],
+    ['brighter on the left side', 0, W - 1], ['darken the top half', 0, W * H - 1]] as const)('puts the look of “%s” where the words say, and nowhere else', async (text, on, off) => {
+    const { say, reaches, view } = await open('busy');
+    await say(text);
+    expect(view().currentDraft).not.toBeNull();
+    expect(reaches(on).length).toBeGreaterThan(0);
+    expect(reaches(off)).toEqual([]);
+  });
+
+  it.each(['more contrast only on the product', 'more contrast, but not the background'])('still reads “%s” right after undoing the same control', async text => {
+    const { say, view } = await open('busy');
+    await say('brighten it');
+    await say('more contrast');
+    await say('undo that');
+    await say(text);
+    expect(view().reply).toMatchObject({ kind: 'draft' });
+    expect(view().currentDraft!.graph.operations).toContainEqual(expect.objectContaining({
+      kind: 'brightness-contrast', contrastPermille: 150, scope: { kind: 'region', regionId: 'part-0' } }));
+  });
+
   it.each(['only the product', 'keep the background as it is', 'but not the background'])('moves an open look off the background on “%s”', async text => {
     const { say, reaches, view } = await open('busy');
     await say('darken it');

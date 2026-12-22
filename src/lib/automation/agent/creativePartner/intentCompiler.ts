@@ -344,10 +344,10 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   increase: Object.freeze('more|increase|raise|boost|add|up|higher|stronger|extra'.split('|')),
   decrease: Object.freeze('less|decrease|reduce|lower|down|weaker|fewer'.split('|')),
   /** Words that make the step the small one. "less" does too: it corrects rather than reverses. */
-  small: Object.freeze('bit|little|slightly|touch|tad|less|subtle|subtly|gently|soft|gentle|slight|mild'.split('|')),
+  small: Object.freeze('bit|little|slightly|touch|tad|smidge|smidgen|tiny|less|subtle|subtly|gently|soft|gentle|slight|mild'.split('|')),
   /** With a number, these make it a change from the current value instead of a value to set. */
   relative: Object.freeze('by|increase|decrease|reduce|raise|lower|add|boost'.split('|')),
-  filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
+  filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|super|really|bit|of|more".split('|')),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: phraseTable([
     [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
@@ -586,7 +586,7 @@ function read(wording: string): Reading {
   return { text, tokens, numbers };
 }
 const FOLLOW_UP_POLITE = new Set('please|just|ok|okay|now'.split('|'));
-const FOLLOW_UP_SMALL = new Set('bit|little|slightly|touch|tad'.split('|'));
+const FOLLOW_UP_SMALL = new Set('bit|little|slightly|touch|tad|smidge|smidgen|tiny'.split('|'));
 const FOLLOW_UP_FILLER = new Set('a|an|much|even|again|still|of|that|it|some|tone|down|way|lot|same|but|thing|the'.split('|'));
 /**
  * MAGIC1 L1: reads a clause as a follow-up that refers to the last change, or null. "less", "a bit
@@ -599,7 +599,7 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
   const core = reading.tokens.filter(token => !FOLLOW_UP_POLITE.has(token));
-  const smallWord = core.some(token => ['bit', 'little', 'slightly', 'touch', 'tad'].includes(token));
+  const smallWord = core.some(token => FOLLOW_UP_SMALL.has(token));
   const joined = core.join(' ');
   for (const [pattern, kind] of CREATIVE_ASSIGNMENT_VOCABULARY_V1.followUps) {
     if (pattern.test(joined)) return { kind, small: (kind === 'less' || kind === 'more') && smallWord };
@@ -1391,7 +1391,7 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false, strong = false, conflict = false;
   for (const token of tokens) {
     if (token === 'overly') { complaint = true; continue; }
-    if (token === 'way') large = true;
+    if (token === 'way' || token === 'super') large = true;
     if (token === 'strong' || token === 'heavy' || token === 'intense' || token === 'deep') { strong = true; continue; }
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
@@ -1442,11 +1442,14 @@ const CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1 = Object.freeze([
   'dress', 'shirt', 'jacket', 'coat', 'hat', 'glasses', 'sunglasses',
 ] as const);
 const CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1 = CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1.join('|');
-const CREATIVE_ASSIGNMENT_PART_TOKEN_RE_V1 = new RegExp(`^(?:${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})$`, 'u');
+/** Printed parts of a product. Only a look on one asks for its area: adding, removing or moving one is another job. */
+const PRINTED_PART_SOURCE = 'labels?|logos?|lettering';
+const PRINTED_PART_TOKEN_RE = new RegExp(`^(?:${PRINTED_PART_SOURCE})$`, 'u');
+const CREATIVE_ASSIGNMENT_PART_TOKEN_RE_V1 = new RegExp(`^(?:${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1}|${PRINTED_PART_SOURCE})$`, 'u');
 const CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1 = new RegExp(`\\b(?:${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})\\b`, 'u');
 const CREATIVE_ASSIGNMENT_PART_MODIFIER_RE_V1 = /^(?:her|his|their|theirs|my|your|our|them|they|left|right|upper|lower)$/u;
 const CREATIVE_ASSIGNMENT_PART_PHRASE_RE_V1 = new RegExp(
-  `\\b(?:(the|this|that|these|those|her|his|their|my|your|our|a|an)\\s+)?(?:(left|right|upper|lower)\\s+)?(${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})\\b`,
+  `\\b(?:(the|this|that|these|those|her|his|their|my|your|our|a|an)\\s+)?(?:(left|right|upper|lower)\\s+)?(${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1}|${PRINTED_PART_SOURCE})\\b`,
   'iu',
 );
 
@@ -2005,6 +2008,10 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const modified = reading.tokens.some(token => vocabulary.increase.includes(token) || vocabulary.decrease.includes(token) || vocabulary.small.includes(token));
   // A look is applied as it is: "a bit more Matte Fade" asks something a look cannot say.
   if (wholeLook) return modified ? targetFailure('needs-clarification') : look(wholeLook, request, targetScope);
+  if (!targetReady && request.attempt.origin === 'local' && reading.tokens.some(token => PRINTED_PART_TOKEN_RE.test(token))) {
+    const rest = scanTokens(reading.tokens.filter(token => !PRINTED_PART_TOKEN_RE.test(token) && token !== 'on'));
+    if (rest.properties.size === 1 && rest.looks.size === 0 && !rest.unknown && !rest.conflict) return targetFailure('needs-target');
+  }
   const namedExposure = request.attempt.origin === 'local' ? readNamedExposureRequest(text) : null;
   const scanned = scanTokens(namedExposure ? read(namedExposure).tokens : reading.tokens, targetReady);
   if (scanned.conflict) return targetFailure('needs-clarification');

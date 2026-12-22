@@ -84,6 +84,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestCrop: 'To reframe, use Crop or Rotate in the toolbar.',
   nearestRetouch: 'Use Heal or Clone in the toolbar, or turn on the image engine.',
   nearestTextFrame: 'For captions or borders, use the Text tool or Canvas Size.',
+  nearestLogo: 'To add a logo, use Place as Layer, then drag it where you want it.',
+  nearestSize: 'To make the photo itself bigger or smaller, use Image Size. To fill the frame, ask “Zoom in on the product”.',
+  nearestExport: 'Use Export for Web to choose the size and file type.',
   nearestResize: 'To resize, use Image Size or Export.',
   nearestCompositeEngine: 'That needs the image engine.',
   noSkyFound: 'No sky found in this photo. Try “only the background”.',
@@ -251,7 +254,7 @@ function scopedSentence(target: DraftScopeRegionTargetV1, description: string): 
   if (words.startsWith('Blurred')) return `Blurred ${area}${words.slice('Blurred'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
   if (/^(?:More|Less) contrast\b/u.test(words)) return `${words.startsWith('More') ? 'Added' : 'Reduced'} contrast on ${area}${words.slice(words.indexOf('contrast') + 'contrast'.length)}.`;
   if (/^(?:Lifted|Recovered|Compressed|Softened|Balanced|Applied|Brought out)\b/u.test(words)) return `${words} on ${area}.`;
-  if (/^(?:Brighter|Darker|Warmer|Cooler|Greener|Sharper|Softer|Cleaner|Black and white|More vivid|Less vivid|More saturated|Less saturated|A little less|Less warm|Less cool)\b/u.test(words)) return `Made ${area} ${lower(words)}.`;
+  if (/^(?:Brighter|Darker|Warmer|Cooler|Greener|Sharper|Softer|Cleaner|Black and white|More vivid|Less vivid|More saturated|Less saturated|A little less|Less (?:warm|cool|bright|dark|sharp|soft|golden))\b/u.test(words)) return `Made ${area} ${lower(words)}.`;
   return `Applied ${lower(words)} to ${area}.`;
 }
 
@@ -611,22 +614,32 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
 }
 
+/** Whether a hint names the editor command that does the job, so the command's button can stand under it. */
+export function isNearestToolReplyV1(text: string): boolean {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  return ([copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop] as readonly string[]).includes(text);
+}
+
 /**
  * The reply when a request changed nothing: what to ask instead, for the cases Ask can say something
  * useful about. Null when the surface's own refusal copy already says it (a duplicate, a target, a
  * number out of range).
  */
-function nearestCapabilityCopy(wording: string): string | null {
+function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const engineFallback = describeImageEngineFallback(wording);
   if (engineFallback) return engineFallback;
   if (isCompositeIntegrationRequestV1(wording)) return copy.nearestCompositeEngine;
   if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
+  // With nothing marked, “it” is the photo or the product in it.
+  if (!inArea && /\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestSize;
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
   if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
   if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
+  if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
+  if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
   if (/\b(?:resize|upscale|downscale|resolution|dpi|export|save as|jpeg|png|webp)\b/iu.test(wording)) return copy.nearestResize;
   return null;
 }
@@ -674,7 +687,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
     const named = creativeAssignmentNamedTreatmentV1(clause.wording);
     if (named?.kind === 'look' && !named.look.operations) return hint('look-elsewhere', copy.lookElsewhere(named.look.label));
     if (clause.support === 'unsupported' || clause.support === 'guided') {
-      return hint('not-understood', nearestCapabilityCopy(clause.wording) ?? notUnderstood);
+      return hint('not-understood', nearestCapabilityCopy(clause.wording, clause.scope?.kind === 'region') ?? notUnderstood);
     }
   }
   return null;
@@ -724,7 +737,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     return hintOf('needs-area', part ? copy.dragOverPart(part) : copy.needsArea);
   }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
-  const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording) : null).find(Boolean);
+  const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording, clause.scope?.kind === 'region') : null).find(Boolean);
   return hintOf('not-understood', nearest ?? notUnderstoodFor(unserved));
 }
 

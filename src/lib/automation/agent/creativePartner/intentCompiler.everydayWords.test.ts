@@ -25,6 +25,7 @@ const cases = [
   [['make it flatter', 'flatter', 'flat'], ['brightness-contrast.contrastPermille:-1']],
   [['less yellow', 'make it less yellow', 'less orange', 'too warm', 'cool tones'], ['temperature.temperaturePermille:-1']],
   [['less blue', 'too cold', 'warm tones'], ['temperature.temperaturePermille:1']],
+  [['a smidge warmer', 'tiny bit warmer', 'super warm'], ['temperature.temperaturePermille:1']],
   [['tint it green'], ['temperature.tintPermille:-1']],
   [['pink tint', 'more magenta', 'less green'], ['temperature.tintPermille:1']],
   [['golden hour', 'sunset glow', 'golden sunset look'], ['exposure.exposureMilliEv:1', 'temperature.temperaturePermille:1', 'temperature.tintPermille:1', 'vibrance.vibrancePermille:1']],
