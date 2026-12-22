@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { loadLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import {
-  PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
+  PROJECT_GRID_FIRST_TILES, PROJECT_GRID_OVERSCAN_ROWS, PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
   isMostlySquareProject, projectGridColumns, projectGridIndexesInBox, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
   type ProjectGridLayout, type ProjectGridRange,
 } from './projectGridViewState';
@@ -87,6 +88,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const [gridFocused, setGridFocused] = useState(false);
   const [scrollPending, setScrollPending] = useState(() => readProjectGridView(ports.projectId).scrollTop > 0);
   const [viewport, setViewport] = useState<GridViewport | null>(null);
+  const [noLayout, setNoLayout] = useState(false);
   const [measured, setMeasured] = useState<{ key: string; tile: number; reason: number } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const groupedLayoutReady = useRef(false);
@@ -138,7 +140,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const range = layout && viewport ? projectGridRange(layout, viewport.top, viewport.height) : EMPTY_RANGE;
   const visibleRange = layout && viewport ? projectGridVisibleRange(layout, viewport.top, viewport.height) : EMPTY_RANGE;
   const start = layout ? range.startRow * layout.columns : 0;
-  const end = layout ? Math.min(ports.shown.length, range.endRow * layout.columns) : Math.min(ports.shown.length, PROJECT_GRID_UNMEASURED_TILES);
+  const end = layout ? Math.min(ports.shown.length, range.endRow * layout.columns) : Math.min(ports.shown.length, noLayout ? PROJECT_GRID_UNMEASURED_TILES : PROJECT_GRID_FIRST_TILES);
   const visibleStart = layout ? visibleRange.startRow * layout.columns : 0;
   const visibleEnd = layout ? Math.min(ports.shown.length, visibleRange.endRow * layout.columns) : end;
   const items = useMemo(() => ports.shown.slice(start, end), [ports.shown, start, end]);
@@ -156,6 +158,16 @@ export function useProjectGridInteraction(ports: GridPorts) {
     }
   }
   const visibleFallbackId = visibleSelectedId ?? ports.shown[visibleStart]?.id ?? items[0]?.id ?? null;
+
+  // The rows a scroll reaches next: their pictures are read now, so a tile mounts with its photo and not with a grey
+  // block that a second render replaces. Off-screen URLs stay within `MAX_LIBRARY_THUMBNAIL_URLS`.
+  const rowsAhead = layout ? PROJECT_GRID_OVERSCAN_ROWS * layout.columns : 0;
+  useEffect(() => {
+    if (!rowsAhead) return;
+    for (const photo of [...ports.shown.slice(end, end + rowsAhead), ...ports.shown.slice(Math.max(0, start - rowsAhead), start)]) {
+      if (photo.thumbnail) void loadLibraryThumbnailUrl(photo.thumbnail);
+    }
+  }, [ports.shown, start, end, rowsAhead]);
 
   const contentReady = ports.contentReady ?? true;
   const grouped = ports.grouped ?? scope.groupByProduct;
@@ -378,6 +390,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     }
     applyPendingRestore();
     if (syncViewport()) scheduled = true;
+    if (grid && !layout && !scheduled && !noLayout) { setNoLayout(true); scheduled = true; }
     const wanted = pendingReveal.current;
     if (wanted && (wanted.minReset === undefined || (ports.reset ?? 0) >= wanted.minReset)) {
       if (!indexById.has(wanted.id)) pendingReveal.current = null;

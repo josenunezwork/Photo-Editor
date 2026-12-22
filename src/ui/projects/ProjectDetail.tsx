@@ -639,6 +639,9 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   </section>;
 }
 
+/** How long a mark may take before the page shows itself busy. */
+const QUICK_WORK_SHOWN_AFTER_MS = 200;
+
 export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, showPhotos, onShowPhotosTaken, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -802,10 +805,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const documentWorkRef = useRef(false);
   const selectionTriggerRef = useRef<HTMLButtonElement>(null);
   const addPhotosRef = useRef<HTMLButtonElement>(null);
+  const quickWorkTimer = useRef<number | undefined>(undefined);
   const setWorking = useCallback((value: boolean) => {
+    window.clearTimeout(quickWorkTimer.current);
     documentWorkRef.current = value;
     setWorkingState(value);
   }, []);
+  // A rating or flag is saved in a few milliseconds. Showing the page busy for it re-rendered every tile and control
+  // twice per key press; the reservation holds at once either way, so nothing else can start meanwhile.
+  const beginQuickWork = useCallback(() => {
+    window.clearTimeout(quickWorkTimer.current);
+    documentWorkRef.current = true;
+    quickWorkTimer.current = window.setTimeout(() => setWorkingState(true), QUICK_WORK_SHOWN_AFTER_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(quickWorkTimer.current), []);
   const documentOpenWorkflow = useProjectDocumentOpenWorkflow(project.id);
   // Reserve Add Current before its asynchronous capacity check; the phase keeps
   // an already-started capture busy while a stale preflight can be discarded.
@@ -1178,9 +1191,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
   const familyFocusPort = useRef<ProductFamilyFocusPort>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
-    claim: () => {
+    claim: quick => {
       if (documentWorkRef.current) return false;
-      setWorking(true);
+      if (quick) beginQuickWork();
+      else setWorking(true);
       return true;
     },
     release: () => setWorking(false),

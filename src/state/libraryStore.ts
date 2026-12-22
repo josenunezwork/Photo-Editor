@@ -66,6 +66,7 @@ import type { ProjectDocumentVersionNextV1 } from '@/lib/library/libraryVersionA
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { sameChangeValue, undoneProject, type ProjectChange, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import { shareUnchangedDocuments } from '@/lib/library/shareUnchangedDocuments';
 import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
@@ -786,16 +787,22 @@ function applyProjectMutation(
   projectId: string,
   result: ProjectMutationResult,
   reorder: boolean,
+  /** The write cannot link a photo to another file (see `shareUnchangedDocuments`). */
+  handlesKept = false,
 ): LibraryProject[] {
   if (result.status === 'missing') {
     return projects.filter((project) => project.id !== projectId);
   }
+  const cached = projects.find((project) => project.id === result.project.id);
+  const next = cached && cached.createdAt === result.project.createdAt
+    ? { ...result.project, documents: shareUnchangedDocuments(cached.documents, result.project.documents, handlesKept) }
+    : result.project;
   if (reorder) {
-    return upsertProject(projects, result.project);
+    return upsertProject(projects, next);
   }
-  return projects.some((project) => project.id === result.project.id)
-    ? projects.map((project) => (project.id === result.project.id ? result.project : project))
-    : [...projects, result.project];
+  return cached
+    ? projects.map((project) => (project.id === next.id ? next : project))
+    : [...projects, next];
 }
 
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
@@ -1281,7 +1288,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       else updated.rating = rating;
       return updated;
     }), (written) => singleMarkReceipt(projectId, refId, written, 'rating', before, rating));
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { ...result, receipt };
   },
 
@@ -1294,7 +1301,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       else updated.flag = flag;
       return updated;
     }), (written) => singleMarkReceipt(projectId, refId, written, 'flag', before, flag));
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { ...result, receipt };
   },
 
@@ -1362,7 +1369,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       replaced = marked?.receipt ?? null;
       return marked?.project ?? null;
     }), (written) => written.status === 'changed' ? replaced : null);
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { result, receipt };
   },
 
@@ -1373,7 +1380,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       outcome = undone.outcome;
       return undone.project;
     });
-    set((state) => ({ projects: applyProjectMutation(state.projects, change.projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, change.projectId, result, true, true) }));
     return outcome;
   },
 
