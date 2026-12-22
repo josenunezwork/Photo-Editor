@@ -20,7 +20,7 @@ function chords(context: ShortcutContext): string[] {
 describe('the shortcut sheet lists the keys of the screen it opened on', () => {
   it('lists a known key for each screen and leaves the others out', () => {
     expect(chords('editor')).toContain(shortcutGlyphLabel('Cmd+K'));
-    expect(chords('editor')).not.toContain('F2');
+    expect(chords('editor')).not.toContain('1–5');
     cleanup();
     const project = chords('project');
     expect(project).toContain('F2');
@@ -81,6 +81,40 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('editor');
     expect(screen.getByText('Keys for Editor')).toBeTruthy();
     expect(dialog.textContent).toContain('New document');
+  });
+
+  it('points an empty search at the screen that has the key, keeping the words and the caret', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    await user.click(screen.getByRole('radio', { name: 'Editor' }));
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search keyboard shortcuts' });
+    await user.type(search, 'rate the');
+    expect(screen.getByText('No Editor shortcuts match “rate the”.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show 1 in Project photos' }));
+    expect(screen.getByText('Rate the photo')).toBeTruthy();
+    expect(search.value).toBe('rate the');
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('goes back to the top when the screen or the search changes', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    const scroller = screen.getByRole('dialog').querySelector<HTMLElement>('.overflow-y-auto, .overflow-auto')!;
+    expect(scroller.querySelector('[data-shortcuts-context]')).not.toBeNull();
+    scroller.scrollTop = 400;
+    await user.click(screen.getByRole('radio', { name: 'Editor' }));
+    expect(scroller.scrollTop).toBe(0);
+    scroller.scrollTop = 400;
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'l');
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it('offers no other screen while Quick Look pins the sheet', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'rate the');
+    expect(screen.getByText('No shortcuts match “rate the”.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Show \d+ in/ })).toBeNull();
   });
 
   it('reads the screen from the markers the screens carry', () => {

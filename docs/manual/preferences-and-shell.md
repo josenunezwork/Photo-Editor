@@ -346,12 +346,13 @@ The bell sits in the bottom-right corner, above the zoom bar. **It only exists o
 something in the history** — on a fresh session with no messages yet, there is no bell.
 
 Its tooltip is *Recent notifications* and its accessible name counts what is inside,
-e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when an error
-arrives, and goes once you open the panel.
+e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors appears on the
+bell when an error arrives, and goes once you open the panel.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, then *2 hours ago*.
-Opening the panel moves keyboard focus to its first enabled action, **Export diagnostics**. The
+tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, *2 hours ago*, *1 day ago*.
+The ages keep up while the panel is open.
+Opening the panel moves keyboard focus to its first enabled action, **Copy diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.
 A notification that carried an action keeps that action button in the history row. The panel holds
 the **24** most recent notifications; older ones fall off the end.
@@ -360,7 +361,7 @@ Three controls in the panel header:
 
 | Control | Tooltip | What it does |
 | --- | --- | --- |
-| **Export diagnostics** | *Export diagnostic details for a bug report* | Writes the diagnostic log — see below |
+| **Copy diagnostics** | *Copy diagnostic details for a bug report* | Writes the diagnostic log — see below |
 | **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it |
 | **Close recent notifications** | — | Closes the panel and returns focus to the bell |
 
@@ -370,9 +371,9 @@ moving focus.
 After clearing history, a new notification brings back the bell with the panel closed until you
 activate it again. The history lives in memory for the life of the tab. Reloading the page empties it.
 
-### Export diagnostics
+### Copy diagnostics
 
-**Export diagnostics** hands you the app's local diagnostic log. It tries the clipboard first and
+**Copy diagnostics** hands you the app's local diagnostic log. It tries the clipboard first and
 writes the JSON there; if the clipboard is unavailable it falls back to downloading
 `gimpshop-diagnostics.json`. Either way the file never leaves your device — there is no endpoint it
 could be sent to.
@@ -436,12 +437,12 @@ pack. Click inside the editor and try again.*
 **Clear notification history**. The bell only exists while the history is non-empty.
 
 **"My notification history is empty after a reload."** It is per-tab, in-memory state. The
-diagnostic log behind **Export diagnostics** is also in-memory, and also resets on reload — export
+diagnostic log behind **Copy diagnostics** is also in-memory, and also resets on reload — export
 it before reloading if you are chasing a bug.
 
-**"Export diagnostics didn't say anything."** It shows no confirmation notification. Check your
-clipboard first; if the clipboard was unavailable, look for `gimpshop-diagnostics.json` in your
-downloads.
+**"Where did Copy diagnostics put it?"** The line under the panel's header says: *Diagnostic details
+copied.* means the clipboard, *Diagnostic details downloaded.* means `gimpshop-diagnostics.json` in
+your downloads.
 
 **"An error toast won't go away on its own."** Error-tone notifications never auto-dismiss — that is
 deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.

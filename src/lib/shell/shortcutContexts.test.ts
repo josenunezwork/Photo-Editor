@@ -8,6 +8,8 @@ import {
   SHORTCUT_CONTEXT_LABELS,
   detectShortcutContext,
 } from './shortcutContexts';
+import { KEYBOARD_SHORTCUT_SECTIONS, filterShortcutSections, shortcutSectionsForContext } from './shortcutHelp';
+import { SHORTCUTS } from './shortcutLabels';
 
 describe('Review and check-strip shortcut hints', () => {
   it('describes A as moving on after Hold, not Keep', () => {
@@ -62,5 +64,88 @@ describe('Shortcut sheet wording', () => {
 
   it('names the Projects tab for the screen it opens', () => {
     expect(SHORTCUT_CONTEXT_LABELS.project).toBe('Project photos');
+  });
+});
+
+describe('Keys the screens act on are listed', () => {
+  const lists = (context: Parameters<typeof shortcutSectionsForContext>[0], title: string) =>
+    shortcutSectionsForContext(context).find(section => section.title === title)?.rows.map(row => row.shortcut);
+
+  it('lists the project grid keys that clear a mark, select everything and show originals', () => {
+    expect(lists('project', 'Project photos')).toEqual(expect.arrayContaining(['0', 'U', SHORTCUTS.selectAll, 'B']));
+  });
+
+  it('lists the layer rename key and the canvas keys that take a point or a guide away', () => {
+    expect(lists('editor', 'Layer')).toContain('F2');
+    expect(lists('editor', 'Canvas and Pointer')).toEqual(expect.arrayContaining(['Delete / Backspace', 'Shift+click']));
+  });
+
+  it('lists the bare slash for Ask in the editor only, where it works', () => {
+    expect(lists('editor', 'General')?.[0]).toBe(`${SHORTCUTS.ask} / /`);
+    expect(lists('hub', 'General')?.[0]).toBe(SHORTCUTS.ask);
+    expect(lists('editor', 'Select')).toContain('M');
+  });
+
+  it('lists the jump and pan keys of Review', () => {
+    expect(lists('review', 'Review photos')).toContain('Home / End');
+    expect(lists('review', 'Review inspector')).toContain('Arrow keys');
+  });
+});
+
+describe('Review offers only keys that work in Review', () => {
+  it('leaves out Search Commands, Ask and Preferences, which its modal dialog silences', () => {
+    const sections = shortcutSectionsForContext('review');
+    expect(sections.map(section => section.title)).toEqual(['Review photos', 'Review inspector']);
+    const keys = sections.flatMap(section => section.rows.map(row => row.shortcut));
+    for (const chord of [SHORTCUTS.commandPalette, SHORTCUTS.ask, SHORTCUTS.preferences]) expect(keys).not.toContain(chord);
+    expect(keys).toContain('?');
+  });
+});
+
+describe('The editor sheet order', () => {
+  it('starts with the keys of editing, ends with moving around the app, and drops no section', () => {
+    const titles = shortcutSectionsForContext('editor').map(section => section.title);
+    expect(titles.slice(0, 4)).toEqual(['General', 'Edit', 'Tools', 'Brush and Color']);
+    expect(titles.at(-1)).toBe('Project Hub');
+    expect([...titles].sort()).toEqual(KEYBOARD_SHORTCUT_SECTIONS.map(section => section.title)
+      .filter(title => title !== 'Ask' && title !== 'Cull Mode').sort());
+  });
+
+  it('prints a second key beside the first, and still finds the row by either chord', () => {
+    const editor = shortcutSectionsForContext('editor');
+    const rows = editor.flatMap(section => section.rows);
+    expect(rows).toContainEqual({ action: 'Keyboard shortcuts', shortcut: '? / F1' });
+    expect(rows).toContainEqual({ action: 'Redo', shortcut: `${SHORTCUTS.redo} / ${SHORTCUTS.redoAlt}` });
+    expect(rows.filter(row => /alternate/i.test(row.action))).toEqual([]);
+    const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
+    for (const query of ['Ctrl+Y', 'Ctrl+Shift+Z', 'Cmd+Shift+Z']) expect(found(query), query).toEqual(['Redo']);
+    expect(found('Cmd+Y')).toEqual([]);
+  });
+});
+
+describe('Searching the sheet', () => {
+  const editor = shortcutSectionsForContext('editor');
+  const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
+
+  it('reads one character as a key', () => {
+    expect(found('b')).toEqual(['Brush', 'Color Balance adjustment']);
+    expect(found('Z')).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Zoom']));
+    expect(found('/')).toEqual(['Open Ask']);
+    expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));
+    expect(found('?')).toEqual(['Keyboard shortcuts']);
+    expect(found('3')).toEqual(['Set layer or active paint tool opacity']);
+  });
+
+  it('takes the words in any order when nothing reads exactly like the query', () => {
+    expect(found('size brush')).toEqual(['Brush size down', 'Brush size up']);
+    expect(found('layer rename')).toEqual(['Rename focused layer']);
+    expect(found('rename zebra')).toEqual([]);
+  });
+
+  it('answers everyday words and the other spelling of color', () => {
+    expect(found('swap colours')).toEqual(['Swap colors']);
+    expect(found('full screen')).toEqual(found('zen mode'));
+    expect(found('help')).toEqual(['Keyboard shortcuts']);
+    expect(found('⌥').length).toBeGreaterThan(0);
   });
 });

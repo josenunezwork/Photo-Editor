@@ -3,3 +3,8 @@ export const TRANSFORM_SHORTCUT_HELP = {
   enter: 'Apply a crop, path, or active transform drag',
   escape: 'Cancel a crop, path, lasso, or active transform drag',
 };
+
+export const SHORTCUT_SHEET_COPY = {
+  noneHere: (query: string, screen: string) => `No ${screen} shortcuts match “${query}”.`,
+  showElsewhere: (count: number, screen: string) => `Show ${count.toString()} in ${screen}`,
+} as const;

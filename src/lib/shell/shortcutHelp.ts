@@ -134,13 +134,16 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
-      { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
+      { action: 'Nudge the layer, crop or selection', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
       // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
       // Escape too; round 5 widened the Enter row above and left this one behind.
       { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
+      { action: 'Remove the last lasso point', shortcut: 'Delete / Backspace' },
+      { action: 'Delete the focused guide', shortcut: 'Delete / Backspace' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
+      { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
@@ -249,6 +252,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
+      { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
@@ -271,6 +275,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+      { action: 'Rename focused layer', shortcut: 'F2' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
       { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },
@@ -287,7 +292,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
       { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
-      { action: 'Mask overlay when targeting a mask; hold to peek before effects on pixels', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to peek before effects; on a mask, show or hide its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
@@ -329,6 +334,30 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
   return section ? [section] : [];
 };
 
+/** The editor's sections as the sheet shows them: what a hand reaches for while editing first, moving around the app last. */
+const EDITOR_SECTION_ORDER: readonly string[] = [
+  'General', 'Edit', 'Tools', 'Brush and Color', 'Canvas and Pointer', 'View',
+  'Layer', 'Select', 'Image', 'File', 'Document Tabs', 'Search Commands', 'Project Hub',
+];
+
+/** A second key for a command, printed beside the first instead of on a row of its own. */
+const SECOND_KEY_ROWS: Readonly<Record<string, string>> = {
+  'Keyboard shortcuts (alternate)': 'Keyboard shortcuts',
+  'Redo alternate': 'Redo',
+};
+
+function joinSecondKeys(section: ShortcutHelpSection): ShortcutHelpSection {
+  const second = section.rows.filter((row) => row.action in SECOND_KEY_ROWS);
+  if (second.length === 0) return section;
+  return {
+    ...section,
+    rows: section.rows.filter((row) => !(row.action in SECOND_KEY_ROWS)).map((row) => {
+      const alternate = second.find((candidate) => SECOND_KEY_ROWS[candidate.action] === row.action);
+      return alternate ? { ...row, shortcut: `${row.shortcut} / ${alternate.shortcut}` } : row;
+    }),
+  };
+}
+
 const SCREEN_ONLY_TITLES = new Set(['Cull', 'Ask']);
 const EVERYWHERE_TITLES = ['General', 'Search Commands'];
 
@@ -338,10 +367,21 @@ const EVERYWHERE_TITLES = ['General', 'Search Commands'];
  * nothing there is never offered.
  */
 export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
-  const editorSections = KEYBOARD_SHORTCUT_SECTIONS.filter((section) => !SCREEN_ONLY_TITLES.has(section.title));
+  return sectionsForContext(context).map(joinSecondKeys);
+}
+
+function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
+  const editorSections = KEYBOARD_SHORTCUT_SECTIONS
+    .filter((section) => !SCREEN_ONLY_TITLES.has(section.title))
+    .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      return editorSections;
+      // A bare `/` opens Ask here too. The Hub refuses it, so only the editor's row carries it.
+      return editorSections.map((section) => (
+        section.title === 'General'
+          ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
+          : section
+      ));
     case 'ask':
       // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
       return [
@@ -374,7 +414,8 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
     case 'checking':
       return [...sectionTitled('Checking photos'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'review':
-      return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
+      // Review is a modal dialog, so the global keymap stands down: Search Commands, Ask and Preferences do nothing there.
+      return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector')];
   }
 }
 
@@ -396,6 +437,13 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   palette: 'search commands',
   deselect: 'select none',
   'default colors': 'reset colors',
+  fullscreen: 'zen mode',
+  'full screen': 'zen mode',
+  help: 'keyboard shortcuts',
+  '⌘': 'cmd',
+  '⌃': 'ctrl',
+  '⌥': 'alt',
+  '⇧': 'shift',
 };
 
 const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
@@ -443,7 +491,7 @@ function shortcutSearchChord(value: string, aliasPrimaryModifier = false): strin
 }
 
 export function filterShortcutSections(sections: ShortcutHelpSection[], query: string): ShortcutHelpSection[] {
-  const typedQuery = query.trim().toLowerCase();
+  const typedQuery = query.trim().toLowerCase().replaceAll('colour', 'color');
   const normalizedQuery = SHORTCUT_SEARCH_ALIASES[typedQuery] ?? typedQuery;
   const queryChord = shortcutSearchChord(typedQuery);
   const primaryChord = queryChord === null ? null : shortcutSearchChord(typedQuery, true);
@@ -452,7 +500,12 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
     return sections.map((section) => ({ ...section, rows: [...section.rows] }));
   }
 
-  return sections
+  // One character is a key someone pressed or wants to know about: "b" is Brush, not every action with a b in it.
+  if (Array.from(normalizedQuery).length === 1) {
+    return keepRows(sections, (row) => shortcutRowHasKey(row, normalizedQuery));
+  }
+
+  const literal = sections
     .map((section) => {
       const sectionMatches = section.title.toLowerCase().includes(normalizedQuery);
       const rows = sectionMatches
@@ -462,6 +515,32 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
       return { ...section, rows: [...rows] };
     })
     .filter((section) => section.rows.length > 0);
+  const words = normalizedQuery.split(/\s+/);
+  if (literal.length > 0 || queryChord !== null || words.length < 2) return literal;
+
+  // Nothing reads exactly like that, so take the words in any order: "size brush", "layer rename".
+  return keepRows(sections, (row, section) => {
+    const text = `${section.title} ${row.action} ${row.shortcut}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+function keepRows(
+  sections: ShortcutHelpSection[],
+  keep: (row: ShortcutHelpRow, section: ShortcutHelpSection) => boolean,
+): ShortcutHelpSection[] {
+  return sections
+    .map((section) => ({ ...section, rows: section.rows.filter((row) => keep(row, section)) }))
+    .filter((section) => section.rows.length > 0);
+}
+
+/** Whether one of the row's chords ends in this key: `z` finds Z and Cmd+Z, `3` finds 1–5, `+` finds Cmd++. */
+function shortcutRowHasKey(row: ShortcutHelpRow, key: string): boolean {
+  return row.shortcut.toLowerCase().split(' / ').flatMap((chord) => chord.split(/,\s+|\s+/)).some((chord) => {
+    const last = chord.endsWith('++') ? '+' : chord.slice(chord.lastIndexOf('+', chord.length - 2) + 1);
+    const range = /^(\d)–(\d)$/.exec(last);
+    return range ? key >= range[1]! && key <= range[2]! : last === key;
+  });
 }
 
 export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyState | null {
@@ -516,9 +595,12 @@ function shortcutRowMatches(
   if (row.action.toLowerCase().includes(normalizedQuery)) return true;
   if (queryChord === null) return row.shortcut.toLowerCase().includes(normalizedQuery);
 
-  const aliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
-  const expected = aliasesPrimary ? primaryChord : queryChord;
-  return expected !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => (
-    shortcutSearchChord(chord.replace(/ (?:mask|layer thumbnail)$/, ''), aliasesPrimary) === expected
-  ));
+  const rowAliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
+  return row.shortcut.split(/\s+\/\s+/).some((chord) => {
+    // A row can join a primary chord with one that is Ctrl on every platform (Redo), so each chord answers for itself.
+    const aliasesPrimary = rowAliasesPrimary || PRIMARY_SEARCH_SHORTCUT_VALUES.has(chord);
+    const expected = aliasesPrimary ? primaryChord : queryChord;
+    return expected !== null
+      && shortcutSearchChord(chord.replace(/ (?:mask|layer thumbnail)$/, ''), aliasesPrimary) === expected;
+  });
 }
