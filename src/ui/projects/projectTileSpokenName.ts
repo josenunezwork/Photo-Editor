@@ -1,12 +1,12 @@
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type { ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
+import type { ProjectTileProgressState } from './catalogue-flow/useProjectRunTileState';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, ratingLabel } from './detailModel';
 import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
 
 export interface ProjectTileSpokenState {
-  readonly runState?: ProjectRunTileState;
+  readonly runState?: ProjectTileProgressState;
   readonly lookState?: ProjectPhotoResolvedLookState;
   /** The state word the caption shows in place of the plain one. */
   readonly lookStateWord?: string;
@@ -19,7 +19,7 @@ const SPOKEN = PROJECT_GRID_COPY.spoken;
 const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
 function stateWords({ runState = 'none', lookState = 'none', lookStateWord, fixKind, holdReason }: ProjectTileSpokenState): string | null {
-  if (runState === 'waiting' || runState === 'working') return PROJECT_GRID_COPY.runStates[runState];
+  if (runState !== 'none' && runState !== 'settled') return PROJECT_GRID_COPY.runStates[runState];
   if (lookState === 'none') return null;
   if (lookStateWord) return lookStateWord;
   if (lookState === 'ready') return SPOKEN.ready;
