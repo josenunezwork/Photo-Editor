@@ -2947,7 +2947,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onStopImport: stopIngest,
     onStopExport: batchExport.stop,
     onStopKeep: () => stopCatalogueKeepAll(project.id),
-  });
+  }, resultPinned.filter(ref => !setAside.ids.has(ref.id)).map(ref => ref.id));
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;

@@ -219,6 +219,10 @@ it('selects reviewed photos in the mounted grid, ignores other projects and excl
   act(() => selectProjectReviewPhotos('project', ['first', 'second', 'removed']));
   expect([...result.current.ids]).toEqual(['first', 'second']);
   expect(result.current.enabled).toBe(true);
+  // Ask's "All N photos" clears the selection: the grid goes back to browsing, not to selecting nothing.
+  act(() => selectProjectReviewPhotos('project', []));
+  expect(result.current.enabled).toBe(false);
+  act(() => selectProjectReviewPhotos('project', ['first', 'second']));
   unmount();
   const reopened = renderHook(() => useProjectDocumentSelection('project', documents,
     { claim: vi.fn(() => true), release: vi.fn(), busy: () => false }));

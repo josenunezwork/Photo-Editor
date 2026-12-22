@@ -119,7 +119,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     if (targetProjectId !== projectId) return;
     const available = new Set(documents.map(ref => ref.id));
     const selected = ids.filter(id => available.has(id));
-    setSelection({ projectId, enabled: true, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
+    // Ask's scope line hands over an empty list for the whole project: that is browsing, not selecting nothing.
+    setSelection({ projectId, enabled: selected.length > 0, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
       rangeIds: new Set<string>() });
   }), [projectId, documents]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
