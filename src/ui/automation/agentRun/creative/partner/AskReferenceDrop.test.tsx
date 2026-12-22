@@ -149,7 +149,7 @@ describe('AskReferencePill route line and uses', () => {
     expect(document.querySelector('[data-ask-reference-unused]')?.textContent).toBe('Stayed on this device. Only the image engine uses images.');
     cleanup();
     pill({ route: 'engine', unused: true });
-    expect(routeLine()?.textContent).toBe('Goes to the image engine after you confirm');
+    expect(routeLine()?.textContent).toBe('Can go to the image engine after you confirm');
   });
 
   it('says where the image goes only for the engine route, and nothing for an unknown one', () => {

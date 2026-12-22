@@ -8,8 +8,11 @@ export const ASK_REFERENCE_DROP_COPY = Object.freeze({
   usesLead: 'Use it',
   /** The pill's second line when Send would answer on the device. */
   stays: 'Stays on this device',
-  /** The pill's second line when Send would hand the request to the image engine; its Send card always stops first for an image. */
-  sent: 'Goes to the image engine after you confirm',
+  /**
+   * The pill's second line when Send would hand the request to the image engine. Its Send card always stops first for an
+   * image, and lists it unticked, so the line says "can".
+   */
+  sent: 'Can go to the image engine after you confirm',
   /** Each use writes its sentence into the box; the person still sends it. */
   uses: Object.freeze({
     'match-look': Object.freeze({ label: 'For its look', sentence: 'Match the look of this image.' }),
