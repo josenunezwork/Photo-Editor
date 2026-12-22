@@ -885,9 +885,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     // Strict Mode reattaches before this microtask; an actual unmount releases its capacity.
     queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
   }, [collectionHandoff]);
+  // The engine door says a lost connection, with its fix, so the same loss is neither read out nor written a second time.
+  const doorSaysLoss = connection.needsReconnect === true && !state.controller && state.error === COPY.unavailable;
   useEffect(() => {
-    setLiveAnnouncement(keptUndone ? COPY.keptUndone : semanticUpdate(state.view, state.error));
-  }, [state.error, state.view, keptUndone]);
+    setLiveAnnouncement(keptUndone ? COPY.keptUndone : doorSaysLoss ? '' : semanticUpdate(state.view, state.error));
+  }, [doorSaysLoss, state.error, state.view, keptUndone]);
   useEffect(() => {
     if (liveTaskId === null || liveDeadlineAt === null
       || ['published', 'stopped', 'expired', 'failed'].includes(livePhase) || announcedMinuteTask.current === liveTaskId) return;
@@ -2633,7 +2635,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               </button>
             </div>
           ) : null}
-          {taskError && !view?.taskId ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
+          {taskError && !view?.taskId && !doorSaysLoss ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.details}</summary>

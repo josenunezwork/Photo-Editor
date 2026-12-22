@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_EASE, MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -40,6 +40,7 @@ import {
   catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
   type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
 } from './catalogueStage';
+import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
@@ -593,6 +594,16 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const trackTone = useRef('var(--accent)');
   if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   const exportHeld = useExportHeldUnderPointer(model.primary?.kind);
+  const stopShown = model.primary?.kind === 'stop-export' || model.primary?.kind === 'stop-import' || model.primary?.kind === 'stop';
+  const heldAfterStop = useStartHeldAfterStop(stopShown);
+  const exportIsHeld = exportHeld.held || heldAfterStop;
+  // The primary button keeps its element across stages, so focus on Stop would become focus on Export: it goes to the
+  // control that took Stop's seat instead, which only opens the dialog.
+  const seats = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!heldAfterStop || !document.activeElement?.matches('[data-catalogue-band-primary]') || !seats.current?.contains(document.activeElement)) return;
+    seats.current.querySelector<HTMLElement>('[data-catalogue-band-export-change]')?.focus();
+  }, [heldAfterStop]);
   const liveAnnouncement = useThrottledLiveAnnouncement(catalogueBandLiveInput(model, batch, split));
   // Beside the band and mounted without it: a live region that arrives together with its words is often not read, and
   // the band arrives with "a run started". Both returns are a pair, so React keeps this one element.
@@ -612,7 +623,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const primaryDisabled = primaryDisabledReason !== null;
   // Refused, never natively disabled: Stop is pressed from the keyboard, and a native one would drop focus to the page
   // while it stops. A settling Keep's Stop stays for the same reason: Export arrives in its seat.
-  const refused = disabled || (exportKind && exportHeld.held) || (primary?.kind === 'stop-keep' && primary.settling === true);
+  const refused = disabled || (exportKind && exportIsHeld) || (primary?.kind === 'stop-keep' && primary.settling === true);
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
@@ -626,6 +637,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     ? quickExport : null;
   // The filled style follows the one rule the header shares, so the page never shows two filled primaries.
   const fill = catalogueBandFillsPrimary(model) ? PRIMARY : TINTED;
+  const exportsRemaining = primary?.kind === 'export' && primary.retryRemaining === true && handlers.onRetryExport !== undefined;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
@@ -638,7 +650,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
-    {...busyRefusal(primaryDisabled || exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
+    {...busyRefusal(primaryDisabled || exportIsHeld, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
     // The tooltip is for the reason a held button gives; with none it would only repeat the label under the pointer.
     : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
@@ -723,26 +735,28 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
       <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
-      <span className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
+      <span ref={seats} className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
         {isNewPhotos && waitingDestination.kind === 'new-photos' ? <Tooltip content={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry} side="top"><button type="button"
           aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
           className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
           onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}
-        {quick ? <>
+        {quick ? (
           <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
             title={quick.summary}>{quick.summary}</span>
-          <Tooltip content={primaryDisabledReason ?? COPY.exportChangeLabel} side="top">
-            <button type="button" aria-label={refusedProjectControlName(COPY.exportChangeLabel, primaryDisabledReason)} className={GHOST}
-              data-catalogue-band-export-change="true"
-              {...busyRefusal(primaryDisabled, primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport)}>{COPY.exportChange}</button>
-          </Tooltip>
-        </> : null}
+        ) : null}
         {before ? <CatalogueBeforeButton before={before} /> : null}
         {pauseButton}
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}
         {keepSecond}
+        {/* After the export that starts at once, and no narrower than Stop Export: when an export or an import ends, this
+            is what lands under a press aimed at Stop, and it only opens the dialog. */}
+        {quick || exportsRemaining ? <Tooltip content={primaryDisabledReason ?? (quick ? COPY.exportChangeLabel : null)} open={quick || primaryDisabledReason !== null ? undefined : false} side="top">
+          <button type="button" aria-label={refusedProjectControlName(quick ? COPY.exportChangeLabel : COPY.exportPhotos, primaryDisabledReason)} className={`${GHOST} min-w-24`}
+            data-catalogue-band-export-change="true"
+            {...busyRefusal(primaryDisabled, primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport)}>{quick ? COPY.exportChange : COPY.exportPhotos}</button>
+        </Tooltip> : null}
         {/* Details keeps the last seat: the controls before it change with the stage (Keep, Before, an export and its
             settings), so a press aimed at Details never lands on whatever took its place. */}
         {sections.length > 0 ? <Popover.Root>

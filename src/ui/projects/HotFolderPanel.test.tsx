@@ -490,6 +490,23 @@ describe('HotFolderPanel one-click switch', () => {
     expect(screen.queryByRole('button', { name: COPY.resumeWatching })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.pauseWatching })).toBeNull();
   });
+
+  it('does not start the folder again on a second press of Pause', async () => {
+    show({ kind: 'watching', ...counts });
+    pause.mockImplementationOnce(async () => {
+      fake.running = { config: runningConfig, status: () => ({ kind: 'paused', reason: 'person', ...counts }), start, pause };
+    });
+    cleanup();
+    const view = render(<HotFolderPanel project={project} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.pauseWatching })); });
+    view.rerender(<HotFolderPanel project={{ ...project }} />);
+    const resume = screen.getByRole('button', { name: COPY.resumeWatching });
+    fireEvent.click(resume);
+    expect(start).not.toHaveBeenCalled();
+    await waitFor(() => { expect(resume.getAttribute('aria-disabled')).toBeNull(); });
+    fireEvent.click(resume);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
 });
 
 const events = async (type: 'autonomy-set' | 'run-started') => (await projectRecord().readEventsOfType(KEY, type)).rows;

@@ -9,7 +9,7 @@ function fakeClock(): DriveClock & { t: number } {
   return clock;
 }
 
-interface FakeOptions { driver?: boolean; rects?: Record<string, Box | null>; roles?: Record<string, Box> }
+interface FakeOptions { driver?: boolean; rects?: Record<string, Box | null>; roles?: Record<string, Box>; text?: string[] }
 
 function fakePage(o: FakeOptions = {}) {
   const calls: string[] = [];
@@ -42,6 +42,13 @@ function fakePage(o: FakeOptions = {}) {
     roleBox: async (role, name) => o.roles?.[`${role}:${name}`] ?? null,
     revealAnchor: async (anchor) => { calls.push(`reveal ${anchor}`); },
     viewport: () => ({ width: 1440, height: 900 }),
+    seedStoredRun: async (request, projectId) => { calls.push(`storedRun ${request.kind} ${request.ending} ${String(projectId)}`); return { jobId: 'j1', projectId: request.kind === 'look' ? 'p9' : projectId }; },
+    answerPickers: async (folder, files) => { calls.push(`picker ${folder} ${files.length.toString()}`); },
+    setFault: async (fault, on) => { calls.push(`fault ${fault} ${String(on)}`); },
+    reload: async () => { calls.push('reload'); },
+    probe: async () => ({ focus: null, messages: [], dialogs: [], announced: [] }),
+    setView: async (view) => { calls.push(view ? `view ${view.width.toString()} ${view.scheme}` : 'view reset'); },
+    waitForText: async (text, present) => present === (o.text ?? []).includes(text),
     screenshot: async (file, clip) => { calls.push(`shot ${file.split('/').pop()!} ${clip ? 'clip' : 'full'}`); },
     startScreencast: async () => { calls.push('record start'); },
     stopScreencast: async (marks) => { calls.push(`record stop ${marks.length.toString()} marks`); return { frames: 12 }; },
@@ -92,6 +99,27 @@ describe('runScenario', () => {
     expect(record.steps.every((step) => step.ok)).toBe(true);
   });
 
+  it('sets up a failure, looks at it in both sizes and themes, and puts the window back', async () => {
+    const { record, calls } = await play([
+      { step: 'seed', seed: 'sampleProject' },
+      { step: 'seed', seed: 'storedRun', kind: 'look', ending: 'canceled' },
+      { step: 'folder', name: 'Studio', files: ['samples/scene.png'] },
+      { step: 'fault', fault: 'offline' }, { step: 'reload' }, { step: 'fault', fault: 'offline', off: true },
+      { step: 'wait', text: 'Offline' }, { step: 'views', name: 'off' }, { step: 'goto', screen: 'project' },
+    ], { text: ['Offline'] });
+    expect(record.exitCode).toBe(0);
+    expect(calls).toEqual(['ready', 'seedSampleProject', 'storedRun look canceled p1', 'picker Studio 1', 'fault offline true', 'reload', 'fault offline false',
+      'view 1440 dark', 'shot 01-off-1440-dark.png full', 'view 1440 light', 'shot 02-off-1440-light.png full',
+      'view 1280 light', 'shot 03-off-1280-light.png full', 'view 1280 dark', 'shot 04-off-1280-dark.png full', 'view reset',
+      'goto project {"projectId":"p9"}']);
+    expect(record.probes.map((probe) => probe.name)).toEqual(['off-1440-dark', 'off-1440-light', 'off-1280-light', 'off-1280-dark']);
+  });
+
+  it('fails a wait for words that never show', async () => {
+    const { record } = await play([{ step: 'wait', text: 'Gone', timeoutMs: 10 }]);
+    expect(record.failure).toContain('"Gone" is still not on screen');
+  });
+
   it('clicks with a real eased pointer at an anchor centre, a photo fraction and a role', async () => {
     const { record, mouse, calls } = await play([
       { step: 'click', anchor: 'layers-panel' },
@@ -103,6 +131,13 @@ describe('runScenario', () => {
     const downs = mouse.flatMap((event, index) => (event === 'down' ? [mouse[index - 1]] : []));
     expect(downs).toEqual(['move 1100,250', 'move 500,400', 'move 30,30']);
     expect(mouse.filter((event) => event.startsWith('move')).length).toBeGreaterThan(20);
+  });
+
+  it('clicks again where the pointer already is, without moving it', async () => {
+    const events: string[] = [];
+    const pointer = new Pointer({ move: async () => { events.push('move'); }, down: async () => { events.push('down'); }, up: async () => { events.push('up'); } }, fakeClock());
+    await pointer.press();
+    expect(events).toEqual(['down', 'up']);
   });
 
   it('stops at a failing step, takes failed.png and exits 1', async () => {

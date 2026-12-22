@@ -108,7 +108,10 @@ it('can add another input after Stop and identifies partial results', async () =
   render(<MarketplaceBatchDialog onClose={() => {}} />);
   await addFile();
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
-  fireEvent.click(await screen.findByRole('button', { name: COPY.stop }));
+  const stop = await screen.findByRole('button', { name: COPY.stop });
+  // Check and Download arrive at the footer's end, so Stop is at its start.
+  expect(stop.parentElement!.firstElementChild).toBe(stop);
+  fireEvent.click(stop);
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain(COPY.stopped));
   await addFile('next.png');
   expect((screen.getByRole('button', { name: COPY.run(2) }) as HTMLButtonElement).disabled).toBe(false);

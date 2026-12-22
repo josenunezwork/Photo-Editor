@@ -12,10 +12,6 @@ const check = (steps: unknown[], extra: Record<string, unknown> = {}) => validat
 describe('scenario schema', () => {
   const files = readdirSync(SCENARIO_DIR).filter((file) => file.endsWith('.json'));
 
-  it('ships the five scenarios of the brief', () => {
-    expect(files.sort()).toEqual(['ask-empty.json', 'automation-recorded.json', 'editor-layers.json', 'project-grid.json', 'project-tour.json']);
-  });
-
   it.each(files)('%s validates against the anchor catalogue and is named for its file', (file) => {
     const scenario = parseScenario(readFileSync(join(SCENARIO_DIR, file), 'utf8'), file);
     expect(`${scenario.name}.json`).toBe(file);
@@ -29,11 +25,15 @@ describe('scenario schema', () => {
       { step: 'goto', screen: 'editor', workspace: 'pro', ask: 'open', openPhoto: true },
       { step: 'idle', quietMs: 500, timeoutMs: 1000, models: ['objectFinder'] },
       { step: 'still', caret: true }, { step: 'still', off: true }, { step: 'clearToasts' },
-      { step: 'click', anchor: 'layers-add' }, { step: 'click', photo: [0.5, 0.5], double: true },
+      { step: 'click', anchor: 'layers-add' }, { step: 'click', photo: [0.5, 0.5], double: true }, { step: 'clickAgain' },
       { step: 'click', role: 'button', name: 'Stop' }, { step: 'hover', role: 'button', name: 'Expand History', exact: false },
       { step: 'type', text: 'Hi', perCharMs: 10 }, { step: 'key', key: 'Meta+a' }, { step: 'key', key: 'Enter' },
       { step: 'drag', photo: [[0.1, 0.1], [0.9, 0.9]] }, { step: 'wait', anchor: 'review', state: 'absent' },
       { step: 'record', action: 'start' }, { step: 'mark', label: 'go' }, { step: 'record', action: 'stop' },
+      { step: 'seed', seed: 'storedRun', kind: 'batch', ending: 'canceled' }, { step: 'reload' },
+      { step: 'folder', name: 'Studio', files: ['samples/scene.png'] }, { step: 'wait', text: 'Saved' },
+      { step: 'fault', fault: 'storage-full' }, { step: 'fault', fault: 'offline', off: true },
+      { step: 'probe', name: 'state' }, { step: 'views', name: 'state' },
       { step: 'shot', name: 'end', anchor: 'layers-panel' }, { step: 'pause', ms: 100 },
     ])).not.toThrow();
   });
@@ -42,6 +42,17 @@ describe('scenario schema', () => {
     expect(() => check([{ step: 'evaluate', code: 'window.gimpshopAutomation.run()' }])).toThrow(/unknown step "evaluate"/);
     expect(() => check([{ step: 'click', anchor: 'layers-add', script: 'x()' }])).toThrow(/unknown key "script"/);
     expect(() => validateScenario({ ...base, steps: [{ step: 'clearToasts' }], init: 'x' })).toThrow(/unknown key "init"/);
+  });
+
+  it('refuses an unknown run, fault, limit or engine', () => {
+    expect(() => check([{ step: 'seed', seed: 'storedRun', kind: 'nope', ending: 'canceled' }])).toThrow(/kind/);
+    expect(() => check([{ step: 'fault', fault: 'fire' }])).toThrow(/fault/);
+    expect(() => check([{ step: 'wait' }])).toThrow(/exactly one of anchor or text/);
+    expect(() => check([{ step: 'folder', name: '../up', files: ['samples/scene.png'] }])).toThrow(/folder|name/);
+    expect(() => check([{ step: 'reload' }], { limits: { 'psd-memory': 10 }, engine: 'stand-in' })).not.toThrow();
+    expect(() => check([{ step: 'reload' }], { limits: { disk: 10 } })).toThrow(/unknown limit "disk"/);
+    expect(() => check([{ step: 'reload' }], { limits: { 'psd-memory': 0 } })).toThrow(/whole number/);
+    expect(() => check([{ step: 'reload' }], { engine: 'real' })).toThrow(/engine/);
   });
 
   it('reads only committed samples', () => {

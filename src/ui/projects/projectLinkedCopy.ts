@@ -17,6 +17,7 @@ export const PROJECT_LINKED_COPY = {
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
   saveCopy: 'Save a Copy as File…',
+  saveProjectAs: 'Save Project As…',
   saveTo: (name: string) => `Save to ${name}`,
   finishEditing: 'Finish the current editing action before saving to the project.',
   saveBusy: 'Another project save is in progress. Try again when it finishes.',

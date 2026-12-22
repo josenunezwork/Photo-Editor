@@ -97,3 +97,15 @@ it('draws the still form under reduced motion while reconnecting', () => {
   expect(signal.getAttribute('data-engine-signal-motion')).toBe('still');
   expect(signal.querySelector('animate')).toBeNull();
 });
+
+it('takes the focus its task holds as a whole to Reconnect, and leaves a box being typed in alone', () => {
+  const door = (key: string) => <div data-testid="turn" tabIndex={-1}><input aria-label="Box" />{key === 'none' ? null
+    : <GeneralImageReconnect key={key} focusWhenShown phase="interrupted" reconnecting={false} onReconnect={vi.fn()} />}</div>;
+  const view = render(door('none'));
+  screen.getByTestId('turn').focus();
+  view.rerender(door('first'));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: DOOR_COPY.action.reconnect }));
+  screen.getByLabelText('Box').focus();
+  view.rerender(door('second'));
+  expect(document.activeElement).toBe(screen.getByLabelText('Box'));
+});

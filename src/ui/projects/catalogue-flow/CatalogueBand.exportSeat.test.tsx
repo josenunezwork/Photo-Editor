@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { EXPORT_HELD_SETTLE_MS } from './exportHeldUnderPointer';
+import { START_HELD_AFTER_STOP_MS } from '@/ui/primitives/startHeldAfterStop';
 
 // The browser look's H3: when Keep ends, Export lands in Keep's seat under a still pointer, so a second click meant
 // for Keep would start an export. The band's own stages, in the order a Keep passes through them.
@@ -77,5 +79,46 @@ describe('CatalogueBand: Export that arrives in Keep\'s seat', () => {
     fireEvent.pointerEnter(seats());
     fireEvent.click(primary());
     expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CatalogueBand: what arrives where Stop was', () => {
+  const exporting = { ...base, withLook: 5, exportRun: { pending: true, stopping: false, label: 'Exporting 2 of 6…', problem: false } };
+  const importing = { ...base, withLook: 5, importing: { label: 'Adding 2 of 6…', stopping: false, stopTitle: 'Stop' } };
+  const exported = { ...base, withLook: 5, delivery: { when: 'just now', summary: '6 photos', changed: 0 } } as CatalogueStageInputs;
+  const partly = { ...base, withLook: 5, exportRun: { pending: false, stopping: false, label: '3 photos not exported.', problem: true, canRetryRemaining: true } };
+  const change = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-export-change]')!;
+
+  it.each([['an export', exporting], ['an import', importing]] as const)('a late Stop after %s starts no export, by pointer or key', (_name, before) => {
+    vi.useFakeTimers();
+    const spy = handlers();
+    const view = render(<CatalogueBand model={catalogueStage(before)} details={{}} handlers={spy} />);
+    primary().focus();
+    view.rerender(<CatalogueBand model={catalogueStage(exported)} details={{}} quickExport={quick} handlers={spy} />);
+    expect(primary().getAttribute('data-catalogue-band-quick-export')).toBe('true');
+    fireEvent.click(primary());
+    expect(spy.onQuickExport).not.toHaveBeenCalled();
+    // The seat Stop had, and the focus it had, go to the control that only opens the dialog.
+    expect(document.activeElement).toBe(change());
+    expect(primary().compareDocumentPosition(change()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(START_HELD_AFTER_STOP_MS); });
+    fireEvent.click(primary());
+    expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Export Remaining Photos out of Stop Export’s seat too', () => {
+    vi.useFakeTimers();
+    const spy = handlers();
+    const view = render(<CatalogueBand model={catalogueStage(exporting)} details={{}} handlers={spy} />);
+    view.rerender(<CatalogueBand model={catalogueStage(partly)} details={{}} quickExport={quick} handlers={spy} />);
+    fireEvent.click(primary());
+    expect(spy.onRetryExport).not.toHaveBeenCalled();
+    expect(change().textContent).toBe(COPY.exportPhotos);
+    expect(primary().compareDocumentPosition(change()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(change());
+    expect(spy.onExport).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(START_HELD_AFTER_STOP_MS); });
+    fireEvent.click(primary());
+    expect(spy.onRetryExport).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,6 +4,8 @@
 // that writes its own script against `scripts/drive/lib`.
 import { DRIVER_ANCHORS } from '@/driver/driverAnchors';
 import { isRecord } from '@/lib/guards';
+import { STORED_RUN_ENDINGS, STORED_RUN_KINDS, type StoredRunEnding, type StoredRunKind } from '../page/storedRuns';
+import { DRIVE_FAULTS, DRIVE_LIMITS, type DriveFault, type DriveLimits } from './faults';
 import { parseAllowHost } from './guards';
 
 export const SCENARIO_SCHEMA = 'drive-scenario-v1';
@@ -23,6 +25,7 @@ export interface DriveTarget {
 export type SeedStep =
   | { readonly step: 'seed'; readonly seed: 'sampleProject' }
   | { readonly step: 'seed'; readonly seed: 'project'; readonly name: string; readonly files: 'sample' | readonly string[]; readonly colorLabel?: string }
+  | { readonly step: 'seed'; readonly seed: 'storedRun'; readonly kind: StoredRunKind; readonly ending: StoredRunEnding }
   | { readonly step: 'seed'; readonly seed: 'openImage'; readonly file: string; readonly as?: 'document' | 'layer' };
 
 export type DriveStep =
@@ -32,11 +35,17 @@ export type DriveStep =
   | { readonly step: 'still'; readonly caret?: boolean; readonly scrollbars?: boolean; readonly off?: boolean }
   | { readonly step: 'clearToasts' }
   | ({ readonly step: 'click'; readonly double?: boolean; readonly ms?: number; readonly timeoutMs?: number } & DriveTarget)
+  | { readonly step: 'clickAgain' }
   | ({ readonly step: 'hover'; readonly ms?: number; readonly timeoutMs?: number } & DriveTarget)
   | { readonly step: 'type'; readonly text: string; readonly perCharMs?: number }
   | { readonly step: 'key'; readonly key: string }
   | { readonly step: 'drag'; readonly photo: readonly PhotoFraction[]; readonly ms?: number }
-  | { readonly step: 'wait'; readonly anchor: string; readonly state?: 'present' | 'absent'; readonly timeoutMs?: number }
+  | { readonly step: 'folder'; readonly name: string; readonly files: readonly string[] }
+  | { readonly step: 'fault'; readonly fault: DriveFault; readonly off?: boolean }
+  | { readonly step: 'reload' }
+  | { readonly step: 'probe'; readonly name: string }
+  | { readonly step: 'views'; readonly name: string }
+  | { readonly step: 'wait'; readonly anchor?: string; readonly text?: string; readonly state?: 'present' | 'absent'; readonly timeoutMs?: number }
   | { readonly step: 'shot'; readonly name: string; readonly anchor?: string }
   | { readonly step: 'record'; readonly action: 'start' | 'stop' }
   | { readonly step: 'mark'; readonly label: string }
@@ -49,21 +58,31 @@ export interface DriveScenario {
   readonly description: string;
   /** Exact hosts outside this machine the app may reach, such as a model host; every other one is blocked. */
   readonly allowHosts?: readonly string[];
+  /** `stand-in`: starts the scripted engine (scripts/standin) and opens the app connected to it. Needs `--serve dev`. */
+  readonly engine?: 'stand-in';
+  /** Lower size limits, in bytes, for the whole take, so a small sample can go over one. Needs a dev server. */
+  readonly limits?: DriveLimits;
   readonly steps: readonly DriveStep[];
 }
 
 const STEP_KEYS: Readonly<Record<DriveStepKind, readonly string[]>> = {
-  seed: ['seed', 'name', 'files', 'colorLabel', 'file', 'as'],
+  seed: ['seed', 'name', 'files', 'colorLabel', 'file', 'as', 'kind', 'ending'],
   goto: ['screen', 'workspace', 'ask', 'openPhoto'],
   idle: ['quietMs', 'timeoutMs', 'models'],
   still: ['caret', 'scrollbars', 'off'],
   clearToasts: [],
   click: ['anchor', 'photo', 'role', 'name', 'exact', 'double', 'ms', 'timeoutMs'],
+  clickAgain: [],
   hover: ['anchor', 'photo', 'role', 'name', 'exact', 'ms', 'timeoutMs'],
   type: ['text', 'perCharMs'],
   key: ['key'],
   drag: ['photo', 'ms'],
-  wait: ['anchor', 'state', 'timeoutMs'],
+  folder: ['name', 'files'],
+  fault: ['fault', 'off'],
+  reload: [],
+  probe: ['name'],
+  views: ['name'],
+  wait: ['anchor', 'text', 'state', 'timeoutMs'],
   shot: ['name', 'anchor'],
   record: ['action'],
   mark: ['label'],
@@ -75,6 +94,7 @@ export const DRIVE_STEP_KINDS = Object.keys(STEP_KEYS) as DriveStepKind[];
 /** A seed file: a committed synthetic sample, by name. Nothing else can be read by a scenario. */
 export const SAMPLE_FILE = /^samples\/[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp)$/u;
 const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/u;
+const FOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9 -]*$/u;
 const KEY = /^(?:[A-Z][A-Za-z]*\+)*(?:[A-Za-z0-9]|F[0-9]{1,2}|[A-Z][A-Za-z]+|[-=[\];',./`\\])$/u;
 const ROLES = new Set(['button', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'checkbox', 'radio', 'switch', 'link', 'option', 'textbox', 'combobox', 'slider', 'treeitem', 'heading', 'dialog', 'region', 'listbox', 'img']);
 const COLOR_LABELS = new Set(['none', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray']);
@@ -148,9 +168,9 @@ function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string>)
   for (const key of Object.keys(raw)) if (!allowed.has(key)) fail(where, `unknown key "${key}" for step ${kind}`);
   switch (kind as DriveStepKind) {
     case 'seed': {
-      oneOf(raw.seed, ['sampleProject', 'project', 'openImage'], `${where}.seed`);
-      const keys = { sampleProject: [], project: ['name', 'files', 'colorLabel'], openImage: ['file', 'as'] }[raw.seed as 'project'];
-      for (const key of ['name', 'files', 'colorLabel', 'file', 'as']) {
+      oneOf(raw.seed, ['sampleProject', 'project', 'openImage', 'storedRun'], `${where}.seed`);
+      const keys = { sampleProject: [], project: ['name', 'files', 'colorLabel'], openImage: ['file', 'as'], storedRun: ['kind', 'ending'] }[raw.seed as 'project'];
+      for (const key of ['name', 'files', 'colorLabel', 'file', 'as', 'kind', 'ending']) {
         if (raw[key] !== undefined && !(keys as readonly string[]).includes(key)) fail(where, `"${key}" does not apply to seed ${String(raw.seed)}`);
       }
       if (raw.seed === 'project') {
@@ -160,6 +180,10 @@ function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string>)
           raw.files.forEach((file, index) => sampleFile(file, `${where}.files[${index.toString()}]`));
         }
         if (raw.colorLabel !== undefined && !COLOR_LABELS.has(String(raw.colorLabel))) fail(`${where}.colorLabel`, `needs one of ${[...COLOR_LABELS].join(', ')}`);
+      }
+      if (raw.seed === 'storedRun') {
+        oneOf(raw.kind, STORED_RUN_KINDS, `${where}.kind`);
+        oneOf(raw.ending, STORED_RUN_ENDINGS, `${where}.ending`);
       }
       if (raw.seed === 'openImage') {
         sampleFile(raw.file, `${where}.file`);
@@ -185,6 +209,7 @@ function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string>)
       optBool(raw.off, `${where}.off`);
       break;
     case 'clearToasts':
+    case 'clickAgain':
       break;
     case 'click':
     case 'hover':
@@ -207,8 +232,25 @@ function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string>)
       raw.photo.forEach((point, index) => fraction(point, `${where}.photo[${index.toString()}]`));
       optMs(raw.ms, `${where}.ms`, 30_000);
       break;
+    case 'folder':
+      if (!FOLDER_NAME.test(str(raw.name, `${where}.name`, 60))) fail(`${where}.name`, 'needs letters, digits, spaces and dashes');
+      if (!Array.isArray(raw.files) || raw.files.length === 0 || raw.files.length > 200) fail(`${where}.files`, 'needs 1 to 200 sample files');
+      raw.files.forEach((file, index) => sampleFile(file, `${where}.files[${index.toString()}]`));
+      break;
+    case 'fault':
+      oneOf(raw.fault, DRIVE_FAULTS, `${where}.fault`);
+      optBool(raw.off, `${where}.off`);
+      break;
+    case 'reload':
+      break;
+    case 'probe':
+    case 'views':
+      if (!SHOT_NAME.test(str(raw.name, `${where}.name`, 48))) fail(`${where}.name`, 'needs lower-case letters, digits and dashes');
+      break;
     case 'wait':
-      anchor(raw.anchor, `${where}.anchor`, anchors);
+      if ((raw.anchor === undefined) === (raw.text === undefined)) fail(where, 'needs exactly one of anchor or text');
+      if (raw.anchor !== undefined) anchor(raw.anchor, `${where}.anchor`, anchors);
+      else str(raw.text, `${where}.text`);
       oneOf(raw.state, ['present', 'absent'], `${where}.state`, true);
       optMs(raw.timeoutMs, `${where}.timeoutMs`);
       break;
@@ -245,7 +287,7 @@ export function validateScenario(raw: unknown, anchors: ReadonlySet<string> = kn
   if (!isRecord(raw)) fail('scenario', 'needs a JSON object');
   if (raw.allowNetwork !== undefined) fail('scenario.allowNetwork', 'was replaced by "allowHosts", a list of exact host names');
   for (const key of Object.keys(raw)) {
-    if (!['$schema', 'name', 'description', 'allowHosts', 'steps'].includes(key)) fail('scenario', `unknown key "${key}"`);
+    if (!['$schema', 'name', 'description', 'allowHosts', 'engine', 'limits', 'steps'].includes(key)) fail('scenario', `unknown key "${key}"`);
   }
   if (raw.$schema !== undefined && raw.$schema !== SCENARIO_SCHEMA) fail('scenario.$schema', `needs "${SCENARIO_SCHEMA}"`);
   const name = str(raw.name, 'scenario.name', 60);
@@ -257,6 +299,14 @@ export function validateScenario(raw: unknown, anchors: ReadonlySet<string> = kn
       const where = `scenario.allowHosts[${index.toString()}]`;
       if (parseAllowHost(str(host, where, 253), where) !== host) fail(where, 'needs lower-case letters');
     });
+  }
+  oneOf(raw.engine, ['stand-in'], 'scenario.engine', true);
+  if (raw.limits !== undefined) {
+    if (!isRecord(raw.limits)) fail('scenario.limits', 'needs an object of limit names and bytes');
+    for (const [limit, bytes] of Object.entries(raw.limits)) {
+      if (!Object.prototype.hasOwnProperty.call(DRIVE_LIMITS, limit)) fail('scenario.limits', `unknown limit "${limit}"; limits: ${Object.keys(DRIVE_LIMITS).join(', ')}`);
+      if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1) fail(`scenario.limits.${limit}`, 'needs a whole number of bytes');
+    }
   }
   if (!Array.isArray(raw.steps) || raw.steps.length === 0 || raw.steps.length > MAX_STEPS) fail('scenario.steps', `needs 1 to ${MAX_STEPS.toString()} steps`);
   const steps = raw.steps.map((step, index) => validateStep(step, `steps[${index.toString()}]`, anchors));
