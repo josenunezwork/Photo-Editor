@@ -1,22 +1,9 @@
-import { NEED_YOU_REASON_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';
-import { classifyNeedCheckRow } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { reasonWords } from '@/ui/projects/project-methods-lazy/projectMethodStillHeldCopy';
 import type { PageChoice, PageResolveOutcome } from './catalogueResolveGroup';
 
 type Why = NonNullable<PageResolveOutcome['why']>[number];
 
 const stillNeedYou = (count: number) => count > 0 ? ` ${count} still ${count === 1 ? 'needs' : 'need'} you.` : '';
-
-/** One photo's reason in a few words, or null when what came back does not say. */
-function reasonWords(choice: PageChoice, why: Why): string | null {
-  if (why === 'photo-changed') return 'Edited since the run';
-  if (why === 'photo-unreadable') return 'Photo could not be read';
-  if (why === 'no-smaller-size') return 'No smaller size fits this look';
-  if (typeof why === 'string') return null;
-  const kind = classifyNeedCheckRow({ ordinal: 0, documentRefId: '', state: 'needs-check', reason: null, failure: { failures: why } });
-  if (kind === 'other-check') return null;
-  if (kind !== 'would-enlarge') return NEED_YOU_REASON_COPY[kind].label;
-  return choice === 'keep-size' ? 'Product too small at its own size' : 'Product too small even for a smaller result';
-}
 
 /** Why a press made nothing: one reason alone, or each with its number of photos. Empty when any photo's is unknown. */
 function whyNothing(choice: PageChoice, why: readonly Why[] = []): string {

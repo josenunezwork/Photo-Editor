@@ -12,6 +12,7 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   before: 'Before',
   after: 'After',
   split: 'Split',
+  splitDivider: 'Before and After divider',
   reference: 'Reference',
   referenceTip: 'Pinned result beside this one, moving together (R swaps sides)',
   referenceDraft: 'Needs both full-size results; one is only a draft',

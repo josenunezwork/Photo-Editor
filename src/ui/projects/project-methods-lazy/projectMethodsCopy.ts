@@ -497,7 +497,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     ? `Left out the ticked marks in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
     : promoted > 0
       ? `Left out the ticked marks in ${countText(promoted)} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
-      : 'None of these photos could safely leave out the ticked marks.',
+      : 'The ticked marks could not be left out of these photos.',
   useMarginTextForLook: 'Use this for the look from now on',
   savingMarginTextForLook: 'Saving to the look…',
   savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out the approved marks.`,
@@ -520,7 +520,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
   smallerResultsSummary: (promoted: number, total: number) => promoted > 0
     ? `Prepared smaller drafts for ${countText(promoted)} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
-    : 'None of these photos passed the checks at a smaller size.',
+    : 'No smaller draft could be made.',
   showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,

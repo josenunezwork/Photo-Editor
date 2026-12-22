@@ -547,6 +547,13 @@ describe('triage loupe', () => {
     const [x] = /translate\((-?[\d.]+)px/.exec(plane.style.transform)!.slice(1).map(Number);
     const clip = document.querySelector<HTMLElement>('[data-inspector-split]')!.style.clipPath;
     expect(clip).toBe(`inset(0 ${Math.round(720 - Math.min(720, Math.max(0, 200 - x!)))}px 0 0)`);
+    // The divider moves with its own arrow keys, without panning the photo under it.
+    const divider = screen.getByRole('slider', { name: COPY.splitDivider });
+    const resting = plane.style.transform;
+    fireEvent.keyDown(divider, { key: 'ArrowRight', shiftKey: true });
+    expect(divider.getAttribute('aria-valuenow')).toBe('60');
+    expect(document.querySelector<HTMLElement>('[data-inspector-split]')!.style.clipPath).not.toBe(clip);
+    expect(plane.style.transform).toBe(resting);
     fireEvent.keyDown(viewport, { key: 's' });
     expect(split.getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByRole('img', { name: COPY.before })).toBeNull();

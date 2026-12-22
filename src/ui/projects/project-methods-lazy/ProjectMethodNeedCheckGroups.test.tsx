@@ -101,11 +101,11 @@ describe('ProjectMethodNeedCheckGroups', () => {
   it('pins its step row flush under Review\'s pinned header, as one opaque block with no hairline of its own', () => {
     // jsdom lays nothing out: Review's header is 49 px tall and pinned at -16 px; the step row is 45 px tall.
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute('data-project-method-review-navigation') ? 49
+      return this.hasAttribute('data-project-method-review-header') ? 49
         : this.hasAttribute('data-project-method-check-steps') ? 45 : 0;
     });
     render(<section data-project-method-review="ready">
-      <nav data-project-method-review-navigation="true" style={{ position: 'sticky', top: '-16px' }} />
+      <div data-project-method-review-header="true" style={{ position: 'sticky', top: '-16px' }} />
       <ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a'])} rows={[row(0, 'a')]}
         busy={false} connected={false} terminal />
     </section>);
