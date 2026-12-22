@@ -1,4 +1,5 @@
 import { photoRemovalConsequence } from './projectDeleteCopy';
+import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
@@ -85,6 +86,6 @@ export function projectPhotoCullTooltip(active: boolean, shown: number, photosOn
   return `Go through the ${active ? `${countNoun(shown, photosOnly ? 'photo' : 'document')} shown` : 'photos'} one by one: pick, reject or rate`;
 }
 
-export function projectPhotoRemoveRejectsBody(project: string, count: number): string {
-  return `Remove all ${countNoun(count, 'rejected photo')} from “${project}”, including those hidden by filters? ${photoRemovalConsequence(count)}`;
+export function projectPhotoRemoveRejectsBody(project: Pick<LibraryProject, 'name' | 'sync'>, count: number): string {
+  return `Remove all ${countNoun(count, 'rejected photo')} from “${project.name}”, including those hidden by filters? ${photoRemovalConsequence(project)}`;
 }

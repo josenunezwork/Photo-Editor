@@ -12,7 +12,7 @@ export const PROJECT_LIFECYCLE_COPY = {
   emptyArchivedDescription: 'Projects you archive stay here until you bring them back.',
   emptyDeletedDescription: 'Deleted projects stay here until you delete them permanently.',
   permanent: 'Delete Permanently…', permanentTitle: 'Delete Project Permanently', permanentConfirm: 'Delete Permanently',
-  permanentBody: (name: string) => `Permanently delete “${name}”? The photos, edits, saved versions and notes saved in it are deleted. This cannot be undone. Photo files and exports on your computer, other projects and Cloud backups stay where they are.`,
+  permanentBody: (name: string) => `Permanently delete “${name}”? Everything saved in it is deleted, including photos, edits, saved versions, notes and saved looks. This cannot be undone. Photo files and exports on your computer, other projects and Cloud backups stay where they are.`,
   restoredNotice: (name: string) => `“${name}” is restored and back in Projects.`,
   /** It was archived before it was deleted, so Restore returns it to Archived. */
   restoredArchivedNotice: (name: string) => `“${name}” is restored and back in Archived.`,

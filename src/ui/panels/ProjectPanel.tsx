@@ -763,7 +763,7 @@ export function ProjectPanel() {
       />
 
       <ConfirmDialog
-        body={removeTarget ? PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.ref.title, removeTarget.project.name) : ''}
+        body={removeTarget ? PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.ref.title, removeTarget.project) : ''}
         confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         tone="danger"
         onConfirm={confirmRemoveDocument}

@@ -3273,7 +3273,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
 
   const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null
-      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} projectSync={project.sync} progress={selection.progress}
         exportProjectName={batchExport.view?.projectName}
         exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
         busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
@@ -4635,7 +4635,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {removeTarget ? (
         <ConfirmDialog
-          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
+          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project)}
           confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
           failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
           key={`${project.id}:${removeTarget.id}`}
@@ -4694,7 +4694,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
       <Dialog
-        description={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        description={projectPhotoRemoveRejectsBody(project, rejectDocuments.length)}
         descriptionClassName="text-[13px] leading-5 text-secondary"
         dismissable={false}
         escapeDismissable={rejectRemovalProgress === null}

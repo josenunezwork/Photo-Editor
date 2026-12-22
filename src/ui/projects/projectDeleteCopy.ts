@@ -18,14 +18,18 @@ export function PROJECT_DELETE_FACTS(photoCount: number): readonly DialogFact[] 
  */
 export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly DialogFact[] {
   return [
-    { label: photoCount === 0 ? 'The project and its notes' : `Its ${countNoun(photoCount, 'photo')}, edits, saved versions and notes`, value: 'Deleted', tone: 'danger' },
+    { label: photoCount === 0 ? 'The project, its notes and saved looks' : `Its ${countNoun(photoCount, 'photo')}, edits, saved versions, notes and saved looks`, value: 'Deleted', tone: 'danger' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photo files and exports on your computer', value: 'Untouched', tone: 'success' },
     { label: 'Other projects and Cloud backups', value: 'Untouched', tone: 'success' },
   ];
 }
-/** The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects. */
-export function photoRemovalConsequence(photoCount: number): string {
-  const edits = photoCount === 1 ? 'Its edits' : 'Their edits';
-  return `${edits} and saved versions in this project are deleted too. This can’t be undone. Photo files and exports on your computer are not deleted.`;
+/**
+ * The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects.
+ * The project's copy may be the only one, so it is named. Removal advances `updatedAt`, so a backed-up project
+ * pushes it: the Cloud copy loses the photos too, and "Cloud backups stay" would be false here.
+ */
+export function photoRemovalConsequence(project: Pick<LibraryProject, 'name' | 'sync'>): string {
+  const cloud = project.sync?.enabled ? ' The next Cloud backup makes the same removal in your account.' : '';
+  return `Any copy this project stores is deleted, with the edits and saved versions.${cloud} This can’t be undone. Photo files and exports on your computer are not deleted.`;
 }

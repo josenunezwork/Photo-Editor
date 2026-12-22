@@ -369,8 +369,8 @@ exports on your computer and Cloud backups stay where they are.
 **Archived and Recently deleted.** Once a project has been archived or deleted, a switch above the list
 offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
 stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
-it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes the
-photos, edits, saved versions and notes saved in the project and cannot be undone. Photo files and exports
+it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone. Photo files and exports
 on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
@@ -489,8 +489,9 @@ The tile's action row offers:
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
 - **Versions (N)** — snapshot documents only; see *Version history*.
-- **Remove** — asks first: *"Its edits and saved versions in this project are deleted too. This can’t be
-  undone. Photo files and exports on your computer are not deleted."*
+- **Remove** — asks first: *"Any copy this project stores is deleted, with the edits and saved versions.
+  This can’t be undone. Photo files and exports on your computer are not deleted."* While Cloud backup is on
+  for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
@@ -575,9 +576,8 @@ documents shown"* plus two actions:
   titles remain possible. File arrival on disk remains unconfirmed.
 - **Remove All Project Rejects** — targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*"Their edits and saved versions
-  in this project are deleted too. This can’t be undone. Photo files and exports on your computer are not
-  deleted."*), then removes them one at a
+  the confirmation names that count. It confirms first, with the same consequences as
+  **Remove** above, then removes them one at a
   time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
@@ -999,8 +999,10 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
   uploads off and leaves an account-bound local management state; **Delete cloud copy** is available
   only while that state still matches the signed-in account. A failed deletion stays available as
   **Retry deleting cloud copy**.
-- Deleting a local project offers the **Also delete the cloud backup** checkbox described
-  above.
+- Deleting a project on this device, even permanently, leaves its cloud copy. To delete that too, turn
+  backup off and choose **Delete cloud copy** first, or use the delete button on its **In cloud** card
+  after deleting the project permanently.
+- Removing a photo from a project with backup on also removes it from the cloud copy at the next backup.
 - **Delete from cloud** on a remote card is a real deletion, confirmed by a dialog that
   states it "removes the stored copy and its files from your account. Copies already on
   other devices are untouched."

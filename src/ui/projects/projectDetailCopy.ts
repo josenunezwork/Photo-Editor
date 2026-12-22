@@ -1,6 +1,6 @@
 import { photoRemovalConsequence } from './projectDeleteCopy';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
+import type { LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -248,10 +248,10 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   removeTitle: 'Remove Photos',
   removeOneTitle: 'Remove Photo',
   removeDetails: 'Details',
-  removeBody: (count: number, projectName: string) =>
-    `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${photoRemovalConsequence(count)}`,
-  removeOneBody: (photoTitle: string, projectName: string) =>
-    `Remove “${photoTitle}” from “${projectName}”? ${photoRemovalConsequence(1)}`,
+  removeBody: (count: number, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove ${countNoun(count, 'photo')} from “${project.name}”? ${photoRemovalConsequence(project)}`,
+  removeOneBody: (photoTitle: string, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove “${photoTitle}” from “${project.name}”? ${photoRemovalConsequence(project)}`,
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',
