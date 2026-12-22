@@ -1753,7 +1753,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
@@ -2709,6 +2709,14 @@ describe('opening Ask loads everything Keep needs', () => {
  * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
  */
 describe('the chunks Ask imports do not import Ask back', () => {
+  it('keeps the object selector off Ask\'s chunks in the agentic build, the only one that ships it', () => {
+    const local = sourceFiles(resolve(process.cwd(), 'src')).filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === 'local-segmentation');
+    expect(local).toContain('src/ui/canvas/segmentation-lazy/samSelectionClient.ts');
+    const leaks = local.flatMap(path => runtimeImports(path).filter(dependency => manualChunkForPinnedSource(`/repo/${dependency}`, 'agentic')?.startsWith('agent-'))
+      .map(dependency => `${path} -> ${dependency}`));
+    expect(leaks).toEqual([]);
+  });
+
   // No shipped module imports these two, so no build contains them; if one returns, `--whole-manifest` reports its cycle.
   const UNSHIPPED = ['src/lib/automation/provider/creativeBrowserProviderAdmission.ts', 'src/lib/automation/provider/creativeBrowserProviderTurn.ts'];
 
@@ -2727,6 +2735,19 @@ describe('the chunks Ask imports do not import Ask back', () => {
         .map(dependency => `${path} -> ${dependency}`));
       expect(backEdges, chunk).toEqual([]);
     }
+  });
+
+  // Lowest first: a chunk may statically import only the ones before it. Ask loads the last one, the image task, on
+  // demand; one hook that Ask's task entry read from it closed a cycle, and no Ask chunk could load (2026-12-22).
+  const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
+
+  it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
+    const rank = (path: string) => ASK_CHUNKS_LOWEST_FIRST.indexOf(manualChunkForPinnedSource(`/repo/${path}`, mode) ?? '');
+    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0 && !UNSHIPPED.includes(path));
+    expect(new Set(sources.map(rank)).size).toBe(ASK_CHUNKS_LOWEST_FIRST.length);
+    const upward = sources.flatMap(path => runtimeImports(path).filter(dependency => rank(dependency) > rank(path))
+      .map(dependency => `${path} (${ASK_CHUNKS_LOWEST_FIRST[rank(path)]!}) -> ${dependency} (${ASK_CHUNKS_LOWEST_FIRST[rank(dependency)]!})`));
+    expect(upward).toEqual([]);
   });
 
   it('routes the shared leaf chunk to the Agent first-use root', () => {

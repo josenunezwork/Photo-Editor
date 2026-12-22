@@ -40,6 +40,15 @@ describe('the agentic artifact gate in CI', () => {
     expect(privacyStep).toContain('GIMPSHOP_PRIVACY_DIST: dist-agentic');
   });
 
+  it('runs in its own job, so a red standalone check cannot skip it', () => {
+    const job = CI.indexOf('\n  agentic-artifact:\n');
+    expect(job).toBeGreaterThan(CI.indexOf('run: npm run privacy:inspect:dist'));
+    expect(CI.indexOf(AGENTIC_BUILD_STEP)).toBeGreaterThan(job);
+    expect(CI.slice(job)).not.toMatch(/^\s+needs:/mu);
+    // Under `bash -e` the first red command ends the step: the chunk evaluation goes first.
+    expect(CI.indexOf('check-chunk-evaluation.ts --whole-manifest dist-agentic')).toBeLessThan(CI.indexOf('check-segmentation-lazy-boundary.ts dist-agentic'));
+  });
+
   it('keeps the agentic CSP stamp off the standalone artifact', () => {
     // `closeBundle()` in vite.config.ts rewrites `<GIMPSHOP_BUILD_OUT_DIR>/_headers` with the
     // current mode's CSP, and Vite fires `closeBundle` on vite-node server shutdown — not only

@@ -1377,8 +1377,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/hooks/useRealUnmount.ts',
     'src/ui/dialogs/accounts/sandboxCopy.ts',
     'src/lib/platform/desktopDragOut.ts',
-    'src/lib/security/imageWorkerOrigin.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-leaf', match: 'exact', path })),
+  // The agentic build's object selector (samSelectionClient.ts, local-segmentation) reads it too, and must not load Ask's
+  // chunk for one address: there Rollup leaves it in a small shared chunk.
+  { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'hosted'], path: 'src/lib/security/imageWorkerOrigin.ts' },
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
@@ -1803,11 +1805,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // put the image task in the set chunk's static closure.
     'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
+    // The task entry's "Undone." line (agent-run) offers Keep Again through it; on the generalImage/ prefix it closed
+    // agent-run -> agent-image-task -> agent-run, and Ask could not load in the agentic build.
+    'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
     'src/lib/automation/generalImage/glassContentsIntent.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
+  // Only the image task's result over the photo draws through it; unpinned it is an install-precached chunk of its own.
+  { chunk: 'agent-image-task', match: 'exact', path: 'src/engine/gl/screenPresent.ts' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodApplyParallel.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodBatchPool.ts' },
@@ -2616,6 +2623,10 @@ export default defineConfig(({ command }) => {
     // transports are dead-code-eliminated rather than merely unreachable — the
     // dist inspector then proves no provider endpoint string survived.
     __AGENTIC_PROVIDERS__: JSON.stringify(agentRunFlags.__AGENTIC_PROVIDERS__),
+    // CI sets the hosted flag to '' to pin the offline build. Left to Vite it ships as `''.trim()…`, which the minifier
+    // does not fold, so the hosted gate and its SDK stay in the artifact; `undefined?.trim()…` folds away. Only the
+    // empty string: an unset flag may still come from .env.production.local, which only Vite reads.
+    ...(command === 'build' && process.env.VITE_HOSTED_ACCESS_ENABLED === '' ? { 'import.meta.env.VITE_HOSTED_ACCESS_ENABLED': 'undefined' } : {}),
   },
   server: {
     // Script runs never need file watching; `null` is Vite's documented way to switch the watcher off.
