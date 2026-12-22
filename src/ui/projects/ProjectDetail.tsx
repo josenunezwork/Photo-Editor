@@ -3318,6 +3318,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
             <div className="flex min-w-0 flex-col gap-1">
@@ -4310,6 +4311,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
+            fixKinds={photoFixKinds}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;

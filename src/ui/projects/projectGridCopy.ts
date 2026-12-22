@@ -13,6 +13,8 @@ export const PROJECT_GRID_COPY = {
     fixed: 'Fixed',
     held: 'Held',
   },
+  /** A photo settled without a new picture says which way, not "Fixed": nothing about it was repaired. */
+  settledStates: { original: 'Original', 'left-out': 'Left out' },
   runStates: { waiting: 'Waiting', working: 'Working' },
   /** After the state word on a result a remembered choice made (the same words as `USUAL_CHOICE_CAPTION`). */
   usualChoice: 'Your usual choice',
