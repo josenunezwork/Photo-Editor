@@ -578,7 +578,8 @@ photos go out, how many are left out, and why (*"38 photos · 4 left out: still 
 their names. After an earlier export, **Changed or new since last export** is one of the choices. The
 finished export's receipt repeats what was left out.
 
-**Batch actions.** While a filter is narrowing the grid, a bar appears with two actions:
+**Batch actions.** While a filter is narrowing the grid, two actions can appear: the export button in the toolbar,
+and, with the Rejects filter on, a bar under the toolbar:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
   downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
