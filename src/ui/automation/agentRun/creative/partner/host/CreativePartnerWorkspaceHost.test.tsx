@@ -2623,6 +2623,17 @@ it.each([
 });
 
 
+it.each(['white background', 'Make it warmer'])('says nothing can be seen when "%s" is asked of layers that show nothing', async words => {
+  const { admitSource } = sessionFixture();
+  admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'nothing-visible' });
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Layered photo') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  fireEvent.change(await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }), { target: { value: words } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(screen.getAllByText(ASK_COPY.nothingVisible).length).toBeGreaterThan(0));
+  expect(screen.queryByText(ASK_COPY.photoNotEditable)).toBeNull();
+});
+
 it.each([[9, 5], [4000, 3000]])('explains a typed subject request refused at source admission at %i × %i without dispatch or a flatten offer', async (width, height) => {
   const { admitSource, dispatch } = sessionFixture();
   admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });

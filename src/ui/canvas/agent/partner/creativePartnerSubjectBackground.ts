@@ -179,7 +179,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
       }
       if (!draft) {
-        if (!cache.replacementNeedsSubjectConfirmation()) recordMissingMaskFailure(source.sourceTier);
+        // A see-through photo's own alpha is the product: it gives no background only when no pixel of it is solid.
+        if (cache.isSourceAlphaCutout()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['faded-product'];
+        else if (!cache.replacementNeedsSubjectConfirmation()) recordMissingMaskFailure(source.sourceTier);
         return null;
       }
       const forKeep = async (keepSignal: AbortSignal) => {

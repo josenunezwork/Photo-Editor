@@ -437,6 +437,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return Object.freeze({ source: 'layered', layers: expected.layers.length, editableLayers, layerReason: classified.reason });
     } catch { return null; }
   };
+  /** Asked only after the adapter refused: do these layers add up to nothing a person can see? */
+  const layersShowNothing = (expected: Document): boolean => {
+    try {
+      if (expected.layers.length < 2) return false;
+      const { data } = read()!.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(expected), 768);
+      return data.every((value, index) => index % 4 !== 3 || value < 16);
+    } catch { return false; }
+  };
   const sameEnvironment = (left: Environment, right: Environment) => left.document === right.document && left.history === right.history
     && left.bridge === right.bridge && left.renderer === right.renderer && left.documentEpoch === right.documentEpoch
     && left.contextGeneration === right.contextGeneration;
@@ -2524,7 +2532,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (interrupted) return refused('internal-failure');
         if (translucentSource(expectedDocument)) return { ...refused('unsupported'), source: 'translucent' as const };
         const layered = layeredSource(expectedDocument);
-        return layered ? { ...refused('unsupported'), ...layered } : refused('unsupported');
+        if (layered) return { ...refused('unsupported'), ...layered };
+        return layersShowNothing(expectedDocument) ? { ...refused('unsupported'), source: 'nothing-visible' as const } : refused('unsupported');
       }
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
