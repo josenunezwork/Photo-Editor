@@ -1,4 +1,5 @@
 import { localStorageOrNull } from './localRecordList';
+import { listJsonKeepingUnreadable, unreadableRowTexts } from './unreadableStoredRows';
 import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
 
 /** Additive key: the remembered-settings key and its format are untouched. */
@@ -74,6 +75,13 @@ function parsePresets(value: unknown): BatchExportPreset[] {
   return out;
 }
 
+const isReadablePreset = (row: unknown): boolean => parsePresets([row]).length === 1;
+
+/** Stored presets that could not be read: left out of the list, and kept by every save. */
+export function unreadableBatchExportPresets(storage: Pick<Storage, 'getItem'> | null = localStorageOrNull()): number {
+  try { return unreadableRowTexts(storage?.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY) ?? null, isReadablePreset).length; } catch { return 0; }
+}
+
 /** A damaged, foreign or missing value reads as an empty list; this never throws. */
 export function readBatchExportPresets(
   storage: Pick<Storage, 'getItem'> | null = localStorageOrNull(),
@@ -91,12 +99,13 @@ export function readBatchExportPresets(
 /** Returns whether the list was stored; a refusal never throws. */
 export function writeBatchExportPresets(
   presets: readonly BatchExportPreset[],
-  storage: Pick<Storage, 'setItem'> | null = localStorageOrNull(),
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = localStorageOrNull(),
 ): boolean {
   if (!storage) return false;
   try {
     const clean = parsePresets(presets.map(preset => ({ ...preset, settings: presetSettings(preset.settings) })));
-    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY, JSON.stringify(clean));
+    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY,
+      listJsonKeepingUnreadable(clean, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY), row => parsePresets([row])[0] ?? null));
     return true;
   } catch {
     return false;

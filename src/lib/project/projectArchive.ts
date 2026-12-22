@@ -28,7 +28,8 @@
  *   • placeholder docs — their bytes are not on this device, so they are
  *     excluded and reported in `manifest.excluded`.
  * `rating`/`flag` ARE exported: culling decisions that evaporated on a device
- * move would gut the PM moat.
+ * move would gut the PM moat. So are product details, product groups, Instructions
+ * for Ask, saved decisions, the grid's view and saved looks (`projectArchiveDetails`).
  */
 
 import { strFromU8, strToU8 } from 'fflate';
@@ -43,7 +44,22 @@ import {
   resolveArchiveLimits,
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
+import { DocumentFileRefusal, type DocumentFileRefusalReason } from '@/lib/project/documentFileRefusal';
 import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
+import {
+  documentDetailsForArchive,
+  emptyUnread,
+  MAX_ARCHIVE_TIME,
+  parseDocumentDetails,
+  parseProjectDetails,
+  PROJECT_ARCHIVE_DETAILS_VERSION,
+  projectDetailsForArchive,
+  remapProductFamily,
+  type ProjectArchiveDocumentDetails,
+  type ProjectArchiveProjectDetails,
+  type ProjectArchiveUnread,
+} from '@/lib/project/projectArchiveDetails';
+import { archiveRecordOf, remapArchiveRecord } from '@/lib/project/projectArchiveRecord';
 import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -98,6 +114,12 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
  */
 const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
 
+/** Matched by `projectArchiveExcludedReason`, which adds the way out; also shown as they are when the file is imported. */
+const UNWRITABLE_DOCUMENT_REASONS = {
+  size: 'It is too large for a file that opens again.',
+  content: 'It has details a file could not be opened with again.',
+} as const satisfies Record<DocumentFileRefusalReason, string>;
+
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
     super(
@@ -111,7 +133,7 @@ class ProjectArchiveDocumentLimitError extends Error {
 export type ProjectArchiveSourceKind = 'snapshot' | 'handle';
 
 /** Per-document manifest entry — whitelisted fields only (no analytics, no versions). */
-export interface ProjectArchiveDocumentEntry {
+export interface ProjectArchiveDocumentEntry extends ProjectArchiveDocumentDetails {
   id: string;
   title: string;
   width: number;
@@ -139,7 +161,9 @@ export interface ProjectArchiveExclusion {
 export interface ProjectArchiveManifest {
   format: typeof ARCHIVE_FORMAT;
   version: typeof ARCHIVE_VERSION;
-  project: {
+  /** See {@link PROJECT_ARCHIVE_DETAILS_VERSION}; absent in files written before it existed. */
+  detailsVersion?: number;
+  project: ProjectArchiveProjectDetails & {
     name: string;
     notes?: string;
     colorTag?: ProjectColorTag;
@@ -168,6 +192,14 @@ export interface BuildProjectArchiveDeps {
 export interface BuildProjectArchiveOptions {
   /** Limits that the resulting archive must also pass when opened; defaults to {@link PROJECT_ARCHIVE_LIMITS}. */
   limits?: Partial<ArchiveLimits>;
+  /**
+   * Makes the person's own full backup: adds product details, product groups, the product list and shots, Instructions
+   * for Ask, decisions, and these parts kept outside the Library record. Only Back Up Project sets it. Without it the
+   * file holds none of them, because a portable file may be handed to someone else.
+   */
+  fullBackup?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  /** Called with the photos finished so far, included or left out. */
+  onProgress?: (done: number, total: number) => void;
   /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
   forceZip64?: boolean;
 }
@@ -215,8 +247,14 @@ function finishProjectArchive(
   documents: ProjectArchiveDocumentEntry[],
   excluded: ProjectArchiveExclusion[],
 ): BuiltProjectArchive {
-  const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
-  writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
+  const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, detailsVersion: PROJECT_ARCHIVE_DETAILS_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
+  const bytes = strToU8(JSON.stringify(manifest));
+  // Opening reads the manifest under its own cap and strict shape, so both are checked here before the file exists.
+  if (bytes.byteLength > MAX_MANIFEST_BYTES) {
+    throw new ArchiveLimitError({ actual: bytes.byteLength, code: 'entry-expanded-limit', entryName: MANIFEST_PATH, label: ARCHIVE_LABEL, limit: MAX_MANIFEST_BYTES });
+  }
+  parseManifest(JSON.parse(strFromU8(bytes)));
+  writer.add(MANIFEST_PATH, { bytes, deflate: true });
   return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
 }
 
@@ -225,8 +263,8 @@ function finishProjectArchive(
  * document is exported at full fidelity — snapshot sources as a `.gimpshop`
  * archive (per-layer pixels, independent of cloud-object limits), handle sources as their
  * original bytes verbatim — and placeholder or unreadable documents are
- * excluded and recorded in `manifest.excluded`. A document read failure remains
- * an exclusion, but an archive policy limit rejects the entire export: silently
+ * excluded and recorded in `manifest.excluded`. A document read failure, or a
+ * document too large for a `.gimpshop` file of its own, is an exclusion, but an archive policy limit rejects the entire export: silently
  * dropping a readable document because the project budget is full would produce
  * an incomplete portable project. The returned bytes always meet the supplied
  * parser limits.
@@ -274,10 +312,11 @@ export async function buildProjectArchiveWithManifest(
     if (thumbnail && thumbnailEntry) {
       writer.add(thumbnailEntry, { bytes: thumbnail, deflate: true }, 1);
     }
-    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
+    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(options.fullBackup ? documentDetailsForArchive(ref) : {}), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
   };
 
   for (const [index, ref] of project.documents.entries()) {
+    options.onProgress?.(index, project.documents.length);
     try {
       const storedThumbnail = await thumbnailFor(index);
       if (ref.source.kind === 'snapshot') {
@@ -312,22 +351,33 @@ export async function buildProjectArchiveWithManifest(
       if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError) {
         throw error;
       }
-      excluded.push({ title: ref.title, reason: messageOf(error) });
+      // One photo that cannot be written as a file that opens again must not cost the person the rest of the project:
+      // it is named with its own reason. The writer's sentence is about saving an open document, so it is not used here.
+      const reason = error instanceof DocumentFileRefusal ? UNWRITABLE_DOCUMENT_REASONS[error.reason] : messageOf(error);
+      excluded.push({ title: ref.title, reason });
     }
   }
 
+  options.onProgress?.(project.documents.length, project.documents.length);
   return finishProjectArchive(writer, {
     name: project.name,
     ...(project.notes !== undefined ? { notes: project.notes } : {}),
     ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+    ...(options.fullBackup ? projectDetailsForArchive(project, options.fullBackup) : {}),
   }, documents, excluded);
+}
+
+/** Whether the project or a photo has something stored that no rule lets into a backup and the person should hear about. */
+export function projectRecordFieldsLeftOut(project: LibraryProject): boolean {
+  return archiveRecordOf('project', project).leftOut > 0 || project.documents.some(ref => archiveRecordOf('document', ref).leftOut > 0);
 }
 
 /** An opened archive: its validated manifest, with entries read one at a time on demand. */
 export interface OpenedProjectArchive {
   manifest: ProjectArchiveManifest;
+  unread: ProjectArchiveUnread;
   /** Inflates one entry, or `null` when the archive has none by that name. */
   readEntry: (path: string, maxBytes?: number) => Promise<Uint8Array | null>;
 }
@@ -358,8 +408,7 @@ export async function openProjectArchive(
   } catch {
     throw new Error('This .gimpshoproj file has a damaged manifest.json.');
   }
-  const manifest = parseManifest(parsed);
-  return { manifest, readEntry: reader.read };
+  return { ...parseManifest(parsed), readEntry: reader.read };
 }
 
 /** Injected side effects for {@link importProjectArchive} (store + persistence seams). */
@@ -368,6 +417,10 @@ export interface ImportProjectArchiveDeps {
   existingProjectNames: readonly string[];
   /** Creates a fresh Local project (mints its own id; sync meta absent) and returns it. */
   createProject: (input: CreateImportedProjectInput) => Promise<LibraryProject>;
+  /** Saves the project's details; answers the parts this device could not save. Without it, none of them count as restored. */
+  saveDetails?: (projectId: string, details: ProjectArchiveProjectDetails) => Promise<readonly (keyof ProjectArchiveProjectDetails)[]>;
+  /** Called with the photos finished so far, added or skipped. */
+  onProgress?: (done: number, total: number) => void;
   /** Appends a document ref to a project (shared by the snapshot + bulk-ingest paths). */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Rehydrates a `.gimpshop` snapshot archive to pixel buffers (wraps `syncArchiveToSnapshot`). */
@@ -409,6 +462,23 @@ export interface ImportProjectArchiveResult {
   skipped: ProjectArchiveExclusion[];
   /** Why the import stopped early because storage ran out; absent when it did not. */
   storageFull?: string;
+  details: RestoredProjectDetails;
+}
+
+/** What came back beyond the photos, and what the file held that did not. */
+export interface RestoredProjectDetails {
+  readonly unread: ProjectArchiveUnread;
+  readonly unsaved: readonly (keyof ProjectArchiveProjectDetails)[];
+  readonly brief: boolean;
+  readonly decisions: number;
+  readonly view: boolean;
+  readonly looks: number;
+  /** Photos that came back with product details, and with a product group. */
+  products: number;
+  families: number;
+  /** The project's product list, and photos that came back with their shot. */
+  readonly productSheet: boolean;
+  shots: number;
 }
 
 /** Skip reason for documents an import never reached because storage ran out. */
@@ -442,6 +512,30 @@ export async function importProjectArchive(
     ...(manifest.project.colorTag !== undefined ? { colorTag: manifest.project.colorTag } : {}),
   });
 
+  // Minted before any photo is read: a photo's product group can be named after a later photo.
+  const newIds = new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
+  const { brief, decisions, view, looks } = manifest.project;
+  const record = manifest.project.record && remapArchiveRecord(manifest.project.record, newIds);
+  const wanted: ProjectArchiveProjectDetails = {
+    ...(brief ? { brief } : {}), ...(decisions ? { decisions } : {}), ...(view ? { view } : {}), ...(looks ? { looks } : {}),
+    ...(record ? { record } : {}),
+  };
+  const parts = Object.keys(wanted) as (keyof ProjectArchiveProjectDetails)[];
+  // The photos matter more than any of these, so a failure here is reported and never stops them.
+  const unsaved = parts.length > 0 && deps.saveDetails ? await deps.saveDetails(project.id, wanted).catch(() => parts) : parts;
+  const details: RestoredProjectDetails = {
+    unread: opened.unread,
+    unsaved,
+    brief: brief !== undefined && !unsaved.includes('brief'),
+    decisions: unsaved.includes('decisions') ? 0 : decisions?.length ?? 0,
+    view: view !== undefined && !unsaved.includes('view'),
+    looks: unsaved.includes('looks') ? 0 : looks?.length ?? 0,
+    products: 0,
+    families: 0,
+    productSheet: record?.productSheet !== undefined && !unsaved.includes('record'),
+    shots: 0,
+  };
+
   // Documents excluded at export time can never be materialized; report them.
   const skipped: ProjectArchiveExclusion[] = manifest.excluded.map((entry) => ({ ...entry }));
   const addedDocuments: ProjectArchiveExclusion[] = [];
@@ -451,7 +545,20 @@ export async function importProjectArchive(
 
   for (let index = 0; index < total; index += 1) {
     const entry = manifest.documents[index]!;
+    const refId = newIds.get(entry.id)!;
+    const { product } = entry;
+    const productFamily = entry.productFamily && remapProductFamily(entry.productFamily, newIds);
+    const documentRecord = entry.record && remapArchiveRecord(entry.record, newIds);
+    const documentDetails: ProjectArchiveDocumentDetails = {
+      ...(product ? { product } : {}), ...(productFamily ? { productFamily } : {}), ...(documentRecord ? { record: documentRecord } : {}),
+    };
+    const countDetails = () => {
+      if (product) details.products += 1;
+      if (productFamily) details.families += 1;
+      if (documentRecord?.shot !== undefined) details.shots += 1;
+    };
     let full: string | null = null;
+    deps.onProgress?.(index, total);
 
     try {
       const bytes = await opened.readEntry(entry.entry);
@@ -464,15 +571,18 @@ export async function importProjectArchive(
       const thumbnail = await readThumbnail(opened, entry);
 
       if (entry.sourceKind === 'snapshot') {
-        await importSnapshotDocument(entry, bytes, thumbnail, project.id, deps);
+        await importSnapshotDocument(entry, refId, documentDetails, bytes, thumbnail, project.id, deps);
         added += 1;
+        countDetails();
         addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
       } else {
         const summary = await deps.ingestFiles(
           [{
             file: new File([toArrayBuffer(bytes)], basePath(entry.entry)),
+            refId,
             title: entry.title,
             addedAt: entry.addedAt,
+            ...documentDetails,
             ...(thumbnail !== null ? { thumbnail } : {}),
             ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
             ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
@@ -481,6 +591,7 @@ export async function importProjectArchive(
         );
         added += summary.added;
         if (summary.added > 0) {
+          countDetails();
           addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
         }
         if (summary.storageFull) {
@@ -506,11 +617,12 @@ export async function importProjectArchive(
       for (const rest of manifest.documents.slice(index + 1)) {
         skipped.push({ title: rest.title, reason: PROJECT_ARCHIVE_NOT_REACHED_REASON });
       }
-      return { projectId: project.id, added, total, addedDocuments, skipped, storageFull: full };
+      return { projectId: project.id, added, total, addedDocuments, skipped, storageFull: full, details };
     }
   }
 
-  return { projectId: project.id, added, total, addedDocuments, skipped };
+  deps.onProgress?.(total, total);
+  return { projectId: project.id, added, total, addedDocuments, skipped, details };
 }
 
 /** `.gimpshoproj` sniff, mirroring `isGimpshopProjectFile` (gimpshop.ts). */
@@ -520,6 +632,8 @@ export function isProjectArchiveFile(file: File): boolean {
 
 async function importSnapshotDocument(
   entry: ProjectArchiveDocumentEntry,
+  refId: string,
+  { record, ...documentDetails }: ProjectArchiveDocumentDetails,
   archiveBytes: Uint8Array,
   thumbnail: string | null,
   projectId: string,
@@ -534,7 +648,8 @@ async function importSnapshotDocument(
   });
 
   const ref: LibraryDocumentRef = {
-    id: createId('library-doc-ref'),
+    ...record,
+    id: refId,
     title: entry.title,
     width: entry.width,
     height: entry.height,
@@ -548,6 +663,7 @@ async function importSnapshotDocument(
     addedAt: entry.addedAt,
     revisionAtAdd: snapshot.document.revision,
     storageBytes: saved.estimatedBytes,
+    ...documentDetails,
     ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
     ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
   };
@@ -577,7 +693,6 @@ async function readThumbnail(opened: OpenedProjectArchive, entry: ProjectArchive
     return null;
   }
 }
-
 
 function defaultStorageFullSentence(error: unknown): Promise<string | null> {
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
@@ -668,7 +783,7 @@ function messageOf(error: unknown): string {
 // Strict manifest validation (unknown-narrowing, no `any`).
 // ---------------------------------------------------------------------------
 
-function parseManifest(value: unknown): ProjectArchiveManifest {
+function parseManifest(value: unknown): { manifest: ProjectArchiveManifest; unread: ProjectArchiveUnread } {
   if (!isRecord(value)) {
     throw new Error('This .gimpshoproj file has an invalid manifest.');
   }
@@ -682,27 +797,32 @@ function parseManifest(value: unknown): ProjectArchiveManifest {
   }
 
   const project = value.project;
+  const unread = emptyUnread(value.detailsVersion);
 
-  return {
+  const manifest: ProjectArchiveManifest = {
     format: ARCHIVE_FORMAT,
     version: ARCHIVE_VERSION,
+    ...(typeof value.detailsVersion === 'number' ? { detailsVersion: value.detailsVersion } : {}),
     project: {
-      name: requiredString(project.name, 'project.name'),
+      name: titleText(project.name, 'project.name'),
       ...(typeof project.notes === 'string' ? { notes: project.notes } : {}),
       ...(isColorTag(project.colorTag) ? { colorTag: project.colorTag } : {}),
       createdAt: finiteNumber(project.createdAt, 'project.createdAt'),
       updatedAt: finiteNumber(project.updatedAt, 'project.updatedAt'),
+      ...parseProjectDetails(project, unread),
     },
-    documents: parseDocuments(value.documents),
-    excluded: parseArray(value.excluded, 'excluded').map(parseExclusion),
+    documents: parseDocuments(value.documents, unread),
+    // Every row is listed on screen, and a manifest has room for millions of them.
+    excluded: parseArray(value.excluded, 'excluded').slice(0, MAX_PROJECT_ARCHIVE_DOCUMENTS).map(parseExclusion),
   };
+  return { manifest, unread };
 }
 
-function parseDocuments(value: unknown): ProjectArchiveDocumentEntry[] {
+function parseDocuments(value: unknown, unread: ProjectArchiveUnread): ProjectArchiveDocumentEntry[] {
   const documents = parseArray(value, 'documents');
   assertProjectArchiveDocumentCount(documents.length);
 
-  const parsed = documents.map(parseDocumentEntry);
+  const parsed = documents.map((document) => parseDocumentEntry(document, unread));
   const ids = new Set<string>();
   const entries = new Set<string>();
 
@@ -728,7 +848,7 @@ function assertProjectArchiveDocumentCount(count: number): void {
   }
 }
 
-function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
+function parseDocumentEntry(value: unknown, unread: ProjectArchiveUnread): ProjectArchiveDocumentEntry {
   if (!isRecord(value)) {
     throw new Error('This .gimpshoproj manifest has an invalid document entry.');
   }
@@ -738,16 +858,19 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
   if (sourceKind !== 'snapshot' && sourceKind !== 'handle') {
     throw new Error('This .gimpshoproj manifest has an unknown document source kind.');
   }
+  if ((value.rating !== undefined && !isRating(value.rating))
+    || (value.flag !== undefined && value.flag !== 'pick' && value.flag !== 'reject')) unread.marks += 1;
 
   return {
     id: requiredString(value.id, 'document.id'),
-    title: requiredString(value.title, 'document.title'),
+    title: titleText(value.title, 'document.title'),
     width: finiteNumber(value.width, 'document.width'),
     height: finiteNumber(value.height, 'document.height'),
     layerCount: finiteNumber(value.layerCount, 'document.layerCount'),
-    addedAt: finiteNumber(value.addedAt, 'document.addedAt'),
+    addedAt: archiveTime(value.addedAt, 'document.addedAt'),
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
+    ...parseDocumentDetails(value, unread),
     sourceKind,
     entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),
     ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0
@@ -775,7 +898,7 @@ function parseExclusion(value: unknown): ProjectArchiveExclusion {
   }
 
   return {
-    title: requiredString(value.title, 'exclusion.title'),
+    title: titleText(value.title, 'exclusion.title'),
     reason: typeof value.reason === 'string' ? value.reason : '',
   };
 }
@@ -796,12 +919,23 @@ function requiredString(value: unknown, label: string): string {
   return value;
 }
 
+/** A project or photo may have an empty name; the archive that carries one still opens. */
+function titleText(value: unknown, label: string): string {
+  return value === '' ? 'Untitled' : requiredString(value, label);
+}
+
 function finiteNumber(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new Error(`This .gimpshoproj manifest field "${label}" must be a finite number.`);
   }
 
   return value;
+}
+
+function archiveTime(value: unknown, label: string): number {
+  const time = finiteNumber(value, label);
+  if (Math.abs(time) > MAX_ARCHIVE_TIME) throw new Error(`This .gimpshoproj manifest field "${label}" is not a date.`);
+  return time;
 }
 
 function isRating(value: unknown): value is number {

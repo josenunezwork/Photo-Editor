@@ -17,7 +17,7 @@ export const PROJECT_PHOTO_QUERY_COPY = {
     `The ${label} filter hides ${countNoun(count, photosOnly ? 'photo' : 'document')}.`,
   size: 'Size', anySize: 'Any size', under500: 'Smaller than 500 px', under1000: 'Smaller than 1000 px', atLeast1000: '1000 px or larger',
   shape: 'Shape', anyShape: 'Any shape', square: 'Square', wide: 'Wide', tall: 'Tall',
-  lookState: 'Look', anyLookState: 'Any', keptLook: 'Kept', readyLook: 'Ready', heldLook: 'Held or set aside', needsCheckLook: 'Needs you', fixedLook: 'Fixed', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export',
+  lookState: 'Look', anyLookState: 'Any', keptLook: 'Kept', readyLook: 'Ready', heldLook: 'Held or set aside', needsCheckLook: 'Needs you', fixedLook: 'Fixed', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export', stageBlocked: 'Not on this device', destinationPhotos: 'From Destinations',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',

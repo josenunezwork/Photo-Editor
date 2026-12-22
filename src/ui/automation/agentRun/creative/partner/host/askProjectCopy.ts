@@ -18,6 +18,8 @@ export const ASK_PROJECT_COPY = {
   exportFailed: 'The export could not finish. Review the photos and try again.',
   sourceChanged: 'The project or photo changed. Send the export request again.',
   following: 'Instructions for Ask',
+  edit: 'Edit',
+  editLabel: 'Edit Instructions for Ask',
   noted: 'Noted, not checked',
   labels: 'Label and text colors are protected: color and tone changes are refused because labels cannot be located reliably on this device.',
   white: 'White-background protection stays on. A draft is refused when the background cannot be protected on this device.',

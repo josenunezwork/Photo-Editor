@@ -21,7 +21,9 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'remove' }
   | { kind: 'export'; scope: string; keptOnly?: true; resume?: BatchExportResume;
     /** What the export left out and why, as it said before it started; shown on its receipt. */
-    leftOut?: string };
+    leftOut?: string;
+    /** An export to the project's destinations; finishing it starts from what each destination still needs. */
+    destinations?: true };
 /**
  * The resume record of a confirmed export, for "Finish this export". An export with one setting records exactly the
  * three fields it always has; a several-preset export adds each preset as it ran, so the resume reopens them.
@@ -67,6 +69,12 @@ export interface ProjectDocumentBatchResult {
 export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatchOperation, outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'unconfirmed' || (operation.kind === 'export'
     && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
+}
+
+/** Ratings, flags or product details that all landed or had nothing to change: one line says it, with nothing to retry. */
+export function isCleanMarkResult({ operation, outcomes }: Pick<ProjectDocumentBatchResult, 'operation' | 'outcomes'>): boolean {
+  return (operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product') && outcomes.length > 0
+    && outcomes.every(({ status }) => status === 'changed' || status === 'no-op' || status === 'absent');
 }
 
 export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {

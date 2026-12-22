@@ -78,6 +78,7 @@ import { generalImageLiveStage, generalImageRailStep } from './generalImageStage
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector';
@@ -1245,7 +1246,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           const result = await (state.worker?.methodSupportSet ? store.listProjectMethods(projectId, state.worker.methodPreparedReference, state.worker.methodSupportSet) : state.worker?.methodPreparedReference ? store.listProjectMethods(projectId, state.worker.methodPreparedReference) : store.listProjectMethods(projectId));
           if (result.status === 'ready') {
             fence = result.fence;
-            if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods, methodRetrievalContext);
+            if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)), methodRetrievalContext);
             if (selectionMode === 'manual' && selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
               setError(METHODS_COPY.selectionChanged); return;
             }

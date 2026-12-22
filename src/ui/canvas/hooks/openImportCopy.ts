@@ -103,7 +103,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'xcf' | 'drawing' | 'layered';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -116,6 +116,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   empty: 'empty, 0 bytes',
   'not-image': 'not an image',
   'too-large': 'too large for this device',
+  oversized: 'too large to open whole: open it on its own to see what fits',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'raw-download': 'camera RAW needs an internet connection the first time',

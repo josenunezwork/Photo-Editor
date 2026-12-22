@@ -23,10 +23,10 @@ function renderTile(measuring: boolean | undefined) {
 }
 
 describe('a ready draft still being measured at full size', () => {
-  it('reads as working and carries no ready label', () => {
+  it('reads as measuring, never as the finished run still working, and carries no ready label', () => {
     const { container } = renderTile(true);
-    expect(container.querySelector('[data-project-run-state]')?.textContent).toBe(PROJECT_GRID_COPY.runStates.working);
-    expect(container.querySelector('[data-project-run-edge]')).not.toBeNull();
+    expect(container.querySelector('[data-project-run-state]')?.textContent).toBe(PROJECT_GRID_COPY.runStates.measuring);
+    expect(container.querySelector('[data-project-run-edge]')).toBeNull();
     expect(container.querySelector('[data-project-look-state]')).toBeNull();
   });
 
