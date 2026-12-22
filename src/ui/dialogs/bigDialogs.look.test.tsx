@@ -37,13 +37,13 @@ it('Brand Kits: header tile, icon empty state, filled fields and a live swatch p
   expect(empty.parentElement?.querySelector('.rounded-full')).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
-  const swatches = await screen.findByPlaceholderText('#ffffff, #f4f3ef');
+  const swatches = await screen.findByPlaceholderText(COPY.swatchesPlaceholder);
   // With no saved look the Look list is not drawn at all; its sentence stands in (BrandKitsDialog.test.tsx pins the list's own fill).
   expect(swatches.className).toContain('bg-control-fill');
   expect(swatches.className).not.toContain('bg-input');
-  expect(screen.queryByRole('img', { name: '#112233' })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.changeColor('#112233') })).toBeNull();
   fireEvent.change(swatches, { target: { value: '#112233, #ffffff' } });
-  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.changeColor('#112233') })).toBeTruthy();
 });
 
 it('Activity, Looks and Accounts keep the redesigned header and controls', () => {
@@ -84,11 +84,11 @@ it('Brand Kits: secondary buttons are filled on the elevated surface, never the 
 it('Brand Kits: the swatch preview never joins the colours field\'s accessible name', async () => {
   render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
-  const name = `${COPY.swatchesLabel} ${COPY.swatchesHint}`;
+  const name = COPY.swatchesLabel;
   const field = await screen.findByRole('textbox', { name });
   fireEvent.change(field, { target: { value: '#112233, #ffffff' } });
   expect(screen.getByRole('textbox', { name })).toBe(field);
-  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.changeColor('#112233') })).toBeTruthy();
 });
 
 it('Looks: the run-scope label is written once, and the Apply step\'s stepper is not held to the narrow column', () => {

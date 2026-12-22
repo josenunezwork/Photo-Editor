@@ -37,7 +37,7 @@ import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { requestProjectMethodReview, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
+import { requestProjectMethodReview, subscribeProjectInstructionsRequest, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectInstructionsRequest, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -331,6 +331,29 @@ export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Brief and Disabled Controls ───────────────────────────────────────
+
+/** How long a section that opens at the end of the page is followed while its lazy content loads and unfolds. */
+const HOLD_AT_TOP_MS = 2000;
+
+/**
+ * Scrolls `section` to the top, and again as it grows: until its content is in, the page is too short to bring it there.
+ * The person's first wheel, press or key ends it.
+ */
+function holdAtTop(section: HTMLElement): () => void {
+  const scroll = () => section.scrollIntoView({ block: 'start' });
+  scroll();
+  const growth = new ResizeObserver(scroll);
+  growth.observe(section);
+  const view = section.ownerDocument;
+  const stop = () => {
+    window.clearTimeout(timer);
+    growth.disconnect();
+    for (const type of ['wheel', 'pointerdown', 'keydown']) view.removeEventListener(type, stop, true);
+  };
+  const timer = window.setTimeout(stop, HOLD_AT_TOP_MS);
+  for (const type of ['wheel', 'pointerdown', 'keydown']) view.addEventListener(type, stop, { capture: true, passive: true });
+  return stop;
+}
 
 const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui/projects/agentProjectBriefEditorLazyEntry')).loadAgentProjectBriefEditorV1(), 'Instructions for Ask', 'inline');
 
@@ -1650,6 +1673,26 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       flushProjectNotesDraft(project.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
+  }, [project.id]);
+  // A frame on: the seeding above folds the row this unfolds, and a return to the hub first settles the page's scroll.
+  useEffect(() => {
+    let frame = 0;
+    let stopFollowing = (): void => undefined;
+    const openRequestedInstructions = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!takeProjectInstructionsRequest(project.id)) return;
+        setBriefOpen(true);
+        frame = requestAnimationFrame(() => {
+          stopFollowing();
+          if (briefFoldRef.current) stopFollowing = holdAtTop(briefFoldRef.current);
+          briefFoldRef.current?.querySelector('button')?.focus({ preventScroll: true });
+        });
+      });
+    };
+    openRequestedInstructions();
+    const unsubscribe = subscribeProjectInstructionsRequest(openRequestedInstructions);
+    return () => { cancelAnimationFrame(frame); stopFollowing(); unsubscribe(); };
   }, [project.id]);
 
   // A project card or creation dialog can disappear before the lazy detail mounts.

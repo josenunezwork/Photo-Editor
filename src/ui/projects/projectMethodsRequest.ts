@@ -166,3 +166,23 @@ export function subscribeProjectRunAutomation(listener: () => void): () => void 
   runAutomationListeners.add(listener);
   return () => { runAutomationListeners.delete(listener); };
 }
+
+let pendingInstructions: string | null = null;
+const instructionsListeners = new Set<() => void>();
+
+/** Edit beside Ask's instructions: the project page unfolds Instructions for Ask and brings it into view. */
+export function requestProjectInstructions(projectId: string): void {
+  pendingInstructions = projectId;
+  for (const listener of instructionsListeners) listener();
+}
+
+export function takeProjectInstructionsRequest(projectId: string): boolean {
+  if (pendingInstructions !== projectId) return false;
+  pendingInstructions = null;
+  return true;
+}
+
+export function subscribeProjectInstructionsRequest(listener: () => void): () => void {
+  instructionsListeners.add(listener);
+  return () => { instructionsListeners.delete(listener); };
+}
