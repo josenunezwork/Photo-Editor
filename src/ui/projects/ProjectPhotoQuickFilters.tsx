@@ -1,3 +1,4 @@
+import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY } from './projectPhotoQueryCopy';
 
@@ -19,7 +20,7 @@ export function ProjectPhotoQuickFilters({ query, onChange, pressedOnly = false 
   if (shown.length === 0) return null;
   return <div aria-label={COPY.quickFilters} className="flex flex-wrap items-center gap-1.5" role="group">
     {shown.map(chip => <button aria-pressed={chip.pressed}
-      className="focus-ring h-6 whitespace-nowrap rounded-full border border-transparent bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
+      className={BUTTON_CHIP_TOGGLE}
       key={chip.label} onClick={() => onChange(chip.patch)} type="button">{chip.label}</button>)}
   </div>;
 }

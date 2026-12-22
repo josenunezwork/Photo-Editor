@@ -2,6 +2,7 @@ import { useCallback, useRef, type InputHTMLAttributes, type KeyboardEvent, type
 
 import { Search, X } from 'lucide-react';
 
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { Tooltip } from './Tooltip';
 
 interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
@@ -150,7 +151,7 @@ export function SearchInput({
         <Tooltip content={clearLabel} side={tooltipSide}>
           <button
             aria-label={clearLabel}
-            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+            className={BUTTON_ICON_SMALL}
             onClick={clear}
             type="button"
           >

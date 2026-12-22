@@ -23,6 +23,7 @@ import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
 import { returnEngineDoorFocus } from './engineDoorFocus';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
@@ -234,7 +235,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
             onClick={event => run(action, event)}>{action.busy ? <BusyMark size={14} /> : null}{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
   const pairingAddress = view.on ? generalImageSessionAddress() : null;
-  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className={BUTTON_ICON}
     aria-label={ENGINE_CONNECTION_COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
   const quiet = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
 

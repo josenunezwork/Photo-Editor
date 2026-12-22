@@ -2,12 +2,10 @@ import { Fragment, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Keyboard } from 'lucide-react';
 import { Switch, Tooltip } from '@/ui/primitives';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { KEY_CAP } from './projectButtonStyles';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
-
-/** A segmented choice inside the View popover: the pressed one takes the accent surface. */
-const SEGMENT = 'focus-ring mo-press inline-flex items-center justify-center whitespace-nowrap rounded text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
 
 const ROW = 'flex min-h-7 items-center gap-3 whitespace-nowrap';
 
@@ -39,15 +37,15 @@ export function ProjectGridViewControls({
         className="z-40 max-h-[var(--radix-popover-content-available-height)] w-64 space-y-2 overflow-y-auto rounded-floating bg-elevated p-3.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]">
         {/* One row per setting: its name on the left, its choices at the right edge. */}
         {onGroupByProductChange ? <div className={ROW}>{COPY.arrange}
-          <div className="ml-auto flex items-center gap-1" role="group" aria-label={COPY.arrange}>
-            <button aria-pressed={!groupByProduct} className={SEGMENT + ' h-7 px-2'} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
-            <button aria-pressed={groupByProduct} className={SEGMENT + ' h-7 px-2'} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
+          <div className={`${SEGMENT_TRACK} ml-auto`} role="group" aria-label={COPY.arrange}>
+            <button aria-pressed={!groupByProduct} className={BUTTON_SEGMENT} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
+            <button aria-pressed={groupByProduct} className={BUTTON_SEGMENT} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
               title={COPY.groupByProduct} type="button">{COPY.byProduct}</button>
           </div>
         </div> : null}
         <div className={ROW}>{COPY.size}
-          <div className="ml-auto flex items-center gap-1" role="group" aria-label={COPY.size}>
-            {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={SEGMENT + ' h-7 w-7'} key={word}
+          <div className={`${SEGMENT_TRACK} ml-auto`} role="group" aria-label={COPY.size}>
+            {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={BUTTON_SEGMENT} key={word}
               title={COPY.sizeNames[index]}
               onClick={() => onSizeChange(index)} type="button">{word}</button>)}
           </div>

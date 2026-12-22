@@ -11,6 +11,7 @@ import {
   Checkbox, DraftNumberInput, Dropdown, IconButton, NumberInput, Tooltip, TooltipIconButton,
   type DropdownItem,
 } from '@/ui/primitives';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
@@ -292,7 +293,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-description={refusal}
                 aria-disabled={refusal ? 'true' : undefined}
-                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
+                className={`${BUTTON_CHIP} tabular-nums`}
                 key={scale}
                 onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }}
                 title={refusal}

@@ -117,7 +117,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}
           disabled={disabled} onClick={onRemove}
-          className="btn btn-ghost focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
+          className="btn btn-hit btn-ghost focus-ring ask-focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
       </span>
     </div>
     {/* The uses keep a row of their own under the pill, so the pill never moves when they come and go. A tap only writes
@@ -126,7 +126,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
       <span aria-hidden="true" className="shrink-0 text-[11px] leading-4 text-muted">{ASK_REFERENCE_DROP_COPY.usesLead}</span>
       {ASK_REFERENCE_USES.map(option => <button key={option} type="button" data-ask-reference-use={option} aria-pressed={use === option}
         aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onUse?.(option); }}
-        className="btn btn-ghost focus-ring ask-focus-ring inline-flex h-6 shrink-0 items-center rounded-full px-2 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary">
+        className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex h-6 shrink-0 items-center rounded-full px-2 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary">
         {ASK_REFERENCE_DROP_COPY.uses[option].label}</button>)}
     </div> : null}
     {/* The line slides open (rows 0fr to 1fr) so the field below moves once instead of jumping. */}

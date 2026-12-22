@@ -144,6 +144,7 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 /**
@@ -3274,7 +3275,7 @@ export function AutomationJobsDialog({
                 <Dialog.Close asChild>
                   <button
                     aria-label={ACTIVITY_COPY.close}
-                    className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                    className={BUTTON_ICON}
                     type="button"
                   >
                     {/*

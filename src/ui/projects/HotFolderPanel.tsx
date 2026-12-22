@@ -23,6 +23,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
 import { IconButton, Select } from '@/ui/primitives';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -54,8 +55,7 @@ import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
-const INLINE_CONTROL_BUTTON_CLASS =
-  'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] [@media(pointer:coarse)]:min-h-11';
+const INLINE_CONTROL_BUTTON_CLASS = BUTTON_SECONDARY;
 const SECONDARY_FOOTER_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 const DANGER_FOOTER_BUTTON_CLASS = `${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`;

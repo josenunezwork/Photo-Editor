@@ -18,6 +18,7 @@ import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } 
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface AutomationJobTargetResultsProps {
@@ -189,7 +190,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                 <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
                   {[false, true].map((filter) => <button
                     aria-pressed={needsReview === filter}
-                    className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
+                    className={`${CONTROL_CLASS} aria-pressed:bg-accent-surface-strong`}
                     key={String(filter)}
                     onClick={() => {
                       setNeedsReview(filter);
@@ -212,10 +213,10 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                       {TARGET_REVIEW_COPY.selectMatchingInProject}
                     </button>
                   ) : null}
-                  <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
+                  <div aria-label={copy.viewModeLabel} className={SEGMENT_TRACK} role="group">
                   <button
                     aria-pressed={viewMode === 'grid'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                    className={BUTTON_SEGMENT}
                     onClick={() => setViewMode('grid')}
                     type="button"
                   >
@@ -224,7 +225,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                   </button>
                   <button
                     aria-pressed={viewMode === 'table'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                    className={BUTTON_SEGMENT}
                     onClick={() => setViewMode('table')}
                     type="button"
                   >

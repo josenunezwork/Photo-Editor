@@ -15,6 +15,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/primitives/buttonSystem.contract.test.ts",
+      "reason": "Scans every <button> under src/ui so one that looks like a button takes its states from the shared recipes.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],

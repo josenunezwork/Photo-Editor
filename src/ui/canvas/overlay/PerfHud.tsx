@@ -16,6 +16,7 @@ import {
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 
 function StatRow({ label, value }: { label: string; value: string }) {
   return (
@@ -158,7 +159,7 @@ export function PerfHud() {
         <Tooltip content="Hide performance" side="bottom">
           <button
             aria-label="Hide performance HUD"
-            className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={BUTTON_ICON_SMALL}
             onClick={togglePerfHud}
             type="button"
           >

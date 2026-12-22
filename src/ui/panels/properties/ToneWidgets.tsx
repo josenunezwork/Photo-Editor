@@ -13,6 +13,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
@@ -611,7 +612,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         </div>
         <Tooltip content={CURVE_EDIT_COPY.help} side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
-            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            className={BUTTON_ICON_SMALL}
             data-curve-help="true" type="button"><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </Tooltip>
       </div>

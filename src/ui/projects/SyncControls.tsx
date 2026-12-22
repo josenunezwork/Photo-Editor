@@ -237,7 +237,7 @@ function HostedBrowserRefreshButton() {
       ) : (
       <button
         aria-label={CLOUD_REFRESH_LABEL}
-        className="btn btn-quiet focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+        className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
         data-cloud-refresh="true"
         onClick={refresh}
         type="button"
@@ -341,7 +341,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <Tooltip content={cloudDeleteLabel(remoteName)} side="bottom"><button
           aria-label={cloudDeleteLabel(remoteName)}
-          className="btn btn-ghost focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
+          className="btn btn-ghost focus-ring mo-press ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
           type="button"
@@ -394,7 +394,7 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
       dataAttributes={{ 'data-project-doc-download': documentId }}>
       <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </DisabledCloudAction> : <button aria-label={RECOVERY_COPY.launchOne(title)}
-      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+      className="btn btn-ghost focus-ring mo-press inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
       data-project-doc-download={documentId} onClick={event => onRecover(event.currentTarget, documentId)} type="button">
       <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </button>}

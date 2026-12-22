@@ -60,7 +60,7 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<ProjectAutomationJobReceipt>;
 }
 
-const QUIET_ACTION_CLASS = 'focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-45';
+const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;

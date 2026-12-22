@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
@@ -453,7 +454,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 aria-disabled={transitionBusy || undefined}
-                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
+                className={`btn btn-hit btn-ghost focus-ring mo-press mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
                   closeTab(tab.id, event.currentTarget);
@@ -506,7 +507,7 @@ export function DocumentTabStrip() {
       </div>
       <div className="flex shrink-0 items-center gap-0.5 border-l border-strong px-1">
         <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className={BUTTON_ICON}
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -517,7 +518,7 @@ export function DocumentTabStrip() {
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
-            className={`focus-ring grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-hover hover:text-primary'}`}
+            className={`btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-button-fill hover:text-primary'}`}
             onClick={() => {
               if (newTabUnavailable) return;
               recovery.dismiss();

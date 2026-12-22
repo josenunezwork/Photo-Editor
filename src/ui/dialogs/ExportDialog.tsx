@@ -2268,7 +2268,7 @@ export function ExportDialog({
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                     onClick={(event) => {
                       moreOptionsAnchorRef.current = { button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
                       saveExportMoreOptions(simple);

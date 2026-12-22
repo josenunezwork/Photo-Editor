@@ -51,7 +51,7 @@ interface ContextualActionBarProps {
   label. The first suggestion carries primary text; "Ask…" is the one coral
   item; "More" and a ghost close end the row. Shortcuts live in the tooltips.
 */
-const GHOST_BUTTON_CLASS = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11';
+const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 export function ContextualActionBar({
   ask = null,
@@ -160,7 +160,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+            className="btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
@@ -188,7 +188,7 @@ export function ContextualActionBar({
               aria-label={action.ariaLabel}
               className={clsx(
                 GHOST_BUTTON_CLASS,
-                'hover:bg-hover hover:text-primary',
+                'hover:bg-button-fill hover:text-primary',
                 index === 0 ? 'text-primary' : 'text-secondary',
               )}
               data-contextual-action={action.id}
@@ -228,7 +228,7 @@ export function ContextualActionBar({
         <Tooltip content={moreActionsMeta.tooltip} side="top">
           <button
             aria-label={moreActionsMeta.ariaLabel}
-            className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-hover hover:text-primary')}
+            className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-button-fill hover:text-primary')}
             onClick={onMoreActions}
             type="button"
           >
@@ -241,7 +241,7 @@ export function ContextualActionBar({
           <button
             aria-expanded
             aria-label={disclosureMeta.ariaLabel}
-            className={clsx(GHOST_BUTTON_CLASS, 'w-7 justify-center px-0 text-muted hover:bg-hover hover:text-primary [@media(pointer:coarse)]:w-11')}
+            className={clsx(GHOST_BUTTON_CLASS, 'w-7 justify-center px-0 text-muted hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:w-11')}
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={expandedDisclosureRef}
             type="button"

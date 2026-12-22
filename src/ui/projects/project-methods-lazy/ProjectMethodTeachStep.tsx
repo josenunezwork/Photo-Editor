@@ -40,6 +40,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { StepGlyph, type StepKind } from './ProjectMethodCapabilitySteps';
@@ -843,7 +844,7 @@ function ProjectMethodTeachStepBody({
         >
           <button
             aria-pressed={example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -866,7 +867,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -1080,16 +1081,12 @@ function ProjectMethodTeachStepBody({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 aria-label={COPY.provenPreviewViewLabel}
-                className="control-segmented inline-flex gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <button
                   aria-pressed={provenPreviewMode === 'original'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'original'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setProvenPreviewMode('original')}
                   type="button"
                 >
@@ -1097,11 +1094,7 @@ function ProjectMethodTeachStepBody({
                 </button>
                 <button
                   aria-pressed={provenPreviewMode === 'mask'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'mask'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setProvenPreviewMode('mask')}
                   type="button"
                 >

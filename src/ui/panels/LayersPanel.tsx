@@ -146,6 +146,7 @@ import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_FIND_TOOLS_COPY, LAYER_FIND_TOOLS_SHORTCUT, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -2317,7 +2318,7 @@ export function LayersPanel() {
       <button
         aria-expanded={findToolsShown}
         aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
-        className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className={BUTTON_ICON}
         data-layer-find-tools={findToolsShown ? 'hide' : 'reveal'}
         onClick={() => { if (findToolsShown) hideFindLayers(); else revealFindLayers(); }}
         ref={findToolsShown ? undefined : filterDisclosureRef}
@@ -2532,8 +2533,8 @@ export function LayersPanel() {
             // 102x15 on a fine pointer before `h-6` (round 7, G14): see the
             // stack-status group above for why the `h-7 items-center` row alone
             // does not give either control a target height.
-            'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-muted',
-            activeFacetFilterCount > 0 && 'bg-accent-surface text-primary',
+            'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
+            activeFacetFilterCount > 0 && 'bg-accent-surface-strong text-primary',
           )}
           disabled={!document}
           onClick={() => setLayerFiltersExpanded((expanded) => !expanded)}
@@ -2597,8 +2598,8 @@ export function LayersPanel() {
                     aria-label={meta.ariaLabel}
                     aria-pressed={active}
                     className={clsx(
-                      'focus-ring grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro',
-                      active ? 'bg-active ring-1 ring-inset ring-accent' : 'bg-control-fill hover:bg-control-fill-hover',
+                      'btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro',
+                      active ? 'bg-active ring-1 ring-inset ring-accent' : 'btn-quiet bg-button-fill hover:bg-button-fill-hover',
                     )}
                     onClick={() => {
                       changeLayerColorFilter(option.value);
@@ -2865,10 +2866,10 @@ export function LayersPanel() {
                   aria-label={activeLayer?.clipToBelow ? 'Release Clip' : 'Clip to Layer Below'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
-                    'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] transition-colors duration-150 ease-pro active:scale-[.98]',
+                    'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors duration-150 ease-pro',
                     activeLayer?.clipToBelow
                       ? 'bg-accent-muted text-primary'
-                      : 'bg-control-fill text-primary hover:bg-control-fill-hover',
+                      : 'bg-button-fill text-primary hover:bg-button-fill-hover',
                     !activeLayerCanClip && 'pointer-events-none opacity-45',
                   )}
                   disabled={!activeLayerCanClip}
@@ -3562,7 +3563,7 @@ const LayerRow = memo(function LayerRow({
             <Tooltip content={batchVisibilityMeta.tooltip} side="left">
               <button
                 className={clsx(
-                  'focus-ring grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                  'btn btn-ghost focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
                   // State on the glyph, never on label text: `--text-muted` clears
                   // the 3:1 WCAG asks of an icon and stays below the 4.5:1 it asks
                   // of a sentence.
@@ -3648,7 +3649,7 @@ const LayerRow = memo(function LayerRow({
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
                       // UX9 G4 class 2: 20x20 -> 24. See the note above this Tooltip.
-                      className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      className={BUTTON_ICON_SMALL}
                       onClick={(event) => {
                         event.stopPropagation();
                         handlers.onToggleCollapse(layer);
@@ -3788,7 +3789,7 @@ const LayerRow = memo(function LayerRow({
                 <button
                   aria-label={lockMeta.ariaLabel}
                   aria-pressed={layer.locked}
-                  className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className={BUTTON_ICON_SMALL}
                   data-layer-row-lock="true"
                   // Only a move to another control forgets the row: a blur fired by Unlock removing the button has no relatedTarget.
                   onBlur={(event) => { if (event.relatedTarget) lockFocusRowRef.current = null; }}

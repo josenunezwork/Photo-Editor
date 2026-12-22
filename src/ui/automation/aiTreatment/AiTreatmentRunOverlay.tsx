@@ -14,7 +14,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 const SPIN_WORKING = energyView('working');
 
 const TERMINAL_STAGES = new Set(['canary-ready', 'completed', 'failed']);
-export const AI_TREATMENT_OVERLAY_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted transition-colors hover:bg-hover hover:text-primary';
+export const AI_TREATMENT_OVERLAY_CONTROL_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 export interface AiTreatmentRunOverlayProps {
   /** Lets the global floating-control stack avoid covering live run feedback. */

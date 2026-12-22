@@ -4,6 +4,7 @@ import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import { TargetResultsTable } from './TargetResultsTable';
 import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultsPageSummary } from './targetResultsLabels';
@@ -127,10 +128,10 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
         <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
           onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
       </div>
-      <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
+      <div aria-label={basicCopy.viewModeLabel} className={SEGMENT_TRACK} role="group">
         <button
           aria-pressed={viewMode === 'grid'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          className={BUTTON_SEGMENT}
           onClick={() => setViewMode('grid')}
           type="button"
         >
@@ -139,7 +140,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
         </button>
         <button
           aria-pressed={viewMode === 'table'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          className={BUTTON_SEGMENT}
           onClick={() => setViewMode('table')}
           type="button"
         >

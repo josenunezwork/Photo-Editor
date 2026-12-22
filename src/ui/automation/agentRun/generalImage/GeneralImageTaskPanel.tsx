@@ -119,6 +119,7 @@ import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 import { generalImageRequestSentence } from './generalImageLiveLine';
@@ -2754,7 +2755,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       role="group"
                       aria-label={RESULT_COPY.draftVersionGroup}
                       data-general-image-draft-toggle="true"
-                      className="inline-flex items-center gap-0.5 rounded-full bg-control-fill p-0.5"
+                      className={SEGMENT_TRACK}
                     >
                       <button
                         type="button"
@@ -2762,7 +2763,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'local'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'local' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
@@ -2773,7 +2774,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'enhanced'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'enhanced' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}

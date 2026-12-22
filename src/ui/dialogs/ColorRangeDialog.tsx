@@ -41,7 +41,7 @@ const COMBINE_MODE_HINT: Record<string, { Icon: LucideIcon | null; hint: string 
 
 const WELL_CLASS = 'flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded bg-inset';
 const OVERLAY_TOGGLE_CLASS =
-  'focus-ring inline-flex h-6 w-6 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:text-primary motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  'btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';

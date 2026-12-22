@@ -215,6 +215,7 @@ import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
@@ -245,7 +246,7 @@ const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
 export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
 
 const HISTORY_SMALL_ACTION_CLASS =
-  'focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95';
+  BUTTON_ICON;
 const HISTORY_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS}`;
 const HISTORY_MORE_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 
@@ -1260,10 +1261,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         {recordedSession ? null : (
           <Tooltip content={recordHint} side="bottom">
             <button
-              className={clsx(
-                'focus-ring inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]',
-                'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary aria-disabled:active:scale-100',
-              )}
+              className={BUTTON_CHIP}
               aria-disabled={documentId === null || undefined}
               aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
               data-testid="drive-history-record"
@@ -1418,10 +1416,10 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                       <button
                         aria-pressed={active}
                         className={clsx(
-                          'focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
+                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                           active
-                            ? 'bg-accent-surface font-medium text-primary'
-                            : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+                            ? 'bg-accent-surface-strong text-primary'
+                            : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
                         )}
                         onClick={() => {
                           setHistoryFindOpen(true);
@@ -1441,7 +1439,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <Tooltip content={HISTORY_CLEAR_FILTERS_LABEL} side="bottom">
                   <button
                     aria-label={HISTORY_CLEAR_FILTERS_LABEL}
-                    className="focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    className={BUTTON_CHIP_GHOST}
                     onClick={clearHistoryFilters}
                     type="button"
                   >
@@ -1603,7 +1601,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             clearFilters={clearTimelineReturnFilters}
             filtering={filtering}
           /> : null}
-          <button className="btn btn-ghost focus-ring min-h-8 rounded px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          <button className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
             onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
         </section>
       ) : null}
@@ -1839,7 +1837,7 @@ export function HistoryBookmarkRow({
           <DropdownMenu.Trigger asChild>
             <button
               aria-label={actionsLabel}
-              className="focus-ring mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className={`${BUTTON_ICON} mr-1`}
               data-history-snapshot-reveal-id={bookmark.id}
               onKeyDown={imeSafeActivation}
               ref={menuTriggerRef}
@@ -2098,7 +2096,7 @@ function HistoryEmptyState({
       <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
       {state.kind === 'clear-search' ? (
         <button
-          className="focus-ring mt-3 h-7 rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="btn btn-quiet focus-ring mo-press mt-3 h-7 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={onClearSearch}
           type="button"
         >

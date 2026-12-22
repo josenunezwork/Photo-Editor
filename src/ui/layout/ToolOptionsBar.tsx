@@ -98,6 +98,7 @@ import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -1660,7 +1661,7 @@ function GradientRampEditor({
                 <button
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
-                  className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-danger aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
+                  className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-button-fill"
                   onClick={() => {
                     if (normalized.length <= 2) return;
                     const nextStop = normalized[index + 1] ?? normalized[index - 1];
@@ -1920,10 +1921,7 @@ function TextStyleButton({
       <button
         aria-label={ariaLabel}
         aria-pressed={active}
-        className={clsx(
-          'focus-ring grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-          active && 'bg-accent-surface text-primary',
-        )}
+        className={BUTTON_ICON_TOGGLE}
         onClick={onClick}
         type="button"
       >
@@ -2169,7 +2167,7 @@ function BrushTipPicker({
                     <span className="truncate">{stored.name}</span>
                   </button>
                   <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
-                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                   </Tooltip>
                 </div>
               ))}
@@ -2362,8 +2360,8 @@ function CloneSourceArmToggle({
       aria-describedby={descriptionId}
       aria-pressed={armed}
       className={clsx(
-        'focus-ring h-7 shrink-0 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-        armed ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-control-fill-hover hover:text-primary',
+        'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 transition-colors duration-150 ease-pro',
+        armed ? 'bg-accent-surface-strong text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-button-fill hover:text-primary',
       )}
       disabled={disabled}
       onClick={onToggle}

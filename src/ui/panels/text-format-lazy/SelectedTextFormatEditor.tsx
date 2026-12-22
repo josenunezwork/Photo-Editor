@@ -7,6 +7,7 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
   EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
@@ -15,8 +16,6 @@ import {
 const SET_OPTIONS = [{ value: 'unchanged', label: COPY.unchanged }, { value: 'set', label: COPY.set }];
 const FIELD_CLASS =
   'focus-ring h-8 min-w-0 w-full rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
-const PRESET_PILL_BASE =
-  'focus-ring inline-flex h-6 items-center justify-center rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-muted [@media(pointer:coarse)]:min-h-11';
 const SUBMIT_REASON_CLASS =
   'aria-disabled:hover:ring-0';
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -170,13 +169,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       </div>
       {field === 'fontStretch' ? <p className="text-[11px] leading-4 text-muted" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
       {field === 'fontWeight' ? <div className="flex flex-wrap gap-1.5">
-        <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '400'
-          ? 'bg-accent-surface text-primary'
-          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
+        <button aria-pressed={draft.fontWeight === '400'} className={BUTTON_CHIP_TOGGLE}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '400' }))} type="button">{COPY.regular}</button>
-        <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '700'
-          ? 'bg-accent-surface text-primary'
-          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
+        <button aria-pressed={draft.fontWeight === '700'} className={BUTTON_CHIP_TOGGLE}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '700' }))} type="button">{COPY.bold}</button>
       </div> : null}
     </div>;

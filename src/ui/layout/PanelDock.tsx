@@ -94,6 +94,7 @@ import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta'
 import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
 import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DockPanelBoundary } from './DockPanelBoundary';
 
 // The dock re-renders for its own badges and labels (layer, history and colour
@@ -1168,7 +1169,7 @@ function EssentialsFocusDock({
           </Tabs.List>
           {besideAsk ? <Tooltip content={ASK_ENTRY_COPY.hidePanels} side="left">
             <button type="button" aria-label={ASK_ENTRY_COPY.hidePanels} data-essential-dock-fold="true"
-              className="focus-ring grid h-7 w-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
+              className={BUTTON_ICON}
               onClick={() => {
                 useAgentWorkspaceStore.setState({ askDockExpanded: false });
                 // The dock unmounts under the focus; hand it to the rail seat that reopens this same panel.

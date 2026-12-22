@@ -390,10 +390,10 @@ export function SizeOnlyDialog({
                         aria-label={'Anchor ' + option.label}
                         aria-pressed={selected}
                         className={[
-                          'focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
+                          'btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                           selected
-                            ? 'bg-action text-on-action [&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.25)]'
-                            : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary',
+                            ? 'btn-solid bg-action text-on-action'
+                            : 'btn-ghost bg-transparent text-muted hover:bg-button-fill hover:text-primary',
                         ].join(' ')}
                         onClick={() => onAnchorChange(option.value)}
                         type="button"

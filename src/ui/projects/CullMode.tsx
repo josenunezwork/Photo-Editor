@@ -1533,7 +1533,7 @@ export function CullMode() {
                   aria-disabled={headerControlsBlocked}
                   aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                   aria-pressed={filled}
-                  className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
@@ -1558,7 +1558,7 @@ export function CullMode() {
               aria-label="Flag as pick"
               aria-pressed={flag === 'pick'}
               className={
-                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
                   ? 'bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1578,7 +1578,7 @@ export function CullMode() {
               aria-label="Flag as reject"
               aria-pressed={flag === 'reject'}
               className={
-                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
                   ? 'bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1621,7 +1621,7 @@ export function CullMode() {
                   aria-keyshortcuts="L"
                   aria-pressed={zoomLocked}
                   className={
-                    'btn btn-ghost focus-ring inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 '
+                    'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 '
                     + (zoomLocked
                       ? 'bg-accent-surface-strong text-primary'
                       : 'text-secondary hover:bg-control-fill-hover hover:text-primary')

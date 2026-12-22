@@ -28,6 +28,7 @@ import {
   CULL_PREVIEW_ZOOMED_KEYS,
 } from './cullPreviewCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 export function CullPreviewPane({
   current,
@@ -152,7 +153,7 @@ export function CullPreviewPane({
           <button
             aria-disabled={preview.loading || preview.pixels !== null}
             aria-label={CULL_PREVIEW_LOAD_LABEL}
-            className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 py-1 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+            className={BUTTON_SECONDARY}
             data-cull-load-preview="true"
             onClick={() => { if (!preview.loading && !preview.pixels) void preview.loadFullPreview(); }}
             ref={bindPreviewControl}
@@ -165,7 +166,7 @@ export function CullPreviewPane({
           <button
             aria-disabled={preview.loading || preview.pixels !== null}
             aria-label={CULL_PREVIEW_RETRY_LABEL}
-            className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className={BUTTON_SECONDARY}
             data-cull-retry-preview="true"
             onClick={() => { if (!preview.loading && !preview.pixels) preview.retrySnapshot(); }}
             ref={bindPreviewControl}

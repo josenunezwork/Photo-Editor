@@ -109,7 +109,7 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
                         title={badgeDetail(badge)}
                         aria-label={COPY.badgeLabel(COPY.badge[badge.kind], tile.ordinal, tile.name, badgeDetail(badge))}
                         onClick={() => onInspect(tile.id)}
-                        className="btn focus-ring min-h-6 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 ease-pro hover:bg-hover"
+                        className="btn focus-ring mo-press min-h-6 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 ease-pro hover:bg-hover"
                       >
                         {COPY.badge[badge.kind]}
                       </button>

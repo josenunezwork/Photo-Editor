@@ -223,6 +223,7 @@ import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { BUTTON_CHIP, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -1120,12 +1121,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 aria-label={effectSoloMeta.ariaLabel}
                 aria-pressed={effectSoloActive}
                 className={clsx(
-                  'focus-ring inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
+                  'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                   effectSoloDisabled
                     ? 'cursor-not-allowed text-muted opacity-40'
                     : effectSoloActive
-                      ? 'bg-accent-surface text-primary'
-                      : 'text-secondary hover:bg-hover hover:text-primary',
+                      ? 'bg-accent-surface-strong text-primary'
+                      : 'text-secondary hover:bg-button-fill hover:text-primary',
                 )}
                 data-effect-solo-control="true"
                 data-effect-soloing={effectSoloActive ? 'true' : 'false'}
@@ -1402,7 +1403,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <div className="mt-1 flex gap-1">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
-                  className="focus-ring inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                  className={BUTTON_CHIP}
                   key={option.type}
                   onClick={() => {
                     if (canAddToLayer) {
@@ -2044,7 +2045,7 @@ function LayerPositionSection({
             {handoffPayload.text}
           </pre>
           <button
-            className="focus-ring mt-1.5 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
             onClick={() => void copyLayerHandoff()}
             type="button"
           >
@@ -2057,7 +2058,7 @@ function LayerPositionSection({
   );
 }
 
-const LAYOUT_FRAME_GHOST_CLASS = 'focus-ring h-6 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+const LAYOUT_FRAME_GHOST_CLASS = 'btn btn-ghost focus-ring mo-press h-6 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 const LAYOUT_FRAME_DEFAULTS = { columns: 12, gutter: 24, margin: 64 };
 
@@ -2105,7 +2106,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{frame ? frame.name : 'None'}</span>
         {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface-strong aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
         <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
         <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
@@ -2364,7 +2365,7 @@ function TextEditorSection({
           <Tooltip content="Copy this text layer's content" side="bottom">
             <button
               aria-label="Copy text layer content"
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className={BUTTON_ICON_SMALL}
               onClick={() => void copyTextFormat('text')}
               type="button"
             >
@@ -2867,7 +2868,7 @@ function TextEditorSection({
             {handoffPayload.text}
           </pre>
           <button
-            className="focus-ring mt-1.5 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
             onClick={() => void copyTextFormat(handoffFormat)}
             type="button"
           >
@@ -3063,9 +3064,9 @@ function TextStyleToggleButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring grid h-7 flex-1 place-items-center rounded text-[12px] transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary',
-          disabled ? 'cursor-not-allowed opacity-40' : !active && 'hover:bg-control-fill-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press grid h-7 flex-1 place-items-center rounded text-[12px] font-medium transition-colors duration-150 ease-pro',
+          active ? 'bg-accent-muted text-primary' : 'bg-button-fill text-secondary',
+          !disabled && !active && 'hover:bg-button-fill-hover hover:text-primary',
         )}
         onClick={disabled ? (event) => event.preventDefault() : onClick}
         type="button"
@@ -3429,7 +3430,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <Tooltip content="Clear layer style search" side="bottom">
                       <button
                         aria-label="Clear layer style search"
-                        className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        className={BUTTON_ICON_MINI}
                         onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
                         type="button"
                       >
@@ -3685,7 +3686,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={moveStyleUpLabel} side="left">
                     <button
                       aria-label={moveStyleUpLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={!moveStyleUp}
                       onClick={() => {
                         if (moveStyleUp) {
@@ -3700,7 +3701,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={moveStyleDownLabel} side="left">
                     <button
                       aria-label={moveStyleDownLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={!moveStyleDown}
                       onClick={() => {
                         if (moveStyleDown) {
@@ -3715,7 +3716,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={resetStyleLabel} side="left">
                     <button
                       aria-label={resetStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={styleAtDefault}
                       onClick={() => runEdit(() => resetLayerStyleParams(layer.id, style.id))}
                       type="button"
@@ -3726,7 +3727,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       onClick={() => runEdit(() => toggleLayerStyle(style.id))}
                       type="button"
                     >
@@ -3736,7 +3737,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={duplicateStyleLabel} side="left">
                     <button
                       aria-label={duplicateStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       onClick={() => runEdit(() => duplicateLayerStyle(style.id))}
                       type="button"
                     >
@@ -3746,7 +3747,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={deleteStyleLabel} side="left">
                     <button
                       aria-label={deleteStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className="btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro hover:bg-button-fill"
                       onClick={() => runEdit(() => deleteLayerStyle(style.id))}
                       type="button"
                     >

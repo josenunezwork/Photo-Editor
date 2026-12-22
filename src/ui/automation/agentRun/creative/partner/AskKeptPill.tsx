@@ -33,7 +33,7 @@ export interface AskKeptPillProps {
 const SEAT_STYLE: CSSProperties = {
   bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640,
 };
-const ACTION_CLASS = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const ACTION_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 /** Keyboard focus holds the pill; the focus a mouse press leaves on a button does not, or one click would pin it. */
 function focusHolds(target: Element): boolean {

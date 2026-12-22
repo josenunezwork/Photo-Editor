@@ -727,7 +727,7 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary [transition:color_150ms_var(--ease-out),background-color_150ms_var(--ease-out),border-color_150ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="btn focus-ring ask-focus-ring mo-press group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}

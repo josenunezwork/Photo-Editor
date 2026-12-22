@@ -20,6 +20,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedAskSetUpContextV1, RecordedSteerAskCard } from './RecordedSteerAskCard';
@@ -87,7 +88,7 @@ const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-butto
 /** A quiet icon-only button: no frame until hovered or focused. */
 const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-button-fill hover:text-primary';
 /** A quiet text-and-icon action, used to open an optional model ask. */
-const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
+const QUIET_ACTION = BUTTON_CHIP;
 const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 const CHIP = 'flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px]';
 const SECTION_LABEL = 'text-[11px] font-semibold uppercase tracking-wide text-muted';

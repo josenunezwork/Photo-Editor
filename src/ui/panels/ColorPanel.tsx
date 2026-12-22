@@ -2097,8 +2097,8 @@ function ColorTargetButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring flex h-7 items-center gap-1.5 rounded px-2 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
-          active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press flex h-7 items-center gap-1.5 rounded px-2 text-[12px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center font-medium transition-colors duration-150 ease-pro',
+          active ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
         )}
         onClick={onClick}
         type="button"

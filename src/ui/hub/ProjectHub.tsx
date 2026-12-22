@@ -964,7 +964,7 @@ export function ProjectHub(props: ProjectHubProps) {
             aria-expanded={mobileSearchOpen}
             aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
             className={clsx(
-              'control-field focus-ring inline-flex h-10 w-10 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary sm:hidden',
+              'btn btn-quiet focus-ring mo-press inline-flex h-10 w-10 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover sm:hidden',
               mobileSearchOpen && 'hidden',
             )}
             onClick={() => {
@@ -1058,8 +1058,8 @@ export function ProjectHub(props: ProjectHubProps) {
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
-                        'focus-ring h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
-                        searchKind === kind ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                        'btn btn-ghost focus-ring mo-press h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro',
+                        searchKind === kind ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
                       )}
                       data-hub-search-kind={kind}
                       key={kind}

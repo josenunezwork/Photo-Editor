@@ -140,6 +140,6 @@ export function GeneralImageQueuedDirection(props: { readonly view: GeneralImage
       <span data-general-image-direction-applies="true" className="text-[11px] leading-4 text-secondary">{isTaken ? ACTION_COPY.queuedTaken : queuedDirectionCaption(view)}</span>
       <span role="status" className="sr-only">{isTaken ? ACTION_COPY.queuedTaken : ''}</span>
     </span>
-    <button type="button" className={`focus-ring min-h-7 min-w-7 rounded px-2 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
+    <button type="button" className={`btn btn-ghost focus-ring mo-press min-h-7 min-w-7 rounded px-2 text-[12px] leading-4 text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
   </div>;
 }

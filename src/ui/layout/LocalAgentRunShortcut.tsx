@@ -35,7 +35,7 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
         aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.ask)}
         aria-label={disabled ? ASK_ENTRY_COPY.open + '. ' + ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.open}
         {...busyRefusal(disabled, onOpen)}
-        className="focus-ring ask-focus-ring relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-transparent bg-hover px-1.5 text-primary transition-[border-color,box-shadow] duration-150 ease-pro hover:border-ask hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
+        className="btn focus-ring ask-focus-ring mo-press relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-transparent bg-hover px-1.5 text-primary transition-[border-color,box-shadow] duration-150 ease-pro hover:border-ask hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
         data-agent-run-topbar-shortcut
         data-ask-button-energy={energy}
         onPointerEnter={() => setEngaged(true)}

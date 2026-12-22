@@ -35,7 +35,7 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
  * E1-4: a header icon is a ghost 28 px button (ADR 0112 density); the 44 px target stays for coarse pointers. Pressed
  * is the tinted fill, never a slab. The More Options summary uses the same class.
  */
-export const ASK_HEADER_ICON_CLASS = 'btn btn-ghost focus-ring inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+export const ASK_HEADER_ICON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 /** The shared ghost with tighter sides; replaced rather than appended, because an appended `px-2` loses to `px-3` in the stylesheet. */
 const ASK_HEADER_TEXT_CLASS = BUTTON_GHOST.replace('px-3', 'px-2');
 

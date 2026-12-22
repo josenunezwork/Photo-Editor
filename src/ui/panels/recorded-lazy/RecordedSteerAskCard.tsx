@@ -104,7 +104,7 @@ export function AskCardHeaderV1({ title, headingRef, children }: {
           aria-controls={bodyId}
           aria-expanded={open}
           aria-label={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
-          className={'focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full hover:text-primary ' + (open ? 'text-primary' : 'text-muted')}
+          className={'btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary ' + (open ? 'text-primary' : 'text-muted')}
           onClick={() => setOpen((value) => !value)}
           title={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
           type="button"
