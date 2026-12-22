@@ -24,6 +24,11 @@ export const PROJECT_CARD_COPY = {
   /** The card's one Meta line: "9 photos · Edited just now". */
   cardMeta: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
+  /** The same line while the list is sorted by Date created or Stored size: it shows the value the order follows. */
+  cardMetaCreated: (count: number, allPhotos: boolean, time: string) =>
+    `${projectItemCount(count, allPhotos)} · Created ${sentenceFragment(time)}`,
+  cardMetaSize: (count: number, allPhotos: boolean, size: string | null) =>
+    `${projectItemCount(count, allPhotos)} · ${size ?? 'Size unknown'}`,
   /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
   exportedMeta: ' · Exported',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,

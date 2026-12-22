@@ -1733,6 +1733,7 @@ export function ProjectsSection() {
                       hubStatus
                       project={project}
                       rovingActive={project.id === rovingProjectId}
+                      sortedBy={sortOrder}
                       waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
                   ))}

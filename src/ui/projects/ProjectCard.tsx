@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 
+import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
@@ -13,7 +14,7 @@ import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
@@ -102,6 +103,8 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
+  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
   duplicateBusy?: boolean;
@@ -387,6 +390,7 @@ export function ProjectCard({
   onOpenIntent,
   waitingInputs,
   hubStatus = false,
+  sortedBy,
   onDuplicate,
   duplicateBusy = false,
   dropActive = false,
@@ -425,6 +429,13 @@ export function ProjectCard({
   const exportedMark = useHubProjectStatus(project)?.kind === 'exported';
   const documentCount = project.documents.length;
   const cull = projectCullWaiting(summary, documentCount);
+  // Only the size walk is worth keeping between renders; the relative times must stay fresh.
+  const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
+  const meta = sortedBy === 'created'
+    ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
+    : sortedBy === 'size'
+      ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))
+      : PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt));
 
   const handleDuplicate = () => {
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
@@ -610,7 +621,7 @@ export function ProjectCard({
           </div>
           {/* "9 photos · Edited 2 hours ago · Exported" is wider than a 184 px card: an exported line wraps rather than clip the word it was added to say. */}
           <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}>
-            {PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt))}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
+            {meta}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
         </div>
       </button>

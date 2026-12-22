@@ -49,6 +49,27 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
 }
 
 describe('ProjectCard cover', () => {
+  it('puts the sorted value on the meta line for Date created and Stored size', () => {
+    const line = (sortedBy: 'created' | 'size' | 'name', documents: LibraryDocumentRef[] = []) => {
+      const { container, unmount } = render(
+        <CanvasActionsProvider>
+          <HostedAccessGate>
+            <ProjectCard onDuplicate={() => false} onOpen={() => undefined}
+              project={{ ...project, createdAt: Date.now() - 3 * 86_400_000, updatedAt: Date.now(), documents }} sortedBy={sortedBy} />
+          </HostedAccessGate>
+        </CanvasActionsProvider>,
+      );
+      const text = container.querySelector('[data-project-card-meta]')!.textContent;
+      unmount();
+      return text;
+    };
+    expect(line('created')).toBe('No photos yet · Created 3 days ago');
+    expect(line('size')).toMatch(/^No photos yet · \d/);
+    // A snapshot with no recorded size is unknown, never zero.
+    expect(line('size', [photo(0)])).toBe('1 photo · Size unknown');
+    expect(line('name')).toBe('No photos yet · Edited just now');
+  });
+
   it('shows import progress under the name, never over it', () => {
     const { container } = renderCard([], 'preparing');
     const progress = container.querySelector('[data-project-card-ingest]')!;
