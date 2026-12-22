@@ -50,7 +50,8 @@ interface ProjectLookVersionSummary {
   };
 }
 export interface ProjectLookCommandResults {
-  'list-project-looks': { projectId: string; looks: { methodId: string; name: string; versions: ProjectLookVersionSummary[]; coverage: ProjectLookCoverage }[] };
+  /** `unreadableLooks`: saved looks this build cannot read, left out of `looks`; absent when there are none. */
+  'list-project-looks': { projectId: string; unreadableLooks?: number; looks: { methodId: string; name: string; versions: ProjectLookVersionSummary[]; coverage: ProjectLookCoverage }[] };
   'get-project-look-results': { projectId: string; methodId: string; coverage: ProjectLookCoverage; photos: ProjectLookPhoto[] };
   'list-project-photo-measurements': { projectId: string; photos: { documentId: string; width: number; height: number;
     shape: 'square' | 'portrait' | 'landscape' | null; plainBackground: true | null }[] };
@@ -279,7 +280,7 @@ const measuredPhoto = object({ documentId: id, ...dimensions, shape: { enum: ['s
   plainBackground: { enum: [true, null] } }, ['documentId', 'width', 'height', 'shape', 'plainBackground']);
 
 export const PROJECT_MANAGEMENT_OUTPUT_SCHEMAS: Record<ProjectManagementCommand, Schema> = {
-  'list-project-looks': object({ ...resultBase, looks: listOf(object({ methodId: id, name: { type: 'string' },
+  'list-project-looks': object({ ...resultBase, unreadableLooks: { type: 'integer', minimum: 1 }, looks: listOf(object({ methodId: id, name: { type: 'string' },
     versions: listOf(lookVersion), coverage }, ['methodId', 'name', 'versions', 'coverage'])) }, ['projectId', 'looks']),
   'get-project-look-results': object({ ...resultBase, methodId: id, coverage, photos: listOf(lookPhoto) }, ['projectId', 'methodId', 'coverage', 'photos']),
   'list-project-photo-measurements': object({ ...resultBase, photos: listOf(measuredPhoto) }, ['projectId', 'photos']),

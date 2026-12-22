@@ -637,7 +637,11 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['color-comparison', chunkPolicy.COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.colorComparisonOnDemandChunkRoot],
   ['library-organization', chunkPolicy.LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryOrganizationOnDemandChunkRoot],
   ['project-duplicates', chunkPolicy.PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDuplicatesOnDemandChunkRoot],
+  ['project-deliverables', chunkPolicy.PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDeliverablesOnDemandChunkRoot],
+  ['project-home', chunkPolicy.PROJECT_HOME_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectHomeOnDemandChunkRoot],
   ['project-families', chunkPolicy.PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectFamiliesOnDemandChunkRoot],
+  ['project-overview', chunkPolicy.PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectOverviewOnDemandChunkRoot],
+  ['project-products', chunkPolicy.PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectProductsOnDemandChunkRoot],
   ['selection-refinement', chunkPolicy.SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.selectionRefinementOnDemandChunkRoot],
   ['mask-reuse', chunkPolicy.MASK_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.maskReuseOnDemandChunkRoot],
   ['gradient-ramp', chunkPolicy.GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES, chunkPolicy.gradientRampOnDemandChunkRoot],
@@ -675,8 +679,10 @@ const REVIEWED_WORKFLOW_FAMILIES = [
 
 describe('reviewed workflow on-demand families', () => {
   it.each(REVIEWED_WORKFLOW_FAMILIES)('keeps %s exact, separately routed, and closed to nearby names', (name, names, rootFor) => {
-    expect([...names]).toEqual([name]);
-    expect(rootFor(name)).toBe(`${name}-lazy`);
+    // Project destinations load in two steps, the strip on the page and then its window, into one root.
+    const second = { 'project-deliverables': 'project-deliverables-window' }[name as string];
+    expect([...names]).toEqual(second ? [name, second] : [name]);
+    for (const own of names) expect(rootFor(own)).toBe(`${name}-lazy`);
     for (const rejected of ['', `${name}-extra`, `${name}-lazy`, `assets/${name}`, 'agent-run', 'whole-layer-pixel-ops']) {
       expect(rootFor(rejected)).toBeNull();
     }

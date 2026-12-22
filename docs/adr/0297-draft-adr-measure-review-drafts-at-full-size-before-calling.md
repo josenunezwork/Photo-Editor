@@ -39,7 +39,7 @@ After such a run finishes, the project page runs a full-size pass in the backgro
 - A run whose saved look changed since it ran (a rename aside) is not measured: Keep would refuse its drafts as
   made with an earlier look, so measuring them would spend the time and call them ready. The page says so
   (`lookChanged`), from the saved looks it already reads, with the same rule Keep applies.
-- Only drafts that passed count as ready; the rest show as still working while the walk runs. Keep is unchanged:
+- Only drafts that passed count as ready; the rest show as measuring while the walk runs. Keep is unchanged:
   it still materializes and checks for itself, and keeping one photo by hand works at any time.
 
 The pass and its ports load with `import()` into the first-use project-methods chunk. The hook the page imports

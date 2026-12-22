@@ -1065,6 +1065,11 @@ export function createGeneralImageTaskController(
         ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
+        ...(view.phase === 'published' ? { earlierRequest: Object.freeze({
+          declined: direction === null ? view.goalCoverage?.declined ?? [] : [],
+          notAddressed: direction === null ? view.goalCoverage?.notAddressed ?? [] : [],
+          keptDirections: userDirections.length,
+        }) } : {}),
       });
       taskApprovedReferences = [];
       lifecycle.currentSourceKey = capture.sourceKey;
@@ -1467,6 +1472,9 @@ export function createGeneralImageTaskController(
           source: input.assets.find(asset => asset.role === 'source') ?? null,
           goal: input.goal,
           requirements: Object.freeze([defaultGeneralImageRequirement(input.goal)]),
+          ...(input.earlierRequest ? { goalCoverage: Object.freeze({
+            state: 'unknown' as const, declined: input.earlierRequest.declined, notAddressed: input.earlierRequest.notAddressed, unclear: Object.freeze([]),
+          }) } : {}),
           ...spend.viewFields(),
           ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}),
           stopSettlement: null,

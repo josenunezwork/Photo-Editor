@@ -44,6 +44,8 @@ export type HotFolderStatus =
     readonly waiting: number;
     /** Changed files waiting for the person's answer before they are read. */
     readonly asking: number;
+    /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
+    readonly unreadable?: number;
   };
 
 /** What adding one photo to the project gave. */

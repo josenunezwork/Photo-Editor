@@ -36,6 +36,13 @@ export const PROJECT_CARD_COPY = {
     `${projectItemCount(count, allPhotos)} · ${size === null ? 'Size unknown' : projectSizeText(size, linked, count)}`,
   /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
   exportedMeta: ' · Exported',
+  exported: 'Exported',
+  pinned: 'Pinned',
+  pin: 'Pin to Top',
+  unpin: 'Unpin',
+  pinFailed: 'The browser couldn’t save the pin.',
+  duplicateSetup: 'Duplicate Project Setup…',
+  saveAsTemplate: 'Save as Template…',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,

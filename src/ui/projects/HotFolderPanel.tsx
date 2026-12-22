@@ -46,7 +46,8 @@ import {
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
 import { readUnattended, setUnattended, watchedFolderIdentity } from './away/unattended';
 import { bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
@@ -354,7 +355,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -573,6 +574,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
                     {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
+                    {status.unreadable ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadable(status.unreadable)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}

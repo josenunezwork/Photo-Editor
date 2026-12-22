@@ -24,7 +24,8 @@ import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsDialogCopy';
 import { STORED_TEXT_WITHHELD } from './storedRunReason';
-import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
+import { automationJobDisplayName } from './automationJobsViewModel';
+import { AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsDialogModel';
 
 const requestJobControl = vi.fn<
   (jobId: string, action: 'pause' | 'cancel' | 'resume') => Promise<AutomationJobMutationResult>
@@ -392,15 +393,13 @@ describe('cancelling a live batch', () => {
   });
 });
 
-it.each([
-  ['succeeded', 'bg-warn-surface'], ['failed', 'bg-danger-surface'], ['cancelled', 'bg-hover'],
-] as const)('keeps the %s outcome badge frame and its outcome colour', (status, colour) => {
-  const source = batch(status);
+it('keeps the outcome badge frame and colour on a failed run, which stays under Needs You', () => {
+  const source = batch('failed');
   source.batchSummary = { ...source.batchSummary!, completed: 2, processed: 1, skipped: 1,
     nextOrdinal: 2, activeOrdinal: null, activeTimeMs: null };
   useAutomationJobsStore.setState({ jobs: [source] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   const badge = screen.getAllByText(automationJobOutcomeLabel(source)).find(node => node.tagName === 'SPAN');
   expect(badge?.className).toContain('rounded border');
-  expect(badge?.className).toContain(colour);
+  expect(badge?.className).toContain('bg-danger-surface');
 });

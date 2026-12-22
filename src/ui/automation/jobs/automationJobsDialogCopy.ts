@@ -1,6 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run on a project appear here.';
+export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run and photos you export appear here.';
 
 export const AUTOMATION_JOBS_LOADING_COPY = 'Loading activity…';
 

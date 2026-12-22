@@ -74,6 +74,13 @@
             "humanOnly": true
           },
           {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2951,6 +2958,13 @@
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.duplicate-document",
             "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
             "humanOnly": true
           },
           {
@@ -5960,6 +5974,13 @@
             "humanOnly": true
           },
           {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": false,
             "commandId": "editor.file.close-document",
@@ -8856,6 +8877,13 @@
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true

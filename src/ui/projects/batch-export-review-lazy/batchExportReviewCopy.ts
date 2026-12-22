@@ -29,6 +29,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
   presets: {
+    unreadable: (count: number) => (count === 1 ? 'A saved preset couldn’t be read, so it isn’t listed. It’s still on this device, unchanged.'
+      : `${count.toLocaleString('en-US')} saved presets couldn’t be read, so they aren’t listed. They’re still on this device, unchanged.`),
     label: 'Preset',
     none: 'No Preset',
     changed: (name: string) => `${name} (changed)`,

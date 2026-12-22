@@ -40,6 +40,8 @@ export function restoreLayerProgramDraft(session: GeneralImageProgramSession, ca
     })),
     incumbentCandidateId: candidate.id,
     groundingQuestion: null,
+    // A follow-up that failed did not do what it took up: the restored draft brings back its own list.
+    goalCoverage: draft.goalCoverage,
   };
 }
 

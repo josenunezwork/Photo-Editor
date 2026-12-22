@@ -42,10 +42,11 @@ export async function writeMultiPresetExportRecord(input: {
       } else if (input.mergedResult === null) {
         handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
       } else {
-        handedOffAll = new Set(settledParts[0]!.settled.handedOff);
-        for (const { settled } of settledParts.slice(1)) {
+        // Each part answers only for the photos it was asked for.
+        handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
+        for (const { part, settled } of settledParts) {
           const next = new Set(settled.handedOff);
-          for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
+          for (const id of part.askedIds ?? handedOffAll) if (!next.has(id)) handedOffAll.delete(id);
         }
       }
       const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
@@ -55,7 +56,7 @@ export async function writeMultiPresetExportRecord(input: {
       const pending: { readonly partIndex: number; readonly photoId: string; readonly event: unknown; }[] = [];
       for (let partIndex = 0; partIndex < settledParts.length; partIndex += 1) {
         const { part, settled } = settledParts[partIndex]!;
-        const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
+        const partAccount = exportAccount(input.projectPhotoIds, part.askedIds ?? input.askedIds, new Set(settled.handedOff), part.result);
         const partWritten = new Set(partAccount.written);
         for (const file of settled.files) {
           if (!partWritten.has(file.photoId)) continue;
@@ -81,11 +82,13 @@ export async function writeMultiPresetExportRecord(input: {
       for (const item of await appendExportRows(port, pending)) {
         appendedByPart[item.partIndex]!.add(item.photoId);
       }
-      for (const appendedInPart of appendedByPart) {
+      appendedByPart.forEach((appendedInPart, partIndex) => {
+        const asked = settledParts[partIndex]!.part.askedIds;
+        const askedSet = asked ? new Set(asked) : null;
         for (const photoId of writtenPhotos) {
-          if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
+          if ((askedSet === null || askedSet.has(photoId)) && !appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
         }
-      }
+      });
       await port.appendEvent({
         ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
         inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,

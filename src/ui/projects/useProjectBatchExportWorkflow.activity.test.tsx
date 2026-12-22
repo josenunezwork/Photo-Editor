@@ -4,11 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { ProjectExportDeps, ProjectExportWriter } from '@/lib/library/batchExport';
 import {
+  PROJECT_EXPORTS_IN_FLIGHT_KEY,
   projectExportReceiptStatus,
   readProjectExportActivity,
   recordProjectExportReceipt,
   type ProjectExportReceipt,
 } from '@/lib/library/projectExportActivity';
+import { fakeLocks } from '@/test/fakeLocks';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -17,6 +19,7 @@ import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from '@/ui/hub/projectExp
 import { RecentsSection } from '@/ui/hub/RecentsSection';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { createProjectExportRecordHold } from './projectBatchExportRecords';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 
 vi.mock('@/lib/library/projectExportActivity', async importOriginal => {
@@ -52,7 +55,7 @@ beforeEach(() => {
   vi.mocked(recordProjectExportReceipt).mockClear();
   vi.mocked(openProjectHub).mockClear();
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); Reflect.deleteProperty(navigator, 'locks'); });
 
 it('keeps a completed export reachable from Recents after the project view unmounts', async () => {
   const { project, documents, hook } = setup(3);
@@ -140,4 +143,46 @@ it('records one receipt with the settled counts when the person leaves during an
   // Replaying the same attempt's receipt adds nothing.
   recordProjectExportReceipt(stored[0]!);
   expect(readProjectExportActivity()).toHaveLength(1);
+});
+
+it.each([
+  { kind: 'folder' as const, requested: 2, summary: 'Export interrupted · 2 of 3 photos saved', detail: '1 photo not confirmed' },
+  // A ZIP saves nothing until it is finished, so a closed tab proves no photo.
+  { kind: 'zip' as const, requested: 0, summary: 'Export interrupted · 0 of 3 photos sent', detail: '3 photos not confirmed' },
+])('keeps a running $kind export ready to read as interrupted, and only its own receipt once it ends', async ({ kind, requested, summary, detail }) => {
+  fakeLocks();
+  const { project, documents, hook } = setup(3);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const written = vi.fn();
+  const writer: ProjectExportWriter = { write: async () => { written(); return true; }, finish: async () => true };
+  let pending!: ReturnType<typeof hook.result.current.run>;
+  act(() => { pending = hook.result.current.run(project, 'All photos', documents, {
+    resolveFile: async ref => { if (ref.id === 'photo-2') await gate; return file(); }, delivery: { kind, open: async () => writer },
+  }, { current: () => true }); });
+  const running = () => (JSON.parse(localStorage.getItem(PROJECT_EXPORTS_IN_FLIGHT_KEY) ?? '{"exports":[]}') as { exports: ProjectExportReceipt[] }).exports;
+  await waitFor(() => { expect(written).toHaveBeenCalledTimes(2); expect(running()[0]).toMatchObject({ delivery: kind, total: 3, requested }); });
+  const left = running()[0]!;
+  expect(EXPORT_COPY.summary(left, projectExportReceiptStatus(left))).toBe(summary);
+  expect(EXPORT_COPY.detail(left, projectExportReceiptStatus(left))).toBe(detail);
+  expect(readProjectExportActivity()).toEqual([]);
+  await act(async () => { release(); await pending; });
+  expect(running()).toEqual([]);
+  expect(readProjectExportActivity()).toEqual([expect.objectContaining({ outcome: 'completed', requested: 3 })]);
+});
+
+it('keeps one running record for a several-preset batch, claiming no photo, until the batch is settled', async () => {
+  fakeLocks();
+  const { project, documents, hook } = setup(2);
+  const recordHold = createProjectExportRecordHold();
+  const running = () => (JSON.parse(localStorage.getItem(PROJECT_EXPORTS_IN_FLIGHT_KEY) ?? '{"exports":[]}') as { exports: ProjectExportReceipt[] }).exports;
+  for (let preset = 0; preset < 2; preset += 1) {
+    await act(async () => {
+      await hook.result.current.run(project, 'All photos', documents, { resolveFile: async () => file(),
+        delivery: { kind: 'folder', open: async () => ({ write: async () => true }) } }, { current: () => true }, undefined, recordHold);
+    });
+    expect(running()).toEqual([expect.objectContaining({ total: 2, requested: 0, unrequested: 2, outcome: 'interrupted' })]);
+  }
+  recordHold.drop();
+  expect(running()).toEqual([]);
 });

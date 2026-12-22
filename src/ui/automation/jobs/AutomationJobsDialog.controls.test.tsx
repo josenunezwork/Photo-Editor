@@ -15,6 +15,7 @@ import { AutomationJobsDialog, activityJobsForProject } from './AutomationJobsDi
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText } from './automationJobControlOutcomeCopy';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
+import { AUTOMATION_JOB_REVIEW_FIRST_COPY, automationJobInterruptedMessage } from './automationJobsDialogModel';
 
 const coordinator = vi.hoisted(() => ({
   markJobReviewed: vi.fn<(id: string) => Promise<AutomationJobMutationResult>>(),
@@ -196,7 +197,8 @@ it('opens the exact look results, includes Look runs in project activity, and cl
   const recipe = await seed('local-recipe');
   const otherRecipe = { ...recipe, id: 'other-recipe',
     plan: { ...recipe.plan, target: { kind: 'project' as const, projectId: 'project-2' } } };
-  const look = { ...recipe, id: 'catalogue-look', plan: { ...recipe.plan, kind: 'project-method-v1' as const } };
+  const look = { ...recipe, id: 'catalogue-look', plan: { ...recipe.plan, kind: 'project-method-v1' as const },
+    batchSummary: { ...recipe.batchSummary!, completed: 3, total: 10 } };
   const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
   useLibraryStore.setState({ projects: [project] });
   useAutomationJobsStore.setState({ jobs: [recipe, look, otherRecipe] });
@@ -280,6 +282,26 @@ it('shows a running look’s progress, Review Results and Pause, then More holdi
     .toBe(ACTIVITY_COPY.runningCount(1) + ACTIVITY_COPY.queuedCount(1));
 });
 
+it('offers the project, not results, for a queued look that has not done a photo', async () => {
+  const recipe = await seed();
+  const plan = { ...recipe.plan, kind: 'project-method-v1' as const };
+  const project = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  const onOpenProject = vi.fn();
+  const queued = { ...recipe, plan, batchSummary: { ...recipe.batchSummary!, completed: 0, total: 10 } };
+  useAutomationJobsStore.setState({ jobs: [queued] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={onOpenProject} />);
+  expect(within(row()).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  // One Open Project, in the row; More does not repeat it.
+  fireEvent.click(within(row()).getByRole('button', { name: ACTIVITY_COPY.openProject }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id);
+
+  // Paused part way and queued again: the photos it did can be reviewed.
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...queued, batchSummary: { ...queued.batchSummary, completed: 3 } }] }));
+  fireEvent.click(within(row()).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id, queued.id);
+});
+
 it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead of bare min-h-11', async () => {
   const recipe = await seed();
   const claim = await database.claim(recipe.id, 'activity-rhythm-test', 1000);
@@ -295,6 +317,33 @@ it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead o
     expect(tokens).not.toContain('h-11');
     expect(tokens.some(token => token === 'min-h-7' || token === 'min-h-8' || token === 'h-7')).toBe(true);
   }
+});
+
+it('says an interrupted run is unconfirmed in one notice', async () => {
+  const interrupted = await attentionJob('one-notice', 'interrupted');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [interrupted] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+  const notices = within(document.querySelector<HTMLElement>('[data-automation-job="one-notice"]')!).getByRole('list', { name: 'Notices' });
+  expect(within(notices).getAllByRole('listitem').map(item => item.textContent))
+    .toEqual([`${automationJobInterruptedMessage(interrupted)!} ${AUTOMATION_JOB_REVIEW_FIRST_COPY}`]);
+});
+
+it('shows a finished recorded-steps run in History as the same compact row as a look, opening its project', async () => {
+  const base = await seed('steps-run');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [{ ...base, status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: 5 }, updatedAt: 5,
+    batchSummary: { ...base.batchSummary!, total: 40, completed: 40, processed: 38, skipped: 2, exported: 38, activeOrdinal: null } }] });
+  const onOpenProject = vi.fn();
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={onOpenProject} />);
+  const element = document.querySelector<HTMLElement>('[data-automation-job="steps-run"]')!;
+  expect(element.getAttribute('data-automation-job-compact')).toBe('true');
+  expect(within(element).getByText('38 done · 2 skipped · 38 exported')).toBeTruthy();
+  expect(within(element).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  fireEvent.click(within(element).getByRole('button', { name: ACTIVITY_COPY.openProject }));
+  expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('project-1');
 });
 
 it('renders finished Look runs as compact rows with non-zero counts, one quiet Review each, and a dot where photos need you', async () => {

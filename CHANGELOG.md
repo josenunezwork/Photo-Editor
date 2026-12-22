@@ -28,6 +28,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
 - A saved look can be deleted from **Saved Looks ▸ More ▸ Delete…**, after a question that says how many photos were made with it.
 - Selecting or filtering photos no longer moves the grid, and **Activity** sits in the project list's side rail.
+- The project page shows how far along the photos are: chosen, edited, checked and delivered, with what needs you and what happened while you were away.
+- **Products** shows a project as a table with codes, colors and shots. Import a product list, set a shot list, see what is missing, and rename photos from product details.
+- **Destinations…** remembers each place a project is exported to, its settings, and which photos it still needs.
+- **Save as Template…** and duplicating a setup start the next project the same way. The Projects page can show a list as well as tiles.
+- **Back Up Project…** now carries product groups and details, instructions, saved decisions and saved looks, and lists what it holds first.
+- A brand kit holds a logo and two fonts, and **Place Logo** puts the logo on the open photo.
+- **Quick Look** takes rating and flag keys, and large projects scroll and mark photos faster.
 - **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
 - The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
 
@@ -47,6 +54,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Document tabs have a menu: **Close Others**, **Close to the Right**, **Close Saved**, **Duplicate** and **Show in** its project.
 - **Film Grain** no longer repeats as a visible pattern. Photos that already use it look the same.
 - Dragging opacity or a layer in a deep stack is smoother on large photos.
+- A file over the size limits can be opened as a reduced copy, and a save that could not be opened again is refused before it replaces anything.
 
 #### Look and feel
 - US spelling, icons, cursors and button styles match across the app. Fewer notices interrupt, and recent ones stay in a list.

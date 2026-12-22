@@ -141,43 +141,6 @@ export function automationJobDisplayName(
   return name.replace(/ · [0-9a-f]{8}$/u, '');
 }
 
-/**
- * R107 — the sentences a cancel request owns once it can lose its race.
- *
- * A cancel taken on a live batch is a durable write that queues behind the
- * runner's own IndexedDB transactions (measured at 14.1 s on the shipped
- * artifact), so the surface cannot report the outcome at press time. It
- * acknowledges the request instead, and the settled record supplies the truth
- * afterwards. `transition` refuses to settle a job that already carries a
- * cancel, so a request that lands while the job still runs always applies; one
- * that lands after the runner passed its last boundary never can, and says so
- * rather than refusing as an unexplained invalid transition.
- */
-export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
-  finished:
-    'This run finished before the cancel applied. Nothing was canceled.',
-  stopped:
-    'This run had already stopped before the cancel applied. Nothing was canceled.',
-} as const;
-
-/**
- * The durable sentence for a cancel request the runner outran.
- *
- * A terminal job carrying a cancel request is exactly that record: the request
- * was persisted (the existing control shape, so a v5 rollback still decodes the
- * row) after the job had already settled. A cancelled job never reaches here —
- * cancelling clears the control — so this is never a second reading of an
- * applied cancel.
- */
-export function automationJobLateCancelNotice(
-  job: Pick<AutomationJobRecord, 'control' | 'status'>,
-): string | null {
-  if (job.control.kind !== 'cancel') return null;
-  if (job.status === 'succeeded') return AUTOMATION_JOB_LATE_CANCEL_COPY.finished;
-  if (job.status === 'failed') return AUTOMATION_JOB_LATE_CANCEL_COPY.stopped;
-  return null;
-}
-
 export function automationJobControlError(
   status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition',
 ): string {
@@ -241,6 +204,8 @@ export interface AutomationJobStatCounts {
   readonly processed: number;
   readonly skipped: number;
   readonly needsCheck: number;
+  /** Photos the run left to the person that they have since resolved; absent when there are none. */
+  readonly resolved?: number;
   readonly exported: number;
 }
 
@@ -248,9 +213,11 @@ export interface AutomationJobStatCounts {
  * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
  * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
  * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
+ * `openChecks` is how many of those checks are still open (`useLookRunOpenChecks`); without it all of them are.
  */
 export function automationJobStatCounts(
   job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
+  openChecks?: number,
 ): AutomationJobStatCounts | null {
   if (job.status === 'queued') return null;
   const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
@@ -260,6 +227,9 @@ export function automationJobStatCounts(
     return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
   const counts = job.batchSummary ?? metrics;
   if (!counts) return null;
-  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
+  const recorded = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
+  const needsCheck = Math.min(recorded, openChecks ?? recorded);
+  const resolved = recorded - needsCheck;
+  return { processed: counts.processed, skipped: counts.skipped - recorded, needsCheck,
+    ...(resolved > 0 ? { resolved } : {}), exported: counts.exported };
 }

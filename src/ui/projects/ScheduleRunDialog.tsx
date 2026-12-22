@@ -8,6 +8,7 @@ import {
   ensureRunScheduler,
   parseLocalDateTime,
   readRunSchedule,
+  unreadableScheduledRuns,
   RUN_SCHEDULE_STORAGE_KEY,
   subscribeRunSchedule,
   type RunScheduler,
@@ -35,7 +36,8 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIcon
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
@@ -117,7 +119,7 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
   if (!project || project.createdAt !== due.createdAt || project.deletedAt !== undefined) return 'project-deleted';
   if (!saved) return 'project-unreadable';
-  if (!latest) return 'look-missing';
+  if (!latest) return saved.unreadableMethodIds?.includes(entry.methodId) ? 'project-unreadable' : 'look-missing';
   if (latest.stale) return 'look-outdated';
   const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
   if (!newIds) return 'project-unreadable';
@@ -165,7 +167,7 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
     if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) { cause = 'project-deleted'; throw new Error('The project is gone.'); }
     // The look, too, may have been deleted meanwhile.
     const looks = await readSavedProjectMethods(entry.projectId);
-    if (!looks) { cause = 'project-unreadable'; throw new Error('The looks could not be read.'); }
+    if (!looks || looks.unreadableMethodIds?.includes(entry.methodId)) { cause = 'project-unreadable'; throw new Error('The looks could not be read.'); }
     if (!looks.methods.some(method => method.methodId === entry.methodId)) { cause = 'look-missing'; throw new Error('The look is gone.'); }
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
@@ -228,6 +230,8 @@ const useSchedule = (projectId: string): readonly ScheduledRun[] => {
   return raw === '' ? EMPTY : readRunSchedule({ getItem: () => raw, setItem: () => undefined }).filter(entry => entry.projectId === projectId);
 };
 const EMPTY: readonly ScheduledRun[] = [];
+const useUnreadableRuns = (projectId: string): number => unreadableScheduledRuns(
+  useSyncExternalStore(subscribeRunSchedule, () => storage()?.getItem(RUN_SCHEDULE_STORAGE_KEY) ?? '', () => ''), projectId);
 
 /** Computes a strictly-future wall-clock instant for the quick schedule choices. */
 export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>, now: number): {
@@ -288,6 +292,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   latestSubmit = coordinator.submitProjectMethod;
   const login = getPlatformHost().login;
   const entries = useSchedule(project.id);
+  const unreadableRuns = useUnreadableRuns(project.id);
   const [open, setOpen] = useState(false);
   const menuOpener = useProjectMenuOpener(opener, setOpen);
   const [looks, setLooks] = useState<readonly { value: string; label: string }[] | null>(null);
@@ -338,7 +343,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -505,6 +510,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     </section>
   ) : null;
 
+  const unreadableNotice = unreadableRuns > 0
+    ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadableRuns(unreadableRuns)}</p> : null;
+
   // Open on its own only when the latest run did not go, so the reason is not hidden behind a click.
   const earlierSection = earlier[0] ? (
     <DialogDetails defaultOpen={earlier[0].state !== 'started'} summary={COPY.earlierRuns(earlier.length)}>
@@ -564,6 +572,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             ) : !canSchedule ? (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 {readError ? (
                   <div role="alert">
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
@@ -576,6 +585,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             ) : (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select

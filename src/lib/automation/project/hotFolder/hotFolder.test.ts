@@ -490,6 +490,22 @@ describe('hot folder', () => {
     expect(folder.files.get(LEDGER)!.bytes).toBe(before);
   });
 
+  it('one damaged record leaves that photo alone and the folder keeps working', async () => {
+    const folder = new FakeFolder();
+    folder.put(LEDGER, '{"version":1,"entries":{"done.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1},"bad.jpg":{"size":3,"modified":1,"state":"maybe","updatedAt":1}}}');
+    folder.put('bad.jpg', 'aaa');
+    folder.put('new.jpg', 'bbb');
+    const h = harness(folder);
+    await h.hot.start();
+    await h.tick();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', unreadable: 1 });
+    expect(h.added).toHaveLength(1);
+    const saved = JSON.parse(new TextDecoder().decode(folder.files.get(LEDGER)!.bytes)) as { entries: Record<string, { state: string }> };
+    expect(saved.entries['new.jpg']).toBeDefined();
+    expect(saved.entries['bad.jpg']!.state).toBe('maybe');
+  });
+
   it('an unreadable saved ledger pauses instead of starting over', async () => {
     const folder = new FakeFolder();
     const read = folder.section.read;

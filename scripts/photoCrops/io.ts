@@ -1,15 +1,34 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createOutput, writeExclusive, outputIdentity, assertOutsideOutput, type OutputFolder } from '../graphicsPack/files';
-import { outputPath, snapshot, unchanged, localPath, type Snapshot } from '../graphicsIntake/paths';
+import { createOutput, noSymlinks, writeExclusive, outputIdentity, assertOutsideOutput, type OutputFolder } from '../graphicsPack/files';
+import { outputPath, localPath, type Entry, type Snapshot } from '../graphicsIntake/paths';
 import { readFile, digest, fileIdentity, type Digest } from '../studioAssets/io';
 import { hashBoundedFile } from '../studioProof/io';
 import { namesIn } from '../graphicsIntake/paths';
 import { CAPS, demand, exactKeys, hash, json, parse, sha256 } from './contract';
-export { readFile, writeExclusive, outputIdentity, snapshot, unchanged, localPath, digest };
+export { readFile, writeExclusive, outputIdentity, localPath, digest };
 export const moduleRoot = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(moduleRoot, '../..');
+/**
+ * The photos in a flat folder. Shop downloads carry names such as `mug_600x@2x.jpg` and `cup+lid.jpg`, so any printable
+ * name is taken: outputs are named by photo number, never by these. Hidden files (`.DS_Store`) are not photos.
+ */
+export async function snapshot(root: string): Promise<Snapshot> {
+  await noSymlinks(root);
+  const info = await lstat(root, { bigint: true }); demand(info.isDirectory(), 'source-root-must-be-directory');
+  const entries: Entry[] = [];
+  for (const name of (await namesIn(root, false)).filter(n => !n.startsWith('.'))) {
+    demand(name.length <= 255 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name), 'name-has-control-characters: ' + JSON.stringify(name));
+    demand(!(await lstat(join(root, name))).isDirectory(), 'subfolder-in-input: ' + JSON.stringify(name) + '. Put the photos directly in one folder.');
+    const identity = await fileIdentity(join(root, name));
+    entries.push({ name, directory: false, size: Number(identity.split(':')[4]), identity });
+  }
+  return { rootIdentity: [info.dev, info.ino, info.mode, info.nlink, info.size, info.mtimeNs, info.ctimeNs].join(':'), entries };
+}
+export async function unchanged(root: string, before: Snapshot): Promise<void> {
+  demand(json(await snapshot(root)) === json(before), 'source-tree-changed-during-preparation');
+}
 export async function implementation(): Promise<string> {
   const files = (await readdir(moduleRoot)).filter(n => /\.(ts|js)$/u.test(n) && !/test|qualif|oracle/u.test(n)).map(n => join(moduleRoot, n));
   const seen = new Set<string>(), hashes: { file: string; sha256: string }[] = [];
@@ -103,8 +122,12 @@ export async function openArtifact(path: string): Promise<{ root: OutputFolder; 
   const plan = parse(await readFile(join(root.path, 'plan.json'), CAPS.json));
   demand(hash(plan) === marker.plan, 'plan-seal-mismatch'); return { root, plan, files };
 }
+/** `readFile` refuses empty files; here one is a held photo, not a refused folder. */
+export async function readPhoto(path: string, expected?: string): Promise<Buffer> {
+  return (await lstat(path)).size ? readFile(path, CAPS.file, expected) : Buffer.alloc(0);
+}
 export async function sourceFence(root: string, state: Snapshot, photos: { name: string; sha256: string }[]) {
   await unchanged(root, state);
-  for (const p of photos) demand(sha256(await readFile(join(root, p.name), CAPS.file)) === p.sha256, 'source-byte-fence');
+  for (const p of photos) demand(sha256(await readPhoto(join(root, p.name))) === p.sha256, 'source-byte-fence');
   await unchanged(root, state);
 }

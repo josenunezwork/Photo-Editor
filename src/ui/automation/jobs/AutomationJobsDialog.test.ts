@@ -606,7 +606,7 @@ describe('Jobs degraded-health presentation', () => {
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe('Looks you run on a project appear here.');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe('Looks you run and photos you export appear here.');
     expect(AUTOMATION_JOBS_EMPTY_ACTION_LABEL).toBe('Open Projects');
     expect(ACTIVITY_COPY.emptyRecipeHistory).toBe('No activity in this project yet');
     expect(ACTIVITY_COPY.emptyRecipeHistoryHint).toBe('Looks you run on these photos appear here.');

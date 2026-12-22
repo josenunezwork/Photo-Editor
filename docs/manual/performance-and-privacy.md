@@ -257,6 +257,8 @@ silently sweeps these stores.
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
+| `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
+| `gimpshop-project-deliveries` | Each project's **Destinations**: their names and export settings, which version of each photo was last exported to them and when, and photos you left out. No file names, folder names or pictures. | No — deleted. |
 
 ### Library budgets
 
@@ -284,7 +286,7 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
-`gimpshop.recentColors.v1`,
+`gimpshop.recentColors.v1`, `gimpshop.brandKits.v1` (brand kits: names, colors, fonts and looks),
 `gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 
 ### The device-storage meter
@@ -304,7 +306,7 @@ or disables storage. Private-browsing modes, aggressive eviction, and "clear sit
 it. Save or export anything you need to keep.
 
 The first time you save a project or a photo, the app asks the browser to keep this site's storage
-(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+(`navigator.storage.persist()`); **Keep on This Device** under the Storage icon in the Projects header asks too. Opening the app never
 asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
 The project page then says *Your browser may clear saved projects when space runs low.*
 

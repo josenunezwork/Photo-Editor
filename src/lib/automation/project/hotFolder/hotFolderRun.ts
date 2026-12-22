@@ -116,7 +116,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (isWaiting(entry)) waiting += 1;
       }
     }
-    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size };
+    const unreadable = Object.keys(ledger.unreadable ?? {}).length;
+    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size, ...(unreadable ? { unreadable } : {}) };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };
