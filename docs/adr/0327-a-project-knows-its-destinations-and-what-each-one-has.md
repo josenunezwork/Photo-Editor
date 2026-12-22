@@ -1,4 +1,4 @@
-# A project knows its destinations, and what each one has
+# ADR 0327 — A project knows its destinations, and what each one has
 
 Status: accepted (number at landing)
 

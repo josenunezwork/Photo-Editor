@@ -1,4 +1,4 @@
-# Draft ADR: a project backup carries the project's own decisions, and nothing about the device
+# ADR 0328 — Draft ADR: a project backup carries the project's own decisions, and nothing about the device
 
 Status: proposed. Decided by the project-backup lane; the owner asked for a backup that brings the whole project back.
 

@@ -1,4 +1,4 @@
-# ADR draft — A brand kit holds a logo and two fonts
+# ADR 0329 — A brand kit holds a logo and two fonts
 
 Status: draft (lane s19-j), 2026-12-22. Extends ADR 0212, which left a kit-held logo as a follow-up.
 
