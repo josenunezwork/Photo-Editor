@@ -4,8 +4,9 @@ import { validMarks, type Marks, type Box, type Point } from './geometry';
 import { descriptionIssue } from './authoring';
 import { COPY } from './copy';
 export { json, sha256, exactKeys };
-export const CAPS = { photos: 64, targets: 16, pairs: 512, bytes: 512 * 1024 ** 2, pixels: 240_000_000,
-  file: 32 * 1024 ** 2, json: 4 * 1024 ** 2, output: 4 * 1024 ** 3, work: 2_000_000_000, rss: 1.5 * 1024 ** 3, seconds: 900 } as const;
+/** Photos are processed one at a time, so `sourcePixels` and `side` bound memory; the job totals bound time and disk. */
+export const CAPS = { photos: 512, targets: 16, pairs: 2048, bytes: 4 * 1024 ** 3, sourcePixels: 64_000_000, side: 12_000,
+  file: 128 * 1024 ** 2, json: 8 * 1024 ** 2, output: 16 * 1024 ** 3, work: 400_000_000_000, rss: 3 * 1024 ** 3, seconds: 3600 } as const;
 export function demand(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 export function parse(bytes: Buffer): unknown { return parseJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
 export const hash = (value: unknown): string => sha256(json(value));

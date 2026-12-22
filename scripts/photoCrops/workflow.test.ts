@@ -69,4 +69,25 @@ describe.sequential('checked ordinary workflow', () => {
     const source = join(root, 'input/photo.png'), bytes = await readFile(source); await writeFile(source, bytes);
     await expect(verify(join(root, 'job'))).rejects.toThrow('snapshot'); expect(await readFile(source)).toEqual(bytes);
   });
+  it('crops from a supplied mask with no person, and holds a photo whose mask is for another size', async () => {
+    const paint = (width: number, height: number, inside: (x: number, y: number) => boolean) => { const data = new Uint8Array(width * height * 4).fill(255);
+      for (let i = 0; i < width * height; i++) if (!inside(i % width, Math.floor(i / width))) data.fill(0, i * 4, i * 4 + 3); return encodeRgba8Png({ width, height, data }); };
+    for (const folder of ['shop', 'masks']) await mkdir(join(root, folder));
+    for (const name of ['left+mug@2x.png', 'other.png', 'unmarked.png']) await writeFile(join(root, 'shop', name), paint(300, 200, () => true));
+    await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, (x, y) => x >= 20 && x < 90 && y >= 60 && y < 140));
+    await writeFile(join(root, 'masks/other.png'), paint(200, 200, x => x < 50));
+    const prepared = await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'masked'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
+    expect(prepared.status).toBe(2); expect(prepared.results.map(r => r.verdict)).toEqual(['pass', 'held', 'look']);
+    expect(prepared.results[1]!.reason).toContain('mask-size-mismatch');
+    expect(await render(join(root, 'masked'), null, join(root, 'masked-render'))).toMatchObject({ planned: 3, ready: 1 });
+    const rows = (await read<Render>('masked-render/plan.json')).rows; expect(rows[0]!.crop).toEqual({ left: 0, top: 0, right: 200, bottom: 200 });
+    // The mask misses an item that the crop's new right edge slices at x = 200.
+    const verdict = async () => (await read<{ photos: { verdict: string; reason: string | null }[] }>('masked-render/report.json')).photos[0]!;
+    expect(await verdict()).toMatchObject({ verdict: 'pass', reason: null });
+    await writeFile(join(root, 'shop/left+mug@2x.png'), paint(300, 200, (x, y) => x < 180 || x > 220 || y < 80 || y > 120));
+    await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'sliced'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
+    expect((await render(join(root, 'sliced'), null, join(root, 'sliced-render'))).results[0]).toMatchObject({ verdict: 'look', reason: expect.stringContaining('crop-cuts-through-something: square') });
+    await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, x => x > 200));
+    await expect(render(join(root, 'sliced'), null, join(root, 'stale-mask'))).rejects.toThrow('supplied-marks-changed');
+  });
 });

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { geometry, validMarks, type Size, type Marks, type Box } from './geometry';
-import { renderCrop, admit } from './pixels';
+import { renderCrop } from './pixels';
+import { admitPhoto } from './admission';
 import { oraclePixel, planFit, decodedOutput } from '../graphicsPack/render';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { embedPngIccProfile } from '@/lib/export/metadata';
+import { buildMatrixTrcIccProfile, srgbIccProfile } from '@/lib/export/srgbProfile';
+import { MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/documentColorSettings';
 import type { Raster } from '../graphicsPack/decode';
 
 /** Exhaustive integer rectangles use cross products and containment, without the production interval algebra. */
@@ -59,6 +63,25 @@ describe('crop-boundary linear pixels', () => {
   it('holds even one unsafe alpha value and retains source bytes', async () => {
     const data = new Uint8Array(4 * 4 * 4).fill(255); data[3] = 254;
     const bytes = Buffer.from(encodeRgba8Png({ width: 4, height: 4, data })), before = Buffer.from(bytes);
-    await expect(admit(bytes)).rejects.toThrow('source-alpha-not-opaque'); expect(bytes).toEqual(before);
+    expect(await admitPhoto(bytes)).toMatchObject({ ok: false, reason: expect.stringContaining('source-alpha-not-opaque') }); expect(bytes).toEqual(before);
+  });
+});
+describe('colour profiles', () => {
+  const data = new Uint8Array(4 * 4 * 4).fill(255); for (let i = 0; i < data.length; i += 4) { data[i] = 200; data[i + 1] = i; data[i + 2] = 30; }
+  const plain = encodeRgba8Png({ width: 4, height: 4, data });
+  const tagged = async (profile: Uint8Array) => admitPhoto(Buffer.from(await embedPngIccProfile(plain, profile, 'Source ICC')));
+  it('takes sRGB as it is and converts another profile instead of reading it as sRGB', async () => {
+    const srgb = await tagged(srgbIccProfile()); if (!srgb.ok) throw new Error(srgb.reason);
+    expect(Buffer.from(srgb.raster.data)).toEqual(Buffer.from(data));
+    const gamma = (x: number): number => Math.max(0, x) ** 2.2;
+    const wide = await tagged(buildMatrixTrcIccProfile({ description: 'Wide test', red: [0.6097, 0.3111, 0.0195], green: [0.2053, 0.6257, 0.0609], blue: [0.1492, 0.0632, 0.7446], toLinear: gamma }));
+    if (!wide.ok) throw new Error(wide.reason);
+    expect(wide.colorProfile).toBe('Wide test'); expect(wide.raster.data[0]).toBeGreaterThan(210);
+  });
+  it('holds a truncated or oversized profile', async () => {
+    const huge = new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1); huge.set(srgbIccProfile());
+    for (const profile of [srgbIccProfile().slice(0, 60), huge]) {
+      expect(await tagged(profile)).toMatchObject({ ok: false, reason: expect.stringContaining('colour-profile-unreadable') });
+    }
   });
 });

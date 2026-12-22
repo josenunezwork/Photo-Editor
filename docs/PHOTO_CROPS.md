@@ -9,7 +9,7 @@ It preserves marked content, not an inferred face, whole product or unseen logo.
 ## Ordinary workflow
 
 Use this checkout's installed npm dependencies and Node 20 or newer. Put the
-intended approved opaque sRGB originals in one flat folder. Choose target names
+intended approved opaque originals (JPEG, PNG or WebP) in one flat folder. Choose target names
 and exact pixel dimensions. Paths are literal; output parents must exist and
 output folders must be fresh and disjoint from inputs and earlier stages.
 
@@ -20,10 +20,56 @@ npm run studio:crops -- prepare --input /work/approved-photos \
 ```
 
 The two flags assert your source approval, sRGB interpretation and permission to
-prepare crops. They cannot override unsupported colour or orientation metadata.
+prepare crops. They cannot override a colour profile that cannot be read.
 The complete flat set is pinned automatically; there is no SHA to type per file.
-Held sources stay visible. Subfolders, links, ambiguous names and unsafe paths
-refuse the folder. Other regular file extensions are held, not silently omitted.
+Held sources stay visible. Subfolders, links, names with control characters and
+unsafe paths refuse the folder. Files that are not photos are held, not silently
+omitted; hidden files such as `.DS_Store` are ignored.
+
+### Marks from masks or boxes
+
+A photo with a supplied mask or box needs no person before rendering:
+
+```sh
+npm run studio:crops -- prepare --input /work/approved-photos --mask-dir /work/masks \
+  --size square=600x600 --out /work/crop-job --approved-srgb --grant-crop
+npm run studio:crops -- render --job /work/crop-job --out /work/crop-render
+```
+
+`--mask-dir` uses the names `marketplace:batch` uses: `<sha256 of the photo>.png`, else
+`<photo name without extension>.png`, where any run of characters other than letters,
+digits, dot, underscore and hyphen becomes one `_`. The mask is white on the product,
+black elsewhere, and exactly as large as the upright photo. Its outer box, soft edges
+included, becomes the protected region, with 4% breathing room where that fits.
+
+`--boxes FILE` takes JSON with one box for each photo, in pixels of the upright photo.
+A box wins over a mask for the same photo:
+
+```json
+{ "mug.jpg": { "left": 120, "top": 80, "right": 900, "bottom": 1040 } }
+```
+
+These photos arrive marked and authorized in `review.html` and in `framing.json` inside
+the job, which `render` uses when `--framing` is left out. Photos with neither a mask nor
+a box stay blank: mark them on the page and pass its download with `--framing` as below.
+Masks and boxes must stay in place unchanged, and cannot be combined with a previous framing.
+
+### Verdicts
+
+`prepare` and `render` write `report.json` and print the same rows as `results`, with
+totals in `verdicts`. Each photo has `verdict`, `reason` (a stable code, a colon, then
+plain words; null for `pass`) and `convertedFrom` (the colour profile that was converted
+to sRGB, or null).
+
+| Verdict | Meaning |
+| --- | --- |
+| `pass` | Marked, every size fits, and the product is clear of every edge |
+| `look` | `needs-marks`, `some-sizes-do-not-fit`, `product-touches-photo-edge`, `product-close-to-crop-edge`, or `crop-cuts-through-something` |
+| `held` | The photo or its mask cannot be used, or no size fits |
+
+`crop-cuts-through-something` is known only after `render`, and only for photos on a plain
+backdrop: a crop edge crosses something the marks do not cover. A strong shadow can trigger
+it. A `pass` trusts the mask; it does not check that the mask shows the right thing.
 
 Open `/work/crop-job/review.html` locally, with or without network access.
 The first view shows the entire photo and its marking controls. Draw one to four
@@ -159,24 +205,30 @@ samples agree with the independent two-dimensional linear oracle to at most one
 sRGB code value. The fixture tests additionally compare all pixels of small
 controls, including native identity and differently coloured crop exteriors.
 
-Source admission reuses the qualified [Graphics Pack](GRAPHICS_PACK.md) native
-codec unchanged. PNG metadata, JPEG orientation/ICC and unsupported formats
-remain holds. Alpha must be 255 everywhere. Use [Camera Intake](CAMERA_INTAKE.md)
+Files that the strict native codec of [Graphics Pack](GRAPHICS_PACK.md) takes keep its
+exact pixels. All others go through the decoder `marketplace:batch` uses. It applies the
+JPEG orientation, takes sRGB and sRGB-equivalent profiles as they are, and converts other
+profiles (Display P3, Adobe RGB, ProPhoto, profiled CMYK) to sRGB. Held, each with its
+reason: a damaged colour profile, one that cannot be converted here, CMYK without a
+profile, 16-bit and rotated PNGs, animations, HEIC, and any transparency.
+Use [Camera Intake](CAMERA_INTAKE.md)
 as a separate reviewed operation where applicable. A camera-admitted PNG is a
 new input with its own exact bytes and crop grant; a QA original/canonical map
-never authorizes cropping, and this command never strips metadata to pass intake.
+never authorizes cropping.
 
 ## Limits and evidence
 
 | Bound | Maximum |
 | --- | --- |
-| Flat files / named targets / pairs | 64 / 16 / 512 |
-| Source bytes | 32 MiB each, 512 MiB total |
-| Source dimensions | 8192 px per side, 16 million pixels each, 240 million total |
+| Flat files / named targets / pairs | 512 / 16 / 2048 |
+| Source bytes | 128 MiB each, 4 GiB total |
+| Source dimensions | 12000 px per side, 64 million pixels each |
 | Target dimensions | 4096 px per side, 8 million pixels |
-| Estimated work | Existing 100 million sampler units per row, 2 billion per job, including comparisons |
-| Sampler weights / scratch | Existing 96 MiB / 512 MiB; bounded original/crop buffers in addition |
-| Disk reservation / observed RSS / pass time | 4 GiB / 1.5 GiB / 15 minutes |
+| Estimated work | 400 billion sampler units per job, including comparisons |
+| Disk reservation / observed RSS / pass time | 16 GiB / 3 GiB / 60 minutes |
+
+The 64-megapixel limit is the shared decoder's. Measured peak memory for one photo at a
+time with three crops was 1.1 GB at 24 megapixels and 2.3 GB at 64.
 
 Processing is sequential and decodes each photograph once per pass. Verification
 is a separate pass. `accounting.json` records source bytes, attempted decodes,
@@ -220,7 +272,7 @@ npm run studio:crops -- prepare --input /work/approved-photos \
   --draft-framing /work/previous-framing.json
 ```
 
-This route supports only **version 1** `photo-crop-job`, `photo-crop-render` and
+This route supports only **version 1** (made without masks or boxes) `photo-crop-job`, `photo-crop-render` and
 `photo-crop-framing` history. It validates their exact grammar, completed job and
 render inventories/checksums, source snapshots, explicit framing digest, row
 bindings and recorded geometry. It does not run old scripts, replace their
