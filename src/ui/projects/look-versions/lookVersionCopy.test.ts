@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText, type LookVersionFacts } from './lookVersionCopy';
+import { LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookDeleteText, lookVersionDeleteText, wholeLookUse, type LookVersionFacts } from './lookVersionCopy';
 import type { LookVersionUse } from './lookVersionUse';
 
 const TRUE: LookVersionFacts = { undoStillWorks: true, draftsStillKeepable: true };
@@ -80,4 +80,32 @@ it('no string speaks of proofs, staleness, steps, rules, checks or per cents', (
     }
   }
   for (const line of all) expect(line).not.toMatch(/proof|proven|stale|step|rule|check|%|per ?cent/i);
+});
+
+describe('lookDeleteText', () => {
+  const ask = (u: LookVersionUse | null, versions = 3, options = { draftsKeepable: true, unattended: false }) => lookDeleteText('Catalogue White', versions, u, options);
+
+  it('adds up what every version made', () => {
+    const uses = new Map([['a', use(2, 1)], ['b', use(3, 0)], ['other', use(9, 9, true)]]);
+    expect(wholeLookUse(uses, ['a', 'b', 'never-run'])).toEqual(use(5, 1));
+    expect(wholeLookUse(uses, ['a', 'other'])?.running).toBe(true);
+    expect(wholeLookUse(null, ['a'])).toBeNull();
+  });
+
+  it('says what goes, what stays and that it is final', () => {
+    expect(ask(use(5, 1)).text).toBe('Delete “Catalogue White” and all 3 of its versions? 5 kept photos and 1 draft were made with it. The kept photos '
+      + 'stay as they are, and Undo still works on them. The draft can still be kept. This cannot be undone.');
+    expect(ask(use(1, 0), 1).text).toBe('Delete “Catalogue White”? 1 kept photo was made with it. The kept photo stays as it is, and Undo still works on it. This cannot be undone.');
+    expect(ask(use(0, 0), 1).text).toBe('Delete “Catalogue White”? No photo in this project was made with it. This cannot be undone.');
+    expect(ask(null, 1).text).toBe('Delete “Catalogue White”? This device could not read which photos were made with it. This cannot be undone.');
+  });
+
+  it('promises nothing about drafts an editor update refuses, and names unattended runs where they exist', () => {
+    expect(ask(use(0, 2), 1, { draftsKeepable: false, unattended: false }).text).toBe('Delete “Catalogue White”? 2 drafts were made with it. This cannot be undone.');
+    expect(ask(use(0, 0), 1, { draftsKeepable: true, unattended: true }).text).toContain('A watched folder or scheduled run set to use it will not run. This cannot be undone.');
+  });
+
+  it('waits for a run that uses any version', () => {
+    expect(ask(use(1, 0, true))).toEqual({ text: 'A run is using “Catalogue White” now. Delete it after the run finishes.', blocked: true });
+  });
 });

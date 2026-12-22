@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -187,4 +187,19 @@ it('names the open list Versions, offers Hide Versions for it, marks the newest 
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   expect(await screen.findByRole('menuitem', { name: COPY.manageVersionsHide })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: COPY.manageVersions })).toBeNull();
+});
+
+it('offers Delete… last in the look\'s More menu, asks about the whole look, and Cancel returns to More', async () => {
+  const { user } = await openDelete(Promise.resolve(new Map()), true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  const rows = await screen.findAllByRole('menuitem');
+  expect(rows.at(-1)!.textContent).toBe(DELETE_LOOK_COPY.launch);
+  await user.click(rows.at(-1)!);
+  const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
+  await waitFor(() => expect(dialog.textContent).toContain('and all 2 of its versions? No photo in this project was made with it. This cannot be undone.'));
+  await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.cancel }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.reviewMore })));
+  expect(ports.remove).not.toHaveBeenCalled();
 });

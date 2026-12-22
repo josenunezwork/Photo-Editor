@@ -68,6 +68,50 @@ export function lookVersionDeleteText(name: string, version: number, use: LookVe
   return { text: parts.filter((part): part is string => part !== null).join(' '), blocked: false };
 }
 
+export const DELETE_LOOK_COPY = Object.freeze({
+  launch: 'Delete…', title: 'Delete Look', action: 'Delete Look', cancel: 'Cancel',
+  /** While Delete is held: the runs are being read. */
+  checking: 'Checking which photos were made with this look…',
+  failed: 'The look could not be deleted. It is still in the list; try again.',
+});
+
+/** What was made with every version of a look together; null when the runs could not be read. */
+export function wholeLookUse(use: ReadonlyMap<string, LookVersionUse> | null, digests: readonly string[]): LookVersionUse | null {
+  if (!use) return null;
+  const total = { kept: 0, drafts: 0, running: false };
+  for (const digest of digests) {
+    const entry = use.get(digest);
+    if (!entry) continue;
+    total.kept += entry.kept;
+    total.drafts += entry.drafts;
+    total.running ||= entry.running;
+  }
+  return total;
+}
+
+/**
+ * The Looks dialog's confirmation before a whole look is deleted. The kept photos and the drafts read as they do for
+ * one version: once every version is gone no newer one is left to refuse a draft. `draftsKeepable` is false when an
+ * editor update already refuses the look's drafts, and the sentence then leaves keeping them out. `unattended` adds
+ * what a watched folder or a scheduled run does without the look, for the builds that have them.
+ */
+export function lookDeleteText(name: string, versions: number, use: LookVersionUse | null,
+  options: { readonly draftsKeepable: boolean; readonly unattended: boolean }): { readonly text: string; readonly blocked: boolean } {
+  if (use?.running) return { text: `A run is using “${name}” now. Delete it after the run finishes.`, blocked: true };
+  const parts: (string | null)[] = [versions > 1 ? `Delete “${name}” and all ${count(versions)} of its versions?` : `Delete “${name}”?`];
+  if (use === null) parts.push('This device could not read which photos were made with it.');
+  else if (use.kept <= 0 && use.drafts <= 0) parts.push('No photo in this project was made with it.');
+  else {
+    const made = [use.kept > 0 ? keptPhotos(use.kept) : '', use.drafts > 0 ? drafts(use.drafts) : ''].filter(Boolean).join(' and ');
+    parts.push(`${made} ${use.kept + use.drafts === 1 ? 'was' : 'were'} made with it.`);
+    if (use.kept > 0) parts.push(keptSentence('the-kept', use.kept === 1, LOOK_VERSION_FACTS.undoStillWorks));
+    if (use.drafts > 0) parts.push(draftSentence('the-drafts', use.drafts === 1, LOOK_VERSION_FACTS.draftsStillKeepable, options.draftsKeepable));
+  }
+  if (options.unattended) parts.push('A watched folder or scheduled run set to use it will not run.');
+  parts.push(END);
+  return { text: parts.filter((part): part is string => part !== null).join(' '), blocked: false };
+}
+
 /** The line shown after a look changes: how many kept photos would be run again with the newest version. */
 export const LOOK_CHANGE_COPY = Object.freeze({
   /** Empty at 0: the page shows no line. */

@@ -93,3 +93,34 @@ it('(c) Keep Again of a photo kept with a version, undone, and then that version
   expect(await keepProjectMethodResults('run', ordinals, s.ports)).toEqual(['kept']);
   expect(s.project.documents[0]!.versions).toHaveLength(1);
 });
+
+it('(d) deleting a whole look leaves kept photos, their Undo and the drafts of every version', async () => {
+  const { s, v1, v2 } = await projectWithTwoVersions();
+  const older = await s.run('older', v1, [0]);
+  const newer = await s.run('newer', v2, [1, 2]);
+  const before = structuredClone(s.project.documents[1]!);
+  expect(await keepProjectMethodResults('newer', [newer[0]!], s.ports)).toEqual(['kept']);
+  const kept = structuredClone(s.project.documents[1]!);
+  const runs = await s.database.list();
+  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
+  expect(await deleteSavedLook(s.project.id, [v2, v1])).toBe(true);
+  expect(await savedVersions(s.project.id)).toEqual([]);
+  // Nothing but the look's own rows went: the kept photo and both runs are as they were.
+  expect(s.project.documents[1]).toEqual(kept);
+  expect(await s.database.list()).toEqual(runs);
+  expect(await keepProjectMethodResults('newer', [newer[1]!], s.ports, undefined, 'ready-only')).toEqual(['kept']);
+  expect(await keepProjectMethodResults('older', older, s.ports, undefined, 'ready-only')).toEqual(['kept']);
+  expect(await undoProjectMethodResult('newer', newer[0]!, s.ports)).toBe('undone');
+  expect(s.project.documents[1]).toEqual(before);
+});
+
+it('(d) deletes only the look asked about, and keeps a version saved after the question', async () => {
+  const { s, v1, v2 } = await projectWithTwoVersions();
+  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
+  expect(await deleteSavedLook(s.project.id, [v1])).toBe(true);
+  expect(await savedVersions(s.project.id)).toEqual([2]);
+  // Already gone is not a failure.
+  expect(await deleteSavedLook(s.project.id, [v1])).toBe(true);
+  expect(await deleteSavedLook('another-project', [v2])).toBe(false);
+  expect(await savedVersions(s.project.id)).toEqual([2]);
+});

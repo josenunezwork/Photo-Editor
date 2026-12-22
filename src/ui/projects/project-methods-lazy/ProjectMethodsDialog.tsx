@@ -66,7 +66,8 @@ import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from '
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
 import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
-import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -747,6 +748,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, newPhotoLimit, projectSizeSplit.groups, savedLooks]);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  const [deletingLook, setDeletingLook] = useState<SavedProjectMethod | null>(null);
   // The pre-trial room warning shows only when saving a new version would really be refused for room.
   const versionSlotBlocked = useLookVersionSlotBlocked(project.id, base);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
@@ -1739,6 +1741,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 opensDialog: false,
                 onSelect: () => void saveLookToFile(method, latest),
               },
+              { key: 'delete-look', label: DELETE_LOOK_COPY.launch, danger: true, dataAttribute: 'data-project-look-delete', onSelect: () => setDeletingLook(method) },
             ] : [];
             // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
             const rowApplyCounts = !latest.stale && !fixedScope
@@ -2323,6 +2326,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { confirmDelete(deleting); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
+    {deletingLook ? <DeleteLookDialog key={deletingLook.methodId} look={deletingLook} onClose={() => setDeletingLook(null)}
+      onDeleted={() => { onLooksChanged?.(); void reload(); }} projectId={project.id}
+      returnFocus={() => savedLookMenuTrigger(deletingLook.methodId) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
         onClose={() => setProofSheetMethod(null)}
