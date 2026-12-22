@@ -792,6 +792,32 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
     });
   }
 
+  it('comes back with the words as they were edited on the card, each time it closes', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    const edit = async (from: string, to: string) => {
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      fireEvent.click(within(card() as HTMLElement).getByRole('button', { name: 'Full setup' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Change Request' }));
+      fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
+      await settle();
+      fireEvent.click(again()!);
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      await settle(20);
+    };
+    await edit('Put it on a beach', 'Put it on a sunny beach');
+    expect(card()!.textContent).toContain('Put it on a sunny beach');
+    await edit('Put it on a sunny beach', 'Put it on a rocky beach');
+    expect(card()!.textContent).toContain('Put it on a rocky beach');
+    // Words emptied on the card leave the request itself to ask again.
+    await edit('Put it on a rocky beach', ' ');
+    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a sunny beach', 'open:Put it on a rocky beach', 'open:Put it on a rocky beach']);
+    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].map(bubble => bubble.textContent)).toEqual(['Put it on a beach']);
+    expect(started()).toBe(false);
+  });
+
   it('a request that would start at once with the remembered setup stops at the card when it is asked again', async () => {
     await run({ name: 'none', engine: 'offered', words: [] }, false);
     await sendWords('Put it on a beach');

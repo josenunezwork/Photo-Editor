@@ -37,9 +37,9 @@ function setConnection(state: EngineConnection) {
 
 const hostMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, deviceCannot, onClose, onComplete, onOpenEngineDoor, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
+  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, deviceCannot, restored, onClose, onComplete, onOpenEngineDoor, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
     useEffect(() => { hostMounts.count++; }, []);
-    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)} data-device-cannot={String(!!deviceCannot)} data-has-open-engine-door={String(Boolean(onOpenEngineDoor))}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onOpenEngineDoor?.()}>open-engine-door</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)} data-restored={restored?.references.map(reference => reference.name).join() ?? ''} data-device-cannot={String(!!deviceCannot)} data-has-open-engine-door={String(Boolean(onOpenEngineDoor))}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={() => onClose()}>close</button><button type="button" onClick={() => onClose(UNSENT)}>close-unsent</button><button type="button" onClick={() => onOpenEngineDoor?.()}>open-engine-door</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -48,6 +48,8 @@ vi.mock('./GeneralImageTaskHost', () => ({
   },
 }));
 
+const UNSENT = vi.hoisted(() => ({ goal: 'Edited words', askedGoal: 'Remove this', askImage: undefined,
+  references: [{ id: 'logo', name: 'logo.png', role: 'reference' as const, width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] }));
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
 const base = { initialGoal: 'Draft words', actions: null, projectId: null, projects: [] };
 
@@ -157,6 +159,21 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     const host = await screen.findByTestId('task-host');
     expect(host.dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true', deviceCannot: String(deviceCannot === true) });
     expect(host.querySelector('textarea')!.value).toBe('Remove this');
+  });
+
+  it.each([false, true])('hands on what an unsent card held, and shows it again with its references (engine to reconnect first: %s)', async parked => {
+    generalImageSessionSetup.offer('e'.repeat(64));
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} openRequest={{ id: 1, goal: 'Remove this' }} />);
+    expect((await screen.findByTestId('task-host')).dataset.restored).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'close-unsent' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, undefined, UNSENT);
+    if (parked) act(() => setConnection({ phase: 'interrupted', worker: null, needsReconnect: true }));
+    rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} openRequest={{ id: 2, goal: UNSENT.goal, restored: UNSENT }} />);
+    if (parked) act(() => setConnection({ phase: 'connected', worker: null, needsReconnect: false }));
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ restored: 'logo.png', express: 'false', confirm: 'true' });
+    expect(host.querySelector('textarea')!.value).toBe('Edited words');
   });
 
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {

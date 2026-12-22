@@ -3,6 +3,7 @@ import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } 
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
@@ -202,7 +203,7 @@ const subscribeNoEngine = () => () => undefined;
  * One request to the engine's panel: its review (`openRequest`), an express send, a continuation of a kept result, or
  * the connection setup with the words waiting. Only an automatic hand-off can be held while the engine keeps failing.
  */
-type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>
+type EngineHandOff = Readonly<{ sink: 'review'; goal: string; restored?: GeneralImageUnsentRequest; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>
   | Readonly<{ sink: 'continue'; goal: string; send?: false }>
   | Readonly<{ sink: 'express' | 'setup'; goal: string }>;
 /**
@@ -674,7 +675,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // The request the engine's panel was opened with, and the turn whose Send card then closed unsent. Closing drops the
   // panel with its request, so that turn keeps a visible Ask Again, which opens the card again and never sends.
   const engineCardGoal = useRef<string | null>(null);
-  const [unsentEngineTurn, setUnsentEngineTurn] = useState<Readonly<{ messageId: string; goal: string }> | null>(null);
+  const [unsentEngineTurn, setUnsentEngineTurn] = useState<Readonly<{ messageId: string; goal: string; held?: GeneralImageUnsentRequest }> | null>(null);
   /** Any new turn from the person drops a held hand-off, and an unsent card's: they belong to the request that made them. */
   const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); setUnsentEngineTurn(null); };
   useEffect(() => {
@@ -693,7 +694,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
-  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; deviceCannot?: true; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
+  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; deviceCannot?: true; restored?: GeneralImageUnsentRequest; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
   const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
   const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
   // The newest Keep's words on its photo, for the repeat offer under a kept project photo (askConversationNote).
@@ -2735,19 +2736,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     void generalImageConnection.discover();
     handOffToEngine({ sink: 'review', goal: text }, 'automatic', 'match', true);
   };
-  /** Ask Again on a turn whose Send card closed unsent: the same request, always stopping at the card. */
-  const reopenUnsentCard = (goal: string) => {
+  /**
+   * Ask Again on a turn whose Send card closed unsent: the card as it was left, with its edited words and references,
+   * always stopping at the card. Its sharing, cost and consent start over, and showing it sends nothing.
+   */
+  const reopenUnsentCard = (goal: string, held?: GeneralImageUnsentRequest) => {
     if (generalImageOpen) return;
     void generalImageConnection.discover();
-    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), 'person', 'recorded');
+    const handOff = reviewedHandOff(engineHandOffFor(held?.goal.trim() ? held.goal : goal));
+    handOffToEngine(handOff.sink === 'review' && held ? { ...handOff, restored: held } : handOff, 'person', 'recorded');
   };
-  const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
+  const changeGeneralImageOpen = (open: boolean, localUpscale = false, unsent?: GeneralImageUnsentRequest) => {
     if (!open) {
       const goal = engineCardGoal.current, latest = latestUserMessageRef.current;
       engineCardGoal.current = null;
-      setUnsentEngineTurn(goal !== null && engineStartShown && !localUpscaleOpen && latest?.engine?.on === 'engine' ? { messageId: latest.id, goal } : null);
+      setUnsentEngineTurn(goal !== null && engineStartShown && !localUpscaleOpen && latest?.engine?.on === 'engine' ? { messageId: latest.id, goal, held: unsent } : null);
       setConnectionGoal(null);
-      setEngineOpenRequest(previous => previous?.localFrameCapture ? { id: previous.id, goal: previous.goal } : previous);
+      setEngineOpenRequest(previous => previous?.localFrameCapture || previous?.restored ? { id: previous.id, goal: previous.goal } : previous);
     }
     else {
       setEngineSetupRequest(0);
@@ -3177,7 +3182,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
-        unsentEngineTurn={unsentEngineTurn && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: () => reopenUnsentCard(unsentEngineTurn.goal) } : null}
+        unsentEngineTurn={unsentEngineTurn && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: () => reopenUnsentCard(unsentEngineTurn.goal, unsentEngineTurn.held) } : null}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
