@@ -1105,7 +1105,7 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
   {
     chunkPathPrefix: 'assets/AutomationRoot-',
     reason:
-      'AppShell.tsx:102 defines it with lazy(); AppShell.tsx:642 renders <AutomationRoot /> inside <Suspense fallback={null}> with no gate, so the first render pass fetches it and its static closure — the automation bridge and job coordinator must exist before any user interaction.',
+      'AppShell renders <AutomationRoot /> on every visit as soon as the first screen is painted (useAfterFirstScreen), so each cold start fetches it and its static closure — the automation bridge and job coordinator must exist without any user interaction.',
   },
 ];
 
