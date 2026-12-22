@@ -2421,9 +2421,11 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
+    compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const inlineTextBox = useInlineTextBox({
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
-    onStyleRefused: refuseInlineTextStyle,
+    onStyleRefused: refuseInlineTextStyle, readUnder: readUnderNewText,
   });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
@@ -6371,9 +6373,12 @@ export function CanvasView() {
     };
     const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
     const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    // A project save counts once the Library shows its row, which can follow its receipt (useDocumentIO notes the savepoint first).
+    const unsubscribeLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) reconcile(); });
     return () => {
       unsubscribeTabs();
       unsubscribeLibrarySave();
+      unsubscribeLibrary();
     };
   }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 

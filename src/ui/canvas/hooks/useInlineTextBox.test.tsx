@@ -411,3 +411,43 @@ describe('styling the selected letters', () => {
     expect(publish).toHaveBeenLastCalledWith(null);
   });
 });
+
+describe('the color new text starts with', () => {
+  const page = (value: number) => vi.fn((_document: unknown, rect: { w: number; h: number }) => ({ data: new Uint8Array(rect.w * rect.h * 4).fill(value).map((v, i) => (i % 4 === 3 ? 255 : v)) }));
+  const place = (readUnder: ReturnType<typeof page>, bounded = false) => {
+    const editRef = { current: null as InlineTextEditState | null };
+    const sessionRef = { current: null as TextDraftSession | null };
+    const { result } = renderHook(() => useInlineTextBox({ editRef, sessionRef, readUnder, setEdit: edit => { editRef.current = edit; } }));
+    result.current.beginPlacement({ x: 300, y: 170, w: 900, h: 900 }, bounded);
+    return editRef.current!.currentText.color;
+  };
+  beforeEach(() => { useEditorStore.setState({ foregroundColor: '#f2f2f4', recentColors: [] }); });
+
+  it('is dark on a light photo and light on a dark one, and leaves the Foreground color alone', () => {
+    expect(place(page(250))).toBe('#17171a');
+    expect(place(page(12), true)).toBe('#f2f2f4');
+    expect(useEditorStore.getState().foregroundColor).toBe('#f2f2f4');
+  });
+
+  it('asks only for pixels inside the photo, even at its corner', () => {
+    const read = page(250);
+    place(read);
+    for (const [, rect] of read.mock.calls as unknown as [unknown, { x: number; y: number; w: number; h: number }][]) {
+      expect(rect.x + rect.w).toBeLessThanOrEqual(320);
+      expect(rect.y + rect.h).toBeLessThanOrEqual(180);
+    }
+  });
+
+  it('is the color the person chose, readable or not, including the default picked by hand', () => {
+    const read = page(250);
+    useEditorStore.getState().setForegroundColor('#ffffff');
+    expect(place(read)).toBe('#ffffff');
+    useEditorStore.getState().setForegroundColor('#f2f2f4');
+    expect(place(read)).toBe('#f2f2f4');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('keeps the default when the photo cannot be read', () => {
+    expect(place(vi.fn(() => { throw new Error('The display was reset.'); }) as never)).toBe('#f2f2f4');
+  });
+});

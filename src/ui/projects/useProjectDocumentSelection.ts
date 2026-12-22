@@ -18,7 +18,7 @@ import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
+import { captureProjectDocumentTargets, isCleanMarkResult, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
@@ -143,6 +143,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
+  // A clean result is there for its Undo. Once a later change takes that away the photos already show the rest, so the
+  // line goes instead of standing over the grid as old news; taking the later change back brings it back.
+  const outdated = resultChange !== null && undoable === null && result !== null && isCleanMarkResult(result);
   const markNoticeSeq = useRef(0);
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
   const [markNotice, setMarkNotice] = useState<{ id: number; projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
@@ -643,7 +646,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
     removing,
-    result: result?.projectId === projectId ? result : null,
+    result: result?.projectId === projectId && !outdated ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
   };
 }

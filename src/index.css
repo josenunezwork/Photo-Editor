@@ -982,17 +982,17 @@
 }
 
 /*
- * An open More on a one-line run keeps its place in that line. Without a box of its own, the disclosure leaves its
- * heading in the row and only its content wraps to a full-width line below.
+ * An open disclosure in a one-line row (More on a run, Details on a result) keeps its place in that line. Without a box
+ * of its own, it leaves its heading in the row and only its content wraps to a full-width line below.
  */
 @supports selector(::details-content) {
-  [data-automation-job-more-inline] {
+  [data-details-inline] {
     display: contents;
   }
-  [data-automation-job-more-inline]::details-content {
+  [data-details-inline]::details-content {
     display: none;
   }
-  [data-automation-job-more-inline][open]::details-content {
+  [data-details-inline][open]::details-content {
     display: block;
     order: 1;
     flex: 0 0 100%;

@@ -101,6 +101,7 @@ import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY, projectLookStateWord } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { pickFolderSource } from '@/lib/platform/folderSource';
@@ -709,11 +710,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
   const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
-  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean } | null>(null);
+  // `available: null` is a suggestion the person asked for that has not answered yet.
+  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean | null } | null>(null);
   const lookProposalAsked = useRef(false);
   // Settings the full dialog held when it closed without saving; the suggestion (kept mounted beneath it) adopts them.
   const [lookProposalAdopt, setLookProposalAdopt] = useState<{ readonly id: number; readonly settings: HandBuiltMethodSettings } | null>(null);
   const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
+  const lookProposalPending = lookProposalFound?.projectId === project.id && lookProposalFound.available === null;
+  const askForLookProposal = () => {
+    lookProposalAsked.current = true;
+    setLookProposalFound({ projectId: project.id, available: null });
+    setLookProposalDismissed(project.id, false);
+  };
   useEffect(() => {
     if (!methodsOpen) return;
     const onFocusIn = (event: FocusEvent) => {
@@ -1470,6 +1478,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullReturn.current.finish(exit?.kind === 'reveal' ? exit.photoId : null);
   }, [cullExitAction, culling, project.id]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
+  // Save & Next Photo in the editor walks this order. By Product reports its own once its groups are drawn.
+  useEffect(() => { rememberProjectShownOrder(project, (grid.scope.groupByProduct ? groupedOrderRef.current : null) ?? gridDocuments); },
+    [project, gridDocuments, grid.scope.groupByProduct]);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -3124,7 +3135,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
         : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
     keeping: keepingReady,
-    proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
+    // Asked for, it holds the band from the press: rejects would otherwise take the stage before the suggestion mounts
+    // to answer, and the button would do nothing.
+    proposal: lookProposalPutAway ? 'dismissed' : (lookProposalAvailable || lookProposalPending) && !methodsOpen ? 'showing' : null,
   };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
@@ -3171,7 +3184,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandBelow = bandLines.length ? <>{bandLines}</> : null;
   // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
-    onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+    onShowProposal: askForLookProposal,
     // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
     onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
     onShowHeld: () => {
@@ -3189,6 +3202,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !pageWorking;
+  // A short count, unless the full line stands under the look or over the narrowed grid.
+  const leftAloneCompact = leftAloneCount > 0 && !(lookProposalShown && !lookFolded) && !showingLeftAlone;
   // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
   const selectedForLeaveAlone = [...selection.ids].filter(id => !leftAloneIds.has(id));
   const leftAloneLine = {
@@ -4339,7 +4354,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             else if (waiting) openWaitingDestination(waiting.destination, opener);
           },
           onQuickExport: runQuickExport,
-          onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+          onShowProposal: askForLookProposal,
           onOpenLooks: openLooksDialog,
         }} />}
       {!(askSet && askResults) && !catalogueBandShown(stageModel) && selection.markNotice ? (
@@ -4347,14 +4362,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
-      {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 px-3 text-[11px]" data-project-saved-result="true">
-        {/* The band already says the last export in words, so that line is only read aloud; a Show in Finder button keeps it on screen. */}
-        {savedResults.map(result => <div key={result.key} className={result.key === 'export' && !result.reveal && stageModel.stage === 'delivered' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
-          <p className="text-primary" role="status">{result.line}</p>
-          {result.reveal ? <button className={SECONDARY}
-            onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
-        </div>)}
-      </section> : null}
+      {/* What was saved and what was left alone are two notes on one line, so the second never costs the grid a row of its own. */}
+      {savedResults.length > 0 || leftAloneCompact ? <div className="flex items-baseline gap-3">
+        {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 min-w-0 space-y-1 px-3 text-[11px]" data-project-saved-result="true">
+          {/* The band already says the last export in words, so that line is only read aloud; a Show in Finder button keeps it on screen. */}
+          {savedResults.map(result => <div key={result.key} className={result.key === 'export' && !result.reveal && stageModel.stage === 'delivered' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
+            <p className="text-primary" role="status">{result.line}</p>
+            {result.reveal ? <button className={SECONDARY}
+              onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
+          </div>)}
+        </section> : null}
+        {leftAloneCompact ? <div className="ml-auto mt-1 shrink-0 pr-1" data-project-left-alone-compact="true">
+          <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
+      </div> : null}
 
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
@@ -4385,11 +4405,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
-      {leftAloneCount > 0 && ((lookProposalShown && !lookFolded) || showingLeftAlone)
+      {leftAloneCount > 0 && !leftAloneCompact
         // No side padding, so the line starts and ends with the photos under it.
         ? <div data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} selected={0} variant="under-strip" /></Suspense></div>
-        : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
-          <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
+        : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="space-y-2 has-[[aria-live]]:mt-3">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} titleShowsName workflow={rename} />
@@ -4574,7 +4593,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
-            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; if (ordered) rememberProjectShownOrder(project, ordered); }}
             onQuickLookPhoto={grid.openQuickLook}
             onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}

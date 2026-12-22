@@ -249,7 +249,7 @@ it('renders Save & Next Photo when a next photo exists, saves the current photo,
     ...project,
     documents: [
       { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
-      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
         source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
     ],
   };
@@ -279,7 +279,7 @@ it('omits Save & Next Photo on the last photo and does not open the next photo w
     ...project,
     documents: [
       { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
-      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
         source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
     ],
   };
@@ -455,7 +455,7 @@ it('under the kept row hands Save & Next Photo and Save to that one row, which s
     ...project,
     documents: [
       { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
-      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
         source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
     ],
   };

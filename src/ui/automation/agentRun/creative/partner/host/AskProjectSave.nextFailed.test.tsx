@@ -20,7 +20,7 @@ const project: LibraryProject = {
   id: 'project', name: 'Shop', createdAt: 1, updatedAt: 1,
   documents: [
     { id: 'photo', title: 'Photo', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
-    { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
   ],
 };
 const failedLine = COPY.nextNotOpened('Photo 2');
