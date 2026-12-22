@@ -9,7 +9,7 @@ import { ASK_PROJECT_COPY } from './askProjectCopy';
 import { askProjectConversationKey } from './askProjectConversations';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -33,7 +33,7 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_PHOTO_TOO_LARGE, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_LIVE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askLiveLineCopy';
 import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { ASK_OPEN_PHOTO_COPY } from '@/ui/automation/agentRun/creative/partner/askOpenPhotoCopy';
@@ -2651,7 +2651,7 @@ it('names the subject size limit when an oversized source is refused before prep
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: 'blur the background' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-  await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getAllByText(ASK_PHOTO_TOO_LARGE).length).toBeGreaterThan(0));
   expect(dispatch).not.toHaveBeenCalled();
 });
 
@@ -3122,6 +3122,26 @@ it('explains and retains a standing-brief refusal without offering the engine', 
   expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.briefBlocked);
   expect(screen.queryByText(ASK_COPY.editorTools)).toBeNull();
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+});
+
+it.each([
+  ['a missing subject', SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject'], null, SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']],
+  ['a busy background', null, 'busy-background', ASK_REFUSAL_CAUSE_COPY['busy-background']],
+  ['an unknown cause', null, null, ASK_THREAD_COPY.cannot],
+  ['the instructions', null, 'project', ASK_PROJECT_COPY.whiteBlocked],
+] as const)('a project that protects white answers with %s, and still offers no engine', async (_name, failure, cause, sentence) => {
+  const { session } = sessionFixture(null, { refusal: 'unsupported' });
+  Object.defineProperty(session, 'subjectBackground', { value: { getFailure: () => failure, getRefusalCause: () => cause } });
+  const project = { id: 'brief-cause-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+    brief: { objective: '', keep: ['Keep background pure white'], avoid: [], successChecks: [], updatedAt: 1 } };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const { writeAskProjectConversation } = await import('./askProjectConversations');
+  writeAskProjectConversation(askProjectConversationKey(project.id, 1), [{ id: 'r', role: 'user', text: 'White background' }]);
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await waitFor(() => expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(sentence));
+  if (sentence !== ASK_PROJECT_COPY.whiteBlocked) expect(screen.queryByText(ASK_PROJECT_COPY.whiteBlocked)).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  localStorage.removeItem(askProjectConversationKey(project.id, 1));
 });
 
 it('retains an open photo’s active Ask body when its project becomes available', async () => {

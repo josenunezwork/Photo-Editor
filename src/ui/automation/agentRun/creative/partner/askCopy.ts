@@ -36,6 +36,7 @@ export const ASK_COPY = Object.freeze({
   starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
+  photoNotEditable: 'I can’t edit this photo on this device yet. Try another photo.',
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
   engineDisconnected: 'Turn on the image engine to try this change.',
@@ -306,8 +307,10 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 };
 
 /** A request refused on an open draft names a reason a person can act on after saying the earlier draft is still there. */
-export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined): string => reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
-  ? `${ASK_COPY.previousDraftStillReady} ${ASK_REFUSAL_COPY[reason]}` : ASK_COPY.previousDraftStillReady;
+export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined, cause: string | null = null): string => {
+  const why = cause ?? (reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop' ? ASK_REFUSAL_COPY[reason] : null);
+  return why ? `${ASK_COPY.previousDraftStillReady} ${why}` : ASK_COPY.previousDraftStillReady;
+};
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
   'revision-choice': 'Try Another Revision',
@@ -554,10 +557,13 @@ const ASK_LAYER_REASON_COPY = {
   'effect-parameters': 'effect settings I can’t edit on this device',
 } as const;
 
+/** Past the size this device can read: nothing about the photo's content is known. */
+export const ASK_PHOTO_TOO_LARGE = 'This photo is too large to edit on this device. Make it smaller with Image Size, then ask again.';
+
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
-  if (result.reason === 'capacity' && !result.source) return 'This photo is too large to edit on this device.';
+  if (result.reason === 'capacity' && !result.source) return ASK_PHOTO_TOO_LARGE;
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
   const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure I can’t edit on this device';
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;

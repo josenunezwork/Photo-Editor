@@ -11,6 +11,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { modelStartError } from '@/lib/segmentation/modelStart';
 import { useLibraryStore } from '@/state/libraryStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -111,6 +112,19 @@ it('lets the person choose a product wrongly flagged as a person, and their clic
   expect(after.afterUrl).toBeTruthy();
   // The photos nobody pointed at still wait for a choice.
   expect(result.current.view.tiles[0]).toMatchObject({ subjectReview: 'choose-product', checked: false, afterUrl: null });
+});
+
+it('says why each photo shows no product: a person or pet, or a finder that is not on this device yet', async () => {
+  const analysis = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20, rgba: productOnPlainBackdrop().rgba });
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analysis!, plainBackdrop: false });
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  segmentation.face = FACE;
+  await act(() => result.current.startSetDraft(compile('put every photo on white')));
+  expect(result.current.view.tiles[0]).toMatchObject({ subjectReview: 'scene-photo', note: COPY.noteScenePerson });
+  segmentation.face = null;
+  segmentation.cutout = () => { throw modelStartError('offline', 'no network'); };
+  await act(() => result.current.startSetDraft(compile('put every photo on white')));
+  expect(result.current.view.tiles[0]).toMatchObject({ subjectReview: 'scene-photo', note: COPY.noteFinderOffline });
 });
 
 it('shows "Choose the Product" only where pointing works and offers the engine elsewhere', async () => {
