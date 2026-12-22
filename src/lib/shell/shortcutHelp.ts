@@ -269,6 +269,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+      { action: 'Two Up: another open document beside this one', shortcut: SHORTCUTS.twoUp },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },

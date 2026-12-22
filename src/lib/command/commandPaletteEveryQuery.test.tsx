@@ -92,7 +92,7 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['full screen', 'View > Zen Mode'],
   ['new tab', 'File > New'],
   ['upscale', 'Image > Image Size'],
-  ['side by side', 'View > Show Before and After'],
+  ['side by side', 'View > Two Up'],
   ['switch tab', 'Window > Open Documents'],
   ['print', 'File > Export Image'],
   ['remove person', 'Tools > Healing Brush'],

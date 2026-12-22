@@ -120,6 +120,7 @@ export const SHORTCUTS = {
   brushAdjustDrag: 'Ctrl+Alt+drag',
   swapColors: 'X',
   defaultColors: 'D',
+  twoUp: 'Shift+Y',
   zenMode: 'F',
   // Cmd+Shift+H (the natural "Hub" mnemonic) is already claimed by
   // `copyEditorHandoffPack`, so the Project Hub leave-editor chord uses
