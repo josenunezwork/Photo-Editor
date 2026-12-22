@@ -4035,6 +4035,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       showToast('The photo changed while you were healing, so this part was not applied. Try again.', 'info');
       return false;
     }
+    let committed = false;
     try {
       const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
         bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true });
@@ -4057,6 +4058,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return { documentId: currentDocument.id, revision: currentDocument.revision };
         },
       });
+      committed = true;
       session.pixels.write(targetRect, expectedData);
       // The composite this dab changed depends on masks, blend modes and layers above, so
       // it is read again rather than estimated (the cache holds checked pixels only).
@@ -4065,7 +4067,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return true;
     } catch (error) {
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
-      showToast('Healing could not be applied here. This part of the layer is unchanged. Try again.', 'error');
+      showToast(committed ? 'Could not confirm healing here. Check the photo and History before trying again.'
+        : 'Healing could not be applied here. This part of the layer is unchanged. Try again.', 'error');
       return false;
     }
   }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, queueHealRefusal, showToast]);

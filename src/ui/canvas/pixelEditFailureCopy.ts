@@ -13,3 +13,10 @@ export const PIXEL_EDIT_FAILURE_COPY = {
   cancelled: 'The edit was cancelled. Your photo is unchanged.',
   unconfirmed: 'Could not confirm this edit. Check the photo and History before trying again.',
 } as const;
+
+/** `documentUnchanged` is read after the throw: a listener can throw once the selection is already in the document. */
+export function selectionApplyFailureMessage(documentUnchanged: boolean): string {
+  return documentUnchanged
+    ? 'The editor is busy, so the selection was not applied. Wait a moment, then try again.'
+    : 'Could not confirm the selection. Check the photo and History before trying again.';
+}

@@ -77,7 +77,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -99,7 +99,7 @@ import {
   type RectShape,
   type Selection,
 } from '@/model/Selection';
-import { PIXEL_EDIT_FAILURE_COPY } from './pixelEditFailureCopy';
+import { PIXEL_EDIT_FAILURE_COPY, selectionApplyFailureMessage } from './pixelEditFailureCopy';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import {
   rendererFirstUseFailure,
@@ -547,7 +547,7 @@ class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirst
         open
         title="Load Local Selection"
       >
-        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. Your photo was not read or changed. Try again when this device has a connection; after the first use it works offline.</p>
+        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. Your photo is unchanged. Try again when this device has a connection; after the first use it works offline.</p>
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={this.props.onRetry} type="button">Try Again</button>
@@ -2411,13 +2411,13 @@ export function CanvasView() {
     const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
     if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
-      inlineTextToastRef.current(textCommitRefusalMessage('document-stale'), 'error');
+      inlineTextToastRef.current(textDraftClosedMessage, 'error');
       setInlineTextEdit(null);
       return;
     }
 
     if (!layer?.text) {
-      inlineTextToastRef.current(textCommitRefusalMessage('target-unavailable'), 'error');
+      inlineTextToastRef.current(textDraftClosedMessage, 'error');
       setInlineTextEdit(null);
       return;
     }
@@ -8365,6 +8365,7 @@ export function CanvasView() {
       return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.changedBeforeStart, document.revision);
     }
     const sourceSize = layerSourceSize(layer);
+    let committed = false;
     try {
       const commitWitness = commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: document.id,
@@ -8384,6 +8385,7 @@ export function CanvasView() {
           return committed ? { documentId: committed.id, revision: committed.revision } : null;
         },
       });
+      committed = true;
       dirtyRef.current = true;
       showDocumentEditSuccess(showToast, 'Red-eye removal applied', live);
       return canvasActionAppliedAtRevision('Red-eye removal', document.revision, commitWitness.revision);
@@ -8392,8 +8394,10 @@ export function CanvasView() {
       // that into a harmless no-op receipt; the caller/error boundary must
       // quarantine it as an integrity failure.
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
-      showToast(PIXEL_EDIT_FAILURE_COPY.failed, 'error');
-      return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.failed, document.revision);
+      // Only an error before the commit was rolled back and checked.
+      const reason = committed ? PIXEL_EDIT_FAILURE_COPY.unconfirmed : PIXEL_EDIT_FAILURE_COPY.failed;
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, document.revision);
     }
   }, [commitLayerTileCommand, showToast, sourceDocumentEditIsActive]);
 
@@ -10371,7 +10375,7 @@ export function CanvasView() {
       state.assertDocumentTransitionIdle();
       state.applySelection(selection, mode, label);
     } catch {
-      showToast('The editor is busy, so the selection was not applied. Wait a moment, then try again.', 'info');
+      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
       return false;
     }
     setCircleItRegion(null);
@@ -12114,7 +12118,7 @@ export function CanvasView() {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
                 } else {
-                  showToast('The editor is busy, so the selection was not applied. Wait a moment, then try again.', 'info');
+                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
                 }
                 return false;
               }
@@ -12144,7 +12148,7 @@ export function CanvasView() {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(samSelectionEntryCopy.busy, 'info'); return false; }
+            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info'); return false; }
             showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />

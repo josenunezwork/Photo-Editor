@@ -8,8 +8,11 @@ export function textInputRefusalMessage(reason: TextInputRejectionReason): strin
   return 'That text could not be entered exactly as typed. Your draft was restored.';
 }
 
+/** The editor closes here, so this must not say the draft is still open. */
+export const textDraftClosedMessage = 'The text you were editing is no longer open, so your draft was closed without being applied.';
+
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
-  if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open.';
+  if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
   if (status === 'document-stale' || status === 'content-stale') return 'The text changed while you were editing. Review the draft and try again.';
   return 'The text edit could not be applied. Your draft is still open. Try again.';

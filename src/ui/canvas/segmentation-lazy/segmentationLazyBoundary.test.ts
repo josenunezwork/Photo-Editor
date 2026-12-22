@@ -29,7 +29,9 @@ describe('local segmentation first-use source boundary', () => {
     const capture = canvas.indexOf('captureSource={captureLocalSegmentationSource}');
     expect(failure).toBeGreaterThan(-1);
     expect(capture).toBeGreaterThan(failure);
-    expect(canvas).toContain('Your photo was not read or changed.');
+    // The boundary also catches a render error after the photo was read.
+    expect(canvas).not.toContain('Your photo was not read or changed.');
+    expect(canvas).toContain('while you’re online. Your photo is unchanged.');
     expect(canvas).toContain('Try Again');
   });
 });

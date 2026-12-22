@@ -50,7 +50,7 @@ describe('text edit copy', () => {
     expect(textCommitRefusalMessage('run-cap-exceeded')).toBe(styleCapMessage);
     expect(textCommitRefusalMessage('paragraph-cap-exceeded')).toBe(styleCapMessage);
     expect(textCommitRefusalMessage('content-stale')).toBe('The text changed while you were editing. Review the draft and try again.');
-    expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('Could not confirm the text edit. Your draft is still open.');
+    expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.');
     expect(textPlacementCopy.finishCanvasDraft).toBe('Finish or cancel the text you’re editing on the canvas first.');
     expect(textPlacementCopy.unlockToStyle).toBe('Unlock the text layer to change its style.');
     expect(textEditUpdatedMessage('Title')).toBe('Updated “Title”.');
