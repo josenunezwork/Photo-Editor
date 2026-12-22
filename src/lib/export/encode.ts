@@ -1,3 +1,4 @@
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { Document } from '@/model/Document';
@@ -294,7 +295,7 @@ export async function copyImageBlobToClipboard(blob: Blob): Promise<void> {
     typeof navigator.clipboard.write !== 'function' ||
     typeof ClipboardItem === 'undefined'
   ) {
-    throw new Error('Copying images to the clipboard is not supported in this browser.');
+    throw new Error(CLIPBOARD_COPY.writeUnavailable);
   }
 
   await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);

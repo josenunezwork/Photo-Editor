@@ -12,15 +12,17 @@ import type { CanvasInteraction } from './interactionTypes';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
+import { FileOpenRefusal } from './fileOpenRefusal';
 
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, rulers = guides, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
+  readonly openImage?: CanvasInteractionPorts['openImageInDocumentTab'];
   readonly rulers?: boolean;
   readonly showToast?: CanvasInteractionPorts['showToast'];
 }) {
@@ -36,7 +38,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
     showRulers: rulers, showGuides: guides, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor,
+    openImageInDocumentTab: openImage, showToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     beginInlineTextPlacement,
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
@@ -399,6 +401,17 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     render(<Canvas showToast={showToast} />);
     paste({ text: 'just some words' });
     expect(showToast).toHaveBeenCalledWith('Clipboard does not contain an image.', 'info');
+  });
+
+  it('marks the image as pasted, keeps it out of Open Recent, and passes on a refusal', async () => {
+    const showToast = vi.fn();
+    const openImage = vi.fn(async () => { throw new FileOpenRefusal('Finish the active edit first.'); });
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
+    render(<Canvas openImage={openImage} showToast={showToast} />);
+    paste({ files: [new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' })] });
+    expect(openImage).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'place', { recordRecent: false, pasted: true });
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Finish the active edit first.', 'error'));
   });
 
   it('opens a pasted image without the notice', () => {

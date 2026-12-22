@@ -10,3 +10,10 @@ export const CLIPBOARD_COPY = {
   invalidPalette: 'The palette has no valid HEX colors. Choose or add a color and try again.',
   empty: 'There is no text to copy.',
 } as const;
+
+/** Cmd/Ctrl+V reads the clipboard through the browser's own paste event, which needs no permission. */
+export const CLIPBOARD_PASTE_COPY = {
+  blocked: (shortcut: string) => `Your browser blocked the clipboard. Press ${shortcut} to paste, or allow clipboard access for this site.`,
+  unavailable: (shortcut: string) => `This browser cannot paste from the menu. Press ${shortcut} instead.`,
+  scaled: (percent: number) => `Pasted at ${percent.toString()}% to fit the photo.`,
+} as const;

@@ -271,7 +271,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
-import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
+import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
@@ -2551,8 +2551,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag))
       || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
-    openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
-    showError: () => showToast(EDITOR_ERROR.paste, 'error'),
+    openImage: async (file: File, mode: 'open' | 'place', options: { recordRecent: false }) => {
+      await openImageInDocumentTab(file, mode, { ...options, pasted: true });
+    },
+    showError: (error: unknown) => showToast(clipboardPasteErrorMessage(error, true), 'error'),
     showNoImage: () => showToast('Clipboard does not contain an image.', 'info'),
   }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);

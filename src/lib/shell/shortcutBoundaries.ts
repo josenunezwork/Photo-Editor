@@ -218,6 +218,14 @@ export function commandChordSurvivesBoundary(
     && isDocumentNavigationBoundary(event.target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
 }
 
+/**
+ * A focused Layers or History row takes no paste of its own, so an image pasted there goes to the
+ * photo, as Cmd/Ctrl+C from the same row already does.
+ */
+export function rowPassesPasteToCanvas(target: EventTarget | null): boolean {
+  return !hasOpenModalLayer() && isDocumentNavigationBoundary(target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
+}
+
 interface CommandPaletteKeyboardEvent {
   altKey?: boolean;
   ctrlKey: boolean;

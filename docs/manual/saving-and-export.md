@@ -779,7 +779,9 @@ above 512 MB is likewise refused rather than handed over.
 ## Clipboard delivery
 
 - **Search Commands (Cmd+K) → Copy to Clipboard** and **Edit ▸ Copy Composite** (`Cmd+C`) put the full visible composite
-  on the system clipboard as a PNG at native size.
+  on the system clipboard as a PNG at native size. With a selection, only the visible pixels inside it are
+  copied.
+- **Copy Pixels** in a layer's menu in Layers copies that layer alone, with its transparency.
 - **Copy to Clipboard at Scale** and **Copy Composite at Scale** offer **75%**, **50%**, and **25%**
   submenus.
 - **Edit ▸ Cut Pixels** (`Cmd+X`) copies the selected pixels of the active raster layer as a PNG and
@@ -790,7 +792,7 @@ above 512 MB is likewise refused rather than handed over.
   paths report *"Cut pixels to clipboard."* / *"Cut pixels to clipboard at 50%."* instead.
 
 Clipboard image support depends on the browser. Where it is missing, the app says so directly:
-*"Copying images to the clipboard is not supported in this browser."*
+*"This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access."*
 
 ## Project-level delivery (Library)
 
@@ -922,7 +924,7 @@ the 1 GB limit, and a PSD output above the 512 MB limit.
 export was refused before it started because the canvas renderer was unavailable. Check the current
 canvas status before trying OpenRaster, Photoshop, or Flattened OpenRaster again.
 
-**"Copying images to the clipboard is not supported in this browser."** / **"Copy to clipboard
+**"This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access."** / **"Copy to clipboard
 failed."** — Use an export instead.
 
 **"Export failed."** (Library) — A project or document export could not complete. For batch runs the

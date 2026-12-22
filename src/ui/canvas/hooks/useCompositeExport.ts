@@ -1,9 +1,8 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import { CLIPBOARD_SELECTION_COPY, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { useEditorStore } from '@/state/editorStore';
-import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
@@ -61,7 +60,7 @@ export interface CompositeExportActions {
   readonly downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   readonly discardPreparedExport: (handle: string) => void;
   readonly quickExportPng: () => Promise<void>;
-  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: 'document' | 'selection') => Promise<void>;
+  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
 }
 
 /** Export work loads on an export or clipboard action; capability checks and release stay synchronous. */
@@ -133,17 +132,14 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       quickExportPng: async () => {
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
-      copyCompositeToClipboard: async (scale, scope = 'document') => {
+      copyCompositeToClipboard: async (scale, scope) => {
         const { document, documentReplacementEpoch } = useEditorStore.getState();
         const actions = await load().catch(() => null);
         if (!actions) return;
         const current = useEditorStore.getState();
         if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
-          if (scope === 'selection') {
-            showToast(CLIPBOARD_SELECTION_COPY.changed, 'info');
-            return;
-          }
-          throw new ExportSourceChangedError();
+          showToast(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
+          return;
         }
         return actions.copyCompositeToClipboard(scale, scope);
       },
