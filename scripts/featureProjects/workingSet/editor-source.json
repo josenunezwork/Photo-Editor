@@ -1,7 +1,12 @@
 {
   "version": 2,
+<<<<<<< HEAD
   "qualifiedBase": "c79adf10bc97638d9488c7dc97927b2b140114ea",
   "editorRevision": "c79adf10bc97638d9488c7dc97927b2b140114ea",
+=======
+  "qualifiedBase": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
+  "editorRevision": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
+>>>>>>> origin/main
   "files": [
     {
       "path": "index.html",
@@ -916,8 +921,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "1e9400dfc5da09dbbe794cda545adfef7c245cc88cc28542645c935a63b50938",
-      "bytes": 80640
+      "sha256": "7e2a8bb44a137eb71cc70d4bc6d580d4909c66f5821783154dff3c234b194d66",
+      "bytes": 81567
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
