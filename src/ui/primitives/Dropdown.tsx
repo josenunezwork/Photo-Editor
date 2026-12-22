@@ -47,6 +47,8 @@ export interface DropdownItem {
   /** The registered command title, when the row prints a shorter label because its submenu already says the rest. */
   commandTitle?: string;
   commandId?: string;
+  /** Rows that do the same thing share one; Search Commands lists the first and finds it by every title. */
+  actionKey?: string;
   /** An alternate menu location for a command already registered by another row. */
   menuOnly?: boolean;
   /** Visible to the operator and command palette, never registered for agent automation. */

@@ -90,6 +90,10 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const [Host, setHost] = useState<TaskHost | null>(null);
   const [hostVisible, setHostVisible] = useState(false);
   const [failed, setFailed] = useState(false);
+  const retried = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  /** The thread's place for a failed open: this entry can be folded away behind Ask's own box, where nobody would see it. */
+  const [failureSeat, setFailureSeat] = useState<HTMLElement | null>(null);
   const opening = useRef<object | null>(null);
   const launch = useRef<HTMLButtonElement>(null);
   const launchSection = useRef<HTMLElement>(null);
@@ -120,6 +124,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     // The hidden host can still refine its last result. Drop that controller before a different project can reuse it.
     boundScope.current = { key: scope };
     opening.current = null;
+    setFailed(false);
     setHost(null);
     setHostVisible(false);
     setCompletion(null);
@@ -237,8 +242,26 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     }, () => {
       if (!mounted.current || opening.current !== pending) return;
       opening.current = null;
+      setFailureSeat(launchSection.current?.closest('[data-creative-partner-host]')?.querySelector<HTMLElement>('[data-ask-engine-receipt]') ?? null);
       setFailed(true);
     });
+  }
+  useLayoutEffect(() => {
+    // The button leaves while its try runs, so a second failure hands the keyboard back to it.
+    if (failed && retried.current && (document.activeElement === null || document.activeElement === document.body)) retryButton.current?.focus();
+    if (failed) retried.current = false;
+  }, [failed]);
+  /** Opens the same request for review: pressing this never sends, even when the first try would have. */
+  function retryOpen() {
+    const onDevice = request?.localUpscale || request?.localFrameCapture;
+    if (request && !onDevice && generalImageConnection.get().needsReconnect) {
+      // As in every other open: with a kept setup the panel would contact the engine before the person reconnects it.
+      launchSection.current?.closest('[data-creative-partner-host]')?.querySelector<HTMLElement>('[data-ask-composer]')?.focus();
+      setParked({ goal: request.goal, deviceCannot: request.deviceCannot, restored: request.restored });
+      return;
+    }
+    retried.current = true;
+    open(request && !onDevice ? { ...request, express: false, confirm: request.confirm || request.express } : request, revealAddress);
   }
   function complete(result: GeneralImageTaskCompletion) {
     setContinueGoal(null);
@@ -307,10 +330,13 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
   const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} deviceCannot={request?.deviceCannot === true} restored={request?.restored} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; opener.current = null; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={unsent => { restoreFocus.current = true; askRoot.current = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? askRoot.current; if (unsent) onOpenChange?.(false, undefined, unsent); else onOpenChange?.(false); dropHost(); }} /></div> : null;
-  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className={`grid gap-1 border-b border-ask-muted pb-3${needsReconnect ? ' pt-2' : ''}`} aria-label={COPY.launch}>
+  // Words parked for a reconnect are the newer request; Try Again beside them would open the older one.
+  const failure = failed && parked === null ? <div className="flex flex-wrap items-center gap-2 px-1 py-2 text-[12px] leading-5 text-secondary"><p role="status">{COPY.panelLoadFailed}</p>
+    <button ref={retryButton} type="button" data-general-image-retry-open="true" className={ASK_CONTROL_CLASS} onClick={retryOpen}>{COPY.panelLoadRetry}</button></div> : null;
+  return <>{host}{!hostVisible ? <>{failure && failureSeat ? createPortal(<div data-automation-workspace-host="true" className="contents">{failure}</div>, failureSeat) : null}{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className={`grid gap-1 border-b border-ask-muted pb-3${needsReconnect ? ' pt-2' : ''}`} aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
-    {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.panelLoadFailed}</p> : null}
+    {failureSeat ? null : failure}
     {parked?.goal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(parked.goal)}</p> : null}
     {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} quiet={replyHasPrimary} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>

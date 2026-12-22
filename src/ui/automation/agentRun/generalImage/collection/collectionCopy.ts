@@ -82,6 +82,7 @@ export const COLLECTION_COPY = {
   next: 'Next Page',
   page: (page: number, pages: number) => `Page ${page} of ${pages}`,
   count: (count: number) => countNoun(count, 'photo'),
+  someUnreadable: 'A saved collection couldn’t be read, so it isn’t listed. It’s still on this device, unchanged.',
   error: 'The collection is unavailable. Check the project, sources, and paired engine.',
   canceled: 'No collection work started.',
   working: 'Working',

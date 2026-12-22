@@ -9,10 +9,13 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectArchiveReceiptDialogProps } from '@/ui/projects/organization-lazy/ProjectArchiveReceiptDialog';
 import { captureProjectArchiveReceipt, type ProjectArchiveReceipt } from './projectArchiveReceiptModel';
+import type { ProjectBackupStartDialogProps } from '@/ui/projects/organization-lazy/ProjectBackupStartDialog';
 import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY } from './projectArchiveReceiptCopy';
+import { PROJECT_BACKUP_COPY } from './projectBackupCopy';
 
 type Reservation = { current: () => boolean; finish: () => void };
-type Presentation = { kind: 'delivery' }
+type Presentation = { kind: 'start'; Body: ComponentType<ProjectBackupStartDialogProps>; progress: ProjectBackupStartDialogProps['progress']; opener: HTMLButtonElement }
+  | { kind: 'delivery' }
   | { kind: 'details'; loading: boolean; Body: ComponentType<ProjectArchiveReceiptDialogProps> | null };
 interface ArchiveView { receipt: ProjectArchiveReceipt | null; busy: boolean; presentation: Presentation | null }
 interface ArchiveVisit { active: boolean; projectId: string; createdAt: number; view: ArchiveView }
@@ -88,9 +91,16 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
   };
   const close = () => {
     const visit = currentVisit();
-    if (!visit || visit.view.busy) return;
+    if (!visit) return;
+    const attempt = attemptRef.current;
+    if (visit.view.busy) {
+      // Only the start dialog can close on a working backup: it stops it, and nothing was saved.
+      if (visit.view.presentation?.kind !== 'start' || !attempt) return;
+      attempt.reservation?.finish();
+      attempt.reservation = null;
+    }
     releaseBytes();
-    publish(visit, { ...visit.view, presentation: null });
+    publish(visit, { ...visit.view, busy: false, presentation: null });
   };
   const request = (shown: ProjectArchiveReceipt) => {
     const visit = currentVisit();
@@ -103,20 +113,41 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
     } catch { requestStatus = 'uncertain'; }
     publish(visit, { ...visit.view, receipt: { ...shown, requestStatus } });
   };
-  const begin = async (project: LibraryProject, opener: HTMLButtonElement) => {
+  /** Opens the dialog that says what the file will hold; {@link start} makes it. */
+  const begin = async (opener: HTMLButtonElement) => {
     const visit = currentVisit();
-    if (!visit || visit.view.busy || visit.view.presentation?.kind === 'delivery'
+    if (!visit || visit.view.busy || visit.view.presentation?.kind === 'delivery') return;
+    releaseBytes();
+    try {
+      const { ProjectBackupStartDialog } = await import('@/ui/projects/organization-lazy/ProjectBackupStartDialog');
+      if (currentVisit() !== visit || visit.view.busy) return;
+      rememberDialogOpener(opener);
+      publish(visit, { ...visit.view, presentation: { kind: 'start', Body: ProjectBackupStartDialog, progress: null, opener } });
+    } catch {
+      if (currentVisit() === visit) portsRef.current.showFailure(PROJECT_BACKUP_COPY.startFailed);
+    }
+  };
+  const start = async (project: LibraryProject) => {
+    const visit = currentVisit();
+    const shown = visit?.view.presentation;
+    if (!visit || visit.view.busy || shown?.kind !== 'start'
       || project.id !== visit.projectId || project.createdAt !== visit.createdAt || !project.documents.length) return;
     const reservation = portsRef.current.reserveWork();
     if (!reservation) return;
     releaseBytes();
-    const attempt: ArchiveAttempt = { visit, bytes: null, reservation, opener };
+    const attempt: ArchiveAttempt = { visit, bytes: null, reservation, opener: shown.opener };
     attemptRef.current = attempt;
-    publish(visit, { ...visit.view, busy: true, presentation: null });
+    const report = (done: number, total: number) => {
+      if (current()) publish(visit, { ...visit.view, busy: true, presentation: { ...shown, progress: { done, total } } });
+    };
     const current = () => attemptRef.current === attempt && visitRef.current === visit
       && detailCurrent(visit) && reservation.current();
+    report(0, 0);
     try {
-      const { buildProjectArchiveWithManifest } = await import('@/lib/project/projectArchive');
+      const [{ buildProjectArchiveWithManifest, projectRecordFieldsLeftOut }, { readProjectBackupExtras }] = await Promise.all([
+        import('@/lib/project/projectArchive'), import('./projectBackupDetails')]);
+      if (!current()) return;
+      const extras = await readProjectBackupExtras(project.id);
       if (!current()) return;
       const built = await buildProjectArchiveWithManifest(project, {
         loadSnapshot: tileDocumentId => current() ? loadProjectDocumentSnapshot(tileDocumentId) : Promise.resolve(null),
@@ -127,12 +158,12 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
           if ('error' in read) throw read.error;
           return null;
         },
-      });
+      }, { details: extras.details, onProgress: report });
       if (!current()) return;
-      const receipt = captureProjectArchiveReceipt(built.manifest, built.archive.size);
+      const receipt = captureProjectArchiveReceipt(built.manifest, built.archive.size, { ...extras, fieldsLeftOut: projectRecordFieldsLeftOut(project) });
       attempt.bytes = built.archive;
       publish(visit, { receipt, busy: false, presentation: null });
-      if (receipt.includedCount > 0 && receipt.excludedCount === 0) {
+      if (receipt.includedCount > 0 && receipt.excludedCount === 0 && receipt.leftOut.length === 0) {
         request(receipt);
         if (currentVisit() !== visit || attemptRef.current !== attempt) return;
         if (visit.view.receipt?.requestStatus === 'requested') { releaseBytes(); return; }
@@ -141,12 +172,17 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
       attempt.opener = null;
       publish(visit, { ...visit.view, presentation: { kind: 'delivery' } });
     } catch {
-      if (current()) portsRef.current.showFailure(COPY.buildFailed);
+      if (current()) {
+        publish(visit, { ...visit.view, presentation: null });
+        portsRef.current.showFailure(COPY.buildFailed);
+      }
     } finally {
       reservation.finish();
       attempt.reservation = null;
-      if (attemptRef.current === attempt && !visit.view.presentation) releaseBytes();
-      if (visitRef.current === visit && detailCurrent(visit)) publish(visit, { ...visit.view, busy: false });
+      const stopped = attemptRef.current !== attempt;
+      if (!stopped && !visit.view.presentation) releaseBytes();
+      // A stopped backup already handed the page back, and another may be running by now.
+      if ((!stopped || !attemptRef.current) && visitRef.current === visit && detailCurrent(visit)) publish(visit, { ...visit.view, busy: false });
     }
   };
   const loadDetails = async (visit: ArchiveVisit, shown: Presentation) => {
@@ -177,5 +213,5 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
     publish(visit, { ...visit.view, presentation });
     void loadDetails(visit, presentation);
   };
-  return { ...view, begin, request, close, showDetails, retryDetails };
+  return { ...view, begin, start, request, close, showDetails, retryDetails };
 }

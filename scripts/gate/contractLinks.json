@@ -232,6 +232,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "scripts/drive/page/storedRuns.test.ts",
+      "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
+      "include": ["^src/.*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "scripts/generalImageWorker/modelContract.repairScope.test.ts",
       "reason": "Reads every saved modelContractReplay JSON fixture to check repair-scope invariants.",
       "include": ["^scripts/generalImageWorker/__fixtures__/modelContractReplay/.*\\.json$"],
