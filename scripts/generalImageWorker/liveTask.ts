@@ -700,7 +700,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       // The warm standby sandbox (on unless --no-layer-source-standby), and how often a first frame leased it.
       layerSourceStandby: { enabled: options.layerSourceStandby, ...runner.standbyStats() },
-      plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
+      plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary, goalCoverage: view.goalCoverage ?? null,
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), paidShownBeforeStart, journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,

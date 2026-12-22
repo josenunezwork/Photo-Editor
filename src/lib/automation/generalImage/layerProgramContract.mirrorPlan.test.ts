@@ -64,7 +64,7 @@ function planReply(reframe: unknown, strict = false): Schema {
     kind: 'layer-program-plan',
     intent: [{ id: 'i1', say: 'Mirror the photo so the latch faces the other way; keep the corner logo readable.', layerId: 'reframe' }],
     queries: [], pre: [], reframe, post: [], summary: 'Mirrored the photo and kept the corner logo readable.',
-    ...(strict ? { declined: null } : {}),
+    ...(strict ? { declined: null, coverage: null } : {}),
   };
 }
 /** Strict structured output spells every absent optional key as null. */
