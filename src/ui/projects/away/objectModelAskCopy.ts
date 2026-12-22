@@ -14,6 +14,8 @@ export const OBJECT_MODEL_ASK_COPY = {
   download: 'Download',
   notNow: 'Not Now',
   cancel: 'Cancel',
+  /** After Cancel, while other work (a run, a sample, Ask) still uses the same download. */
+  goesOn: 'The download continues because other work needs it.',
   failed: 'The download didn’t finish. Make sure you’re online, then try again.',
   offline: 'You’re offline. Connect to the internet, then try again.',
   tryAgain: 'Try Again',

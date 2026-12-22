@@ -8,7 +8,7 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { LOCAL_MODEL_CACHE } from '@/ui/canvas/segmentation-lazy/objectSegmentationRuntime';
 import {
   allowObjectModelDownload, lookNeedsObjectModel, objectModelAllowed, objectModelMegabytes, objectModelOnDevice,
-  objectModelReady, withdrawObjectModelDownload, OBJECT_MODEL_NO_PROGRESS_MS, useObjectModelAsk,
+  objectModelReady, withdrawObjectModelDownload, OBJECT_MODEL_CANCEL_SETTLE_MS, OBJECT_MODEL_NO_PROGRESS_MS, useObjectModelAsk,
 } from './objectModelAsk';
 
 const client = vi.hoisted(() => ({ stop: vi.fn(), fetchEarly: vi.fn(), warm: vi.fn(), page: vi.fn() }));
@@ -318,4 +318,22 @@ it('keeps the yes for this visit when the browser will not store it, until it is
   expect(objectModelAllowed()).toBe(true);
   withdrawObjectModelDownload();
   expect(objectModelAllowed()).toBe(false);
+});
+
+it('says a cancelled download goes on when other work had joined it, and lets nothing new start on it', async () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useObjectModelAsk());
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  act(() => result.current.download());
+  act(() => reportObjectModelDownload({ loaded: 10, total: 100 }));
+  expect(result.current.ready).toBe(true);
+  act(() => result.current.withdraw());
+  expect(result.current).toMatchObject({ state: 'downloading', ready: false, cancellable: false, goesOn: false });
+  await act(async () => { await vi.advanceTimersByTimeAsync(OBJECT_MODEL_CANCEL_SETTLE_MS); });
+  expect(result.current).toMatchObject({ state: 'downloading', ready: false, goesOn: true });
+  expect(objectModelAllowed()).toBe(false);
+  held = true;
+  act(() => reportObjectModelDownload(null, 'ready'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current).toMatchObject({ state: 'on-device', ready: true, goesOn: false });
 });

@@ -138,7 +138,9 @@ function ensureWorker(): Worker {
   started.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (worker !== started) return;
     if (isObjectModelDownloadMessage(data)) {
-      reportObjectModelDownload(data.progress, data.outcome);
+      // With a new fetch waiting, this is the end of the one it replaces: told as an outcome it would read as the new one's.
+      const replaced = data.outcome === 'failed' && earlyFetchStopping && afterEarlyStop.size > 0;
+      reportObjectModelDownload(data.progress, replaced ? undefined : data.outcome);
       downloadInFlight = data.progress !== null;
       if (downloadInFlight) clearIdleTimer();
       else {

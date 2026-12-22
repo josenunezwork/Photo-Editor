@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -19,12 +19,13 @@ export interface ObjectModelAskProps {
 }
 
 /** The sentence and its one button, or null when there is nothing to say. Pure, so it is tested without a cache. */
-export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'offline' | 'megabytes' | 'progress'>, waiting?: number):
+export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'offline' | 'megabytes' | 'progress' | 'goesOn'>, waiting?: number):
   { readonly text: string; readonly action: string | null } | null {
   switch (ask.state) {
     case 'ask':
       return { text: waiting && waiting > 0 ? COPY.waiting(waiting, ask.megabytes) : COPY.ask(ask.megabytes), action: COPY.download };
     case 'downloading':
+      if (ask.goesOn) return { text: COPY.goesOn, action: null };
       // Today's download line, as the suggested look shows it; before the first byte it reads 0%.
       return { text: CATALOGUE_LOOK_PROPOSAL_COPY.downloadingModel(ask.progress ?? { loaded: 0, total: SALIENT_OBJECT_MODEL_BYTES }), action: null };
     case 'failed':
@@ -46,6 +47,9 @@ function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
   return <ObjectModelAskLine {...props} model={useObjectModelAsk()} />;
 }
 
+/** A double click's second press never answers: these buttons appear where Apply, Cancel or Download just was. */
+const onePress = (answer: () => void) => (event: MouseEvent) => { if (event.detail <= 1) answer(); };
+
 function ObjectModelAskLine({ model, waiting, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
   const view = objectModelAskView(model, waiting);
   const ready = model.state === 'on-device' || model.state === 'allowed';
@@ -59,16 +63,16 @@ function ObjectModelAskLine({ model, waiting, onNotNow, onReady }: Omit<ObjectMo
   return <div className={`${BAND_LINE} flex-wrap`} data-object-model-ask={model.state}>
     <div className="flex min-w-0 items-center gap-1.5">
       {model.state === 'downloading' ? <BusyMark progress={fraction} size={14} /> : null}
-      <ProgressStatus className="min-w-0 tabular-nums" phase={model.state === 'downloading' ? 'downloading' : null} text={view.text}
+      <ProgressStatus className="min-w-0 tabular-nums" phase={model.state !== 'downloading' ? null : model.goesOn ? 'goes-on' : 'downloading'} text={view.text}
         done={model.progress?.loaded} total={model.progress?.total} />
     </div>
     {view.action ? <div className="flex items-center gap-1">
       {onNotNow ? <button className={GHOST} data-object-model-ask-control="not-now"
-        onClick={() => { model.withdraw(); onNotNow(); }} type="button">{COPY.notNow}</button> : null}
+        onClick={onePress(() => { model.withdraw(); onNotNow(); })} type="button">{COPY.notNow}</button> : null}
       <button className={PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
-        onClick={() => model.download()} type="button">{view.action}</button>
+        onClick={onePress(() => model.download())} type="button">{view.action}</button>
     </div> : model.cancellable ? <button className={GHOST} data-object-model-ask-control="cancel"
-      onClick={() => model.withdraw()} type="button">{COPY.cancel}</button> : null}
+      onClick={onePress(() => model.withdraw())} type="button">{COPY.cancel}</button> : null}
   </div>;
 }
 
