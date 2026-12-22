@@ -3126,6 +3126,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;
+  // A short count, unless the full line stands under the look or over the narrowed grid.
+  const leftAloneCompact = leftAloneCount > 0 && !(lookProposalShown && !lookFolded) && !showingLeftAlone;
   // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
   const selectedForLeaveAlone = [...selection.ids].filter(id => !leftAloneIds.has(id));
   const leftAloneLine = {
@@ -4254,14 +4256,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
-      {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 px-3 text-[11px]" data-project-saved-result="true">
-        {/* The band already says the last export in words, so that line is only read aloud; a Show in Finder button keeps it on screen. */}
-        {savedResults.map(result => <div key={result.key} className={result.key === 'export' && !result.reveal && stageModel.stage === 'delivered' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
-          <p className="text-primary" role="status">{result.line}</p>
-          {result.reveal ? <button className={SECONDARY}
-            onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
-        </div>)}
-      </section> : null}
+      {/* What was saved and what was left alone are two notes on one line, so the second never costs the grid a row of its own. */}
+      {savedResults.length > 0 || leftAloneCompact ? <div className="flex items-baseline gap-3">
+        {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 min-w-0 space-y-1 px-3 text-[11px]" data-project-saved-result="true">
+          {/* The band already says the last export in words, so that line is only read aloud; a Show in Finder button keeps it on screen. */}
+          {savedResults.map(result => <div key={result.key} className={result.key === 'export' && !result.reveal && stageModel.stage === 'delivered' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
+            <p className="text-primary" role="status">{result.line}</p>
+            {result.reveal ? <button className={SECONDARY}
+              onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
+          </div>)}
+        </section> : null}
+        {leftAloneCompact ? <div className="ml-auto mt-1 shrink-0 pr-1" data-project-left-alone-compact="true">
+          <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
+      </div> : null}
 
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
@@ -4292,11 +4299,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
-      {leftAloneCount > 0 && ((lookProposalShown && !lookFolded) || showingLeftAlone)
+      {leftAloneCount > 0 && !leftAloneCompact
         // No side padding, so the line starts and ends with the photos under it.
         ? <div data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} selected={0} variant="under-strip" /></Suspense></div>
-        : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
-          <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
+        : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="space-y-2 has-[[aria-live]]:mt-3">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} titleShowsName workflow={rename} />
