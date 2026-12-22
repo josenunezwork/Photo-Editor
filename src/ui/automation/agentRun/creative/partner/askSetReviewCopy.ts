@@ -202,6 +202,10 @@ export const ASK_SET_REVIEW_COPY = {
   engineOverBudget: 'The estimated cost for the set is higher than your image engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
   openEngineButton: 'Review and Send…',
   runEngine: 'Review and Send…',
+  /** Before the session's first send a set has no sharing or limits to reuse, so that send goes with one photo. */
+  enginePhotoFirst: 'The first send goes with one photo. Choose it to see its send card. Nothing is sent until you press Send there.',
+  enginePhotoLabel: 'Photo to send first',
+  enginePhotoOpen: 'Open Photo',
   engineSetOverBudget: 'The estimate exceeds this set’s spending limit. The engine stops starting photos when the next one no longer fits.',
   confirmEngine: 'Send These Photos',
   cancelEngine: 'Cancel',

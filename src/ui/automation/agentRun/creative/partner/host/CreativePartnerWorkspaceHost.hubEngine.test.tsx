@@ -68,7 +68,7 @@ vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPrep
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
   AskSetRuntime: ({ request, visible, engineCost }: { request: AskSetRequest; visible: boolean; engineCost: AskSetReviewSurfaceProps['engineCost'] }) =>
     engineCost && request.intent?.engineStepWords && visible
-      ? <button onClick={() => engineCost.onOpenEngine(request.intent!.engineStepWords!)}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null,
+      ? <button onClick={() => { const text = request.intent!.engineStepWords!; if (engineCost.needsPhotoChoice?.()) engineCost.onOpenEngine(text, 'held-3'); else engineCost.onOpenEngine(text); }}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null,
 }));
 
 function session(): CreativePartnerCanvasSessionV1 {
@@ -203,6 +203,16 @@ it('keeps the request words for the send card on the opened photo', async () => 
   expect(useEditorStore.getState().document).toBe(photo);
   expect(card.textContent).toContain(words);
   expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+});
+
+it('takes the photo the person chose for a set when none is selected, and ends on its send card with nothing sent', async () => {
+  rememberProjectPhotoSelection(project.id, []);
+  const { opened, said } = registerPage();
+  await askForTheEngine();
+  await screen.findByRole('region', { name: CARD.region });
+  expect(opened).toEqual(['held-3']);
+  expect(said).toEqual([]);
+  expect(effects.propose).not.toHaveBeenCalled();
 });
 
 it('stays beside the page and says why when the photo cannot be opened', async () => {

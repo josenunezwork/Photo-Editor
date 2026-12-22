@@ -83,7 +83,7 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectCon
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -462,7 +462,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
-  const openSetEngineRef = useRef<((words: string) => void) | undefined>(undefined);
+  const openSetEngineRef = useRef<((words: string, photoId?: string) => void) | undefined>(undefined);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -480,8 +480,9 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       sharePreviews: engineSetup.sharePreviews,
       imageServiceEnabled: engineSetup.allowImageServices,
     } : {}),
-    onOpenEngine: (words: string) => openSetEngineRef.current?.(words),
-  }) : null, [connection.worker, engineSetup, setConnectionState, setEstimate.costMicros]);
+    onOpenEngine: (words: string, photoId?: string) => openSetEngineRef.current?.(words, photoId),
+    needsPhotoChoice: () => projectScopeId !== null && hubAskEnginePhotoUnchosen(projectScopeId),
+  }) : null, [connection.worker, engineSetup, projectScopeId, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
   const [enginePanelOpen, setEnginePanelOpen] = useState(false);
   // A live set's review is drawn wherever the scope rule keeps the set, the open hub included, so its tiles, its group
@@ -2698,7 +2699,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     onEnginePanelOpenChange(open);
     if (open) setBody('conversation');
   };
-  openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? text => {
+  openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? (text, photoId) => {
+    if (photoId !== undefined && projectScopeId && openHubAskPhotoForEngine(projectScopeId, text, photoId)) return;
     handOffToEngine({ sink: 'review', goal: text }, 'person');
   } : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message

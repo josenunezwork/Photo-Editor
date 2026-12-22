@@ -622,6 +622,41 @@ it('says the spending limit once: beside the cost before the send button, then w
   expect(within(strip).getAllByText('Spending limit: $5.00.')).toHaveLength(1);
 });
 
+it('asks which photo to send first, with the control that opens it, when nothing has been sent yet', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map((tile, index) => ({ ...tile, name: `Photo ${index + 1}`, projectRefId: `ref-${index + 1}`, status: 'needs-engine', afterUrl: null })) });
+  const open = vi.fn();
+  const start = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={start} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => true }} />);
+  const review = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
+  fireEvent.click(review);
+  expect(open).not.toHaveBeenCalled();
+  const choice = screen.getByRole('group', { name: 'Photo to send first' });
+  expect(within(choice).getByText('The first send goes with one photo. Choose it to see its send card. Nothing is sent until you press Send there.')).toBeTruthy();
+  expect(document.activeElement).toBe(within(choice).getByRole('combobox', { name: 'Photo to send first' }));
+  // Esc backs out to the button, and the review stays.
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: 'Photo to send first' })).toBeNull();
+  expect(document.activeElement).toBe(review);
+  fireEvent.click(review);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Photo' }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('Change the background', 'ref-1');
+  expect(start).not.toHaveBeenCalled();
+});
+
+it('opens the engine straight away when the opener knows the photo', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, projectRefId: `ref-${tile.id}`, status: 'needs-engine', afterUrl: null })) });
+  const open = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => false }} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('Change the background');
+});
+
 it('names the engine’s providers as people know them, and leaves an unknown one as it is', () => {
   const base = makeView();
   const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },

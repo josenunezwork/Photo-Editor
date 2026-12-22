@@ -30,6 +30,7 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
+import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
@@ -65,7 +66,10 @@ export interface AskSetEngineCostSummary {
   readonly connectionState: EngineConnectionState;
   readonly perPhotoCostMicros: number | null;
   readonly spendingLimitMicros: number | null;
-  readonly onOpenEngine: (words: string) => void;
+  /** `photoId` is the project photo the person chose here for the request; without it the opener settles which one. */
+  readonly onOpenEngine: (words: string, photoId?: string) => void;
+  /** Read on the press: true when the opener cannot tell which one of several photos the request is for. */
+  readonly needsPhotoChoice?: () => boolean;
   readonly recipients?: string;
   readonly sharePreviews?: boolean;
   readonly imageServiceEnabled?: boolean;
@@ -1553,6 +1557,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
@@ -1794,6 +1799,23 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     (runEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
   };
 
+  // What the open button would send for: the queued photos, or the included ones while none is queued.
+  const enginePhotos: readonly AskSetEnginePhoto[] = view.tiles
+    .filter(t => !t.skipped && (!engineQueueUsed || t.status === 'needs-engine' && !t.engineDraft && !t.engineTaskOpen))
+    .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name }] : []);
+  const choosingShown = choosingPhoto && !groupCard && Boolean(engineWords) && !view.engineStarted && !nothingToRun
+    && canReviewEngine && !hasRunEngineAbove && !view.preparing && !view.keepingAll && enginePhotos.length > 0;
+  const openEngineFor = (words: string, photoId?: string) => { setChoosingPhoto(false); if (photoId === undefined) engineCost?.onOpenEngine(words); else engineCost?.onOpenEngine(words, photoId); };
+  const pressOpenEngine = (words: string) => {
+    if (choosingShown || !engineCost?.needsPhotoChoice?.() || enginePhotos.length === 0) openEngineFor(words);
+    else if (enginePhotos.length === 1) openEngineFor(words, enginePhotos[0]!.refId);
+    else setChoosingPhoto(true);
+  };
+  const cancelChoosingPhoto = () => {
+    setChoosingPhoto(false);
+    (reviewEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
+  };
+
   const surface = (
     <section
       ref={surfaceRef}
@@ -1827,6 +1849,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           event.stopPropagation();
           // Esc backs out of the open send confirmation first; it never closes the review from under it.
           if (confirmShown) cancelConfirmEngine();
+          else if (choosingShown) cancelChoosingPhoto();
           else requestClose();
         }
       }}
@@ -2071,7 +2094,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               data-ask-set-open-engine="true"
               className={ASK_CONTROL_CLASS}
               disabled={view.keepingAll || view.preparing}
-              onClick={() => engineCost.onOpenEngine(engineWords)}
+              aria-expanded={choosingShown ? true : undefined}
+              onClick={() => { if (choosingShown) cancelChoosingPhoto(); else pressOpenEngine(engineWords); }}
             >
               {COPY.openEngineButton}
             </button>
@@ -2082,6 +2106,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
+          {choosingShown && engineWords ? <div ref={scrollStripToEnd} className="w-full"><AskSetEnginePhotoChoice photos={enginePhotos}
+            onChoose={refId => openEngineFor(engineWords, refId)} onCancel={cancelChoosingPhoto} /></div> : null}
           {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
             <p>{COPY.engineRecipient(engineProviderNames(engineCost.recipients))}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
