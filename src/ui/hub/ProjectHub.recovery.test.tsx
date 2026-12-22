@@ -21,7 +21,7 @@ const { emptyCanvasActionMeta } = await import('@/lib/shell/emptyCanvas');
 const { useEditorStore } = await import('@/state/editorStore');
 const { useLibraryStore } = await import('@/state/libraryStore');
 const { TooltipProvider } = await import('@/ui/primitives');
-const { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } = await import('@/ui/canvas/recoverySessionCopy');
+const { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } = await import('@/ui/canvas/recoverySessionCopy');
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 
 function session(tabId: string): StoredSession {
@@ -178,13 +178,13 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
     const hub = renderHub(true);
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeNull();
 
     hub.setOpen(false);
-    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeTruthy();
 
     hub.setOpen(true);
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeNull();
   });
 
   it('stays away after the dialog closes when nothing is left to review', async () => {
@@ -193,7 +193,7 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     hub.setOpen(false);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeNull();
   });
 });
 
@@ -258,7 +258,14 @@ describe('the startup recovery notice on the Hub', () => {
     render(hub(notice({ message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago') })));
     const dismiss = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss });
     expect(dismiss.getAttribute('title')).toBeNull();
-    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('Restore opens it in the editor; undo history starts empty.');
+    // The sentence left the banner and is Restore's tooltip; the full message stays in the line's title.
+    const bannerText = screen.getAllByRole('status').map((node) => node.textContent).join(' ');
+    expect(bannerText).toContain('Unsaved work on “Tote bag” from 5 min ago.');
+    expect(bannerText).not.toContain('Restore opens it');
+    expect(screen.getAllByRole('status')[0]!.getAttribute('title')).toContain('undo history starts empty');
+    expect(RECOVERY_STARTUP_NOTICE_COPY.restoreHint).toBe('Opens it in the editor. Undo history starts empty.');
+    act(() => { screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.restore }).focus(); });
+    expect((await screen.findAllByText(RECOVERY_STARTUP_NOTICE_COPY.restoreHint)).length).toBeGreaterThan(0);
     expect(RECOVERY_STARTUP_NOTICE_COPY.dismissHint)
       .toBe('Not now. Nothing is deleted: recovery copies stay on this device under File → Review Recovery Copies…');
     act(() => { dismiss.focus(); });
@@ -269,9 +276,9 @@ describe('the startup recovery notice on the Hub', () => {
     const rendered = render(hub(notice()));
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeNull();
     rendered.rerender(hub(null));
-    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: RECOVERY_RAIL_LABEL })).toBeTruthy();
     expect(screen.queryByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region })).toBeNull();
   });
 
@@ -357,14 +364,20 @@ describe('the startup recovery notice on the Hub', () => {
 
     // A document name containing ". " inside curly quotes must stay intact in the primary sentence.
     const quotedFirst = 'Unsaved work on “Dr. Smith” from 5 min ago.';
-    const quotedSecond = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago').slice(quotedFirst.length + 1);
-    expect(quotedSecond.startsWith('Restore opens it')).toBe(true);
+    const quotedSecond = RECOVERY_STARTUP_NOTICE_COPY.newerCopies;
     rendered.rerender(hub(notice({ message: `${quotedFirst} ${quotedSecond}` })));
     const quotedSpans = Array.from(status.querySelectorAll('span'));
     expect(quotedSpans).toHaveLength(2);
     expect(quotedSpans[0]!.textContent).toBe(quotedFirst);
     expect(quotedSpans[1]!.textContent).toBe(` ${quotedSecond}`);
     expect(status.textContent).toBe(`${quotedFirst} ${quotedSecond}`);
+
+    // The single-copy message keeps the Restore sentence in its text; the banner shows only the first sentence.
+    const single = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago');
+    expect(single.slice(quotedFirst.length + 1)).toBe(RECOVERY_STARTUP_NOTICE_COPY.restoreNote);
+    rendered.rerender(hub(notice({ message: single })));
+    expect(status.textContent).toBe(quotedFirst);
+    expect(status.querySelectorAll('span')).toHaveLength(0);
 
     // A single sentence stays primary with no secondary span.
     rendered.rerender(hub(notice({ message: first })));
@@ -384,8 +397,16 @@ describe('the startup recovery notice on the Hub', () => {
 
   it('renders the post-Dismiss fallback button as a quiet ghost control with a History icon', async () => {
     render(hub(null));
-    const fallback = await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' });
+    const fallback = await screen.findByRole('button', { name: RECOVERY_RAIL_LABEL });
     const classes = fallback.className.split(/\s+/u);
+    expect(fallback.textContent).toBe('Recovery Copies…');
+    // Last in the 168 px rail column, outside the nav whose arrow keys rove the sections.
+    const column = fallback.parentElement!;
+    expect(column.className).toContain('w-[168px]');
+    expect(column.lastElementChild).toBe(fallback);
+    expect(fallback.className).toContain('mt-auto');
+    expect(fallback.closest('nav')).toBeNull();
+    expect(column.querySelector('nav')).not.toBeNull();
     expect(classes).toContain('btn-ghost');
     expect(classes).not.toContain('bg-button-fill');
     const icon = fallback.querySelector('svg');

@@ -112,7 +112,7 @@ number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery checkpoints.** At startup, waiting checkpoints are told by the one-line notice under the
 header (**Restore** · **Dismiss**). Otherwise, when a checkpoint is waiting for a tab that is not open,
-a **Review Recovery Copies** button appears there. It is hidden while the notice or the recovery
+a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
