@@ -1087,7 +1087,7 @@ export function pickerLayerSampleWarningMeta(
   }
 
   return {
-    actionAriaLabel: 'Sample all layers',
+    actionAriaLabel: 'Use All layers for the Color Picker',
     actionLabel: 'Use All layers',
     actionTooltip: 'Sample the photo as you see it',
     ariaLabel: 'Nothing to sample: the selected layer has no pixels',

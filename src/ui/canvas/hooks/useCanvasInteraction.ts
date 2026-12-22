@@ -6150,7 +6150,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const run = pickerLoupeRun.current;
     if (run.point) trackPickerLoupe(run.point, screenToDocument(run.point));
   }, [backgroundColor, document, foregroundColor, modifierKeys.altKey, pickerSurfacePoint, readPickerPatch, screenToDocument, toolOptions.pickerSampleSize, toolOptions.pickerTarget, trackPickerLoupe]);
-  const beginPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, background: boolean) => {
+  const startPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, background: boolean) => {
     const swatches = useEditorStore.getState();
     const setColor = background ? setBackgroundColor : setForegroundColor;
     // On a mask the swatch shows black or white, not the plain colour, so
@@ -7140,7 +7140,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // mutating pixels or pushing History (Clone and Heal keep Alt for source).
     if (!useEditorStore.getState().quickMaskActive && event.altKey && event.button === 0 && ALT_EYEDROPPER_TOOLS.has(activeTool)) {
       straightPaintGesture?.retire();
-      beginPickerDrag(event, point, docPoint, false);
+      startPickerDrag(event, point, docPoint, false);
       return;
     }
 
@@ -7299,7 +7299,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'picker') {
-      beginPickerDrag(event, point, docPoint, toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey);
+      startPickerDrag(event, point, docPoint, toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey);
       return;
     }
 
