@@ -92,7 +92,7 @@ export interface ModelsDeps {
   readonly verifySam31?: (codeRoot: string) => boolean;
 }
 
-// --- SAM trust and Core ML, ported from scripts/generalImageWorker/sam31Runner.ts (drift-guarded by models.coreml.test.ts)
+// --- SAM trust and Core ML, ported from scripts/generalImageWorker/sam31Runner.ts (drift-guarded by models.test.ts)
 
 /** The pinned digests of the muggled_sam Python tree and its BPE vocabulary, as sam31Runner.ts. */
 export const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';

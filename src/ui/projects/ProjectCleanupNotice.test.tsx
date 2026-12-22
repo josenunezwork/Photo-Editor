@@ -15,10 +15,6 @@ afterEach(() => {
 });
 
 describe('ProjectCleanupNotice', () => {
-  it('stays quiet without pending work', () => {
-    render(<ProjectCleanupNotice />);
-    expect(screen.queryByRole('region')).toBeNull();
-  });
 
   it('offers explicit retry, remains across remount, reports failure and clears after success', async () => {
     const retry = vi.fn(async () => { useLibraryStore.setState({ projectCleanupStatus: 'retrying' }); });

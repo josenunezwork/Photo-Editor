@@ -46,7 +46,7 @@ of series review remains valid. No new cases/assertions/fixtures now.
 
 ## Deferred acceptance and report
 
-`npm test -- src/ui/automation/jobs/AutomationJobsDialog.series.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/automationJobsViewModel.test.ts`
+`npm test -- AutomationJobsDialog.series.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/automationJobsViewModel.test.ts`
 and one frozen combined `npm run gate` stay deferred until owner authorization.
 Witness safe interrupted look before/after a confirmed target, exact project
 navigation/focus with no execution/result-review dispatch, missing/deleted project,

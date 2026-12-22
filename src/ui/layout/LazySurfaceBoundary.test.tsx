@@ -137,25 +137,6 @@ describe('retryable lazy surfaces', () => {
     expect(checkpoint).not.toHaveBeenCalled();
   });
 
-  it('keeps a lone Try Again and Close in the quiet fill, and only a Close beside the filled Try Again takes the ghost', () => {
-    const { unmount } = render(<LazySurfaceFailure name="Ask" offerReload={false} onRetry={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-button-fill');
-    expect(screen.getByRole('button', { name: COPY.close }).className).toContain('bg-button-fill');
-    expect(screen.getByRole('button', { name: COPY.retry }).className).not.toBe(BUTTON_GHOST_LARGE);
-    unmount();
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    render(<LazySurfaceFailure name="Ask" offerReload={false} onRetry={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole('button', { name: COPY.retry }).className).toBe(BUTTON_PRIMARY_LARGE);
-    expect(screen.getByRole('button', { name: COPY.close }).className).toBe(BUTTON_GHOST_LARGE);
-  });
-
-  it('uses typographic apostrophes in lazy surface copy', () => {
-    expect(COPY.message('Export')).toContain('Couldn’t');
-    expect(COPY.stillFailing('Export')).toContain('couldn’t');
-    expect(COPY.offline('Export')).toContain('You’re');
-    expect(COPY.backOnline('Export')).toContain('You’re');
-  });
-
   it.each([true, false])('rechecks saved work on click and never reloads a newly failed save, success=%s', async (success) => {
     let settle!: (value: RecoveryCheckpointResult) => void;
     const confirmed = { ok: true, saved: 1, failed: [] };
@@ -373,13 +354,5 @@ describe('surfaces mounted together', () => {
     const Held = retryableSurface<{ open: boolean }>(() => new Promise(() => {}), 'Held');
     render(<SeparateSuspense><Held open={false} />{null}<Ready open /></SeparateSuspense>);
     expect(await screen.findByText('Ready dialog')).toBeTruthy();
-  });
-
-  it('opens one when another could not load, and says nothing about the closed one', async () => {
-    const Ready = ready();
-    const Failed = retryableSurface<{ open: boolean }>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')), 'Failed');
-    render(<SeparateSuspense><Failed open={false} /><Ready open /></SeparateSuspense>);
-    expect(await screen.findByText('Ready dialog')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

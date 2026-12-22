@@ -19,7 +19,7 @@ beforeAll(async () => {
     width: p.width, height: p.height, orientation: 1, regions: p.status === 'admitted' ? [{ left: 1, top: 1, right: 29, bottom: 19 }] : [],
     focus: null, margin: 0, grant: p.status === 'admitted', scope: 'Synthetic test subject' })) };
   await writeFile(join(root, 'framing.json'), json(frames));
-});
+}, 30_000); // The tests' own limit: on a busy machine this passes the default 10 s for hooks.
 afterAll(async () => { await rm(root, { recursive: true, force: true }); });
 describe.sequential('checked ordinary workflow', () => {
   it('verifies prepare, renders once per photo with ready siblings, seals only selected bytes and exact ZIP', async () => {

@@ -67,7 +67,7 @@ broadly; additive edits in shared files only.
 >
 > A first pass **missed one dependency**, `sampleTourItems`: the extractor treated the `.` of a
 > `...spread` as property access. This is precisely the failure mode the work order flagged, and
-> it is why the audit now ships as a test — `src/ui/layout/MenuBar.memoDeps.test.ts` re-derives
+> it is why the audit now ships as a test — `MenuBar.memoDeps.test.ts` re-derives
 > the captured bindings from the source and fails if any is absent from the dependency array,
 > with a negative control proving it fails closed.
 >

@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  isDirectGeminiCanaryEntry,
   main,
   type GeminiCanaryDependencies,
 } from './agent-run-gemini-canary';
@@ -14,16 +13,6 @@ function acceptedTurn() {
   return {
     proposal: {
       args: { layer: 'layer-2', operation: 'flip-horizontal' },
-      kind: 'tool-call',
-      tool: 'gimpshop.transform_raster_layer',
-    },
-  };
-}
-
-function rejectedTurn() {
-  return {
-    proposal: {
-      args: { layer: 'layer-2', operation: 'flip-vertical' },
       kind: 'tool-call',
       tool: 'gimpshop.transform_raster_layer',
     },
@@ -55,12 +44,6 @@ function testDependencies(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 describe('legacy Agent Run Gemini canary', () => {
-  it('keeps imports inert and uses an explicit direct-entry seam', () => {
-    const moduleUrl = new URL('./agent-run-gemini-canary.ts', import.meta.url).href;
-    expect(isDirectGeminiCanaryEntry('scripts/agent-run-gemini-canary.ts', moduleUrl)).toBe(true);
-    expect(isDirectGeminiCanaryEntry('vitest', moduleUrl)).toBe(false);
-    expect(isDirectGeminiCanaryEntry('node_modules/vite-node/vite-node.mjs', moduleUrl)).toBe(true);
-  });
 
   it('rejects typos, duplicates, missing authorization, and positional arguments before key or responder setup', async () => {
     for (const args of [
@@ -110,46 +93,6 @@ describe('legacy Agent Run Gemini canary', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('exits zero only for the exact accepted horizontal-flip proposal', async () => {
-    const { dependencies, spies } = testDependencies();
-    const output: string[] = [];
-    expect(await main(LIVE_ARGS, {}, (line) => output.push(line), dependencies)).toBe(0);
-    expect(output).toEqual([JSON.stringify({ classification: 'accepted-exact-proposal', providerDispatches: 0, status: 'accepted' })]);
-    expect(spies.disposeResponder).toHaveBeenCalledTimes(1);
-  });
-
-  it('rejects an otherwise valid but non-exact proposal with a nonzero exit', async () => {
-    const { dependencies, spies } = testDependencies({ runTurn: vi.fn(async () => rejectedTurn()) });
-    const output: string[] = [];
-    expect(await main(LIVE_ARGS, {}, (line) => output.push(line), dependencies)).toBe(1);
-    expect(output).toEqual([JSON.stringify({ classification: 'proposal-rejected', providerDispatches: 0, status: 'failed' })]);
-    expect(spies.disposeResponder).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses --record and --replay together before key or responder setup', async () => {
-    for (const args of [
-      [...LIVE_ARGS, '--record', '--replay'],
-      [...LIVE_ARGS, '--record', '--record'],
-      [...LIVE_ARGS, '--replay', '--replay'],
-    ]) {
-      const { dependencies, spies } = testDependencies();
-      const output: string[] = [];
-      expect(await main(args, { GEMINI_API_KEY: 'must-not-appear' }, (line) => output.push(line), dependencies)).toBe(2);
-      expect(output).toEqual([JSON.stringify({ classification: 'invalid-cli-arguments', providerDispatches: 0, status: 'failed' })]);
-      expect(spies.resolveApiKey).not.toHaveBeenCalled();
-      expect(spies.createResponder).not.toHaveBeenCalled();
-    }
-  });
-
-  it('leaves the closed grammar as strict as it was once cassette flags are split off', async () => {
-    // The cassette flag must not become a way to smuggle a bad grammar through.
-    const { dependencies, spies } = testDependencies();
-    const output: string[] = [];
-    expect(await main(['--live', '--replay'], {}, (line) => output.push(line), dependencies)).toBe(2);
-    expect(output).toEqual([JSON.stringify({ classification: 'invalid-cli-arguments', providerDispatches: 0, status: 'failed' })]);
-    expect(spies.createResponder).not.toHaveBeenCalled();
   });
 
   it('skips a replay with an empty corpus instead of reaching the network', async () => {

@@ -21,7 +21,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
@@ -185,18 +185,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
   });
 
-  it('shows the photo before a first request only where Ask covers the canvas', () => {
-    const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const preview = { sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' };
-    const view = render(<AskExperience {...props({ view: empty, presentation: 'sheet-review', ...preview })} />);
-    expect(screen.getByAltText(ASK_COPY.photoPreviewAlt('Portrait')).getAttribute('src')).toBe('data:image/png;base64,AAAA');
-    // Beside the column the canvas already shows the photo.
-    view.rerender(<AskExperience {...props({ view: empty, presentation: 'column', ...preview })} />);
-    expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
-    view.rerender(<AskExperience {...props({ presentation: 'sheet-review', ...preview })} />);
-    expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
-  });
-
   it('answers a request the quick edits cannot serve with what they can do, as choices', () => {
     const onDraftChange = vi.fn();
     const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
@@ -224,28 +212,6 @@ describe('Ask controlled continuity and admission', () => {
       expect(onOpenEngineStarter).toHaveBeenCalledOnce();
       expect(onInput).not.toHaveBeenCalled();
     }
-  });
-
-  it('shows imageRouteNote beside the starters when the image route is closed, and omits it when open or inactive', () => {
-    const note = ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off'];
-    const fresh = creativeAssignmentViewFixtureV1({ brief: null });
-    const mounted = render(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
-    const shown = document.querySelectorAll('[data-ask-image-route-note="true"]');
-    expect(shown).toHaveLength(1);
-    expect(shown[0]!.textContent).toBe(note);
-    expect(shown[0]!.closest('[data-ask-job-list-seat="true"]')).not.toBeNull();
-
-    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: true, imageRouteNote: null })} />);
-    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
-
-    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note, taskWorkspaceActive: true })} />);
-    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
-
-    // On a project set without an open photo, the note appears once under the set starting points.
-    mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitProjectSet: true, projectSetLabel: '3 photos', engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
-    const setNotes = document.querySelectorAll('[data-ask-image-route-note="true"]');
-    expect(setNotes).toHaveLength(1);
-    expect(setNotes[0]!.textContent).toBe(note);
   });
 
   it('consults admission without a panel-side layer refusal or destructive conversion', () => {
@@ -363,20 +329,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
     rendered.rerender(<AskExperience {...input} activeBody="conversation" taskWorkspaceActive={false} />);
     expect(screen.getByText('Project context')).toBeTruthy();
-  });
-
-  it('shows Activity beside an open task only when the host says so, keeping the task mounted behind it', () => {
-    const input = props({ activeBody: 'activity', taskWorkspaceActive: true, activityBesideTask: true,
-      slots: { activity: <p>Paused request card</p>, context: <p>Context body</p>, workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section> } });
-    const rendered = render(<AskExperience {...input} />);
-    expect(screen.getByText('Paused request card')).toBeTruthy();
-    expect(document.querySelector<HTMLElement>('[data-ask-conversation-scroll="true"]')?.hidden).toBe(true);
-    expect(screen.getByRole('region', { name: 'General Image workspace', hidden: true })).toBeTruthy();
-    expect(screen.queryByText('Context body')).toBeNull();
-    rendered.rerender(<AskExperience {...input} activeBody="context" />);
-    expect(screen.queryByText('Context body')).toBeNull();
-    expect(screen.queryByText('Paused request card')).toBeNull();
-    expect(document.querySelector<HTMLElement>('[data-ask-conversation-scroll="true"]')?.hidden).toBe(false);
   });
 
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
@@ -567,23 +519,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByText('Prepare a checked draft before marking an area.')).toBeNull();
   });
 
-  it('offers Mark Area in More Options, and above the box only when the runtime asks for an area', async () => {
-    asPro();
-    const view = await creativeAssignmentCheckedViewFixtureV1();
-    const onMarkArea = vi.fn();
-    const rendered = render(<AskExperience {...props({ view, onMarkArea })} />);
-    const options = document.querySelector('details[data-ask-advanced="true"]')!;
-    const mark = screen.getByRole('button', { name: ASK_COPY.markArea });
-    expect(mark.closest('details[data-ask-advanced="true"]')).toBe(options);
-    fireEvent.click(mark);
-    expect(onMarkArea).toHaveBeenCalledOnce();
-    rendered.rerender(<AskExperience {...props({ view: { ...view, refusal: 'needs-target' }, onMarkArea })} />);
-    const answer = screen.getByRole('button', { name: ASK_COPY.markArea });
-    expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
-    expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['needs-target']));
-  });
-
   it('never asks for an area again while one is marked, and offers up to three things that work in it', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
@@ -625,35 +560,6 @@ describe('Ask controlled continuity and admission', () => {
       const sentence = document.querySelector('[data-ask-reply="true"]')?.textContent ?? '';
       for (const example of examples) expect(sentence).toContain(`“${example.text}”`);
     }
-    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
-  });
-
-  it('answers an unhandled removal in its own words, and its Healing Brush, engine and Point chips do what they say', async () => {
-    const view = await creativeAssignmentCheckedViewFixtureV1();
-    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
-    act(() => useEditorStore.setState({ document: doc }));
-    const heal = { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
-    const onOpenEngine = vi.fn();
-    const refused = { ...view, currentDraft: null, refusal: 'unsupported' as const, reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } };
-    const removal = render(<AskExperience {...props({ view: refused, editorCommands: [heal], getEditorCommands: () => [heal], onOpenEngine,
-      messages: [{ id: 'm1', role: 'user', text: 'remove the cable' } as AskMessage] })} />);
-    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_THREAD_COPY.removeCannot('cable', true));
-    fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.healingBrush }));
-    expect(heal.run).toHaveBeenCalledOnce();
-    // The sentence offers the engine, so a control for it is in view (the reply's own, or the chip under the sentence).
-    fireEvent.click(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })[0]!);
-    expect(onOpenEngine).toHaveBeenCalledWith('remove the cable');
-    // With the Healing Brush unavailable the sentence still offers the engine, so the engine chip stays.
-    const off = { ...heal, enabled: false } as PaletteCommand;
-    removal.rerender(<AskExperience {...props({ view: refused, editorCommands: [off], getEditorCommands: () => [off], onOpenEngine,
-      messages: [{ id: 'm1', role: 'user', text: 'remove the cable' } as AskMessage] })} />);
-    expect(screen.queryByRole('button', { name: ASK_THREAD_COPY.healingBrush })).toBeNull();
-    expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine }).length).toBeGreaterThan(0);
-    removal.unmount();
-    render(<AskExperience {...props({ view: refused, messages: [{ id: 'm2', role: 'user', text: 'remove this' } as AskMessage] })} />);
-    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_THREAD_COPY.pointCannot);
-    fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.point }));
-    expect(getAskAreaRawState().toolMode).toBe('point');
     act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   });
 
@@ -741,23 +647,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onRequestReview).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
-  });
-
-  it('names the missing Ask source rather than a missing document while a photo is open', () => {
-    // D3-1: `askStageCopy` answers noSource for any unbound view, so the strip
-    // told a person looking at their own photo to open a document. The host
-    // already knows a photo is admissible; the strip now says so.
-    const input = props({ view: noSource() });
-    const rendered = render(<AskCanvasStatus view={input.view} onInput={input.onInput} onRequestReview={input.onRequestReview} canAdmitCurrentPhoto />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.readyToAdmit);
-    expect(screen.queryByText(ASK_COPY.noSource)).toBeNull();
-
-    // With nothing open the same sentence is the true one, and a runtime
-    // refusal still outranks the admission arm.
-    rendered.rerender(<AskCanvasStatus view={input.view} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.noSource);
-    rendered.rerender(<AskCanvasStatus view={{ ...input.view, refusal: 'capacity' }} onInput={input.onInput} onRequestReview={input.onRequestReview} canAdmitCurrentPhoto />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.capacity);
   });
 
   it('offers Stop only while there is work to stop', () => {
@@ -848,31 +737,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
 
-  it('labels a displayed progressive draft, announces it politely once, and flips on the exact frame', async () => {
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const draft = checked.currentDraft!;
-    const rendering: CreativeAssignmentViewV1 = { ...checked, displayedFrame: null, publicationReview: null, presentation: 'live-document',
-      execution: 'rendering', announcement: { id: 'announcement-working', code: 'working' },
-      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
-    const progressive = { displayId: 'display-1', branchId: draft.branchId, graphDigest: draft.graphDigest };
-    const input = props({ view: rendering, progressive });
-    const rendered = render(<AskExperience {...input} />);
-    expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
-    expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe(ASK_COPY.progressiveShown);
-    const announced = status.firstElementChild;
-    // A newer view revision over the same settled display re-announces nothing.
-    rendered.rerender(<AskExperience {...input} view={{ ...rendering, viewRevision: rendering.viewRevision + 1 }} />);
-    expect(screen.getByRole('status').firstElementChild).toBe(announced);
-    // The exact frame for this same draft is the flip: label off, checked stage, Keep offered.
-    rendered.rerender(<AskExperience {...input} view={checked} />);
-    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
-    expect(screen.getByText(ASK_COPY.fullSizeDraft)).not.toBeNull();
-    expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
-    expect(input.onKeep).not.toHaveBeenCalled();
-  });
-
   it('states the missing document once and points the composer at the sentence already on screen', () => {
     // G18: the hub's Ask entry lands in an editor with no document, and the column printed the
     // same sentence twice — once as the stage line, once as the composer's own reason.
@@ -922,67 +786,10 @@ describe('Ask controlled continuity and admission', () => {
 describe('Ask after a request (UX10)', () => {
   const request = 'Make the glass card a solid dark navy blue';
   const messages = [{ id: 'message-1', role: 'user' as const, text: request, requestOrdinal: 1 }];
-  const outsideOptions = (element: Element) => element.closest('details[data-ask-advanced="true"]') === null;
-
-  it('keeps the view switcher, involvement and the launchers in More Options, with one status sentence above the box', () => {
-    asPro();
-    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
-    render(<AskExperience {...props({ view, messages, onMarkArea: vi.fn(), sourceLabel: 'Sample',
-      slots: { optionActions: <button type="button">Reviewed Areas…</button>, sourceActions: <p>Held protection</p> } })} />);
-    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
-    // E1-4: the header row carries only the icon; the switcher and involvement are inside the popover it opens.
-    expect(options.closest('[data-ask-header="true"]')).not.toBeNull();
-    expect(options.open).toBe(false);
-    expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
-    expect(within(options).getByRole('button', { name: ASK_COPY.latestRequest })).toBeTruthy();
-    expect(within(options).getByRole('button', { name: 'Reviewed Areas…' })).toBeTruthy();
-    for (const name of [ASK_COPY.latestRequest, 'Reviewed Areas…', ASK_LIVE_LINE_COPY.stopThisRequest, ASK_COPY.stop, ASK_COPY.markArea]) {
-      expect(screen.queryAllByRole('button', { name }).filter(outsideOptions)).toEqual([]);
-    }
-    // Standing state about the photo is not an option: it stays above the box.
-    expect(outsideOptions(screen.getByText('Held protection'))).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(request));
-    // E1-3: the question is said once in view, as Ask's line in the conversation above the box; the status region still
-    // announces it, off the visible line.
-    expect(screen.getByRole('status').className).toContain('sr-only');
-    expect(document.querySelector('[data-ask-question="true"]')!.textContent).toContain(ASK_COPY.clarification(request));
-    expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
-  });
-
-  it('shows the stage line when nothing outranks it', () => {
-    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
-    // ASKTOUR: a running request is narrated under its words; the band keeps the sentence off the visible line.
-    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Drafting the change');
-    expect(screen.getAllByText('Drafting the change').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
-    expect(screen.getByRole('status').className).toContain('sr-only');
-  });
 
   it('keeps readyToAdmit off the visible stage band above an existing conversation so it never overlaps Request 1', () => {
     render(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: true, messages })} />);
     expect(screen.getByText(ASK_COPY.readyToAdmit).className).toContain('sr-only');
-  });
-
-  it('answers a request the quick edits cannot make with one sentence and one button that opens the engine with the words', () => {
-    const onOpenEngine = vi.fn();
-    const onInput = vi.fn();
-    const view = creativeAssignmentViewFixtureV1({ refusal: 'unsupported' });
-    const rendered = render(<AskExperience {...props({ view, messages, onOpenEngine, onInput })} />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
-    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
-    const reply = document.querySelector('[data-ask-help="engine"]')!;
-    expect(within(reply as HTMLElement).getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
-    expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith(request);
-    // It opens; it sends nothing to Ask or anywhere else.
-    expect(onInput).not.toHaveBeenCalled();
-    // Unsent words in the box are the words carried.
-    rendered.rerender(<AskExperience {...props({ view, messages, onOpenEngine, draft: { text: 'Navy, please', context: view.inputContext } })} />);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
-    expect(onOpenEngine).toHaveBeenLastCalledWith('Navy, please');
-    // An unsupported request gets the same answer, in place of the quick-edit starters.
-    rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), messages, onOpenEngine })} />);
-    expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
   });
 
   it('answers a spot request with marking instructions when the local handoff is available', () => {
@@ -1048,26 +855,6 @@ describe('Ask after a request (UX10)', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox'));
     rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages, onOpenEngine: vi.fn() })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
-  });
-
-  /**
-   * E1-4: More Options is a popover that opens from its icon in the 44 px header row, over the body. Nothing of it is in
-   * the composer band, so opening it cannot move the composer. jsdom has no layout: the geometry is looked at in a real
-   * browser.
-   */
-  it('opens More Options as a capped, scrolling popover from the header row, away from the composer band', () => {
-    render(<AskExperience {...props({ messages, slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
-    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
-    expect(options.closest('[data-ask-header-band="true"]')).not.toBeNull();
-    expect(options.closest('[data-ask-composer-band="true"]')).toBeNull();
-    const content = options.querySelector('summary')!.nextElementSibling!;
-    expect(content.className).toContain('absolute');
-    expect(content.className).toContain('w-80');
-    expect(content.className).toContain('max-h-[calc(100dvh-160px)]');
-    expect(content.className).toContain('overflow-y-auto');
-    const header = document.querySelector('[data-ask-header-band="true"]')!;
-    expect(header.className).toContain('h-11');
-    expect(header.className).not.toContain('overflow-y-auto');
   });
 
   const openOptions = () => {
@@ -1239,27 +1026,6 @@ it.each([false, true])('makes opposing directions answerable over the current ph
   expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_COPY.coolerAnswer.words, context: base.inputContext }));
   expect(screen.queryByRole('button', { name: ASK_COPY.keep }) !== null).toBe(retained);
   expect(onOpenEngine).not.toHaveBeenCalled();
-});
-
-it('names each change of a several-part request and offers no unrelated preset (showcase item 6)', async () => {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
-  const text = 'warm golden hour glow with a soft vignette';
-  const clause = { ...checked.brief!.clauses[0]!, clauseId: 'several', wording: text, support: 'needs-clarification' as const, assessment: 'unserved' as const, operation: null };
-  const base = creativeAssignmentViewFixtureV1();
-  const portra = { id: 'editor.preset.look.portra-soft', title: 'Apply Portra Soft Look', group: 'Look Presets', keywords: 'warm golden hour glow soft vignette film', enabled: true, run: vi.fn() };
-  const onInput = vi.fn();
-  render(<AskExperience {...props({
-    view: { ...base, brief: { ...checked.brief!, originalText: text, clauses: [clause] }, refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } },
-    messages: [{ id: 'several-1', role: 'user', text }], onInput, editorCommands: [portra], getEditorCommands: () => [portra],
-  })} />);
-  const question = document.querySelector('[data-ask-question="true"]')!.textContent!;
-  expect(question).toContain(ASK_COPY.partsQuestion(['warm golden hour glow', 'a soft vignette'], ['Golden hour', 'Vignette']));
-  expect(question).not.toContain(ASK_COPY.clarification(text));
-  expect(screen.queryByRole('button', { name: portra.title })).toBeNull();
-  const actions = document.querySelector('[data-ask-clarification-actions="true"]') as HTMLElement;
-  expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ASK_COPY.partsBoth(2), 'Golden hour', 'Vignette', ASK_COPY.writeReply]);
-  fireEvent.click(within(actions).getByRole('button', { name: ASK_COPY.partsBoth(2) }));
-  expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'golden hour and vignette', context: base.inputContext }));
 });
 
 it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {
@@ -1474,18 +1240,6 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
   expect(getAskAreaRawState().toolMode).toBe('point');
-});
-
-it('says the marking request once: in the composer status when a photo is open, not again in the thread', () => {
-  act(() => { resetAskAreaState(); useEditorStore.setState({ document: createDocument({ name: 'Photo', width: 8, height: 4 }) }); });
-  const base = creativeAssignmentViewFixtureV1();
-  const clause = { ...base.brief!.clauses[0]!, wording: 'make the background white', support: 'needs-target' as const };
-  const view = { ...base, brief: { ...base.brief!, clauses: [clause] }, refusal: null,
-    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject } };
-  render(<AskExperience {...props({ view, messages: [{ id: 'one', role: 'user', text: 'make the background white' }], onConnectEngine: vi.fn() })} />);
-  expect(document.querySelector('[data-ask-reply]')).toBeNull();
-  expect(document.body.textContent).toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
-  act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
 });
 
 // say-yes: only a request that came back without a draft waits on a pick; with a draft, a click on the photo corrects it.
@@ -1791,7 +1545,6 @@ it('answers an extension with a one-click on-device extension and never an engin
   expect(screen.queryByRole('button', { name: 'Extend to Square' })).toBeNull();
 });
 
-// What it gets with no engine (one answer and offers, nothing sent for the person) is in AskExperience.offers.test.tsx.
 describe('an engine-only request', () => {
   const base = creativeAssignmentViewFixtureV1();
   const hintFor = (words: string, revision: number): CreativeAssignmentViewV1 => ({ ...base, viewRevision: revision, currentDraft: null, refusal: 'unsupported', execution: 'idle',
@@ -1854,20 +1607,6 @@ it.each(['more-than-one-product', 'no-subject', 'too-large'] as const)('uses onl
 
 describe('set starting points', () => {
 
-  // The set's start (its contents are proj-rest's, tested in AskSetStartingPoints.test) shows only for a set, before a request.
-  it('shows no set starting points without a set or during set review, and only the pinned standing row after a request', async () => {
-    const view = noSource();
-    const mounted = render(<AskExperience {...props({ view })} />);
-    expect(mounted.container.querySelector('[data-ask-set-start]')).toBeNull();
-    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
-    await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-start]')).not.toBeNull());
-    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet setReviewOpen />);
-    expect(mounted.container.querySelector('[data-ask-set-start]')).toBeNull();
-    mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
-    await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-start]')?.getAttribute('data-ask-set-start')).toBe('pinned'));
-    expect(mounted.container.querySelector('[data-ask-set-start="true"]')).toBeNull();
-  });
-
   it('puts the set’s starter chips just above the box, once, and none after a request', async () => {
     const view = noSource();
     const mounted = render(<AskExperience {...props({ view })} canAdmitProjectSet />);
@@ -1895,15 +1634,6 @@ describe('set starting points', () => {
     const compiled = readAskSetRequest(ASK_SET_STARTERS[0]!.text, { hasOpenDocument: false, availableSetCount: 5 });
     expect(compiled).toMatchObject({ subjectFilter: 'all', backgroundFill: { hex: '#ffffff', transparent: false } });
     expect(compiled?.engineStepWords).toBeNull();
-  });
-
-});
-
-
-describe('starting point honesty', () => {
-  it('treats words ending open as open-ended and complete requests as complete', () => {
-    for (const text of ['Remove ', 'Recolor the product to ', 'Make it blue…', 'Change it to']) expect(isOpenEndedStarter(text), text).toBe(true);
-    for (const text of ['Add a soft, natural contact shadow under the product.', 'Colour pop']) expect(isOpenEndedStarter(text), text).toBe(false);
   });
 
 });

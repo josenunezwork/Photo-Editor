@@ -15,6 +15,71 @@ import {
   resolveSpendLedgerRealPath,
   type ImageReservationLedger,
 } from './imageReservationLedger';
+import {
+  GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+  GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+  openAIImageUsage,
+  openAIImageActualCost,
+  geminiImageActualCost,
+  geminiNoImageActualCost,
+  geminiImageCostBound,
+  geminiImagePublishedPrice,
+  geminiTotalsOnlyCost,
+  geminiRegional2KCostBound,
+  geminiRegionalLowCostBound,
+  openAIImageCostBound,
+  openAIImageInputTokenBound,
+  IMAGE_PRICES,
+} from './imagePrices';
+import {
+  GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS,
+  createGeminiImageService,
+  GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS,
+  GEMINI_IMAGE_LITE_REVISION_SUFFIX,
+  GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+  GEMINI_ROUTED_REVISION_SUFFIX,
+} from './geminiImageService';
+import type { GeneralImageProvider } from '@/lib/automation/generalImage/imageProviderRefusal';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageServiceRequest,
+  type GeneralImageServiceResult,
+  type GeneralImageImageReceipt,
+  type GeneralImageAsset,
+  type GeneralImageTaskView,
+  type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import {
+  createImageProviderFallback,
+  imageProviderDispatchRefusal,
+  IMAGE_PROVIDER_COOLDOWN_MS,
+} from './imageProviderFallback';
+import { ImageServiceFailure, markImageQuotaRefusal, imageFailureForStatus } from './imageServiceFailure';
+import * as imagePrices from './imagePrices';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import {
+  attachAdapterSettlementEvidence,
+  createPaidImageCallRunner,
+  resolvePaidImageSettlement,
+  splitQuoteMicros,
+} from './paidImageCall';
+import { createGeneralImageProviderBackend } from './provider';
+import {
+  GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
+  GeneralImageImageServiceError,
+} from '@/lib/automation/generalImage/errors';
+import { createGeneralImageSpendLedger } from '@/automationRuntime/generalImage/generalImageSpendLedger';
+import {
+  GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS,
+  GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS,
+  wholePhotoMinimumHoldMicros,
+} from '@/automationRuntime/generalImage/imageRouteAvailability';
+import jpeg from 'jpeg-js';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
+import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseArchive } from './paidResponseArchive';
+import { createOpenAIImageService } from './openAIImageService';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 
 const openLedgers: ImageReservationLedger[] = [];
 const openServers: Server[] = [];
@@ -542,4 +607,1225 @@ describe('shared image and model allowance', () => {
     expect(reopened.taskCostMicros('photo')).toBe(0);
     expect(await reopened.reserveAssignmentCall('model', { ...record, reservationId: 'another' }, signal)).toBe(false);
   });
+});
+
+describe('imagePrices', () => {
+  const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
+  it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
+    expect(IMAGE_PRICES['gpt-image-2.5-sunburst'].inputTokenFormula).toBeNull();
+    expect(openAIImageInputTokenBound({ model: square.model, images: [{width: 1024, height: 1024}], prompt: '' })).toBe(1162);
+    expect(openAIImageInputTokenBound({ model: square.model, images: [{width: 1024, height: 1024}, {width: 1024, height: 1024}], prompt: '' })).toBe(2324);
+    expect(openAIImageInputTokenBound({ model: 'unreviewed', images: [], prompt: '' })).toBeNull();
+  });
+  it('bounds auto quality at max, counts every image, input and partial output token', () => {
+    expect(openAIImageCostBound(square)).toBe(218720);
+    expect(openAIImageCostBound({ ...square, quality: 'low' })).toBe(13880);
+    expect(openAIImageCostBound({ ...square, partialImages: 2 })).toBe(224720);
+    expect(openAIImageCostBound({ ...square, count: 3 })).toBe(656160);
+    expect(openAIImageCostBound({ ...square, width: 3840, height: 2160 })!).toBeGreaterThan(openAIImageCostBound(square)!);
+  });
+  it('refuses unreviewed image model identities and malformed counts', () => {
+    expect(openAIImageCostBound({ ...square, model: 'unreviewed' })).toBeNull();
+    expect(openAIImageCostBound({ ...square, inputTokens: -1 })).toBeNull();
+    expect(geminiImageCostBound('unreviewed', '1K')).toBeNull();
+  });
+  it('reserves computed Gemini input, output, thinking and per-image bounds', () => {
+    // The live v1 catalog (2026-12-06) lists inputTokenLimit 65,536 for Nano Banana 2.1, not 131,072.
+    expect(geminiImageCostBound('gemini-nano-banana-2.1', '1K')).toBe(598848);
+    expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(615648);
+    expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
+    expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '2K')).toBeNull();
+  });
+
+  const geminiModel = 'gemini-nano-banana-2.1';
+
+  it('prices Nano Banana 3 from its reviewed row and settles usage up to its own model limits', () => {
+    // https://aistudio.google.com/docs/pricing#gemini-nano-banana-3 and GET v1beta/models/gemini-nano-banana-3, read 2026-12-08.
+    expect(IMAGE_PRICES['gemini-nano-banana-3']).toMatchObject({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, image1K: 33_600, image2K: 50_400,
+      source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' });
+    expect(geminiImagePublishedPrice('gemini-nano-banana-3', '1K')).toBe(33_600);
+    expect(geminiImagePublishedPrice('gemini-nano-banana-3', '2K')).toBe(50_400);
+    // Twice its 131,072 input limit at $1.50, the 4,096 output allowance at $30, 32,768 thought tokens at $7.50, one image.
+    expect(geminiImageCostBound('gemini-nano-banana-3', '1K')).toBe(795_456);
+    expect(geminiImageCostBound('gemini-nano-banana-3', '2K')).toBe(812_256);
+    // Regional quotes use the row's measured allowances (thought 4,096 minimal / 6,144 medium, 1,536 output beyond the image):
+    // 1K $0.1193 / $0.1347 (holds $0.15), 2K $0.1485 / $0.1639 (hold $0.20). 2.1 keeps its capped 3,072 output allowance.
+    expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'minimal')).toBe(119_328);
+    expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'medium')).toBe(134_688);
+    expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'minimal')).toBe(148_512);
+    expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'medium')).toBe(163_872);
+    // Every measured live call fits inside its quote: the largest medium crop call settled at $0.0495.
+    expect(IMAGE_PRICES['gemini-nano-banana-3'].regionalThought).toEqual({ minimal: 4096, medium: 6144 });
+    expect(geminiImageCostBound('gemini-nano-banana-4', '1K')).toBeNull();
+    const usage = (input: number, image: number, thought: number) => ({ total_input_tokens: input, initial_input_tokens: input, total_cached_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'text', tokens: 100 }, { modality: 'image', tokens: input - 100 }],
+      total_output_tokens: image, output_tokens_by_modality: [{ modality: 'image', tokens: image }], total_tool_use_tokens: 0, total_thought_tokens: thought, total_tokens: input + image + thought });
+    // The live 2026-12-08 probe shape: 1,120 image tokens and 217 thought tokens.
+    expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 1120, 217), '1K')?.chargedMicros).toBe(Math.ceil(1524 * 1.5 + 1120 * 30 + 217 * 7.5));
+    // Nano Banana 3 takes no output cap, so a reply beyond 2.1's request cap settles at its real cost instead of failing closed.
+    expect(geminiImageActualCost('gemini-nano-banana-3', usage(100_000, 5000, 40_000), '2K')?.chargedMicros).toBe(Math.ceil(100_000 * 1.5 + 5000 * 30 + 40_000 * 7.5));
+    expect(geminiImageActualCost(geminiModel, usage(100_000, 5000, 40_000), '2K')).toBeNull();
+    expect(geminiImageActualCost(geminiModel, usage(1524, 5000, 217), '2K')).toBeNull();
+    expect(geminiImageActualCost('gemini-nano-banana-3', usage(140_000, 1680, 0), '2K')).toBeNull();
+    expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 70_000, 0), '2K')).toBeNull();
+    // Totals that parse without a breakdown are priced conservatively; nothing parseable returns null.
+    expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: 2000, total_output_tokens: 3000, total_thought_tokens: 500 })?.chargedMicros).toBe(2000 * 1.5 + 3000 * 30 + 500 * 7.5);
+    expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: -1, total_output_tokens: 3000 })).toBeNull();
+    expect(geminiTotalsOnlyCost('gemini-nano-banana-3', undefined)).toBeNull();
+    expect(geminiTotalsOnlyCost('unreviewed', { total_input_tokens: 1, total_output_tokens: 1 })).toBeNull();
+    expect(geminiNoImageActualCost('gemini-nano-banana-3', { total_input_tokens: 1000, total_output_tokens: 0, total_thought_tokens: 300 })?.chargedMicros).toBe(Math.ceil(1000 * 1.5 + 300 * 7.5));
+  });
+
+  it('prices both crop tiers at the bounded output limit, including carrier size and medium-thinking thought allowance', () => {
+    expect(GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS).toBe(3072);
+    expect(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE).toBe(1536);
+    // Two admitted carriers at 400 prompt bytes, for both minimal and medium thinking (default is conservative medium).
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')).toBe(134_688);
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium')).toBe(146_208);
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(146_208);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'minimal')).toBe(163_872);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'medium')).toBe(175_392);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400)).toBe(175_392);
+    expect(geminiRegionalLowCostBound('gemini-3.1-flash-lite-image', 1152, 928, 400, 'minimal')).toBe(127_248);
+    expect(geminiRegionalLowCostBound('gemini-3.1-flash-lite-image', 1152, 928, 400, 'medium')).toBe(129_552);
+    expect(geminiRegional2KCostBound('gemini-3.1-flash-lite-image', 2528, 1696, 400)).toBeNull();
+    expect(geminiRegional2KCostBound('unreviewed', 2528, 1696, 400)).toBeNull();
+    expect(geminiRegionalLowCostBound(geminiModel, 0, 928, 400)).toBeNull();
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'high' as 'medium')).toBeNull();
+  });
+
+  it('adds one same-photo reference tile to the bound at either thinking level and rejects invalid counts', () => {
+    const referenceInputMicros = 2 * 258 * 1.5;
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal', 1)).toBe(134_688 + referenceInputMicros);
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', 1)).toBe(146_208 + referenceInputMicros);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'minimal', 1)).toBe(163_872 + referenceInputMicros);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'medium', 1)).toBe(175_392 + referenceInputMicros);
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', 2)).toBeNull();
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', -1)).toBeNull();
+  });
+
+  it('enforces regional price-bound monotonicity, ceiling fit, and zero under-reservation against worst-case actual cost', () => {
+    const focus1KCarriers = [
+      [1024, 1024], [848, 1264], [1264, 848], [896, 1200], [1200, 896],
+      [928, 1152], [1152, 928], [768, 1376], [1376, 768],
+    ] as const;
+    const maxRegionalPromptBytes = 650;
+    const price = IMAGE_PRICES[geminiModel];
+
+    // Monotonicity across carrier tiles, prompt length, output tier, and thinking level.
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')!)
+      .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1376, 768, 400, 'minimal')!);
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
+      .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium')!);
+    expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!)
+      .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!);
+
+    // Every admitted 1K focus carrier stays inside the $0.15 regional service ceiling even at medium thinking.
+    for (const [w, h] of focus1KCarriers) {
+      const minimal = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'minimal')!;
+      const medium = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'medium')!;
+      expect(medium - minimal).toBe(Math.ceil(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE * price.textOutput));
+      expect(medium).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
+
+      // Worst-case actual settled cost at max output tokens + medium thought allowance never exceeds the bound.
+      const imageTokens = 2 * Math.ceil(w / 768) * Math.ceil(h / 768) * 258;
+      const inputTokens = 2 * (imageTokens + maxRegionalPromptBytes + 512);
+      const worstActual = geminiImageActualCost(geminiModel, {
+        total_input_tokens: inputTokens,
+        initial_input_tokens: inputTokens,
+        total_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+        total_thought_tokens: GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+        total_tokens: inputTokens + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+        total_cached_tokens: 0,
+        total_tool_use_tokens: 0,
+        input_tokens_by_modality: [{ modality: 'image', tokens: imageTokens }, { modality: 'text', tokens: inputTokens - imageTokens }],
+        output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+      }, '1K')!;
+      expect(medium).toBeGreaterThanOrEqual(worstActual.chargedMicros);
+      // Guard against dropping the explicit thought-token allowance or output headroom from the regional bound.
+      expect(medium).toBeGreaterThanOrEqual(Math.ceil(
+        inputTokens * price.input
+        + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput
+        + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE * price.textOutput
+        + price.image1K,
+      ));
+    }
+
+    // Heavy realistic medium thinking (4,096 thought tokens + 1K image + 512 text) also stays well under the 1K bound.
+    const heavyThought = geminiImageActualCost(geminiModel, {
+      total_input_tokens: 2715,
+      initial_input_tokens: 2715,
+      total_output_tokens: 1632,
+      total_thought_tokens: 4096,
+      total_tokens: 2715 + 1632 + 4096,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 2300 }, { modality: 'text', tokens: 415 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 512 }],
+    }, '1K')!;
+    expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
+      .toBeGreaterThanOrEqual(heavyThought.chargedMicros);
+
+    // 2K regional medium bound covers worst-case 2K actual cost and stays well under the $0.20 2K regional budget.
+    const bound2K = geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!;
+    expect(bound2K).toBeLessThanOrEqual(200_000);
+    const input2K = 2 * (2 * Math.ceil(2528 / 768) * Math.ceil(1696 / 768) * 258 + maxRegionalPromptBytes + 512);
+    const worst2KActual = geminiImageActualCost(geminiModel, {
+      total_input_tokens: input2K,
+      initial_input_tokens: input2K,
+      total_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+      total_thought_tokens: GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+      total_tokens: input2K + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 6192 }, { modality: 'text', tokens: input2K - 6192 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1680 }],
+    }, '2K')!;
+    expect(bound2K).toBeGreaterThanOrEqual(worst2KActual.chargedMicros);
+  });
+  const interactionsUsage = {
+    total_input_tokens: 2577, initial_input_tokens: 2715, total_output_tokens: 1393, total_thought_tokens: 10,
+    total_tokens: 3980, total_cached_tokens: 200,
+    input_tokens_by_modality: [{ modality: 'image', tokens: 2300 }, { modality: 'text', tokens: 277 }],
+    output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 3 }],
+  };
+  it.each([
+    [geminiModel, 45_870],
+    ['gemini-3.1-flash-lite-image', 42_399],
+  ])('prices unclassified output at the image rate and text output and thought at the text rate for %s', (model, chargedMicros) => {
+    expect(geminiImageActualCost(model, interactionsUsage, '1K')).toEqual({ chargedMicros, usage: {
+      textInputTokens: 277, imageInputTokens: 2300, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120,
+    } });
+  });
+  it.each([
+    [undefined, 37_563], [2500, 37_563], [2715, 37_770],
+  ])('bills the larger input count once with initial_input_tokens=%s', (initial_input_tokens, chargedMicros) => {
+    const usage = { ...interactionsUsage, initial_input_tokens, total_output_tokens: 1123, total_tokens: 3710 };
+    expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(chargedMicros);
+  });
+  it.each([
+    ['1K', 1119, false], ['1K', 1120, true], ['2K', 1679, false], ['2K', 1680, true],
+  ] as const)('requires a complete %s image even when the output total covers it (%i image tokens)', (size, tokens, accepted) => {
+    const usage = { ...interactionsUsage, total_output_tokens: 1800, total_tokens: 4387, output_tokens_by_modality: [{ modality: 'image', tokens }] };
+    expect(geminiImageActualCost(geminiModel, usage, size) !== null).toBe(accepted);
+  });
+  it.each([
+    { total_input_tokens: '2577' }, { initial_input_tokens: -1 }, { total_output_tokens: 1393.5 },
+    { total_thought_tokens: null }, { total_tokens: 3981 }, { total_cached_tokens: 2578 }, { total_tool_use_tokens: 1 },
+    { input_tokens_by_modality: [{ modality: 'text', tokens: 2577 }] }, { output_tokens_by_modality: undefined },
+    { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'image', tokens: 1 }] },
+    { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 274 }] },
+    { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'audio', tokens: 1 }] },
+  ])('refuses incomplete or contradictory Interactions usage (%j)', overrides => {
+    expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, ...overrides }, '1K')).toBeNull();
+  });
+  it.each([
+    { total_input_tokens: 65_537 }, { initial_input_tokens: 65_537 },
+    { total_output_tokens: 4097 }, { total_thought_tokens: 32_769 },
+  ])('keeps the bound for a reported Gemini overage (%j)', overrides => {
+    expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, total_tokens: undefined, ...overrides }, '1K')).toBeNull();
+  });
+  it('keeps the Lite bound above its input limit or the Gemini settlement thought limit', () => {
+    const lite = 'gemini-3.1-flash-lite-image';
+    expect(geminiImageActualCost(lite, { ...interactionsUsage, initial_input_tokens: 65_537 }, '1K')).toBeNull();
+    expect(geminiImageActualCost(lite, { ...interactionsUsage, total_thought_tokens: 32_769, total_tokens: undefined }, '1K')).toBeNull();
+  });
+  it('accepts usage at the admitted maxima and rejects unknown models and unsupported sizes', () => {
+    const usage = { ...interactionsUsage, total_input_tokens: 65_536, initial_input_tokens: 65_536, total_output_tokens: 4096,
+      total_thought_tokens: 32_768, total_tokens: 102_400 };
+    expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(466_877);
+    expect(geminiImageActualCost('unreviewed', interactionsUsage, '1K')).toBeNull();
+    expect(geminiImageActualCost('gemini-3.1-flash-lite-image', interactionsUsage, '2K')).toBeNull();
+  });
+
+  it('prices Gemini no-image usage with text breakdown at text rate, unclassified output at image rate, and fails closed on malformed usage', () => {
+    const withTextBreakdown = {
+      total_tokens: 4465,
+      total_input_tokens: 3558,
+      initial_input_tokens: 3558,
+      total_output_tokens: 907,
+      total_thought_tokens: 0,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 3360 }, { modality: 'text', tokens: 198 }],
+      output_tokens_by_modality: [{ modality: 'text', tokens: 907 }],
+    };
+    const withoutBreakdown = {
+      total_tokens: 4465,
+      total_input_tokens: 3558,
+      initial_input_tokens: 3558,
+      total_output_tokens: 907,
+      total_thought_tokens: 0,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+    };
+    expect(geminiNoImageActualCost(geminiModel, withTextBreakdown)).toEqual({
+      chargedMicros: 12_140,
+      usage: {
+        textInputTokens: 198,
+        imageInputTokens: 3360,
+        cachedTextInputTokens: 0,
+        cachedImageInputTokens: 0,
+        imageOutputTokens: 0,
+      },
+    });
+    expect(geminiNoImageActualCost(geminiModel, withoutBreakdown)).toEqual({
+      chargedMicros: 32_547,
+      usage: {
+        textInputTokens: 3558,
+        imageInputTokens: 0,
+        cachedTextInputTokens: 0,
+        cachedImageInputTokens: 0,
+        imageOutputTokens: 0,
+      },
+    });
+    // Partial text breakdown prices only classified text at text rate and remaining unclassified output at image rate.
+    expect(geminiNoImageActualCost(geminiModel, {
+      total_input_tokens: 3558,
+      total_output_tokens: 907,
+      total_thought_tokens: 100,
+      output_tokens_by_modality: [{ modality: 'text', tokens: 400 }],
+    })?.chargedMicros).toBe(Math.ceil(3558 * 1.5 + 507 * 30 + (400 + 100) * 7.5));
+    // Bills max(total_input_tokens, initial_input_tokens) and supports Lite rates.
+    expect(geminiNoImageActualCost(geminiModel, {
+      total_input_tokens: 3558,
+      initial_input_tokens: 3600,
+      total_output_tokens: 0,
+    })?.chargedMicros).toBe(Math.ceil(3600 * 1.5));
+    expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', withTextBreakdown)?.chargedMicros)
+      .toBe(Math.ceil(3558 * 0.25 + 907 * 1.5));
+
+    // Image-reply pricing remains unchanged: no-image usage still fails geminiImageActualCost, and image usage keeps exact micros.
+    expect(geminiImageActualCost(geminiModel, withTextBreakdown, '1K')).toBeNull();
+    expect(geminiImageActualCost(geminiModel, withoutBreakdown, '1K')).toBeNull();
+    expect(geminiImageActualCost(geminiModel, interactionsUsage, '1K')?.chargedMicros).toBe(45_870);
+
+    // Malformed or incomplete usage fails closed (returns null so caller keeps the upper-bound quote).
+    const malformedCases: readonly unknown[] = [
+      null,
+      undefined,
+      'usage',
+      {},
+      { total_output_tokens: 907 },
+      { total_input_tokens: 3558 },
+      { total_input_tokens: 0, total_output_tokens: 0 },
+      { ...withoutBreakdown, total_input_tokens: -1 },
+      { ...withoutBreakdown, total_input_tokens: '3558' },
+      { ...withoutBreakdown, initial_input_tokens: -1 },
+      { ...withoutBreakdown, total_output_tokens: 907.5 },
+      { ...withoutBreakdown, total_thought_tokens: null },
+      { ...withoutBreakdown, total_thought_tokens: 32_769, total_tokens: undefined },
+      { ...withoutBreakdown, total_tool_use_tokens: 1 },
+      { ...withoutBreakdown, total_cached_tokens: 3559 },
+      { ...withoutBreakdown, total_tokens: 4466 },
+      { ...withoutBreakdown, total_input_tokens: 131_073, total_tokens: undefined },
+      { ...withoutBreakdown, total_output_tokens: 4097, total_tokens: undefined },
+      { ...withoutBreakdown, input_tokens_by_modality: 'bad' },
+      { ...withoutBreakdown, input_tokens_by_modality: [{ modality: 'audio', tokens: 1 }] },
+      { ...withoutBreakdown, input_tokens_by_modality: [{ modality: 'text', tokens: 3559 }] },
+      { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'text', tokens: 908 }] },
+      { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'text', tokens: 10 }, { modality: 'text', tokens: 20 }] },
+      { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'audio', tokens: 1 }] },
+    ];
+    for (const malformed of malformedCases) {
+      expect(geminiNoImageActualCost(geminiModel, malformed)).toBeNull();
+    }
+    expect(geminiNoImageActualCost('unreviewed', withoutBreakdown)).toBeNull();
+    expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', { ...withoutBreakdown, total_input_tokens: 65_537, total_tokens: undefined })).toBeNull();
+
+    // Spending guard proof on a scratch copy (never modifying the production guard):
+    // removing the malformed-usage validation would let tool_use/negative/missing input leak through instead of returning null.
+    const brokenScratchNoImageCost = (raw: Record<string, unknown>): number =>
+      Math.ceil(Number(raw.total_input_tokens ?? 0) * 1.5 + Number(raw.total_output_tokens ?? 0) * 30);
+    expect(brokenScratchNoImageCost({ total_output_tokens: 907 })).toBeGreaterThan(0);
+    expect(geminiNoImageActualCost(geminiModel, { total_output_tokens: 907 })).toBeNull();
+    expect(brokenScratchNoImageCost({ total_input_tokens: 3558, total_output_tokens: 907, total_tool_use_tokens: 1 })).toBe(32_547);
+    expect(geminiNoImageActualCost(geminiModel, { total_input_tokens: 3558, total_output_tokens: 907, total_tool_use_tokens: 1 })).toBeNull();
+  });
+
+  it.each([
+   [{textInputTokens:1,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},5],
+   [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},8],
+   [{textInputTokens:4,imageInputTokens:0,cachedTextInputTokens:4,cachedImageInputTokens:0,imageOutputTokens:0},20],
+   [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:1,imageOutputTokens:0},8],
+   [{textInputTokens:0,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1},30],
+  ])('prices token classes independently at published standard rates', (usage,expected)=>{
+   expect(openAIImageActualCost(square.model,usage)).toBe(expected);
+  });
+
+  const reported = { input_tokens: 1500, output_tokens: 1000, input_tokens_details: { text_tokens: 500, image_tokens: 1000, cached_tokens: 300 } };
+  const context = { width: 1024, height: 1024, count: 1, partialImages: 0 };
+  it('accepts an unsplit cache count at full input rates and rejects contradictory cache counts', () => {
+   const usage = openAIImageUsage(reported, context)!;
+   expect(usage).toMatchObject({cachedTextInputTokens:0,cachedImageInputTokens:0});
+   expect(openAIImageActualCost(square.model, usage)).toBe(40500);
+   expect(openAIImageUsage({...reported,input_tokens_details:{...reported.input_tokens_details,cached_tokens:1501}},context)).toBeNull();
+   expect(IMAGE_PRICES[square.model as keyof typeof IMAGE_PRICES]).toBeDefined();
+   expect(IMAGE_PRICES['gpt-image-2.5-sunburst'].cachedSource).toContain('#cached-input-pricing');
+  });
+  it.each([0, 1, 195])('retains the reservation below the low-quality output floor (%i tokens)', output_tokens => {
+   expect(openAIImageUsage({...reported,output_tokens},context)).toBeNull();
+  });
+  it('requires image input usage and applies the output floor to every native image', () => {
+   expect(openAIImageUsage({...reported,input_tokens:500,input_tokens_details:{text_tokens:500,image_tokens:0}},context)).toBeNull();
+   expect(openAIImageUsage({...reported,output_tokens:500},{...context,count:3})).toBeNull();
+  });
+  it('adds the published partial token fee unless a consistent breakdown proves inclusion', () => {
+   expect(openAIImageUsage(reported,{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
+   expect(openAIImageUsage({...reported,output_tokens:1200,output_tokens_details:{image_tokens:1000,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
+   expect(openAIImageUsage({...reported,output_tokens_details:{image_tokens:999,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
+  });
+  it('prices GPT Image 2.6 at 2.5 rates with the calculator scale at low and medium quality', () => {
+    const next = { ...square, model: 'gpt-image-2.6-sunburst' };
+    // Auto still reserves max quality, which 2.6 does not scale.
+    expect(openAIImageCostBound(next)).toBe(openAIImageCostBound(square));
+    const low = (model: string) => openAIImageCostBound({ ...square, model, quality: 'low', inputTokens: 0 });
+    const medium = (model: string) => openAIImageCostBound({ ...square, model, quality: 'medium', inputTokens: 0 });
+    // 1024x1024: 196 low and 439 medium output tokens on 2.5; the calculator gives 823 and 1449 on 2.6.
+    expect(low('gpt-image-2.5-sunburst')).toBe(196 * 30);
+    expect(low('gpt-image-2.6-sunburst')).toBe(824 * 30);
+    expect(medium('gpt-image-2.6-sunburst')).toBe(1449 * 30);
+    expect(openAIImageInputTokenBound({ model: next.model, images: [{ width: 1024, height: 1024 }], prompt: '' })).toBe(1162);
+    const usage = { textInputTokens: 10, imageInputTokens: 100, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1000 };
+    expect(openAIImageActualCost('gpt-image-2.6-sunburst', usage)).toBe(openAIImageActualCost('gpt-image-2.5-sunburst', usage));
+    // The 2.6 floor is the scaled low output, so usage below it is not trusted.
+    const reported = (output: number) => ({ input_tokens: 110, output_tokens: output, input_tokens_details: { text_tokens: 10, image_tokens: 100 } });
+    expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.5-sunburst' })).not.toBeNull();
+    const usageContext = { width: 1024, height: 1024, count: 1, partialImages: 0, model: next.model };
+    expect(openAIImageUsage(reported(500), usageContext)).toBeNull();
+    expect(openAIImageUsage(reported(823), usageContext)?.imageOutputTokens).toBe(823);
+  });
+});
+
+describe('imageProviderFallback', () => {
+  const signal = new AbortController().signal;
+  const descriptor = (provider: GeneralImageProvider, maxCostMicrosPerCall = 100) => ({
+    provider, model: provider + '-image', maxCostMicrosPerCall, executionRevision: provider + '-v1',
+  });
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
+  const request: GeneralImageServiceRequest = {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'image-1', intentEpoch: 0, source, mask: null, prompt: 'Adjust color', maxCostMicros: 100,
+    imageService: descriptor('gemini'),
+  };
+  const result: GeneralImageServiceResult = { pixels: source, summary: 'Done', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' };
+
+  function setup(ceiling = 100) {
+    let time = 0;
+    const adapters = {
+      gemini: { status: vi.fn(async () => descriptor('gemini', ceiling)), imageEdit: vi.fn(async () => result) },
+      openai: { status: vi.fn(async () => descriptor('openai', ceiling)), imageEdit: vi.fn(async () => result) },
+    };
+    const fallback = createImageProviderFallback(['gemini', 'openai'], provider => adapters[provider], () => time);
+    return { ...fallback, ...adapters, advance: (ms: number) => { time += ms; } };
+  }
+
+  describe('ordered image provider dispatch', () => {
+    it('admits lower crop holds only for the exact approved recipient, including after fallback', async () => {
+      const { service, gemini, openai } = setup(1_500_000);
+      const original = await service.status(signal);
+      const crop = { ...request, cropOnly: true as const, mask: { ...source, role: 'mask' as const },
+        maxCostMicros: 150_000, imageService: original };
+      const declined = new ImageServiceFailure('billing', 'sent');
+      gemini.imageEdit.mockRejectedValueOnce(declined);
+      await expect(service.imageEdit(crop, signal)).rejects.toBe(declined);
+      const alternate = await service.status(signal);
+      expect(alternate.provider).toBe('openai');
+      const approvedCrop = { ...crop, imageService: alternate };
+      const { cropOnly: _cropOnly, ...fullFrame } = approvedCrop;
+      const refusals = [
+        crop,
+        { ...approvedCrop, imageService: undefined },
+        { ...approvedCrop, imageService: { ...alternate, executionRevision: 'different' } },
+        { ...approvedCrop, imageService: { ...alternate, maxCostMicrosPerCall: 200_000 } },
+        { ...approvedCrop, maxCostMicros: 0 },
+        { ...approvedCrop, maxCostMicros: 1_500_001 },
+        { ...fullFrame, maxCostMicros: 1_499_999 },
+      ];
+      for (const refused of refusals) {
+        await expect(service.imageEdit(refused, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      }
+      expect(openai.imageEdit).not.toHaveBeenCalled();
+      await expect(service.imageEdit(approvedCrop, signal)).resolves.toBe(result);
+      await expect(service.imageEdit({ ...fullFrame, maxCostMicros: 1_500_000 }, signal)).resolves.toBe(result);
+      expect(gemini.imageEdit).toHaveBeenCalledExactlyOnceWith(crop, signal, undefined);
+      expect(openai.imageEdit).toHaveBeenCalledTimes(2);
+      console.info('provider fallback reached=10 triggered=3 adversarialRejected=7');
+    });
+
+    it('requires consent for the new recipient and ceiling before dispatch', async () => {
+      const { service, refusal, gemini, openai, advance } = setup();
+      const declined = new ImageServiceFailure('billing', 'sent');
+      gemini.imageEdit.mockRejectedValueOnce(declined);
+      expect(await service.status(signal)).toEqual(descriptor('gemini'));
+      await expect(service.imageEdit(request, signal)).rejects.toBe(declined);
+      expect(imageProviderDispatchRefusal(declined)).toEqual({ provider: 'gemini', reason: 'billing' });
+      expect(openai.imageEdit).not.toHaveBeenCalled();
+      const next = await service.status(signal);
+      expect(next).toEqual(descriptor('openai'));
+      expect(refusal(next.provider)).toEqual({ provider: 'gemini', reason: 'billing' });
+      await expect(service.imageEdit(request, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      await expect(service.imageEdit({ ...request, imageService: undefined }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      await expect(service.imageEdit({ ...request, imageService: next, maxCostMicros: 99 }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      expect(gemini.imageEdit).toHaveBeenCalledTimes(1);
+      expect(openai.imageEdit).not.toHaveBeenCalled();
+
+      const newRequest = { ...request, taskId: 'image-2', imageService: next };
+      await expect(service.imageEdit(newRequest, signal)).resolves.toBe(result);
+      expect(openai.imageEdit).toHaveBeenCalledExactlyOnceWith(newRequest, signal, undefined);
+      advance(IMAGE_PROVIDER_COOLDOWN_MS);
+      expect(await service.status(signal)).toEqual(descriptor('gemini'));
+      expect(refusal('gemini')).toBeUndefined();
+      // The recovered provider needs consent too.
+      await expect(service.imageEdit(newRequest, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      expect(gemini.imageEdit).toHaveBeenCalledTimes(1);
+      expect(openai.imageEdit).toHaveBeenCalledTimes(1);
+    });
+
+    it('cools a confirmed quota refusal and a documented unbilled refusal, then offers no image service', async () => {
+      const { service, refusal, gemini, openai } = setup();
+      const quota = new ImageServiceFailure('rate', 'sent');
+      markImageQuotaRefusal(quota);
+      gemini.imageEdit.mockRejectedValueOnce(quota);
+      await expect(service.imageEdit(request, signal)).rejects.toBe(quota);
+      expect(refusal('openai')).toEqual({ provider: 'gemini', reason: 'quota' });
+      const unbilled = new ImageServiceFailure('unknown', 'sent', undefined, undefined, undefined, {
+        chargedMicros: 0, costStatus: 'reported', usageStatus: 'not-billed-provider-docs',
+      });
+      openai.imageEdit.mockRejectedValueOnce(unbilled);
+      await expect(service.imageEdit({ ...request, imageService: descriptor('openai') }, signal)).rejects.toBe(unbilled);
+      expect(imageProviderDispatchRefusal(unbilled)).toEqual({ provider: 'openai', reason: 'not-billed' });
+      await expect(service.status(signal)).rejects.toMatchObject({ kind: 'model-unavailable' });
+    });
+
+    it.each([
+      new ImageServiceFailure('rate', 'sent'),
+      new ImageServiceFailure('billing', 'notSent'),
+      new ImageServiceFailure('unknown', 'unknown'),
+      new ImageServiceFailure('input', 'sent', undefined, undefined, undefined, {
+        chargedMicros: 0, costStatus: 'reported', usageStatus: 'not-billed-provider-docs', upstreamFailure: { blockReason: 'SAFETY' },
+      }),
+    ])('keeps the route after an ordinary throttle, a local budget refusal, an uncertain send, or a safety block', async failure => {
+      const { service, refusal, gemini, openai } = setup();
+      gemini.imageEdit.mockRejectedValueOnce(failure);
+      await expect(service.imageEdit(request, signal)).rejects.toBe(failure);
+      expect(await service.status(signal)).toEqual(descriptor('gemini'));
+      expect(refusal('gemini')).toBeUndefined();
+      expect(openai.status).not.toHaveBeenCalled();
+      expect(openai.imageEdit).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('paidImageCall', () => {
+  const VALID_RESULT: GeneralImageServiceResult = {
+    pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
+    summary: 'ok',
+    measurements: {},
+    chargedMicros: 47_000,
+    reservedMicros: 1_500_000,
+    costStatus: 'actual',
+    usage: {
+      textInputTokens: 100,
+      imageInputTokens: 200,
+      cachedTextInputTokens: 0,
+      cachedImageInputTokens: 0,
+      imageOutputTokens: 1_120,
+    },
+  };
+
+  describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
+    it('Ruling 3: refuses dispatch and releases a queued hold as notSent when a prior overage put the assignment over budget', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.setSpendCaps({ sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
+      await ledger.checkOrCreateAssignment('asg-1', 6_000_000);
+      const runner = createPaidImageCallRunner(() => ledger, 5_000);
+
+      const runId = await runner.reserveSingle({ assignmentId: 'asg-1', taskId: 't-1', reservedMicros: 1_500_000 });
+      const opts = await runner.reserveMany({ assignmentId: 'asg-1', taskId: 't-2', count: 3, reservedMicrosPerCall: 1_500_000 });
+      expect(runId).toBeTruthy();
+      expect(opts).toHaveLength(3);
+
+      // Running call settles at $2.100001 (overage!).
+      const runOutcome = await runner.dispatchReserved({
+        reservationId: runId!,
+        reservedMicros: 1_500_000,
+        signal: new AbortController().signal,
+        dispatch: async () => ({ ...VALID_RESULT, chargedMicros: 2_100_001 }),
+      });
+      expect(runOutcome.kind).toBe('ok');
+
+      // Option 1 must NOT invoke dispatch because $2.100001 + $4.50 > $6.00.
+      const spyOpt1 = vi.fn(async () => VALID_RESULT);
+      const opt1Outcome = await runner.dispatchReserved({
+        reservationId: opts![0]!,
+        reservedMicros: 1_500_000,
+        signal: new AbortController().signal,
+        dispatch: spyOpt1,
+      });
+      expect(spyOpt1).not.toHaveBeenCalled();
+      expect(opt1Outcome.kind).toBe('notSent');
+      expect(ledger.get(opts![0]!)?.status).toBe('released');
+
+      // Options 2 and 3 now fit ($2.100001 + $3.00 <= $6.00).
+      const opt2Outcome = await runner.dispatchReserved({
+        reservationId: opts![1]!,
+        reservedMicros: 1_500_000,
+        signal: new AbortController().signal,
+        dispatch: async () => VALID_RESULT,
+      });
+      expect(opt2Outcome.kind).toBe('ok');
+    });
+
+    it.each([
+      ['negative', -1_000_000],
+      ['NaN', Number.NaN],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['non-integer', 47_000.5],
+      ['over-sane-cap', MAX_SANE_IMAGE_CHARGE_MICROS + 1],
+    ])('Ruling 6: treats malformed failure receipt (%s) as no usable usage, settles at pricing figure estimated, and flags invalidUsageFlag', async (_label, badMicros) => {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.checkOrCreateAssignment('asg-bad', 2_000_000);
+      const runner = createPaidImageCallRunner(() => ledger, 5_000);
+
+      const resId = await runner.reserveSingle({ assignmentId: 'asg-bad', taskId: 't-1', reservedMicros: 1_500_000 });
+      expect(resId).toBeTruthy();
+
+      const badReceipt = {
+        chargedMicros: badMicros,
+        costStatus: 'actual' as const,
+        reservedMicros: 1_500_000,
+        usage: VALID_RESULT.usage,
+      } as GeneralImageImageReceipt;
+
+      const outcome = await runner.dispatchReserved({
+        reservationId: resId!,
+        reservedMicros: 1_500_000,
+        pricingMicros: 795_456,
+        signal: new AbortController().signal,
+        dispatch: async () => {
+          throw new ImageServiceFailure('unknown', 'sent', 'Upstream error with corrupt usage', undefined, undefined, badReceipt);
+        },
+      });
+
+      expect(outcome.kind).toBe('failed-settled');
+      if (outcome.kind === 'failed-settled') {
+        expect(outcome.estimated).toBe(true);
+        expect(outcome.receipt.chargedMicros).toBe(795_456);
+        expect(outcome.receipt.costStatus).toBe('upper-bound');
+        expect(outcome.record?.invalidUsageFlag).toBe(true);
+      }
+      const snap = ledger.assignmentSnapshot('asg-bad');
+      expect(Number.isFinite(snap.remainingMicros)).toBe(true);
+      expect(snap.settledMicros).toBe(795_456);
+      expect(snap.remainingMicros).toBe(2_000_000 - 795_456);
+      // Balance cannot rise or admit another $1.50 hold under $2.00!
+      expect(await runner.reserveSingle({ assignmentId: 'asg-bad', taskId: 't-2', reservedMicros: 1_500_000 })).toBeNull();
+    });
+
+    it('Ruling 7: settles sent failures without usage at the request pricing figure (not the hold), labelled estimated', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.checkOrCreateAssignment('asg-pricing', 2_000_000);
+      const runner = createPaidImageCallRunner(() => ledger, 5_000);
+
+      const resId = await runner.reserveSingle({ assignmentId: 'asg-pricing', taskId: 't-1', reservedMicros: 1_500_000 });
+      const outcome = await runner.dispatchReserved({
+        reservationId: resId!,
+        reservedMicros: 1_500_000,
+        pricingMicros: 795_456,
+        signal: new AbortController().signal,
+        dispatch: async () => {
+          throw new ImageServiceFailure('unknown', 'sent', 'HTTP 500 without usage');
+        },
+      });
+      expect(outcome.kind).toBe('failed-settled');
+      if (outcome.kind === 'failed-settled') {
+        expect(outcome.estimated).toBe(true);
+        expect(outcome.receipt.chargedMicros).toBe(795_456);
+        expect(outcome.receipt.costStatus).toBe('upper-bound');
+      }
+      expect(ledger.assignmentSnapshot('asg-pricing').settledMicros).toBe(795_456);
+    });
+
+    it('OpenAI settles only a delivered image when failed or invalid replies lack valid usage', async () => {
+      const inputSpy = vi.spyOn(imagePrices, 'openAIImageInputTokenBound').mockReturnValue(1000);
+      try {
+      expect(splitQuoteMicros(100, 3)).toEqual([34, 33, 33]);
+      expect(splitQuoteMicros(664_305, 3)).toEqual([221_435, 221_435, 221_435]);
+
+      const src = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 255]))!, id: 'source', name: 'Photo', role: 'source' as const };
+      const req: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-oai', intentEpoch: 0, prompt: 'Warm the photo', source: src, mask: null, maxCostMicros: 250_000 };
+      const makePngB64 = () => {
+        const data = new Uint8Array(1024 * 1024 * 4);
+        for (let i = 3; i < data.length; i += 4) data[i] = 255;
+        return Buffer.from(encodeRgba8Png({ width: 1024, height: 1024, data })).toString('base64');
+      };
+      const badUsage = { input_tokens: 1500, output_tokens: -1, total_tokens: 1499, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } };
+
+      // A provider error with no image or usage supplies no charge evidence.
+      {
+        const ledger = createInMemoryImageReservationLedger();
+        await ledger.checkOrCreateAssignment('asg-oai-500', 2_000_000);
+        const runner = createPaidImageCallRunner(() => ledger, 5_000);
+        const backend = createGeneralImageProviderBackend({
+          workerId: 'w',
+          environment: { OPENAI_API_KEY: 'fixture' },
+          fetcher: vi.fn<typeof fetch>(async () => new Response('server error', { status: 500 })),
+          imageService: { maxCostMicrosPerCall: 250_000 },
+        });
+        const resId = (await runner.reserveSingle({ assignmentId: 'asg-oai-500', taskId: 't-1', reservedMicros: 250_000 }))!;
+        const outcome = await runner.dispatchReserved({
+          reservationId: resId,
+          assignmentId: 'asg-oai-500',
+          reservedMicros: 250_000,
+          signal: new AbortController().signal,
+          dispatch: sig => backend.imageEdit(req, sig),
+        });
+        expect(outcome.kind).toBe('failed-settled');
+        expect(ledger.assignmentSnapshot('asg-oai-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+        expect(ledger.get(resId)).toMatchObject({ estimated: false, usageStatus: 'no-charge-reported' });
+      }
+
+      // Invalid usage remains visible even when the malformed reply produces no charge.
+      {
+        const ledger = createInMemoryImageReservationLedger();
+        await ledger.checkOrCreateAssignment('asg-oai-neg', 2_000_000);
+        const runner = createPaidImageCallRunner(() => ledger, 5_000);
+        const backend = createGeneralImageProviderBackend({
+          workerId: 'w',
+          environment: { OPENAI_API_KEY: 'fixture' },
+          fetcher: vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: 'not-a-png' }], usage: badUsage }), { status: 200 })),
+          imageService: { maxCostMicrosPerCall: 250_000 },
+        });
+        const resId = (await runner.reserveSingle({ assignmentId: 'asg-oai-neg', taskId: 't-1', reservedMicros: 250_000 }))!;
+        const outcome = await runner.dispatchReserved({
+          reservationId: resId,
+          assignmentId: 'asg-oai-neg',
+          reservedMicros: 250_000,
+          signal: new AbortController().signal,
+          dispatch: sig => backend.imageEdit(req, sig),
+        });
+        expect(outcome.kind).toBe('failed-settled');
+        expect(ledger.assignmentSnapshot('asg-oai-neg')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+        expect(ledger.get(resId)).toMatchObject({ invalidUsageFlag: true, estimated: false, usageStatus: 'no-charge-reported' });
+      }
+
+      // 3. OpenAI native 3-image HTTP 200 with negative usage -> settles at total quote ($0.664305) across 3 calls AND flags invalidUsageFlag.
+      {
+        const ledger = createInMemoryImageReservationLedger();
+        await ledger.checkOrCreateAssignment('asg-oai-3', 2_000_000);
+        const runner = createPaidImageCallRunner(() => ledger, 5_000);
+        const pngB64 = makePngB64();
+        const backend = createGeneralImageProviderBackend({
+          workerId: 'w',
+          environment: { OPENAI_API_KEY: 'fixture' },
+          fetcher: vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
+            data: [{ b64_json: pngB64 }, { b64_json: pngB64 }, { b64_json: pngB64 }],
+            usage: badUsage,
+          }), { status: 200 })),
+          imageService: { maxCostMicrosPerCall: 250_000 },
+        });
+        const resIds = (await runner.reserveMany({ assignmentId: 'asg-oai-3', taskId: 't-1', count: 3, reservedMicrosPerCall: 250_000 }))!;
+        const outcomes = await runner.dispatchReservedBatch({
+          reservationIds: resIds,
+          assignmentId: 'asg-oai-3',
+          reservedMicrosPerCall: 250_000,
+          signal: new AbortController().signal,
+          dispatch: sig => backend.imageEditMany!(req, 3, sig),
+        });
+        expect(outcomes.every(o => o.kind === 'ok')).toBe(true);
+        expect(ledger.assignmentSnapshot('asg-oai-3').settledMicros).toBe(664_305);
+        expect(resIds.every(id => ledger.get(id)?.invalidUsageFlag === true && ledger.get(id)?.estimated === true)).toBe(true);
+      }
+
+      // A failed native batch with no usage or image settles each reservation at zero.
+      {
+        const ledger = createInMemoryImageReservationLedger();
+        await ledger.checkOrCreateAssignment('asg-oai-3-500', 2_000_000);
+        const runner = createPaidImageCallRunner(() => ledger, 5_000);
+        const backend = createGeneralImageProviderBackend({
+          workerId: 'w',
+          environment: { OPENAI_API_KEY: 'fixture' },
+          fetcher: vi.fn<typeof fetch>(async () => new Response('boom', { status: 500 })),
+          imageService: { maxCostMicrosPerCall: 250_000 },
+        });
+        const resIds = (await runner.reserveMany({ assignmentId: 'asg-oai-3-500', taskId: 't-1', count: 3, reservedMicrosPerCall: 250_000 }))!;
+        const outcomes = await runner.dispatchReservedBatch({
+          reservationIds: resIds,
+          assignmentId: 'asg-oai-3-500',
+          reservedMicrosPerCall: 250_000,
+          signal: new AbortController().signal,
+          dispatch: sig => backend.imageEditMany!(req, 3, sig),
+        });
+        expect(outcomes.every(o => o.kind === 'failed-settled')).toBe(true);
+        expect(ledger.assignmentSnapshot('asg-oai-3-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+        expect(resIds.every(id => ledger.get(id)?.usageStatus === 'no-charge-reported')).toBe(true);
+      }
+
+      // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.598848) and flags invalidUsageFlag.
+      {
+        const ledger = createInMemoryImageReservationLedger();
+        await ledger.checkOrCreateAssignment('asg-gem-neg', 2_000_000);
+        const runner = createPaidImageCallRunner(() => ledger, 5_000);
+        const gemini = createGeminiImageService({
+          model: 'gemini-nano-banana-2.1',
+          apiKey: 'fixture-key',
+          maxCostMicrosPerCall: 1_500_000,
+          fetcher: vi.fn<typeof fetch>(async url => {
+            if (String(url).includes('/v1/models')) {
+              return new Response(JSON.stringify({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }), { status: 200 });
+            }
+            return new Response(JSON.stringify({
+              model: 'gemini-nano-banana-2.1',
+              usage: { total_input_tokens: -5, total_output_tokens: 100 },
+            }), { status: 500 });
+          }),
+        });
+        const resId = (await runner.reserveSingle({ assignmentId: 'asg-gem-neg', taskId: 't-1', reservedMicros: 1_500_000 }))!;
+        const outcome = await runner.dispatchReserved({
+          reservationId: resId,
+          assignmentId: 'asg-gem-neg',
+          reservedMicros: 1_500_000,
+          signal: new AbortController().signal,
+          dispatch: sig => gemini.imageEdit({ ...req, maxCostMicros: 1_500_000 }, sig),
+        });
+        expect(outcome.kind).toBe('failed-settled');
+        expect(ledger.assignmentSnapshot('asg-gem-neg').settledMicros).toBe(598_848);
+        expect(ledger.get(resId)?.invalidUsageFlag).toBe(true);
+        expect(ledger.get(resId)?.estimated).toBe(true);
+      }
+      } finally {
+        inputSpy.mockRestore();
+      }
+    });
+
+    it('releases a timed-out hold when the adapter later proves it never dispatched', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      const assignmentId = 'asg-late-unsent';
+      await ledger.checkOrCreateAssignment(assignmentId, 1_500_000, { modelMicros: 0, totalMicros: 1_500_000 });
+      const runner = createPaidImageCallRunner(() => ledger, 30);
+      const reservationId = (await runner.reserveSingle({ assignmentId, taskId: 't-1', reservedMicros: 1_500_000 }))!;
+      let finishPreparation!: () => void;
+      const preparation = new Promise<void>(resolve => { finishPreparation = resolve; });
+      const outcome = await runner.dispatchReserved({
+        assignmentId, reservationId, reservedMicros: 1_500_000, signal: new AbortController().signal,
+        dispatch: async signal => {
+          await preparation;
+          expect(signal.aborted).toBe(true);
+          throw new ImageServiceFailure('unknown', 'notSent');
+        },
+      });
+      expect(outcome.kind).toBe('unconfirmed');
+      expect(ledger.get(reservationId)?.status).toBe('unconfirmed');
+      expect(ledger.assignmentSnapshot(assignmentId).blocked).toBe(true);
+      await expect(ledger.release(reservationId)).resolves.toBe(false);
+
+      finishPreparation();
+      await vi.waitFor(() => expect(ledger.get(reservationId)?.status).toBe('released'));
+      const settled = ledger.assignmentSnapshot(assignmentId);
+      expect(settled.blocked).not.toBe(true);
+      expect(settled).toMatchObject({ unconfirmedMicros: 0, settledMicros: 0 });
+      await expect(runner.reserveSingle({ assignmentId, taskId: 't-2', reservedMicros: 1_500_000 })).resolves.toEqual(expect.any(String));
+    });
+
+    it('settles a late definite sent failure without a receipt that arrives after provider timeout (never left unconfirmed)', async () => {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.checkOrCreateAssignment('asg-late-fail', 2_000_000);
+      const runner = createPaidImageCallRunner(() => ledger, 30);
+
+      const resId = (await runner.reserveSingle({ assignmentId: 'asg-late-fail', taskId: 't-1', reservedMicros: 1_500_000 }))!;
+      let rejectLate!: (err: unknown) => void;
+      const outcome = await runner.dispatchReserved({
+        reservationId: resId,
+        assignmentId: 'asg-late-fail',
+        reservedMicros: 1_500_000,
+        pricingMicros: 795_456,
+        signal: new AbortController().signal,
+        dispatch: () => new Promise((_resolve, reject) => { rejectLate = reject; }),
+      });
+      expect(outcome.kind).toBe('unconfirmed');
+      expect(ledger.assignmentSnapshot('asg-late-fail').unconfirmedMicros).toBe(1_500_000);
+
+      // Late definite sent failure WITHOUT an attached receipt arrives after timeout -> settles at the quote ($0.795456)!
+      rejectLate(new ImageServiceFailure('unknown', 'sent', 'Late HTTP 500 without receipt'));
+      await vi.waitFor(() => {
+        const snap = ledger.assignmentSnapshot('asg-late-fail');
+        expect(snap.unconfirmedMicros).toBe(0);
+        expect(snap.settledMicros).toBe(795_456);
+      });
+      expect(ledger.get(resId)?.status).toBe('settled');
+      expect(ledger.get(resId)?.estimated).toBe(true);
+    });
+
+    it('settles failed no-image calls honestly ($0 when documented unbilled, published single-image price otherwise) and never under-counts calls that returned an image', async () => {
+      // 1. Documented unbilled provider error (no image, no usage) -> $0, not billed (provider documentation).
+      const unbilled = resolvePaidImageSettlement({
+        reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true },
+        quoteMicros: 795_456,
+        reservedMicros: 1_500_000,
+      });
+      expect(unbilled).toEqual({
+        chargedMicros: 0,
+        costStatus: 'reported',
+        estimated: false,
+        invalidUsageFlag: false,
+        usageStatus: 'not-billed-provider-docs',
+      });
+
+      // 2. Failed call without image and without documented non-billing -> published single-image price, estimated.
+      const estimated1K = resolvePaidImageSettlement({
+        reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600 },
+        quoteMicros: 795_456,
+        reservedMicros: 1_500_000,
+      });
+      expect(estimated1K).toEqual({
+        chargedMicros: 33_600,
+        costStatus: 'upper-bound',
+        estimated: true,
+        invalidUsageFlag: false,
+        usageStatus: 'estimated-failed-no-image',
+      });
+
+      // 3. Call that returned an image with NO usage keeps the full upper-bound quote even if evidence tries to pass failedWithoutImage on a success path.
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.checkOrCreateAssignment('asg-image-no-usage', 2_000_000);
+      const runner = createPaidImageCallRunner(() => ledger, 5_000);
+      const resId = (await runner.reserveSingle({ assignmentId: 'asg-image-no-usage', taskId: 't-img', reservedMicros: 1_500_000 }))!;
+      const imageWithoutUsage: GeneralImageServiceResult = attachAdapterSettlementEvidence(
+        { pixels: VALID_RESULT.pixels, summary: 'ok', measurements: {}, chargedMicros: 795_456, reservedMicros: 1_500_000, costStatus: 'upper-bound' },
+        { quoteMicros: 795_456, failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true },
+      );
+      const imgOutcome = await runner.dispatchReserved({
+        reservationId: resId,
+        assignmentId: 'asg-image-no-usage',
+        reservedMicros: 1_500_000,
+        signal: new AbortController().signal,
+        dispatch: async () => imageWithoutUsage,
+      });
+      expect(imgOutcome.kind).toBe('ok');
+      if (imgOutcome.kind === 'ok') {
+        expect(imgOutcome.receipt.chargedMicros).toBe(795_456);
+        expect(imgOutcome.receipt.costStatus).toBe('upper-bound');
+        expect(imgOutcome.estimated).toBe(true);
+      }
+      expect(ledger.assignmentSnapshot('asg-image-no-usage').settledMicros).toBe(795_456);
+
+      // 4. Corrupt/invalid usage on a failed no-image call still fails closed at the full upper-bound quote with invalidUsageFlag.
+      const invalidUsageFailure = resolvePaidImageSettlement({
+        reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, invalidUsageFlag: true },
+        quoteMicros: 795_456,
+        reservedMicros: 1_500_000,
+      });
+      expect(invalidUsageFailure).toMatchObject({
+        chargedMicros: 795_456,
+        costStatus: 'upper-bound',
+        estimated: true,
+        invalidUsageFlag: true,
+      });
+    });
+  });
+
+  it.each([false, true])('retains adapter disclosure after worker settlement (failure=%s)', async failure => {
+    const ledger = createInMemoryImageReservationLedger();
+    const runner = createPaidImageCallRunner(() => ledger);
+    const reservedMicros = 250_000;
+    const assignmentId = 'disclosure';
+    await ledger.checkOrCreateAssignment(assignmentId, reservedMicros);
+    const reservationId = await runner.reserveSingle({ assignmentId, taskId: 'disclosure', reservedMicros });
+    const disclosure = { scope: 'crop' as const, cropRect: { x: 5, y: 7, width: 50, height: 60 }, referenceCount: 0, outboundBytes: 12_345 };
+    const result = await runner.dispatchReserved({
+      assignmentId, reservationId: reservationId!, reservedMicros, signal: new AbortController().signal,
+      dispatch: async () => {
+        const sent = { ...VALID_RESULT, reservedMicros, disclosure };
+        if (failure) throw new ImageServiceFailure('invalid', 'sent', undefined, undefined, undefined, sent);
+        return sent;
+      },
+    });
+    expect(result).toMatchObject({ kind: failure ? 'failed-settled' : 'ok', receipt: { disclosure } });
+    expect(ledger.assignmentSnapshot(assignmentId).calls).toMatchObject([{ status: 'settled', disclosure }]);
+  });
+});
+
+describe('imageServiceFailure', () => {
+  describe('image service failures', () => {
+    it.each([[402, 'billing'], [401, 'auth'], [403, 'auth'], [404, 'model-unavailable'], [429, 'rate'], [400, 'input'], [413, 'input'], [500, 'unknown']] as const)('classifies HTTP %i without provider text', (status, kind) => {
+      const failure = imageFailureForStatus(status);
+      expect(failure.kind).toBe(kind);
+      expect(failure.dispatch).toBe('sent');
+      expect(failure.message).toBe('The image service request failed.');
+    });
+  });
+
+  it('keeps a closed diagnostic separate from the fixed message and accounting fields', () => {
+    const diagnostic = { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'jpeg-profile' as const };
+    const failure = new ImageServiceFailure('invalid', 'sent', 'Fixed adapter refusal.', diagnostic);
+    expect(failure).toMatchObject({ kind: 'invalid', dispatch: 'sent', message: 'Fixed adapter refusal.', diagnostic });
+    expect(new ImageServiceFailure('unknown', 'unknown').diagnostic).toBeUndefined();
+  });
+});
+
+describe('sharedAllowancePaidTurn.policy', () => {
+/**
+ * Pins what happens when a sibling task spends a shared allowance between this task's planning and its extra paid
+ * call: the worker's reservation ledger checks the shared remainder again when it reserves, so the call is refused
+ * unsent. Two real task ledgers reserve through one real worker ledger; only the provider is a double.
+ */
+
+const HOLD = 200_000;
+const SHARED = 'shared-photos';
+const source: GeneralImageAsset = { id: 'source', name: 'photo.webp', role: 'source', ...encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))! };
+const disposers: (() => void)[] = [];
+afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
+
+/** One task's ledger. Its calls reserve in `workerLedger` before the provider double is reached, as the worker does. */
+function task(workerLedger: ImageReservationLedger, taskId: string, sent: string[], chargedMicros: number) {
+  let calls = 0;
+  const imageEdit: GeneralImageWorkerPort['imageEdit'] = async request => {
+    const reservationId = `${taskId}-${String(++calls)}`;
+    const reserved = await workerLedger.reserveAssignmentCall('image',
+      { reservationId, assignmentId: SHARED, taskId, reservedMicros: request.maxCostMicros }, new AbortController().signal);
+    if (!reserved) throw new GeneralImageImageServiceError('unknown', 'notSent');
+    sent.push(reservationId);
+    await workerLedger.settle(reservationId, { chargedMicros, costStatus: 'reported', estimated: false });
+    return { pixels: encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(140))!, summary: 'Edited.', measurements: {}, chargedMicros, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
+  };
+  let view = { assignmentId: SHARED, taskId, imageReceipts: [] } as unknown as GeneralImageTaskView;
+  const spend = createGeneralImageSpendLedger({ imageEdit } as unknown as GeneralImageWorkerPort, {
+    view: () => view,
+    set: partial => { view = { ...view, ...partial, assignmentId: SHARED, taskId }; },
+    disposed: () => false, hasSharedAllowance: () => true, now: Date.now, journal: vi.fn(),
+  });
+  disposers.push(() => spend.dispose());
+  const dispatch = () => spend.dispatchImageEdit({
+    version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt: 'Edit.', source, mask: null, maxCostMicros: HOLD,
+  }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
+  return { spend, dispatch };
+}
+
+it('the browser reads the same whole-photo minimums the Gemini service enforces', () => {
+  const service = (executionRevision: string) => ({ provider: 'gemini', model: 'm', maxCostMicrosPerCall: 1, executionRevision });
+  expect(GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS).toBe(GEMINI_IMAGE_MIN_RESERVATION_MICROS);
+  expect(GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS).toBe(GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS);
+  expect(wholePhotoMinimumHoldMicros(service(`gemini-image-jpeg-v4${GEMINI_IMAGE_LITE_REVISION_SUFFIX}`))).toBe(GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS);
+  expect(wholePhotoMinimumHoldMicros(service(`gemini-image-jpeg-v4${GEMINI_ROUTED_REVISION_SUFFIX}`))).toBeNull();
+});
+
+describe('an extra paid call on an allowance shared with a sibling task', () => {
+  it.each([
+    ['a sibling\'s image call lands in between: the extra call is refused unsent', 'image', ['b-1', 'a-1']],
+    ['a sibling\'s model spend lands in between: the extra call is refused unsent', 'model', ['a-1']],
+    ['nobody else spends: the extra call is sent', null, ['a-1', 'a-2']],
+  ] as const)('%s', async (_name, siblingSpends, expectedSent) => {
+    const workerLedger = createInMemoryImageReservationLedger();
+    // The shared total covers exactly two holds, whoever takes them and for images or the model.
+    expect((await workerLedger.checkOrCreateAssignment(SHARED, 2 * HOLD, { modelMicros: HOLD, totalMicros: 2 * HOLD })).ok).toBe(true);
+    const sent: string[] = [];
+    const a = task(workerLedger, 'a', sent, 47_000);
+    const b = task(workerLedger, 'b', sent, HOLD);
+
+    // Task A reads the shared remainder ($0.40) and plans its first call and one retry beside it.
+    a.spend.startAssignment(10 * HOLD, false, ['regional']);
+    a.spend.planTurn(HOLD, workerLedger.assignmentSnapshot(SHARED).remainingMicros);
+    expect(a.spend.pendingPaidTurn()).toEqual({ remainingImages: 2, pausedProposalImages: null, remainingExtraHolds: [HOLD] });
+
+    if (siblingSpends === 'image') {
+      b.spend.startAssignment(10 * HOLD, false);
+      await b.dispatch();
+    } else if (siblingSpends === 'model') {
+      // Model spend leaves the image category untouched: only the shared total can refuse the extra call.
+      const hold = { reservationId: 'b-model', assignmentId: SHARED, taskId: 'b', reservedMicros: HOLD };
+      expect(await workerLedger.reserveAssignmentCall('model', hold, new AbortController().signal)).toBe(true);
+      await workerLedger.settle('b-model', { chargedMicros: HOLD, costStatus: 'reported', estimated: false });
+    }
+    await a.dispatch();
+    const beforeExtra = workerLedger.assignmentSnapshot(SHARED);
+    if (siblingSpends) {
+      // A's own slot is still free, so A's ledger lets the call through; the worker's ledger refuses the reservation.
+      expect(a.spend.turnSlots().freeExtraHolds).toEqual([HOLD]);
+      expect(beforeExtra.remainingMicros).toBeLessThan(HOLD);
+      await expect(a.dispatch()).rejects.toBeInstanceOf(GeneralImageImageServiceError);
+      expect(workerLedger.assignmentSnapshot(SHARED)).toMatchObject({ heldMicros: 0, remainingMicros: beforeExtra.remainingMicros });
+      expect(a.spend.state.imageHeldMicros).toBe(0);
+    } else {
+      await a.dispatch();
+    }
+    expect(sent).toEqual(expectedSent);
+    // Whatever the order, the shared total is never exceeded and nothing stays held.
+    const end = workerLedger.assignmentSnapshot(SHARED);
+    expect(end.settledMicros + end.heldMicros + end.unconfirmedMicros).toBeLessThanOrEqual(2 * HOLD);
+    expect(end.calls.filter(call => call.status !== 'settled')).toEqual([]);
+  });
+});
+});
+
+describe('paidResponseArchive', () => {
+const roots: string[] = [];
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+const request: GeneralImageServiceRequest = {
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'fixture-task', intentEpoch: 0,
+  source: { id: 'source', role: 'source', name: 'Photo', ...encodeGeneralImagePixels(2, 1, Uint8Array.of(12, 21, 43, 255, 48, 49, 50, 255))! },
+  mask: null, prompt: 'fixture request prompt', maxCostMicros: 500_000,
+};
+
+it('archives an exact paid image before the adapter rejects its dimensions, without response text or credentials', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const raw = Buffer.from(encodeRgba8Png({ width: 3, height: 2, data: new Uint8Array(24).fill(255) }));
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+    data: [{ b64_json: raw.toString('base64'), revised_prompt: 'SECRET PROVIDER TEXT' }],
+    usage: { input_tokens: 1500, output_tokens: 1000, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } },
+  }));
+  const backend = createGeneralImageLauncherBackend(
+    generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--image-cost-micros', '500000']),
+    { OPENAI_API_KEY: 'SECRET KEY', GENERAL_IMAGE_EVAL_PAID_ARCHIVE: root }, 'worker', fetcher,
+  );
+  await expect(backend.imageEdit(request, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'sent', receipt: { costStatus: 'actual' } });
+  expect(fetcher).toHaveBeenCalledOnce();
+  const calls = await readdir(root);
+  expect(calls).toHaveLength(1);
+  const dir = join(root, calls[0]!);
+  const receiptText = await readFile(join(dir, 'receipt.json'), 'utf8');
+  const receipt = JSON.parse(receiptText);
+  expect(receipt).toMatchObject({ provider: 'openai', outcome: 'failure', responses: 1,
+    images: [{ file: 'response-0-0.png', format: 'png', width: 3, height: 2, bytes: raw.length, nonOpaquePixels: 0, minAlpha: 255 }] });
+  expect(await readFile(join(dir, 'response-0-0.png'))).toEqual(raw);
+  expect(receiptText).not.toContain('SECRET');
+  expect(receiptText).not.toContain(request.prompt);
+  const files = await readdir(dir);
+  const contents = await Promise.all(files.map(file => readFile(join(dir, file))));
+  expect(contents.some(bytes => bytes.includes(Buffer.from('SECRET')))).toBe(false);
+  // The engine's own prompt is filed only in the replay request (a $0 replay needs it), never in the receipt.
+  expect(files.filter((_, index) => contents[index]!.includes(Buffer.from(request.prompt)))).toEqual(['replay-request.json']);
+  expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'replay-request.json', 'replay-source.png', 'response-0-0.png']);
+});
+
+it.each([false, true])('preserves accepted adapter output and outbound bytes with streaming=%s', async streaming => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const sent: Uint8Array[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const file = (init!.body as FormData).get('image[]') as File;
+    const raw = new Uint8Array(await file.arrayBuffer()); sent.push(raw);
+    const b64 = Buffer.from(raw).toString('base64');
+    if (!streaming) return Response.json({ data: [{ b64_json: b64 }] });
+    const frames = [
+      { type: 'image_edit.partial_image', partial_image_index: 0, b64_json: b64 },
+      { type: 'image_edit.completed', b64_json: b64 },
+    ];
+    return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\r\n\r\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const base = createOpenAIImageService({ apiKey: 'fixture', maxCostMicrosPerCall: 500_000, fetcher });
+  expect(withPaidResponseArchive(base, undefined, 'openai')).toBe(base);
+  const signal = new AbortController().signal;
+  const partial = streaming ? vi.fn() : undefined;
+  const original = await base.imageEdit(request, signal, partial);
+  const archived = await withPaidResponseArchive(base, root, 'openai').imageEdit(request, signal, partial);
+  expect(archived).toEqual(original);
+  expect(sent[1]).toEqual(sent[0]);
+  const [call] = await readdir(root);
+  const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
+  expect(receipt.outcome).toBe('success');
+  expect(receipt.responses).toBe(streaming ? 2 : 1);
+  expect(receipt.images).toHaveLength(streaming ? 2 : 1);
+  expect(receipt.inputs).toHaveLength(1);
+  expect(await readFile(join(root, call!, 'input-0.png'))).toEqual(Buffer.from(sent[0]!));
+  for (const image of receipt.images) {
+    const raw = await readFile(join(root, call!, image.file));
+    expect(raw).toEqual(Buffer.from(sent[0]!));
+    expect(await decodePngPixels(raw)).toMatchObject({ width: image.width, height: image.height });
+  }
+});
+
+it('archives Gemini JPEG parts, extra images and malformed metadata before an envelope refusal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const raw = jpeg.encode({ width: 3, height: 2, data: Buffer.alloc(24, 255) }).data;
+  const failure = new Error('fixture refusal');
+  const base = {
+    status: vi.fn(), imageEdit: vi.fn(async () => {
+      await archivePaidProviderResponse({ model: 'SECRET', steps: [{ type: 'model_output', content: [
+        { type: 'text', text: 'SECRET' }, { type: 'image', data: raw.toString('base64'), mime_type: 'wrong/type' },
+        { type: 'image', data: 'not base64 SECRET' },
+      ] }], outputs: [{ type: 'image', data: raw.toString('base64') }] });
+      throw failure;
+    }),
+  };
+  await expect(withPaidResponseArchive(base, root, 'gemini').imageEdit(request, new AbortController().signal)).rejects.toBe(failure);
+  const [call] = await readdir(root);
+  const text = await readFile(join(root, call!, 'receipt.json'), 'utf8');
+  const receipt = JSON.parse(text);
+  expect(receipt).toMatchObject({ outcome: 'failure', responses: 1, invalidImages: 1 });
+  expect(receipt.images).toHaveLength(2);
+  for (const image of receipt.images) {
+    expect(image).toMatchObject({ format: 'jpeg', width: 3, height: 2 });
+    expect(await readFile(join(root, call!, image.file))).toEqual(raw);
+  }
+  expect(text).not.toContain('SECRET');
+});
+
+it('captures a real Gemini adapter refusal after the paid response and input are received', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const raw = jpeg.encode({ width: 3, height: 2, data: Buffer.alloc(24, 255) }).data;
+  const model = 'gemini-nano-banana-2.1';
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method !== 'POST'
+    ? Response.json({ models: [{ name: `models/${model}` }] })
+    : Response.json({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: raw.toString('base64') }] }] }));
+  const base = createGeminiImageService({ model, apiKey: 'fixture', maxCostMicrosPerCall: 1_500_000, fetcher });
+  const imageService = await base.status(new AbortController().signal);
+  await expect(withPaidResponseArchive(base, root, 'gemini').imageEdit({ ...request, imageService, maxCostMicros: 1_500_000 }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'sent' });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const [call] = await readdir(root);
+  const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
+  expect(receipt.responses).toBe(1);
+  expect(receipt.images).toHaveLength(1);
+  expect(receipt.inputs).toHaveLength(1);
+  expect(await readFile(join(root, call!, 'response-0-0.jpeg'))).toEqual(raw);
+});
+
+it('rejects held-out paths before dispatch and isolates concurrent paid calls', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const base = { status: vi.fn(), imageEdit: vi.fn(async () => {
+    await archivePaidProviderResponse({ data: [] });
+    throw new Error('fixture refusal');
+  }) };
+  expect(() => withPaidResponseArchive(base, join(root, 'heldout'), 'openai')).toThrow('development archive');
+  expect(base.imageEdit).not.toHaveBeenCalled();
+  const wrapped = withPaidResponseArchive(base, root, 'openai');
+  await Promise.allSettled([wrapped.imageEdit(request, new AbortController().signal), wrapped.imageEdit({ ...request, taskId: 'second' }, new AbortController().signal)]);
+  const calls = await readdir(root);
+  expect(calls).toHaveLength(2);
+  const receipts = await Promise.all(calls.map(async call => JSON.parse(await readFile(join(root, call, 'receipt.json'), 'utf8'))));
+  expect(new Set(receipts.map(row => row.taskSha256)).size).toBe(2);
+  expect(receipts.every(row => row.responses === 1 && row.outcome === 'failure')).toBe(true);
+});
+
+it('records alpha on exact archived PNG bytes, including masks, without losing malformed returns', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-alpha-archive-')); roots.push(root);
+  const raw = Buffer.from(encodeRgba8Png({ width: 3, height: 1, data: Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 0, 7, 8, 9, 128) }));
+  const base = { status: vi.fn(), imageEdit: vi.fn(async () => {
+    await archivePaidProviderResponse({ data: [{ b64_json: raw.toString('base64') }, { b64_json: Buffer.from('bad image').toString('base64') }] });
+    throw new Error('fixture refusal');
+  }) };
+  await expect(withPaidResponseArchive(base, root, 'openai').imageEdit(request, new AbortController().signal)).rejects.toThrow('fixture refusal');
+  const [call] = await readdir(root);
+  const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
+  expect(receipt.images).toMatchObject([{ nonOpaquePixels: 2, minAlpha: 0 }, { nonOpaquePixels: null, minAlpha: null }]);
+  expect(await readFile(join(root, call!, 'response-0-0.png'))).toEqual(raw);
+});
+
+it('files carrier planes and check measurements beside the paid response, and does nothing outside an archive', async () => {
+  expect(paidCarrierDiagnostics()).toBeNull();
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const plane = Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255);
+  const service = withPaidResponseArchive({ status: async () => ({ available: true }), imageEdit: async () => {
+    const diagnostics = paidCarrierDiagnostics()!;
+    diagnostics.plane('frame', 2, 1, plane);
+    plane.fill(0); // the composition zeroes its frame after the copy is taken
+    diagnostics.checks({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+    await diagnostics.flush();
+    throw new Error('refused');
+  } } as never, root, 'gemini');
+  await expect(service.imageEdit(request, new AbortController().signal)).rejects.toThrow('refused');
+  const [call] = await readdir(root);
+  const dir = join(root, call!);
+  expect((await readdir(dir)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'receipt.json', 'replay-request.json', 'replay-source.png']);
+  expect(JSON.parse(await readFile(join(dir, 'checks-0.json'), 'utf8'))).toEqual({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+  expect(Array.from((await decodePngPixels(await readFile(join(dir, 'plane-frame.png')))).data)).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
+});
 });

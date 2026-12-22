@@ -16,8 +16,8 @@ describe('closed campaign producer manifest', () => {
     expect(loader).toContain('process.env = {');
     expect(loader).not.toContain('loadEnv(');
   });
-  // The closed producer manifest (installation.mjs PACKAGES) names the darwin-arm64 esbuild binary by design, as
-  // installation.process.test.ts does; other platforms do not install that package.
+  // The closed producer manifest (installation.mjs PACKAGES) names the darwin-arm64 esbuild binary by design;
+  // other platforms do not install that package.
   it.skipIf(process.platform !== 'darwin' || process.arch !== 'arm64')('covers every runtime import, including fixed dynamic imports and installed transitive dependencies', async () => {
     const manifest = await import(manifestPath) as Manifest;
     const files = new Set(manifest.SOURCE_FILES);

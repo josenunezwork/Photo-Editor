@@ -769,7 +769,7 @@ const CHAMFER_INF = 1 << 28;
  * 64 px. Both carry slack over those sums. The window's origin and far edge sit on a 96 px lattice of the roi (the
  * least common multiple of the 16 px blocks, 24 px seam cells and 32 px contour cells, and even for the far-shadow
  * read's 2 px lattice), so every grid cell holds the same pixels as on the whole roi; plane fits get the window
- * origin. The result is the whole-roi result exactly (removalFloorTrigger.window.test.ts).
+ * origin. The result is the whole-roi result exactly.
  */
 const WITNESS_WINDOW_REACH = 40;
 const WITNESS_WINDOW_ADVISORY_REACH = 72;
