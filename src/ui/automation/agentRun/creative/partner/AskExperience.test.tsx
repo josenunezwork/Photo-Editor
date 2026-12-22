@@ -1847,9 +1847,9 @@ describe('set starting points', () => {
     expect(scroller.compareDocumentPosition(chips()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips()[0]!.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Typed words are a request of their own, so the chips stand down until the box is empty again.
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'warmer' } });
-    await waitFor(() => expect(chips()).toHaveLength(0));
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
+    mounted.rerender(<AskExperience {...props({ view, draft: { text: 'warmer', context: null } })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
     await waitFor(() => expect(chips()).toHaveLength(1));
     mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
     expect(chips()).toHaveLength(0);

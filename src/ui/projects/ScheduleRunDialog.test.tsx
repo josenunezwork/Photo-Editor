@@ -488,8 +488,8 @@ describe('a scheduled run', () => {
   it('without the look model, starts nothing, and its row says why with one Download that waits for the click', async () => {
     await tickSchedule();
     vi.mocked(lookNeedsObjectModel).mockResolvedValue(true);
-    expect(await startScheduledRun(entry)).toBe('failed');
-    expect(await startScheduledRun({ ...entry, id: 'r2' })).toBe('failed');
+    expect(await startScheduledRun(entry)).toBe('model-not-on-device');
+    expect(await startScheduledRun({ ...entry, id: 'r2' })).toBe('model-not-on-device');
     vi.mocked(lookNeedsObjectModel).mockResolvedValue(false);
     expect(fake.submit).not.toHaveBeenCalled();
     cleanup();
