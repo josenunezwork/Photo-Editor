@@ -41,6 +41,8 @@ interface HostProps {
 
 type TaskHost = ComponentType<HostProps>;
 type TaskOpenRequest = Readonly<{ goal: string; deviceCannot?: true; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>;
+/** A request waiting for the engine to reconnect: the review it opens then says what it would have said at once. */
+type ParkedRequest = Pick<TaskOpenRequest, 'goal' | 'deviceCannot'>;
 type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; confirm?: boolean }>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
@@ -72,8 +74,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const { reconnect, reconnecting } = useGeneralImageReconnect();
-  const [pendingConnectionGoal, setPendingConnectionGoal] = useState<string | null>(null);
-  const needsReconnect = connection.needsReconnect === true || pendingConnectionGoal !== null;
+  const [parked, setParked] = useState<ParkedRequest | null>(null);
+  const needsReconnect = connection.needsReconnect === true || parked !== null;
   const [request, setRequest] = useState<TaskRequest | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
@@ -119,7 +121,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setCompletion(null);
     setContinueGoal(null);
     setRequest(null);
-    setPendingConnectionGoal(null);
+    setParked(null);
     keptUndo.retire();
     if (hostVisible) onOpenChange?.(false);
   }, [scope, hostVisible, keptUndo, onOpenChange]);
@@ -150,7 +152,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
     servedRequest.current = expressRequest.id;
     // Opening with a remembered setup can warm the photo. Keep the words here until reconnect offers fresh Send review.
-    if (generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(expressRequest.goal); return; }
+    if (generalImageConnection.get().needsReconnect) { setParked({ goal: expressRequest.goal }); return; }
     const express = setup !== null;
     open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express, confirm: !express });
   // The request id is the trigger; `open` reads only refs and setters.
@@ -161,7 +163,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     servedOpenRequest.current = openRequest.id;
     const { localUpscale, localFrameCapture, goal, deviceCannot } = openRequest;
     const onDevice = localUpscale || localFrameCapture;
-    if (!onDevice && generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(goal); return; }
+    if (!onDevice && generalImageConnection.get().needsReconnect) { setParked({ goal, deviceCannot }); return; }
     // The address field is revealed only when nothing is kept or offered to prefill it.
     open({ key: `open-${openRequest.id}`, goal, express: false, confirm: !onDevice && !!(setup || offered), deviceCannot, localUpscale, localFrameCapture }, !onDevice && !setup && !offered);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
@@ -184,11 +186,11 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     // A goal parked for reconnect opens its Send review once the pairing returns by any path (setup, another
     // surface), not only through this entry's Reconnect button; otherwise the words wait behind a retry that has
     // nothing left to do. The button's own callback serves the goal while `reconnecting` is true.
-    if (pendingConnectionGoal === null || reconnecting || connection.phase !== 'connected' || connection.needsReconnect === true) return;
-    setPendingConnectionGoal(null);
-    open({ key: 'reconnected', goal: pendingConnectionGoal, express: false, confirm: true });
+    if (parked === null || reconnecting || connection.phase !== 'connected' || connection.needsReconnect === true) return;
+    setParked(null);
+    open({ ...parked, key: 'reconnected', express: false, confirm: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `open` reads only refs and setters.
-  }, [pendingConnectionGoal, reconnecting, connection.phase, connection.needsReconnect]);
+  }, [parked, reconnecting, connection.phase, connection.needsReconnect]);
   /** `review`: open the Send review even with a remembered setup (a request that must not send on its own). */
   function openFreshRequest(key: string, goal: string, replace = false, review = false) {
     if (generalImageConnection.get().needsReconnect) {
@@ -196,7 +198,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
         setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null);
         onOpenChange?.(false);
       }
-      setPendingConnectionGoal(goal);
+      setParked({ goal });
       return;
     }
     const remembered = generalImageSessionSetup.get() !== null;
@@ -258,11 +260,11 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     const focused = document.activeElement;
     const retryHasFocus = Boolean(focused?.closest('[data-general-image-reconnect]'));
     askRoot.current = launchSection.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
-    const goal = pendingConnectionGoal ?? initialGoal;
+    const waiting: ParkedRequest = parked ?? { goal: initialGoal };
     void reconnect(() => {
       if (!mounted.current || boundScope.current !== scopeOwner) return;
-      setPendingConnectionGoal(null);
-      if (goal.trim()) open({ key: 'reconnected', goal, express: false, confirm: true });
+      setParked(null);
+      if (waiting.goal.trim()) open({ ...waiting, key: 'reconnected', express: false, confirm: true });
       else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
@@ -305,7 +307,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.panelLoadFailed}</p> : null}
-    {pendingConnectionGoal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(pendingConnectionGoal)}</p> : null}
+    {parked?.goal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(parked.goal)}</p> : null}
     {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null)}>{ENGINE_DOOR_COPY.entry}</button>}

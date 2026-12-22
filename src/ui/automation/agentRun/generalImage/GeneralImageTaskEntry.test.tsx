@@ -37,9 +37,9 @@ function setConnection(state: EngineConnection) {
 
 const hostMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete, onOpenEngineDoor, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
+  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, deviceCannot, onClose, onComplete, onOpenEngineDoor, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
     useEffect(() => { hostMounts.count++; }, []);
-    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)} data-has-open-engine-door={String(Boolean(onOpenEngineDoor))}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onOpenEngineDoor?.()}>open-engine-door</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)} data-device-cannot={String(!!deviceCannot)} data-has-open-engine-door={String(Boolean(onOpenEngineDoor))}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onOpenEngineDoor?.()}>open-engine-door</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -141,6 +141,22 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(host.querySelector('textarea')!.value).toBe('Remove this');
     expect(connection.connect).not.toHaveBeenCalled();
     expect(hostMounts.count).toBe(1);
+  });
+
+  it.each([
+    { by: 'the pairing returning', press: false, deviceCannot: true as const },
+    { by: 'the Reconnect button', press: true, deviceCannot: true as const },
+    { by: 'the pairing returning', press: false, deviceCannot: undefined },
+  ])('a review parked for reconnect keeps why Ask opened it, by $by: $deviceCannot', async ({ press, deviceCannot }) => {
+    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    const back = () => { generalImageSessionSetup.offer('e'.repeat(64)); setConnection({ phase: 'connected', worker: null, needsReconnect: false }); };
+    connection.connect.mockImplementation(async () => back());
+    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal: 'Remove this', deviceCannot }} />);
+    if (press) fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.engineReconnect }));
+    else act(back);
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true', deviceCannot: String(deviceCannot === true) });
+    expect(host.querySelector('textarea')!.value).toBe('Remove this');
   });
 
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
