@@ -70,6 +70,7 @@ import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import { waitGpuFenceAsync } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -6288,6 +6289,20 @@ export class Compositor {
       height,
       signal,
     ));
+  }
+
+  /** Waits, without blocking the page, for everything drawn so far; a stopped wait simply resolves. */
+  async whenGpuIdle(signal?: AbortSignal): Promise<void> {
+    const gl = this.gl;
+    if (signal?.aborted || this.disposed || this.isContextLost() || typeof gl.fenceSync !== 'function') return;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    try {
+      await waitGpuFenceAsync(gl, sync, signal);
+    } finally {
+      gl.deleteSync(sync);
+    }
   }
 
   private directSingleLayerSampleTexture(document: Document): Texture | null {

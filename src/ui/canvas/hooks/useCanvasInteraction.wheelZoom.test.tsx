@@ -250,7 +250,7 @@ describe('canvas wheel zoom', () => {
     expect(imagePointUnder().y).toBeCloseTo(anchor.y, 6);
   });
 
-  it('keeps the grabbed point under the pointer when the wheel zooms in the middle of a hand drag', () => {
+  it('keeps the grabbed point under the pointer when the wheel zooms in the middle of a hand drag', async () => {
     const workspace = screen.getByRole('region', { name: 'Canvas' });
     workspace.setPointerCapture = vi.fn();
     act(() => { useEditorStore.setState({ activeTool: 'hand' }); });
@@ -266,6 +266,7 @@ describe('canvas wheel zoom', () => {
     const held = imagePointUnder();
     const zoomed = viewport();
     pointer('pointermove', AT.clientX + 5, AT.clientY);
+    await frame();
     expect(viewport().panX).toBeCloseTo(zoomed.panX + 5, 9);
     expect(viewport().panY).toBeCloseTo(zoomed.panY, 9);
     expect((AT.clientX + 5 - viewport().panX) / viewport().zoom).toBeCloseTo(held.x, 9);

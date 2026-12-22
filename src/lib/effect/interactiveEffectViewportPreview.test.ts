@@ -212,6 +212,28 @@ describe('interactiveEffectViewportPreview', () => {
     expect(stepInteractiveEffectPreview(tracker, doc3, true, getRev)).toBe('draft-preview');
   });
 
+  it('pans a Before/After split on screen-size previews, with one full-size settle', () => {
+    const tracker = createInteractiveEffectPreviewTracker();
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const doc = createDocument({ id: 'doc-48mp', name: '48MP', width: 8000, height: 6000, layers: [photo] });
+    const frame = (view: object | null) => stepInteractiveEffectPreview(tracker, doc, true, () => 1, view);
+    const rest = { panX: 0 };
+    expect([frame(rest), frame(rest)]).toEqual(['full-render', 'full-render']);
+
+    // Each full-size frame of a moved split is two full-size composites, so this was 40 for 20 frames.
+    const panned = Array.from({ length: 20 }, (_, step) => ({ panX: step + 1 }));
+    expect(panned.map(frame).filter(mode => mode === 'full-render')).toHaveLength(0);
+    const end = panned.at(-1)!;
+    expect(frame(end)).toBe('draft-preview');
+    tracker.settleDue = true;
+    expect([frame(end), frame(end)]).toEqual(['full-render', 'full-render']);
+
+    // Turning the split off and on again at another view is not a pan.
+    expect([frame(null), frame({ panX: 90 })]).toEqual(['full-render', 'full-render']);
+    // A photo too small to preview keeps its exact split at every view.
+    expect(stepInteractiveEffectPreview(tracker, doc, false, () => 1, { panX: 91 })).toBe('full-render');
+  });
+
   it('previews layer style, Blend If, and layer opacity drags at viewport resolution and settles after quiet', () => {
     const tracker = createInteractiveEffectPreviewTracker();
     const revisions = new Map<string, number>([['photo', 1]]);

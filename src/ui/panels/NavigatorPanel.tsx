@@ -2,7 +2,7 @@ import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEv
 
 import { Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import {
   navigatorCenterPan,
@@ -29,12 +29,14 @@ import {
 } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
-import { activeLayerOf } from '@/model/Layer';
+import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { inkCasing, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { Slider, Tooltip } from '@/ui/primitives';
 
+import { afterPhotoDrawn } from './afterPhotoDrawn';
 import { DockPanelEmpty } from './DockPanelEmpty';
 import { NavigatorViewMemory } from './NavigatorViewMemory';
 
@@ -161,18 +163,25 @@ function NavigatorActionButton({
   );
 }
 
+function layerFitState(layer: Layer | null): 'none' | 'group' | 'empty' | 'fits' {
+  if (layer === null) return 'none';
+  if (layer.type === 'group') return 'group';
+  return layer.size.w > 0 && layer.size.h > 0 ? 'fits' : 'empty';
+}
+
 export function NavigatorPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
-  const revision = useEditorStore((state) => state.document?.revision ?? null);
+  const revision = useEditorStore((state) => (state.document ? heldRenderRevision(state.document.revision) : null));
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const documentWidth = useEditorStore((state) => state.document?.width ?? 0);
   const documentHeight = useEditorStore((state) => state.document?.height ?? 0);
   const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
-  const activeLayer = useEditorStore((state) => activeLayerOf(state.document));
+  // The reason, not the layer: a slider drag makes a new layer object on every tick.
+  const fitLayerState = useEditorStore((state) => layerFitState(activeLayerOf(state.document)));
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -203,16 +212,16 @@ export function NavigatorPanel() {
     tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const canFitSelection = hasDocument && selectionBounds !== null;
-  const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
+  const canFitLayer = hasDocument && fitLayerState === 'fits';
   const fitSelectionMeta = {
     label: 'Fit Selection',
     reason: 'Make a selection first.',
     tooltip: 'Zoom to the selection',
   };
   // Read only while a document is open: without one the whole panel is its empty state.
-  const fitLayerReason = activeLayer === null
+  const fitLayerReason = fitLayerState === 'none'
     ? 'Select a layer first.'
-    : activeLayer.type === 'group'
+    : fitLayerState === 'group'
       ? 'Select a layer inside this group.'
       : 'This layer is empty.';
   const fitLayerMeta = {
@@ -320,16 +329,16 @@ export function NavigatorPanel() {
     }
 
     let cancelled = false;
-    const frame = window.requestAnimationFrame(() => {
+    const cancelRead = afterPhotoDrawn(bridge, () => {
       const current = useEditorStore.getState();
-      if (cancelled || current.document?.id !== documentId || current.document.revision !== revision
+      if (cancelled || current.document?.id !== documentId || heldRenderRevision(current.document.revision) !== revision
         || current.documentReplacementEpoch !== documentEpoch || current.resourceBridge !== bridge) {
         return;
       }
 
       const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
       const latest = useEditorStore.getState();
-      if (cancelled || latest.document !== current.document || latest.document?.revision !== revision
+      if (cancelled || latest.document !== current.document
         || latest.documentReplacementEpoch !== documentEpoch || latest.resourceBridge !== bridge) return;
 
       if (sample && sample.width > 0 && sample.height > 0) {
@@ -351,7 +360,7 @@ export function NavigatorPanel() {
 
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(frame);
+      cancelRead();
     };
   }, [bridge, documentId, documentEpoch, revision, draw]);
 
@@ -370,18 +379,24 @@ export function NavigatorPanel() {
   }, []);
 
   /** Pans so the view's centre sits under the pointer, less the grab offset. */
-  const panToPointer = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const panToPoint = useCallback((point: { x: number; y: number }, offset: { x: number; y: number }) => {
     const { document, viewport: currentViewport, canvasSize: currentCanvasSize, setViewport } = useEditorStore.getState();
 
     if (!document) {
       return;
     }
 
-    const point = minimapPoint(event);
-    const offset = grabOffsetRef.current;
     const thumb = navigatorThumb(document.width, document.height, MINIMAP_WIDTH, MINIMAP_HEIGHT);
     setViewport(navigatorRecenterPan(thumb, point.x - offset.x, point.y - offset.y, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
-  }, [minimapPoint]);
+  }, []);
+  const dragFrameRef = useRef<OncePerFrame | null>(null);
+  useEffect(() => () => dragFrameRef.current?.drop(), []);
+  /** Each view change re-renders the canvas, so a drag applies one per frame; the release applies the last. */
+  const panToPointer = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const point = minimapPoint(event);
+    const offset = grabOffsetRef.current;
+    (dragFrameRef.current ??= createOncePerFrame()).run(() => panToPoint(point, offset));
+  }, [minimapPoint, panToPoint]);
 
   /** The view rectangle's centre in minimap pixels, when the pointer is strictly inside the drawn rectangle. */
   const grabOffsetInsideView = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -412,6 +427,7 @@ export function NavigatorPanel() {
 
   const endDrag = useCallback((pointerId: number) => {
     if (admittedPointerIdRef.current === pointerId) {
+      dragFrameRef.current?.flush();
       admittedPointerIdRef.current = null;
       grabOffsetRef.current = { x: 0, y: 0 };
       setCursor('');
@@ -508,7 +524,8 @@ export function NavigatorPanel() {
               // pointer capture is unavailable, and the drag then carries it along.
               const grabbed = grabOffsetInsideView(event);
               grabOffsetRef.current = grabbed ?? { x: 0, y: 0 };
-              if (!grabbed) panToPointer(event);
+              dragFrameRef.current?.drop();
+              if (!grabbed) panToPoint(minimapPoint(event), grabOffsetRef.current);
               setCursor('grabbing');
 
               try {

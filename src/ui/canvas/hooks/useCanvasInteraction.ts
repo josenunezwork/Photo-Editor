@@ -57,6 +57,7 @@ import {
   guidePositionInBounds,
   snapRectToGuides,
 } from '@/lib/shell/guides';
+import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
@@ -298,6 +299,7 @@ import type {
   InlineTextEditState,
   LiquifySession,
   MagneticLassoInteraction,
+  PanState,
   PenDraftAnchor,
   PenInteraction,
   RasterFrameFlush,
@@ -2462,6 +2464,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const wheelRunRef = useRef<WheelRun | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
   const wheelFrameRef = useRef(0);
+  const dragViewRef = useRef<OncePerFrame | null>(null);
   /**
    * One run of Direct Selection arrow-key nudges. `key` matches the coalesce
    * key of the History entry the run keeps replacing; `undoDocument` is the
@@ -6856,6 +6859,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoTracePressRef.current = null;
     // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
     wheelQueueRef.current = [];
+    dragViewRef.current?.drop();
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
@@ -7741,6 +7745,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // discard a backup or replay a source preview into the transient document.
   };
 
+  const panTo = (pan: PanState, point: LocalPoint) => {
+    if (panRef.current !== pan || tabOperationBusyRef.current) return;
+    const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
+    if (live !== pan.written) {
+      // A wheel zoom or a resized canvas moved the view mid-drag: carry on from there, not from the press.
+      pan.panX = live.panX;
+      pan.panY = live.panY;
+      pan.startX = pan.lastX;
+      pan.startY = pan.lastY;
+    }
+    const wanted = { panX: pan.panX + point.x - pan.startX, panY: pan.panY + point.y - pan.startY };
+    setViewport(liveDocument ? panWithinReach(live, wanted, liveDocument, canvasSize) : wanted);
+    pan.lastX = point.x;
+    pan.lastY = point.y;
+    pan.written = useEditorStore.getState().viewport;
+  };
+  /** One view change per frame: each one re-renders the canvas, and two fingers send two events per frame. */
+  const dragView = (apply: () => void) => (dragViewRef.current ??= createOncePerFrame()).run(apply);
+
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -7760,12 +7783,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const pinch = pinchRef.current;
 
       if (pinch && touchGesturePointerIdsRef.current.has(event.pointerId)) {
-        const first = touchPointersRef.current.get(pinch.pointerIds[0]);
-        const second = touchPointersRef.current.get(pinch.pointerIds[1]);
-
-        if (first && second) {
-          setViewport(viewportForPinch(pinch, first, second));
-        }
+        dragView(() => {
+          if (pinchRef.current !== pinch || tabOperationBusyRef.current) return;
+          const first = touchPointersRef.current.get(pinch.pointerIds[0]);
+          const second = touchPointersRef.current.get(pinch.pointerIds[1]);
+          if (first && second) setViewport(viewportForPinch(pinch, first, second));
+        });
 
         event.preventDefault();
         return;
@@ -7812,19 +7835,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
-      const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
-      if (live !== pan.written) {
-        // A wheel zoom or a resized canvas moved the view mid-drag: carry on from there, not from the press.
-        pan.panX = live.panX;
-        pan.panY = live.panY;
-        pan.startX = pan.lastX;
-        pan.startY = pan.lastY;
-      }
-      const wanted = { panX: pan.panX + point.x - pan.startX, panY: pan.panY + point.y - pan.startY };
-      setViewport(liveDocument ? panWithinReach(live, wanted, liveDocument, canvasSize) : wanted);
-      pan.lastX = point.x;
-      pan.lastY = point.y;
-      pan.written = useEditorStore.getState().viewport;
+      dragView(() => panTo(pan, point));
       event.preventDefault();
       return;
     }
@@ -8310,6 +8321,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    // The view ends where the last move put it, before the pan or pinch below lets go.
+    dragViewRef.current?.flush();
     const pickerDrag = pickerDragRef.current?.pointerId === event.pointerId ? pickerDragRef.current : null;
     if (pickerDrag) {
       pickerDragRef.current = null;
@@ -9381,6 +9394,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     });
   };
   useEffect(() => () => {
+    dragViewRef.current?.drop();
     window.cancelAnimationFrame(wheelFrameRef.current);
     wheelFrameRef.current = 0;
     wheelQueueRef.current = [];
@@ -9397,6 +9411,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { width: workspace.clientWidth, height: workspace.clientHeight });
     if (!step) return;
     zoomRegionGesture?.cancel();
+    dragViewRef.current?.flush();
     if (wheelFrameRef.current) {
       wheelQueueRef.current = queueWheelStep(wheelQueueRef.current, step);
       return;
