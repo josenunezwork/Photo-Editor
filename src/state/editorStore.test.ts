@@ -3567,6 +3567,7 @@ describe('editorStore.resetWorkspace', () => {
     useEditorStore.getState().togglePanels();
     useEditorStore.getState().togglePerfHud();
 
+    useEditorStore.getState().toggleRulers();
     useEditorStore.getState().resetWorkspace();
 
     expect(useEditorStore.getState().collapsedPanels).toEqual({
@@ -3579,7 +3580,7 @@ describe('editorStore.resetWorkspace', () => {
       channels: true,
       project: true,
     });
-    expect(useEditorStore.getState().showRulers).toBe(true);
+    expect(useEditorStore.getState().showRulers).toBe(false);
     expect(useEditorStore.getState().showGuides).toBe(true);
     expect(useEditorStore.getState().snapToGuides).toBe(true);
     expect(useEditorStore.getState().showPixelGrid).toBe(false);

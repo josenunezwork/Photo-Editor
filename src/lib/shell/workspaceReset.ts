@@ -12,6 +12,10 @@ import {
   type PanelDockPanelId,
 } from './panelDock';
 
+/** Rulers start hidden with no stored canvas-view preference, and Reset Workspace hides them;
+ * a stored choice is still read as-is (rulers compete with the photo for a person using Ask). */
+export const DEFAULT_SHOW_RULERS = false;
+
 export type WorkspacePanelId = PanelDockPanelId;
 
 export interface WorkspaceResetState {
@@ -84,7 +88,7 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;
   const restoresPanelWidth = state.panelWidth !== PANEL_DOCK_DEFAULT_WIDTH;
-  const restoresRulers = !state.showRulers;
+  const restoresRulers = state.showRulers !== DEFAULT_SHOW_RULERS;
   const restoresGuides = state.showGuides === false;
   const restoresGuideSnapping = state.snapToGuides === false;
   const restoresPixelGrid = state.showPixelGrid;
@@ -122,7 +126,7 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     collapsedPanelLabels.length > 0 ? 'expand ' + countNoun(collapsedPanelLabels.length, 'panel') + ' (' + formatList(collapsedPanelLabels) + ')' : null,
     expandedPanelLabels.length > 0 ? 'collapse ' + countNoun(expandedPanelLabels.length, 'panel') + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresEssentialPanel ? 'open Layers in the Essentials dock' : null,
-    restoresRulers ? 'show rulers' : null,
+    restoresRulers ? 'hide rulers' : null,
     restoresGuides ? 'show guides' : null,
     restoresAnnotations ? 'show annotations' : null,
     restoresGuideSnapping ? 'enable guide snapping' : null,
