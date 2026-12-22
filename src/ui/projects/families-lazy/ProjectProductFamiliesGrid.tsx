@@ -53,6 +53,16 @@ import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan
 import { buildProductFamilyLayout, productFamilyArrowTarget, productFamilyPhotosInBox, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Props and drag helpers       — Fold memory, drag payload and count badge, and the memoised tile shell.
+//   2. Products, order and layout   — Scanned shapes, groups, folded sections, tab stop and row heights.
+//   3. Row window, reveal and focus — Which rows are mounted, scroll following, and focus after a move.
+//   4. Grouping, dragging and keys  — Saves to products, drops, and the keys on a tile.
+//   5. Tile and row drawing         — One photo tile with its menus, and the rows of a group.
+//   6. Grid drawing                 — Group headers, notices, loose photos and drop targets.
+// Search for "── N." to jump. Readers that parse this file as text: productFamilyCopy.test.ts.
+
+// ── 1. Props and drag helpers ────────────────────────────────────────────────
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
@@ -170,6 +180,7 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
   return draw.current(tile);
 });
 
+// ── 2. Products, order and layout ────────────────────────────────────────────
 export function ProjectProductFamiliesGrid({
   projectId,
   photos,
@@ -423,6 +434,7 @@ export function ProjectProductFamiliesGrid({
   const contentsRef = useRef<object>(contents);
   contentsRef.current = contents;
 
+  // ── 3. Row window, reveal and focus ────────────────────────────────────────
   const readWindow = useCallback((mode: 'measure' | 'scroll' | 'commit' = 'measure') => {
     const root = sectionRef.current;
     const pane = root?.closest<HTMLElement>('[data-project-detail]');
@@ -633,6 +645,7 @@ export function ProjectProductFamiliesGrid({
     revealPhoto(focusId);
   }, [photos, projection, revealPhoto]);
 
+  // ── 4. Grouping, dragging and keys ─────────────────────────────────────────
   const writeProductFamilyUpdates = (updates: readonly DocumentProductFamilyUpdate[]) =>
     updates.length === 1
       ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
@@ -851,6 +864,7 @@ export function ProjectProductFamiliesGrid({
     shownPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto,
     onTileKeyDown, beginPhotoDrag, droppedIds, pairLoosePhotos, movePhotos, makeProduct, groupAutomatically,
   };
+  // ── 5. Tile and row drawing ────────────────────────────────────────────────
   const shared = useMemo(
     () => ({ projectId, working, saving, selectionMode, square, reserveProductSlot, width: tileSize.width, height: tileSize.height }),
     [projectId, working, saving, selectionMode, square, reserveProductSlot, tileSize.width, tileSize.height],
@@ -1182,6 +1196,7 @@ export function ProjectProductFamiliesGrid({
     </div>
   );
 
+  // ── 6. Grid drawing ────────────────────────────────────────────────────────
   return (
     <section
       aria-label={COPY.regionLabel}
