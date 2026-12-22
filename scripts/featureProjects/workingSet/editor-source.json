@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "198dc01918b346fa9b7be618ad9682331175ae2d",
-  "editorRevision": "198dc01918b346fa9b7be618ad9682331175ae2d",
+  "qualifiedBase": "e6c4f193ef975d7a7fc0c0c3dd44a5754f792680",
+  "editorRevision": "e6c4f193ef975d7a7fc0c0c3dd44a5754f792680",
   "files": [
     {
       "path": "index.html",
@@ -881,8 +881,8 @@
     },
     {
       "path": "scripts/featureAnnotate/html.ts",
-      "sha256": "b94b5e1e382116b53674e4369938d4f14977b75c1e2c093d90348e9c8b5e2965",
-      "bytes": 10072
+      "sha256": "dc9aa31df6e4dadaa88e6f236aa509aa6c1ea22d1be68046763ce645984c34ab",
+      "bytes": 10229
     },
     {
       "path": "scripts/featureAnnotate/io.ts",
