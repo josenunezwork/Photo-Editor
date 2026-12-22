@@ -244,7 +244,8 @@
   /*
    * Hub: the seat floats too, so a Keep, rename or failure notice never moves the page
    * under the pointer. It sits in the empty middle of the header row under the top bar,
-   * between Ask and Search library, and is narrow enough to clear both at 1280 px.
+   * between Ask and Search library, and is narrow enough to clear both at 1280 px. An open Ask column is outside it:
+   * the seat is in front of the page, so without the gutter it would cover Ask's title.
    * The notice grid row stays 0px; the page takes the third row explicitly because the
    * floating seat no longer holds the second one.
    */
@@ -260,7 +261,7 @@
     align-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: 0;
+    inset-inline: 0 var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
     max-height: 8rem;
@@ -270,7 +271,7 @@
     position: absolute;
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + 0.25rem);
-    width: min(40rem, calc(100% - 33rem));
+    width: min(40rem, calc(100% - var(--editor-right-gutter, 0px) - 33rem));
     /* The hub is z-30 and later in the page, so an equal number puts every notice behind it. */
     z-index: 31;
   }
