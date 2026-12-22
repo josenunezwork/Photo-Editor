@@ -10,6 +10,7 @@ import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInl
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
+import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
@@ -2073,6 +2074,7 @@ export function CanvasView() {
   const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
+  useEffect(() => useMaskTintStore.subscribe(() => { dirtyRef.current = true; }), []);
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
     adjustmentBefore: null as AdjustmentBeforePeek | null,
@@ -4051,6 +4053,7 @@ export function CanvasView() {
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
             compositor.setQuickMaskView(quickMaskGpuActive);
+            compositor.setMaskTint(useMaskTintStore.getState().tint.rgb);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
@@ -4436,6 +4439,7 @@ export function CanvasView() {
             undefined,
             cache?.tint ?? null,
           ),
+            useMaskTintStore.getState().tint.rgb,
           strokeSession: session,
           strokeRevision: null,
         };

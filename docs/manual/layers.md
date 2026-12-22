@@ -562,13 +562,14 @@ The mask thumbnail in the row is the edit target switch:
   tooltip "Editing disabled layer mask for <name> · enable the mask to see it".
 
 **Alt/Option-click** the mask thumbnail to inspect it alone in grayscale; repeat to return.
-With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
+With the mask targeted, `\` toggles a color overlay over the hidden coverage: red, or the color you pick
+in the notice above the photo. With
 pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
 are inspection only and write no History.
 
 The **Mask Properties** button, under the layer list, names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
-**View** switches the canvas between the photo, the mask alone and the red overlay.
+**View** switches the canvas between the photo, the mask alone and the color overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
 uses the full mask.

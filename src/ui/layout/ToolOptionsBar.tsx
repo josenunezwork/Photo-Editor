@@ -36,6 +36,8 @@ import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToT
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
+import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
+import { QUICK_SELECT_SIZE_MAX, QUICK_SELECT_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import {
@@ -2680,6 +2682,7 @@ function VectorColorPill({
     strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
   ].filter((part): part is string => part !== null).join(' · ');
   const spoken = 'New vector layer colors: ' + detail;
+      <MaskTintSwatches />
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">

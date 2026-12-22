@@ -381,6 +381,8 @@ While Quick Mask is on:
   **Select ▸ None**.
 - The other pixel tools — Bucket, Gradient, Clone, Healing Brush, Dodge/Burn, Sponge, Blur/Sharpen,
   Smudge, and Liquify — refuse to act. The first refusal in each Quick Mask session shows the toast:
+- With Brush, Pencil or Eraser in hand, the color swatches in the options bar change the tint to yellow, green or blue, for a red subject. The choice is
+  remembered, and a layer mask's Overlay view uses it too.
   "Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q)
   to use this tool."
 - The Status Bar hint and the tool-rail tooltip say where the stroke lands for as long as the mode
