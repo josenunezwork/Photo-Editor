@@ -21,6 +21,7 @@ import { showDocumentEditSuccess } from './documentEditNotifications';
 import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
 import { TRIM_COPY } from './trimCopy';
 import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
+import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
@@ -292,7 +293,7 @@ import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -301,7 +302,7 @@ import {
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
@@ -8627,13 +8628,39 @@ export function CanvasView() {
       .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
   }, [executeManualDocumentGeometry, showToast]);
 
+  const turnCanvas = useCallback((degrees: number) => {
+    const source = useEditorStore.getState().document;
+    const operation = source && turnCanvasOperation(source, degrees);
+    if (operation) void executeManualDocumentGeometry(operation);
+  }, [executeManualDocumentGeometry]);
+
+  const revealAll = useCallback(() => {
+    const source = useEditorStore.getState().document;
+    if (!source) return;
+    const operation = revealAllOperation(source);
+    if (!operation) showToast('Nothing is outside the canvas.', 'info');
+    else if (Math.max(operation.width, operation.height) > MAX_PROJECT_DIMENSION) {
+      showToast(geometryEditCanvasLimitMessage(MAX_PROJECT_DIMENSION), 'error');
+    } else void executeManualDocumentGeometry(operation);
+  }, [executeManualDocumentGeometry, showToast]);
+
   const scaleImage = useCallback(
-    ({ width, height }: SizeRequest) => {
+    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
-      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight });
+      const state = useEditorStore.getState();
+      const source = state.document;
+      if (source && dpi !== undefined && source.width === safeWidth && source.height === safeHeight) {
+        if (dpi === source.dpi) return;
+        const witness = state.commitDocumentChange('Set resolution', source, { ...source, dpi });
+        // Nothing on the canvas moves, so it is said.
+        showDocumentEditSuccess(showToast, `Resolution set to ${numberText(dpi)} ppi.`, witness);
+        return;
+      }
+      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
     },
-    [executeManualDocumentGeometry],
+    [executeManualDocumentGeometry, showToast],
   );
 
   const contentAwareScale = useCallback(
@@ -9491,6 +9518,7 @@ export function CanvasView() {
     cropToSelection,
     flattenImage,
     mergeDown,
+    mergeLayers,
     captureLayerPhotographicMerge,
     runReviewedMultiLayerMerge,
     runMultiLayerMerge,
@@ -9980,6 +10008,8 @@ export function CanvasView() {
       resizeCanvas: resizeCanvasAction,
       resizeCanvasWithFill,
       trimCanvas,
+      turnCanvas,
+      revealAll,
       scaleImage,
       contentAwareScale,
       contentAwareFill,
@@ -10019,6 +10049,7 @@ export function CanvasView() {
       stampVisible,
       flattenImage,
       mergeDown,
+      mergeLayers,
       runMultiLayerMerge,
       captureLayerPhotographicMerge,
       runReviewedMultiLayerMerge,

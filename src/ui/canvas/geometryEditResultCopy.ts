@@ -13,7 +13,7 @@ export function geometryEditLayerLimitMessage(limit: number): string {
 
 export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): string {
   switch (operation.kind) {
-    case 'crop': return 'Crop';
+    case 'crop': return !operation.pastEdges ? 'Crop' : operation.angle ? 'Rotate Image' : 'Reveal All';
     case 'scale-image': return 'Scale image';
     case 'resize-canvas': return 'Canvas size';
     case 'flip-horizontal': return 'Flip horizontal';

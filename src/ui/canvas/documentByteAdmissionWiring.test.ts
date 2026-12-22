@@ -116,7 +116,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   it('routes scaleImage to the shared checked geometry executor', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
 
-    expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight })");
+    expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) }");
   });
 
   it('makes durable and transient geometry admissions before codec preparation and resource work', () => {

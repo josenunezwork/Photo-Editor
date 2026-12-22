@@ -76,6 +76,7 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
@@ -279,6 +280,7 @@ const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await imp
 const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
 const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
 const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+const RotateImageDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
 const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
@@ -973,6 +975,7 @@ export function MenuBar() {
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
+  const [rotateDialogOpen, setRotateDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
   const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
@@ -1126,7 +1129,7 @@ export function MenuBar() {
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
-    || canvasDialogOpen || trimDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
+    || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
@@ -1252,6 +1255,13 @@ export function MenuBar() {
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
   const canStampVisible = !stampVisibleMeta.disabled;
+  const mergeVisibleMeta = useMemo(() => layerMergeSetMeta(document, 'visible'), [document]);
+  const mergeRootIds = useMemo(
+    () => (document ? normalizeLayerOperationIds(document, selectedLayerIds, 'structural') : []),
+    [document, selectedLayerIds],
+  );
+  const mergeLayersMeta = useMemo(() => layerMergeSetMeta(document, 'selected', mergeRootIds), [document, mergeRootIds]);
+  const mergeKeyMergesSelection = document !== null && layerMergeKeyMergesSelection(document, mergeRootIds);
   // Both photographic merges read the same normalized multi-select set, so the two
   // menu items agree on eligibility and differ only in label and algorithm.
   const mergeSelectionIds = useMemo(
@@ -1596,8 +1606,13 @@ export function MenuBar() {
   }, []);
 
   const openMergeDownDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
+    const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
     const activeLayerId = currentDocument?.activeLayerId ?? null;
+
+    if (currentDocument && layerMergeKeyMergesSelection(currentDocument, normalizeLayerOperationIds(currentDocument, selectedIds, 'structural'))) {
+      actions?.mergeLayers('selected');
+      return;
+    }
 
     if (!layerMergeDownSummary(currentDocument, activeLayerId)) {
       actions?.mergeDown();
@@ -3257,9 +3272,11 @@ export function MenuBar() {
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
           { label: '-' },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
+          { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
           { label: '-' },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -3427,10 +3444,29 @@ export function MenuBar() {
           {
             label: 'Merge Down',
             sideEffect: 'destructive',
-            shortcut: SHORTCUTS.mergeDown,
+            shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
             disabled: !canMergeDown,
             disabledReason: mergeDownMeta.disabledReason,
             onSelect: openMergeDownDialog,
+          },
+          {
+            commandId: 'editor.layer.merge-layers',
+            humanOnly: true,
+            label: mergeLayersMeta.label,
+            sideEffect: 'destructive',
+            shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
+            disabled: !mergeLayersMeta.plan,
+            disabledReason: mergeLayersMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('selected'),
+          },
+          {
+            commandId: 'editor.layer.merge-visible',
+            humanOnly: true,
+            label: mergeVisibleMeta.label,
+            sideEffect: 'destructive',
+            disabled: !mergeVisibleMeta.plan,
+            disabledReason: mergeVisibleMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('visible'),
           },
           { label: '-' },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
@@ -4250,7 +4286,7 @@ export function MenuBar() {
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
-    layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
@@ -4263,7 +4299,7 @@ export function MenuBar() {
     rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
@@ -4960,6 +4996,7 @@ export function MenuBar() {
             open={textLayerDialogOpen}
           />
           <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
+          <RotateImageDialog onOpenChange={setRotateDialogOpen} open={rotateDialogOpen} />
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
           <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
           <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />

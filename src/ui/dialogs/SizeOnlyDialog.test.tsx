@@ -54,7 +54,7 @@ describe('Image Size', () => {
     expect(input('Height in pixels').value).toBe('900');
     expect(result().textContent).toContain('4000 × 3000 → 1200 × 900 px30%');
     expect(within(result()).getByText('46 MB → 4.1 MB')).toBeTruthy();
-    expect(within(result()).getByText('4 × 3 in at 300 px/in')).toBeTruthy();
+    expect(within(result()).getByText('4 × 3 in at 300 ppi')).toBeTruthy();
     expect(screen.getByText('Every pixel is averaged in, so fine lines and small text stay clean.')).toBeTruthy();
     expect(action().getAttribute('aria-disabled')).toBeNull();
 
@@ -95,7 +95,7 @@ describe('Image Size', () => {
 
   it('refuses the photo’s own size, from the button and from Enter, and says why', async () => {
     const { onSubmit, user } = openSize();
-    expect(action().getAttribute('title')).toBe('Change the width or height first.');
+    expect(action().getAttribute('title')).toBe('Change the width, height or resolution first.');
     fireEvent.click(action());
     fireEvent.submit(action().form as HTMLFormElement);
     await user.clear(input('Width in pixels'));
@@ -186,7 +186,72 @@ describe('Image Size', () => {
   });
 });
 
+describe('Image Size resolution and resampling', () => {
+  const RESOLUTION = 'Resolution in pixels per inch';
+  const retype = async (user: ReturnType<typeof userEvent.setup>, name: string, text: string) => {
+    await user.clear(input(name));
+    await user.type(input(name), text);
+  };
+
+  it('changes only the resolution in pixels, under its own action name', async () => {
+    const { onSubmit, user } = openSize();
+    await retype(user, RESOLUTION, '150');
+    expect(within(result()).getByText('26.67 × 20 in at 150 ppi')).toBeTruthy();
+    await user.click(action('Set Resolution'));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ dpi: 150, height: 3000, width: 4000 });
+  });
+
+  it('keeps the paper size and resamples when the fields count in inches', async () => {
+    const { onSubmit, user } = openSize();
+    await user.click(screen.getByRole('radio', { name: 'Inches' }));
+    await retype(user, RESOLUTION, '150');
+    expect(within(result()).getByText('12 MP → 3.0 MP')).toBeTruthy();
+    expect(within(result()).getByText('13.33 × 10 in at 150 ppi')).toBeTruthy();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ dpi: 150, height: 1500, width: 2000 });
+  });
+
+  it('never touches a pixel with Resample off: width, height and resolution are one figure', async () => {
+    const { onSubmit, user } = openSize();
+    await retype(user, 'Width in pixels', '1000');
+    await user.click(screen.getByRole('checkbox', { name: 'Resample' }));
+    expect(result().textContent).toContain('4000 × 3000 px100%');
+    expect(screen.queryByRole('radio', { name: 'Pixels' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Inches' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: 'Centimeters' }));
+    await retype(user, 'Width in centimeters', '50.8');
+    expect(input(RESOLUTION).value).toBe('200');
+    expect(input('Height in centimeters').value).toBe('38.1');
+    await user.click(action('Set Resolution'));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ dpi: 200, height: 3000, width: 4000 });
+  });
+
+  it('asks for the nearest pixel only when Hard edges is chosen', async () => {
+    const { onSubmit, user } = openSize();
+    await user.click(screen.getByRole('radio', { name: 'Hard edges' }));
+    await retype(user, 'Width in pixels', '8000');
+    expect(screen.getByText('Every pixel keeps an exact color from the photo, so edges stay hard.')).toBeTruthy();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 6000, sampling: 'nearest', width: 8000 });
+  });
+
+  it('stops the resolution at the largest photo, and says so', async () => {
+    const { user } = openSize();
+    await user.click(screen.getByRole('radio', { name: 'Inches' }));
+    await retype(user, RESOLUTION, '3000');
+    await user.tab();
+    expect(input(RESOLUTION).value).toBe('1228.8');
+    expect(screen.getByRole('status').textContent).toBe('Resolution set to 1,228.8 ppi, the most that keeps the photo within the 16,384 px maximum.');
+  });
+});
+
 describe('Content-Aware Scale', () => {
+  it('has no resolution or resampling', () => {
+    openSize({ kind: 'content-aware' });
+    expect(screen.queryByRole('checkbox', { name: 'Resample' })).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Resolution in pixels per inch' })).toBeNull();
+  });
+
   it('starts with the sides free and says when it combines the layers', async () => {
     const { onSubmit, user } = openSize({ kind: 'content-aware', layers: 2 });
     expect(link().getAttribute('aria-pressed')).toBe('false');

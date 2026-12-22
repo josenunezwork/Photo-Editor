@@ -1659,14 +1659,16 @@ describe('menu information architecture', () => {
       'Content-Aware Scale…',
       'Canvas Size…',
       '-',
-      'Flip Horizontal',
-      'Flip Vertical',
-      'Rotate 90° Right',
-      'Rotate 90° Left',
-      'Rotate 180°',
+      'Flip Image Horizontal',
+      'Flip Image Vertical',
+      'Rotate Image 90° Right',
+      'Rotate Image 90° Left',
+      'Rotate Image 180°',
+      'Rotate Image by Angle…',
       '-',
       'Crop to Selection',
       'Trim…',
+      'Reveal All',
       '-',
       'Flatten Image',
       '-',
@@ -1818,17 +1820,17 @@ describe('menu information architecture', () => {
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Merge Layers', 'Merge Visible', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
       'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
     expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 23 rows fit 1280×720 without scrolling (670 px tall there).
     expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
     expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(23);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
       'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);
@@ -2244,7 +2246,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
+    for (const label of ['Flip Image Horizontal', 'Flip Image Vertical', 'Rotate Image 90° Right', 'Rotate Image 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2260,8 +2262,8 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
-    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
+    await user.click(screen.getByRole('button', { name: 'Flip Image Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate Image 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);

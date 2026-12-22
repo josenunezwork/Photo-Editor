@@ -148,6 +148,15 @@ export function documentStatusCopyText(
   ].join('\n');
 }
 
+/** Formats a summed pixel count as a megapixel figure, e.g. `1.5 MP` or `12 MP`. */
+export function formatMegapixels(totalPixels: number): string {
+  const pixels = Number.isFinite(totalPixels) && totalPixels > 0 ? totalPixels : 0;
+  const megapixels = pixels / 1_000_000;
+  const tenths = Math.round(megapixels * 10) / 10;
+  const label = tenths >= 10 || tenths === 0 ? Math.round(megapixels).toString() : tenths.toFixed(1);
+  return `${label} MP`;
+}
+
 /** Whole number when within 0.05 of one, else one decimal (72.009 -> "72", 72.4 -> "72.4"). */
 export function formatDpi(dpi: number): string {
   const rounded = Math.round(dpi);

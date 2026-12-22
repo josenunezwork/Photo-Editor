@@ -109,7 +109,8 @@ describe('retained pixel-buffer accounting', () => {
     for (const [startAnchor, endAnchor] of [
       ['const flattenImage = useCallback', 'const stampVisible = useCallback'],
       ['const stampVisible = useCallback', 'const mergeDown = useCallback'],
-      ['const mergeDown = useCallback', 'Exposure Fusion / Focus Stacking'],
+      ['const mergeDown = useCallback', 'const mergeLayers = useCallback'],
+      ['const mergeLayers = useCallback', 'Exposure Fusion / Focus Stacking'],
     ] as const) {
       const body = sourceSlice(LAYER_MERGE_ACTIONS, startAnchor, startAnchor, endAnchor);
 

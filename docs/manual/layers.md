@@ -819,6 +819,19 @@ Merge Down refuses, with a named reason, when:
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
 
+**Merge Layers** (**Layer ▸ Merge Layers**, or **Merge 3 Selected Layers** in a row's context menu) turns
+the selected layers into one, at the top one's place. With one group selected it reads **Merge Group**.
+**Cmd/Ctrl+E** does this whenever several layers or a group are selected. A single base with layers
+clipped to it, or a group, keeps its blend mode, opacity and Blend If on the merged layer. Hidden
+layers in the set are left out, and the message says so; it also says when the photo looks different,
+which happens when a blend mode or adjustment had been reaching layers that were not merged.
+
+**Merge Visible** (**Layer ▸ Merge Visible**, or the context menu) turns everything showing into one layer
+without changing how the photo looks, and keeps hidden layers where they are. Photoshop's
+**Shift+Cmd/Ctrl+E** is **Export Image** here, so Merge Visible has no key.
+
+Neither asks first. Each is one History step. Both refuse a locked layer by name.
+
 **Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
 style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
@@ -994,7 +1007,7 @@ The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Copy Pixels · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down (or Merge Layers / Merge Group) · Merge Visible · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
 adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
@@ -1107,7 +1120,7 @@ original layers, masks, and effects are not independently editable in it.
 | Clip a layer to the one below it, or release it | **Option/Alt-click** the line between their rows |
 | Expand or collapse every group | **Option/Alt-click** a group's chevron |
 | Show or hide several layers | Drag along their eye icons |
-| Merge Down | **Cmd/Ctrl+E** |
+| Merge Down, or Merge Layers / Merge Group when several layers or a group are selected | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
 | Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |

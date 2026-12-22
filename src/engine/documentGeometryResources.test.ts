@@ -51,6 +51,16 @@ describe('manual document geometry resources', () => {
     expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
   });
 
+  it('leaves the new space of a crop past the edges empty in a document mask', () => {
+    const plan = geometry({ kind: 'crop', x: -1, y: 0, width: 3, height: 3, pastEdges: true });
+    const masked = { ...plan, resourceEntries: [{ layerId: 'raster', operation: 'crop' as const, source: null, mask: { from: { w: 2, h: 2 }, to: { w: 3, h: 3 }, documentGrid: true } }] };
+    const mask = snapshot(2, 2, [1, 0, 0, 1, 2, 0, 0, 1, 3, 0, 0, 1, 4, 0, 0, 1], 'rgba8', 'resource-mask');
+    const after = transformDocumentGeometryResourceBundle(planDocumentGeometryResources(masked), { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength }, 4096);
+    const red = Array.from(after.entries[0]!.mask!.data).filter((_, index) => index % 4 === 0);
+    // Rows run from the bottom: one new row below, one new column on the left.
+    expect(red).toEqual([0, 0, 0, 0, 1, 2, 0, 3, 4]);
+  });
+
   it('scales the document-mask crop without sampling pixels beyond the crop edges', () => {
     const plan = geometry({ kind: 'crop', x: 1, y: 0, width: 1, height: 1, outputSquarePixels: 3 });
     const masked = { ...plan, resourceEntries: [{ layerId: 'raster', operation: 'crop' as const, source: null, mask: { from: { w: 2, h: 2 }, to: { w: 3, h: 3 }, documentGrid: true } }] };

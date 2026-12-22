@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { layerMergeDownLockReason, mergedNameFor } from '@/lib/layer/layerMerge';
+import { layerMergeSetDone, layerMergeSetMeta, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import { registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -44,6 +45,20 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
   return typeof compositor.withExactSpatialOps === 'function'
     ? compositor.withExactSpatialOps(fn)
     : fn();
+}
+
+/** Two 8-bit roundings, the merged pixels and then the photo made from them, move a channel this far at most. */
+const MERGE_ROUNDING = 3;
+
+/** Whether two documents composite to visibly different pixels. A photo too large to read at once is taken to differ. */
+function compositesDiffer(compositor: Compositor, before: EditorDocument, after: EditorDocument): boolean {
+  if (before.width * before.height > ASYNC_LAYER_MERGE_MIN_PIXELS) return true;
+  const read = (target: EditorDocument) => {
+    compositor.invalidate();
+    return Uint8Array.from(withExactMergeReadback(compositor, () => compositor.readCompositePixelsSrgb(target)).data);
+  };
+  const [first, second] = [read(before), read(after)];
+  return first.some((value, index) => Math.abs(value - second[index]!) > MERGE_ROUNDING);
 }
 
 export function undoUploadedLayerResource(compositor: Compositor | null, layerId: string): void {
@@ -105,6 +120,7 @@ export interface LayerMergeActions extends LayerPhotographicMergeActions {
   readonly flattenImage: () => void;
   readonly stampVisible: () => void;
   readonly mergeDown: () => void;
+  readonly mergeLayers: (kind: LayerMergeSetKind) => void;
   readonly runMultiLayerMerge: (kind: MultiLayerMergeKind) => Promise<void>;
 }
 
@@ -546,6 +562,47 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
+  /** Merge Layers, Merge Group and Merge Visible: one layer in place of a set, in one History step. */
+  const mergeLayers = useCallback((kind: LayerMergeSetKind) => {
+    const compositor = compositorRef.current;
+    const currentState = useEditorStore.getState();
+    const currentDocument = currentState.document;
+    if (!compositor || !currentDocument) return;
+
+    const roots = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'structural');
+    const { disabledReason, label, plan } = layerMergeSetMeta(currentDocument, kind, roots);
+    if (!plan) {
+      showToast((disabledReason ?? 'Select two or more layers first') + '.', 'error');
+      return;
+    }
+
+    runLayerMergeReadback(
+      kind === 'visible' ? 'Merging visible layers' : 'Merging layers',
+      currentDocument,
+      currentState.documentReplacementEpoch,
+      compositor,
+      plan.readTarget,
+      (pixels) => {
+        const layer = createRasterLayer({ ...plan.merged, width: currentDocument.width, height: currentDocument.height });
+        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+        const after = replaceLayers(currentDocument, layersAfterMergeSet(currentDocument, plan, layer), layer.id);
+        const looksDifferent = plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);
+        const witness = commitCompletedDocumentResourceCommand(
+          label,
+          currentDocument,
+          after,
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => undoUploadedLayerResource(compositorRef.current, layer.id),
+          undefined,
+          pixels.data.byteLength,
+          { selectedLayerIdsAfter: [layer.id] },
+        );
+        registerRetiredMergeSourceResources(witness, [...plan.removedIds], compositorRef);
+        showDocumentEditSuccess(showToast, layerMergeSetDone(label, plan, looksDifferent), witness);
+      },
+    );
+  }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
+
   /**
    * Exposure Fusion / Focus Stacking over the multi-select set (GIMP_ALGORITHMS.md §8).
    *
@@ -670,5 +727,6 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     } catch { return { kind: 'refused', reason: 'unavailable' }; }
   }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, reviewedWorkIsAvailable]);
 
-  return { cropToSelection, flattenImage, mergeDown, runMultiLayerMerge, stampVisible, captureLayerPhotographicMerge, runReviewedMultiLayerMerge };
+  return { cropToSelection, flattenImage, mergeDown,
+    mergeLayers, runMultiLayerMerge, stampVisible, captureLayerPhotographicMerge, runReviewedMultiLayerMerge };
 }
