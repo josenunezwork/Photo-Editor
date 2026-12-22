@@ -227,7 +227,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       <p
         aria-atomic="true"
         aria-live="polite"
-        className={refusal ? 'whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+        className={refusal ? 'text-[11px] text-ai-error-raised' + (inline ? ' whitespace-nowrap' : '') : 'sr-only'}
         id={reasonId}
         role="status"
       >{refusal}</p>
