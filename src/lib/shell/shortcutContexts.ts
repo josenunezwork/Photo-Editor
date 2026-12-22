@@ -27,6 +27,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Hold to see originals while results show', shortcut: 'B' },
   { action: 'Group the selected photos as a product, in By Product view', shortcut: 'G' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
+  { action: 'Redo the project change you undid', shortcut: 'Shift+Cmd+Z' },
 ];
 
 /** Keys while Quick Look is open (`ProjectQuickLook`). */

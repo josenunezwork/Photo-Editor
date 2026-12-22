@@ -1,6 +1,8 @@
 export const menuCommandsCopy = {
   returnToEditor: 'Return to the editor first',
   openOrCreateDocument: 'Open or create a document first',
+  nothingToUndoInProject: 'Nothing to undo here',
+  nothingToRedoInProject: 'Nothing to redo here',
   // Five Layer commands refuse on the same `selectedLayerIds.length <= 1`; four of
   // them are adjacent rows, and four different 52-59 character sentences all cut
   // mid-word inside Dropdown's 200px reason chip. One short sentence fits whole.

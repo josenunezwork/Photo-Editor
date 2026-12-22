@@ -179,6 +179,12 @@ describe('hubMenuRows', () => {
       .toEqual(['New Project…', 'Import Folder…', '-', 'New…', 'Open Folder in Tabs…', 'Prepare Image Sizes…']);
   });
 
+  it('opens Edit with the project page’s Undo and Redo and one rule, and never lets the document’s Undo through', () => {
+    const edit = ['Undo Project Change', 'Redo Project Change', 'Command Palette…', '-', 'Undo', 'Undo Rating', 'Redo', 'Preferences…'].map(row);
+    expect(hubMenuRows('Edit', edit, title, rule).map(item => item.label)).toEqual(['Undo Project Change', 'Redo Project Change', '-', 'Preferences…']);
+    expect(hubMenuRows('Edit', edit.slice(2), title, rule).map(item => item.label)).toEqual(['Preferences…']);
+  });
+
   it('adds no rule when File has no hub actions, and keeps Help as it was', () => {
     expect(hubMenuRows('File', ['New…', '-', 'Open…'].map(row), title, rule).map(item => item.label)).toEqual(['New…', 'Open…']);
     expect(hubMenuRows('Help', ['Keyboard Shortcuts', '-', 'About'].map(row), title, rule).map(item => item.label)).toEqual(['Keyboard Shortcuts', '-', 'About']);

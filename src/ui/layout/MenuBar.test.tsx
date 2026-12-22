@@ -23,6 +23,9 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -734,6 +737,36 @@ describe('File on the Project Hub', () => {
     } finally {
       cleanup();
       unpublish();
+    }
+  });
+});
+
+describe('Edit on a project page', () => {
+  it('names what Undo and Redo act on, runs the page’s own handlers, and goes with the page', async () => {
+    const previous = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn();
+    const unpublish = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, undo, redo });
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true });
+    render(<MenuBar />);
+    const rows = () => capturedMenu('Edit').map(item => [item.label, Boolean(item.disabled)]);
+    try {
+      expect(rows()).toEqual([['Undo', true], ['Redo', true], ['-', false], ['Preferences…', false]]);
+      const change: ProjectChange = { projectId: 'menu-undo', createdAt: 1, field: 'rating', changes: [{ id: 'a', before: null, after: 3 }] };
+      await act(async () => { await recordedWrite('menu-undo', async () => null, () => change); });
+      expect(rows().slice(0, 2)).toEqual([['Undo Rating', false], ['Redo', true]]);
+      capturedMenu('Edit')[0]!.onSelect!();
+      expect(undo).toHaveBeenCalledTimes(1);
+      act(() => takeBackProjectChange(change));
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', false]]);
+      capturedMenu('Edit')[1]!.onSelect!();
+      expect(redo).toHaveBeenCalledTimes(1);
+      act(() => unpublish());
+      expect(rows()).toEqual([['Preferences…', false]]);
+    } finally {
+      cleanup();
+      unpublish();
+      clearProjectChanges('menu-undo');
+      useEditorStore.setState({ document: previous.document, experienceMode: previous.experienceMode, hubOpen: previous.hubOpen });
     }
   });
 });

@@ -622,6 +622,20 @@ separate from failures, and retry remains an explicit choice over the original f
 Selection is local to this project visit and does not narrow whole-project archives, automation or
 Cloud backup.
 
+## Undo on the project page
+
+**Cmd/Ctrl+Z** takes back the last light change you made on this page, one step at a time, and
+**Shift+Cmd/Ctrl+Z** makes it again. **Edit** shows both with the change they act on, such as *Undo Rating*.
+They cover ratings, flags, photo names, the project's name, product details, product groups, and
+**Use the Original** or **Leave Out**. A change to a whole selection is one step.
+
+- Undo never replaces something newer. A photo changed since, in another tab or on another device, is left
+  as it is and the page says so. Redo works on every photo of the step or on none.
+- The steps last until you leave the project. Opening one of its photos in the editor keeps them.
+- Keep, saved versions, notes, the project color, archive and delete have their own way back and are not
+  part of this. Removed photos and exports cannot be undone.
+- In a text field, a dialog, Ask, or the editor, the same keys belong to that place.
+
 ## Find saved sources
 
 Expand **Filters** and use **Saved Sources** to combine source type, snapshot structure and
