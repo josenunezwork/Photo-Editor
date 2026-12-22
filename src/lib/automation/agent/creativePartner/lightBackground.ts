@@ -446,6 +446,10 @@ export type LightBackgroundProductDecisionV1 = Readonly<{
 export const PRODUCT_LEFT_OUT_LIMIT = 0.15;
 /** A pixel left out may be product when it and its neighbours together sit more than this many levels off the backdrop. */
 const LEFT_OUT_TONE = 3;
+/** Edge pixels this near the mask are the edge of what it holds. */
+const LEFT_OUT_EDGE_REACH = 4;
+/** A patch left out is product when edges part it from the white along at least this many times its smooth rim. */
+const LEFT_OUT_WALLED = 0.5;
 
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
 const PRODUCT_GAP_DIVISOR = 150;
@@ -596,42 +600,61 @@ function cachedReader(cached: LightBackgroundMask | null, w: number, h: number):
 }
 
 /**
- * `LightBackgroundProductDecisionV1.leftOut` for `mask`. `backdrop` is what the photo's edge reaches without crossing
- * an edge, and `free` the pixels that are no edge. A white face that fades into the backdrop at one side is backdrop
- * there, but edges wall most of its rim; a shadow or a sweep meets smooth backdrop along most of its own.
+ * `LightBackgroundProductDecisionV1.leftOut` for `mask`. `unlike` marks the pixels that do not look like the backdrop,
+ * `backdrop` what the photo's edge reaches without crossing an edge, and `free` the pixels that are no edge. A white face
+ * that fades into the backdrop at one side is backdrop there, but edges part most of its rim from the white; a shadow or
+ * a sweep ends in no edge except the product's own, which says nothing about it.
  */
 function shareLeftOut(mask: Uint8Array, unlike: Uint8Array, w: number, h: number, backdrop: Uint8Array | null = null, free: Uint8Array | null = null): number {
   const n = w * h;
   const rowFirst = new Int32Array(h).fill(w), rowLast = new Int32Array(h).fill(-1);
   const colFirst = new Int32Array(w).fill(h), colLast = new Int32Array(w).fill(-1);
+  const outside = new Uint8Array(n), left = new Uint8Array(n);
   let area = 0;
   for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
-    if (mask[p]! < 128) continue;
+    if (mask[p]! < 128) { outside[p] = 1; left[p] = unlike[p]!; continue; }
     area++;
     rowFirst[y] = Math.min(rowFirst[y]!, x); rowLast[y] = x;
     colFirst[x] = Math.min(colFirst[x]!, y); colLast[x] = y;
   }
   if (area === 0) return Infinity;
-  const isLeft = (p: number) => mask[p]! < 128 && unlike[p] === 1;
-  const seen = new Uint8Array(n), queue = new Int32Array(n);
-  let left = 0;
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  // The white around the product: smooth backdrop the photo's edge reaches, not a speck of white in the grain of a face.
+  const white = new Uint8Array(n);
+  const reach = (q: number) => { if (!white[q] && outside[q] && !left[q] && backdrop?.[q] && free?.[q]) { white[q] = 1; queue[tail++] = q; } };
+  for (let x = 0; x < w; x++) { reach(x); reach((h - 1) * w + x); }
+  for (let y = 1; y < h - 1; y++) { reach(y * w); reach(y * w + w - 1); }
+  while (head < tail) {
+    const p = queue[head++]!, x = p % w;
+    if (x > 0) reach(p - 1);
+    if (x + 1 < w) reach(p + 1);
+    if (p >= w) reach(p - w);
+    if (p + w < n) reach(p + w);
+  }
+  const fromMask = chessboardDistance(outside, w, h, LEFT_OUT_EDGE_REACH + 1);
+  const seen = new Uint8Array(n);
+  let missed = 0;
   for (let start = 0; start < n; start++) {
-    if (seen[start] || !isLeft(start)) continue;
-    let head = 0, tail = 0, inside = 0, walled = 0, smooth = 0;
+    if (seen[start] || !left[start]) continue;
+    // What no backdrop reaches is product by itself, and does not make product of a shadow that touches it.
+    if (!backdrop?.[start]) { missed++; continue; }
+    let inside = 0, walled = 0, smooth = 0;
+    head = 0; tail = 0;
     queue[tail++] = start; seen[start] = 1;
     while (head < tail) {
       const p = queue[head++]!, x = p % w, y = (p - x) / w;
-      if (!backdrop?.[p] || x > rowFirst[y]! && x < rowLast[y]! && y > colFirst[x]! && y < colLast[x]!) inside++;
+      if (x > rowFirst[y]! && x < rowLast[y]! && y > colFirst[x]! && y < colLast[x]!) inside++;
       for (const q of [x > 0 ? p - 1 : -1, x + 1 < w ? p + 1 : -1, p - w, p + w]) {
         if (q < 0 || q >= n) smooth++;
-        else if (isLeft(q)) { if (!seen[q]) { seen[q] = 1; queue[tail++] = q; } }
-        else if (mask[q]! < 128 && backdrop?.[q] && free?.[q]) smooth++;
-        else walled++;
+        else if (left[q] && backdrop[q]) { if (!seen[q]) { seen[q] = 1; queue[tail++] = q; } }
+        else if (white[q]) smooth++;
+        else if (!free?.[q] && fromMask[q]! > LEFT_OUT_EDGE_REACH) walled++;
       }
     }
-    left += walled > smooth ? tail : inside;
+    missed += walled > smooth * LEFT_OUT_WALLED ? tail : inside;
   }
-  return left / area;
+  return missed / area;
 }
 
 /**
@@ -694,10 +717,18 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     }
     light = out;
   }
-  // Read off the blurred light so grain does not break a face up, and off the pixel itself so a product's edge does not
-  // spread into the backdrop beside it.
+  // Read off the blurred light so grain does not break a face up, and only where most of the pixels around are off the
+  // backdrop, so a product's edge does not spread into the white beside it.
   const unlike = new Uint8Array(n), level = (refR + refG + refB) / 3;
-  for (let p = 0; p < n; p++) unlike[p] = tone[p]! > 1 && Math.abs(light[p]! - level) > LEFT_OUT_TONE ? 1 : 0;
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    if (Math.abs(light[p]! - level) <= LEFT_OUT_TONE) continue;
+    let off = 0, count = 0;
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+      count++;
+      if (tone[yy * w + xx]! > 1) off++;
+    }
+    unlike[p] = off * 2 > count ? 1 : 0;
+  }
   const asFlood = (): LightBackgroundProductDecisionV1 => ({ mask: flood, added: false, leftOut: shareLeftOut(flood.alpha, unlike, w, h) });
   const sum = new Float64Array((w + 1) * (h + 1));
   for (let y = 0, p = 0; y < h; y++) {

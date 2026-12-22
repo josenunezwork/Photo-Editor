@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseLightBackground, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
+import { analyseLightBackground, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, PRODUCT_LEFT_OUT_LIMIT, type LightBackgroundSample } from './lightBackground';
 
 const W = 360, H = 240;
 type Pixel = readonly [number, number, number, number];
@@ -223,5 +223,39 @@ describe('a white product on a white backdrop', () => {
     expect(refused.mask.alpha).toEqual(lightBackgroundSubjectMask(sample, reference(sample), none).alpha);
     const agrees = { width: W, height: H, alpha: truth.map(value => value * 255) };
     expect(lightBackgroundProductMaskV1(sample, reference(sample), agrees)).toMatchObject({ added: true });
+  });
+});
+
+describe('how much of a product the mask leaves out', () => {
+  /** A stored cutout that holds the product within `inset` pixels of its outline, down to row `bottom`. */
+  const cutout = (truth: Uint8Array, inset: number, bottom = H) => {
+    const alpha = new Uint8Array(W * H);
+    for (let y = 0; y < Math.min(H, bottom); y++) for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if ([p, p - inset, p + inset, p - inset * W, p + inset * W].every(q => truth[q])) alpha[p] = 255;
+    }
+    return { width: W, height: H, alpha };
+  };
+  const leftOut = ({ sample, truth }: ReturnType<typeof studio>, inset: number, bottom?: number) =>
+    lightBackgroundProductMaskV1(sample, reference(sample), cutout(truth, inset, bottom)).leftOut;
+  /** A white mug, its middle brightening towards the backdrop, with a blue print. */
+  const mug = (grain: number) => studio((x, y) => Math.hypot(x - 180, y - 124) < 24 ? [40, 90, 170, 1]
+    : [...Array<number>(3).fill(253 - 28 * Math.abs((x - 180) / 60) ** 3), cover(box(x, y, 180, 124, 60, 68))] as unknown as Pixel, grain);
+
+  it('is little when a stored cutout misses the outline by a pixel or two', () => {
+    for (const product of [panelledCabinet(), mug(0), mug(2)]) for (const inset of [0, 1, 2]) expect(leftOut(product, inset)).toBeLessThan(PRODUCT_LEFT_OUT_LIMIT);
+  });
+
+  it('is much when the cutout misses more than half of the product, or the tone alone holds only its print', () => {
+    for (const product of [panelledCabinet(), mug(0), mug(2)]) expect(leftOut(product, 0, 100)).toBeGreaterThan(PRODUCT_LEFT_OUT_LIMIT);
+    for (const grain of [0, 2]) expect(decide(mug(grain).sample).leftOut).toBeGreaterThan(PRODUCT_LEFT_OUT_LIMIT);
+  });
+
+  it('does not count a soft shadow under a product the mask holds', () => {
+    const { sample } = studio((x, y) => {
+      const v = 255 - 30 * Math.exp(-(((x - 180) / 90) ** 2 + ((y - 192) / 10) ** 2));
+      return box(x, y, 180, 120, 60, 70) < 0 ? [190, 50, 45, 1] : [v, v, v, 1];
+    }, 0);
+    expect(decide(sample).leftOut).toBeLessThan(0.05);
   });
 });

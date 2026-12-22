@@ -1,4 +1,4 @@
-# ADR — Draft — A look said with a crop or turn never changes a white background
+# ADR — Draft — A look said with a crop or turn keeps a white background unless that would leave a seam in the product
 
 ## Status
 
@@ -15,13 +15,22 @@ and crop to square" then turned the white background grey (229), where "darken i
 
 ## Decision
 
-On a white backdrop a look said with a crop or turn uses the same mask as the look asked alone, whole or not. The measure
-of whether the mask holds the product whole had no other use and is removed. Where no product is found at all, the crop or
-turn is drafted and the reply names the look as not applied.
+On a white backdrop a look said with a crop or turn uses the mask of the look asked alone while that mask leaves out at
+most 15% as much of the product as it holds (`leftOut`, `PRODUCT_LEFT_OUT_LIMIT`). Above that the look lies on the whole
+photo, as under 0289: a grey background is better than a mug darkened in bands. What is left out is every pixel unlike
+the backdrop that lies within the product's extent or that edges part from the white. A soft shadow is neither, so a
+coloured product with a shadow keeps its white background.
+
+Where the mask holds nothing at all, the crop or turn is drafted and the reply names the look as not applied.
 
 A light backdrop that is not white, a mood such as "cinematic", a vignette, and "including the background" are unchanged.
+So is a look asked alone: it keeps the mask however much that leaves out, as 0289 decided from real photos.
 
 ## Consequences
 
-A white product that fades into the background, of which the mask holds only a part, now gets the look on that part when
-the request also crops, as the look alone already does. Asked for "including the background", it covers the whole photo.
+The limit comes from drawn products: white cabinets, a mug, a shirt, a plate, a chair, glass, thin handles, a pale product
+beside a dark one, with and without shadows and grain, and stored cutouts that miss from nothing to half of them. The
+closest cases measured 0.14 (a mug held at 88%, kept to the product) and 0.17 (a pale product held at 70% beside a dark
+one, sent to the whole photo). Two kinds are read wrong: a grainy white shirt with no outline whose cutout misses a third
+is not caught, and a white product whose lower edge melts into its own shadow may go to the whole photo although the
+mask holds nearly all of it.
