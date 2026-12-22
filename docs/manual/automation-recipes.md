@@ -8,7 +8,7 @@ ledger, pause, cancel, and recovery.
 
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
 
-On a project grid, **Project options ▸ Apply Recipe…** opens the local recipe runner.
+On a project grid, **Project options ▸ Apply Recorded Steps…** opens the local recipe runner.
 Use **Looks…** on the project page to review samples and save a look for a set.
 
 ---
@@ -426,7 +426,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 | Surface | What it is | How to open it |
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Adjust and tools** group, between **Adjust** and **Scopes** |
-| **Apply Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recipe…** |
+| **Apply Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recorded Steps…** |
 | **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, **Project options ▸ Project Activity…**, or **View Jobs** after queueing |
 
 ### Opening the Automation panel
@@ -671,7 +671,7 @@ The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs
 
 ### From Apply Recipe on the project grid
 
-Open a saved project from Project Hub and choose **Project options ▸ Apply Recipe…**. A photo selection
+Open a saved project from Project Hub and choose **Project options ▸ Apply Recorded Steps…**. A photo selection
 sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
 recipe and steps before queueing:
 
@@ -727,7 +727,7 @@ A privacy panel sits near the top of the dialog:
 > names, notes, or variables.
 
 With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
-**Options → Apply Recipe…**. **Open Projects** takes you back to the Hub.
+**Options → Apply Recorded Steps…**. **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 

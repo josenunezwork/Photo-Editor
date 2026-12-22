@@ -30,16 +30,16 @@ export const ACTIVITY_COPY = {
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.
     const at = counts ? ` ${counts.completed} of ${counts.total}` : '';
-    if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recipe';
-    if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recipe waiting';
+    if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recorded steps';
+    if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recorded steps waiting';
     const paused = status === 'paused' && lookName !== null;
     // "Stopped" is only the word for a run someone ended; a failure or an interruption says so.
     const head = paused ? PROJECT_RUN_STATUS_COPY.paused
       : status === 'failed' ? 'Failed'
         : status === 'interrupted' ? 'Interrupted'
           : 'Stopped';
-    if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recipe ${head.toLowerCase()}`;
-    if (!lookName) return `Recipe ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
+    if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recorded steps ${head.toLowerCase()}`;
+    if (!lookName) return `Recorded steps ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
     return `${head} · ${counts.completed} of ${counts.total} · ${lookName}`;
   },
 };

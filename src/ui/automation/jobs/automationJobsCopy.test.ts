@@ -74,3 +74,15 @@ it('calls the work photos and a run a run, not targets or a batch', async () => 
   expect(ACTIVITY_COPY.jobFailed).toBe('This run couldn’t finish. Some photos may already be done. Review the results before trying again.');
   expect(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY).toBe('Resume carries on with the photos that are left.');
 });
+
+it('calls an unnamed run "recorded steps" in every Activity line, matching the project menu row', async () => {
+  const { ACTIVITY_COPY } = await import('./automationJobsCopy');
+  expect(ACTIVITY_COPY.progress('running', null)).toBe('Applying recorded steps');
+  expect(ACTIVITY_COPY.progress('queued', null)).toBe('Recorded steps waiting');
+  expect(ACTIVITY_COPY.progress('cancelled', null)).toBe('Recorded steps stopped');
+  expect(ACTIVITY_COPY.progress('failed', null, { completed: 2, total: 9 })).toBe('Recorded steps failed · 2 of 9');
+  for (const status of ['running', 'queued', 'paused', 'cancelled', 'failed', 'interrupted'] as const) {
+    expect(ACTIVITY_COPY.progress(status, null)).not.toMatch(/recipe/i);
+    expect(ACTIVITY_COPY.progress(status, null, { completed: 1, total: 3 })).not.toMatch(/recipe/i);
+  }
+});

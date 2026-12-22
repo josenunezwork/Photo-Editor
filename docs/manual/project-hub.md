@@ -339,7 +339,7 @@ its name:
 | **Find Duplicates…** | Scan the project for duplicate photos. |
 | **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
 | **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
-| **Apply Recipe…** | Opens the Run Recipe workflow to queue a saved recipe across project photos. |
+| **Apply Recorded Steps…** | Opens the Run Recipe workflow to queue a saved recipe across project photos. |
 | **Run Automation…** | Runs a recorded History automation across project photos. |
 | **Project Activity…** | Opens Automation Jobs filtered to this project. |
 | **Archive Project** | Moves the project to the Archived view on this device. |
@@ -379,7 +379,7 @@ and the local delete is not performed, so you are never left with an orphaned cl
 
 **Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
-▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
+▸ Apply Recorded Steps…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more photos and GIMPshop

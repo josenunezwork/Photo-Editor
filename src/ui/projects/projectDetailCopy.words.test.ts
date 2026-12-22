@@ -48,4 +48,11 @@ describe('project page words', () => {
     expect(PROJECT_DETAIL_COPY.pinVersionFailed).toBe('Couldn’t update version pin.');
     expect(PROJECT_DETAIL_COPY.colorSaveFailed('Shop')).toBe('Couldn’t save the color for “Shop”.');
   });
+
+  it('names the recipe row by what it applies, so it never reads as a second kind of Look', () => {
+    expect(PROJECT_DETAIL_COPY.runRecipe).toBe('Apply Recorded Steps…');
+    expect(PROJECT_DETAIL_COPY.recipeNeedsPhotos).toBe('Add photos before applying recorded steps');
+    expect(PROJECT_DETAIL_COPY.recipeIngestBusy).toBe('Finish adding files before applying recorded steps');
+    for (const line of [PROJECT_DETAIL_COPY.runRecipe, PROJECT_DETAIL_COPY.recipeNeedsPhotos, PROJECT_DETAIL_COPY.recipeIngestBusy]) expect(line).not.toMatch(/recipe/i);
+  });
 });

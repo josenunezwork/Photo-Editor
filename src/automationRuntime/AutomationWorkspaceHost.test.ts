@@ -313,7 +313,7 @@ describe('Hub Activity', () => {
     const recipe = job('paused');
     recipe.attentionReviewedAt = 3;
     recipe.batchSummary = { total: 20, completed: 6, processed: 6, skipped: 0, exported: 0, nextOrdinal: 6, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([recipe])).toBe('Recipe stopped · 6 of 20');
+    expect(hubActivityLine([recipe])).toBe('Recorded steps stopped · 6 of 20');
   });
 
   it('keeps a quiet Activity launcher visible on Hub when completed jobs exist and hides it when empty', () => {
