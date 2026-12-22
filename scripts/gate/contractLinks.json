@@ -542,6 +542,20 @@
       "reason": "Reads every chapter in docs/manual/ to verify menu paths, shortcuts and CLI help parity.",
       "include": ["^docs/manual/.*\\.md$"],
       "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "scripts/ci-workflow.test.ts",
+      "reason": "Lists the workflow folder so a new workflow file must be added to the checked set.",
+      "include": ["^\\.github/workflows/", "^\\.github/actions/"],
+      "exclude": [],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "scripts/ci-workflows.test.ts",
+      "reason": "Lists the workflow folder so only one workflow is named CI and each keeps its release rules.",
+      "include": ["^\\.github/workflows/", "^\\.github/actions/"],
+      "exclude": [],
+      "scopes": ["fast", "gate"]
     }
   ],
   "nonScanners": [
