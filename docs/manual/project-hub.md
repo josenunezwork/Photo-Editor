@@ -301,7 +301,7 @@ open **Looks…**.
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
 **Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
-(for example *Keep label colours unchanged*), and a white background (*Keep the background white*). **What
+(for example *Keep label colors unchanged*), and a white background (*Keep the background white*). **What
 Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
 when it would break a protected line; it shows every other line as a note and does not check it. Looks and
 engine results are not held to these lines.
