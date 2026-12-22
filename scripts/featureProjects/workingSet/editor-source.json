@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a363703cdecec767e96c088ee5a663c1a2405737",
-  "editorRevision": "a363703cdecec767e96c088ee5a663c1a2405737",
+  "qualifiedBase": "f45ab9204bc97da16bf39fa800c45b35eb1bca0e",
+  "editorRevision": "f45ab9204bc97da16bf39fa800c45b35eb1bca0e",
   "files": [
     {
       "path": "index.html",
@@ -3941,8 +3941,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/compoundSteps.ts",
-      "sha256": "47a40fdfb1e89d18dcf6144d226f57d761f6e442fc5b8cea12462fe5584fda6a",
-      "bytes": 2035
+      "sha256": "a41f44d186287ffde27c23add858e3269feabbbee9e41baf9601d2bad2fdae57",
+      "bytes": 4771
     },
     {
       "path": "src/lib/automation/agent/creativePartner/contextInfluence.ts",
@@ -4146,13 +4146,18 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/draftScopeFollowUp.ts",
-      "sha256": "c49bab6d370335039e0b46a5a7fab42b112cdbd80f0df0c081300f8d8137c115",
-      "bytes": 21116
+      "sha256": "452234e4321c657c01ac56357df74e436d5fd40136b5ae508d8dc7cd0ccef473",
+      "bytes": 22164
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
       "sha256": "55d1acf797455ad7037abb291e96a9c1044f99a9f33cb65702ec90d8fc4b3bbc",
       "bytes": 16151
+    },
+    {
+      "path": "src/lib/automation/agent/creativePartner/regions/lookExclusion.ts",
+      "sha256": "a453c2930751e5341e994c5b1a9d4245f2c57c351068af2a3d107013cc596657",
+      "bytes": 4334
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/regionAdmission.ts",
@@ -4256,8 +4261,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "33fa44fa5ba125788390b351b3311d13107d11a4eb258ec05f7e7e987a9d6b7a",
-      "bytes": 75141
+      "sha256": "1d0a1c6088714dd3375d39754def8fc48ad8ad6ec3c524babad8ac30ae6a86f9",
+      "bytes": 75150
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -13016,8 +13021,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askFastPath.ts",
-      "sha256": "5b6bc31db3a075d73473b2dccdf3bf7d9dcfb44a54746086f004d1d02d53c19e",
-      "bytes": 9345
+      "sha256": "b3ca86881d87d767fa1cdcf75bfe455e710e34463ec2dd1a3cee88ce2a2c7232",
+      "bytes": 9367
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askJobListCopy.ts",
@@ -13061,8 +13066,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
-      "sha256": "201a49898ba42aa51c37aa057d0b482d39ad4be0d1a400f23a4c00f32c0c3bb2",
-      "bytes": 10500
+      "sha256": "9ba07d3c5880dca4fc48507931e77be1e5e7f5b926c8a29c894ad58494e0a0fb",
+      "bytes": 10878
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOpenPhotoCopy.ts",
@@ -15641,8 +15646,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "8b0977cb2d553a0c1ba630cbb574f9bd17e9ef18783191b8a3607751b4d08314",
-      "bytes": 192273
+      "sha256": "5ebce7d26737384399abb805aeeea4777d04da02a82cadba11019c9cb466903a",
+      "bytes": 199207
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
