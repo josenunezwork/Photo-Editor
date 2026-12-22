@@ -89,6 +89,7 @@ import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './Pro
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
@@ -379,6 +380,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     brandMarksReady,
     markSet,
     livePreview,
+    previewNeed,
+    trialNeed,
+    tryWithModel,
     markScopeLabel,
     samplesScopeText,
     sampleSizeMix,
@@ -873,6 +877,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     return result;
   }, [project.id, live]);
+  // The line belongs to the try it stopped; back in the list or the samples it is over.
+  const clearTrialNeed = trialNeed.clear;
+  useEffect(() => { if (view === 'list' || view === 'samples') clearTrialNeed(); }, [view, clearTrialNeed]);
   const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
   const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
   const [updatingStep, setUpdatingStep] = useState<{ readonly methodId: string; readonly key: string; readonly capabilityId: string } | null>(null);
@@ -881,13 +888,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (removingMarginMark || updatingStep) return;
     setRemovingMarginMark({ methodId: method.methodId, sha256: markSha256 });
     setRemoveMarginMarkError(current => current?.methodId === method.methodId ? null : current);
+    trialNeed.clear();
+    const needToken = trialNeed.start();
     try {
       const outcome = await removeApprovedMarginMarkFromLook({
         project,
         savedMethod: method,
         markSha256,
         readSource,
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
       });
       if (!live.current) return;
       if (outcome.status === 'saved' || outcome.status === 'already-set') {
@@ -900,7 +909,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
       }
     } finally {
-      if (live.current) setRemovingMarginMark(null);
+      if (live.current) { setRemovingMarginMark(null); trialNeed.finish(needToken); }
     }
   };
   const updateSavedCapability = async (
@@ -912,6 +921,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const key = mode.kind === 'toggle' ? `toggle:${capabilityId}` : `remove-cap:${capabilityId}`;
     setUpdatingStep({ methodId: method.methodId, key, capabilityId });
     setStepUpdateError(current => current?.methodId === method.methodId ? null : current);
+    trialNeed.clear();
+    const needToken = trialNeed.start();
     try {
       const outcome = mode.kind === 'toggle'
         ? await saveToggledCapabilityToLook({
@@ -920,14 +931,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             capabilityId,
             enabled: mode.enabled,
             readSource,
-            subjectEvidence: browserProjectMethodSubjectEvidence,
+            subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
           })
         : await removeCapabilityFromLook({
             project,
             savedMethod: method,
             capabilityId,
             readSource,
-            subjectEvidence: browserProjectMethodSubjectEvidence,
+            subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
           });
       if (!live.current) return;
       if (outcome.status === 'saved') {
@@ -970,7 +981,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setStepUpdateError({ methodId: method.methodId, message: COPY.updateStepFailed });
       }
     } finally {
-      if (live.current) setUpdatingStep(null);
+      if (live.current) { setUpdatingStep(null); trialNeed.finish(needToken); }
     }
   };
   const reload = async () => {
@@ -1608,6 +1619,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {/* Over the step, not under it: below a long list or a sample grid nobody would see it. Check says it in its footer. */}
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
+      {view === 'list' || view === 'proof' || view === 'teach-step' ? <ObjectModelNeedLine need={trialNeed}
+        onAgain={view === 'proof' ? tryWithModel : undefined} /> : null}
 
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2034,7 +2047,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setEngineBusy(false);
           void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
         }} />
-      {liveStageShown ? <ProjectMethodLiveStage disabled={engineBusy} documents={documentById} preview={livePreview} samples={samples} settings={settings} /> : null}
+      {liveStageShown ? <ProjectMethodLiveStage modelNeed={previewNeed} disabled={engineBusy} documents={documentById} preview={livePreview} samples={samples} settings={settings} /> : null}
       </div> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
@@ -2283,6 +2296,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             readSource={readSource}
             readyPhotoIds={teachStepContext.readyPhotoIds}
             savedMethod={teachStepContext.savedMethod}
+            modelNeed={trialNeed}
             subjectEvidence={browserProjectMethodSubjectEvidence}
           />
         </Suspense>

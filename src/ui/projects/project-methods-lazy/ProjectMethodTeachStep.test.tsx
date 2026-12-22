@@ -979,6 +979,30 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     }
   });
 
+  it('saves a proven step with the evidence its dialog watches for the look model', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(teachStepFlow, 'saveProvenCapabilityToLook').mockResolvedValue({ status: 'failed' });
+    const evidence = vi.fn(), watched = vi.fn();
+    const modelNeed = { photos: 0, skipped: false, round: 0, watch: vi.fn(() => watched), start: vi.fn(() => 7), finish: vi.fn(), clear: vi.fn(), setSkipped: vi.fn() };
+    try {
+      const client: TeachStepClientPort = { status: vi.fn(), authorTurn: async () => ({
+        status: 'proposed', source: GOOD_VERDICT_SOURCE, model: 'mock-model', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
+      }) };
+      render(<ProjectMethodTeachStep {...makeFixture()} clientOverride={client} modelNeed={modelNeed as never} onCancel={vi.fn()} onSaved={vi.fn()}
+        openCapabilitySandbox={createVmSandboxFactory()} subjectEvidence={evidence}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }} />);
+      await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+      await user.click(screen.getByRole('checkbox', { name: /^Allow sending/ }));
+      await user.click(screen.getByRole('button', { name: COPY.teachStepConfirm }));
+      await user.click(await screen.findByRole('button', { name: COPY.teachStepSaveToLook }));
+      await waitFor(() => expect(modelNeed.finish).toHaveBeenCalledWith(7));
+      expect(modelNeed.watch).toHaveBeenCalledWith(evidence);
+      expect(save.mock.calls[0]![0].subjectEvidence).toBe(watched);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it('blocks spend before Write Step when held-out photos are near-duplicates (< 3 distinct families)', async () => {
     const user = userEvent.setup();
     const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6, true);
