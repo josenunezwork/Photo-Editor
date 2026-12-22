@@ -3375,9 +3375,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
   // only when its own photo, selection or chrome changes.
   const gridTileHost = useRef<ProjectGridTileHost | null>(null);
+  const tileClicked = useRef(false);
+  const strayDouble = useRef(false);
   useLayoutEffect(() => {
     gridTileHost.current = {
       activate: (ref, event) => {
+        // A double-click on a hub card opens the project on its first click. The second lands on whatever photo is
+        // now under the pointer: it neither selects that photo nor, through the dblclick that follows at once, opens it.
+        if (event.detail > 1 && !tileClicked.current) {
+          strayDouble.current = true;
+          window.setTimeout(() => { strayDouble.current = false; }, 0);
+          return;
+        }
+        tileClicked.current = true;
         if (working) return;
         // Safari leaves focus where it was when a button is clicked, and the arrow keys would then start elsewhere.
         if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
@@ -3385,7 +3395,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
-      open: openGridPhoto,
+      open: (ref, opener) => { if (!strayDouble.current) openGridPhoto(ref, opener); },
       keyDown: grid.keyDown,
       focus: grid.focus,
       blur: grid.blur,
@@ -4289,8 +4299,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
-      {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
-        <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
+      {rename.view && rename.view.phase !== 'draft' ? <div className="space-y-2 has-[[aria-live]]:mt-3">
+        <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} titleShowsName workflow={rename} />
         {rename.readOnly && !rename.busy ? <button
           className={SECONDARY}
           onClick={event => { handRenameFocus(event.currentTarget, detailTitleRef); rename.close(); }} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
@@ -4524,6 +4534,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}
             onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
+            photoMenu={gridTileHost}
             onSelectGroup={(groupPhotos, selected) => { if (!working) selection.setGroupSelected(groupPhotos, selected); }}
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);
