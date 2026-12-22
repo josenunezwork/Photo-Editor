@@ -1244,7 +1244,7 @@ it.each([false, true])('makes opposing directions answerable over the current ph
 
 it('offers the engine beside the question when the object is not known, and sends nothing before the click', () => {
   const base = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } });
-  const ask = (text: string, extra: Partial<Parameters<typeof props>[0]>) => {
+  const ask = (text: string, extra: Partial<AskExperienceProps>) => {
     const calls = { onOpenEngine: vi.fn(), onAutoOpenEngine: vi.fn(), onSendToEngine: vi.fn(), onConnectEngine: vi.fn() };
     const given = Object.fromEntries(Object.entries(calls).filter(([name]) => name in extra));
     render(<AskExperience {...props({ view: base, messages: [{ id: 'object', role: 'user', text }], ...extra, ...given })} />);
