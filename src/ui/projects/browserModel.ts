@@ -15,9 +15,6 @@ export type ProjectSortOrder = 'needs-you' | 'updated' | 'name' | 'created' | 's
 /** The document-grid sort orders (`data-doc-sort`); `capture` is IMP17. */
 export type DocumentSortOrder = 'added' | 'rating' | 'title' | 'capture';
 
-/** The IMP9 cull filter buttons (`data-doc-cull-filter`); numbers are star ratings. */
-export type DocumentCullFilter = 'all' | 'picks' | 'rejects' | 1 | 2 | 3 | 4 | 5;
-
 /**
  * The IMP9 culling fields the `w1-cull-fields-org-mutators` lane adds to
  * `LibraryDocumentRef`. Read here through a local intersection so this engine
@@ -82,16 +79,6 @@ export function documentCamera(ref: LibraryDocumentRef): string | null {
 
   const firstMakeWord = make.split(/\s+/)[0] ?? make;
   return model.toLowerCase().startsWith(firstMakeWord.toLowerCase()) ? model : `${make} ${model}`;
-}
-
-/**
- * The document's EXIF orientation (1–8), or `null` when unknown/invalid. Exposed
- * for display and diagnostics only — decoders already apply orientation when
- * rasterizing, so nothing in the render path may consume this.
- */
-export function documentOrientation(ref: LibraryDocumentRef): number | null {
-  const value = ref.capture?.orientation;
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8 ? value : null;
 }
 
 /**
@@ -183,27 +170,9 @@ export function projectLocalStorageBytes(project: LibraryProject): number | null
 }
 
 /**
- * Client-side name substring filter for the browser's Filter input. Matching is
- * case-insensitive and whitespace-trimmed; an empty query returns every project
- * (a copy, so callers never mutate the store array).
- */
-export function filterProjects(
-  projects: readonly LibraryProject[],
-  query: string,
-): LibraryProject[] {
-  const needle = query.trim().toLowerCase();
-
-  if (needle.length === 0) {
-    return [...projects];
-  }
-
-  return projects.filter((project) => project.name.toLowerCase().includes(needle));
-}
-
-/**
  * IMP9 color-tag filter (`data-project-color-filter`). Keeps projects whose
  * `colorTag` is in `colors`; an empty set means "no filter" and returns every
- * project. Designed to compose (AND) with {@link filterProjects}: run one after
+ * project. Designed to compose (AND) with the name filter: run one after
  * the other. `ReadonlySet<ProjectColorTag>` cannot contain the undefined "none",
  * so a non-empty set always excludes untagged projects. Returns a copy.
  */
@@ -276,36 +245,6 @@ export function sortDocuments(
         }
         return capturedA !== capturedB ? capturedA - capturedB : b.addedAt - a.addedAt;
       });
-  }
-}
-
-/**
- * IMP9 cull filter (`data-doc-cull-filter`) over the document grid:
- * - `all` — every document (a copy);
- * - `picks` / `rejects` — documents flagged pick / reject;
- * - `1`–`5` — documents rated at least N stars (Lightroom-style ≥ semantics,
- *   so the ★3 chip keeps 3-, 4-, and 5-star documents).
- *
- * Pure; returns a copy and never mutates the input.
- */
-export function filterDocumentsByCull(
-  refs: readonly LibraryDocumentRef[],
-  cull: DocumentCullFilter,
-): LibraryDocumentRef[] {
-  switch (cull) {
-    case 'all':
-      return [...refs];
-    case 'picks':
-      return refs.filter((ref) => documentFlag(ref) === 'pick');
-    case 'rejects':
-      return refs.filter((ref) => documentFlag(ref) === 'reject');
-    default: {
-      const threshold = cull;
-      return refs.filter((ref) => {
-        const rating = documentRating(ref);
-        return rating !== null && rating >= threshold;
-      });
-    }
   }
 }
 

@@ -5,7 +5,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import {
-  AWAY_MIN_MS, allNewSince, awaySummary, dateWords, newSince, noteLeft, readLeftAt, sinceFor, sinceWords, splitAwayGrid, useAwayStamp,
+  AWAY_MIN_MS, allNewSince, awaySummary, dateWords, newSince, noteLeft, readLeftAt, sinceFor, sinceWords,
+  useAwayStamp,
 } from './since';
 
 const MIN = 60_000;
@@ -389,43 +390,5 @@ describe('awaySummary', () => {
         expect(summary.total).toBeLessThanOrEqual(size);
       }
     }
-  });
-});
-
-describe('splitAwayGrid', () => {
-  const ordered = ['k1', 'n1', 'r1', 'k2', 'r2', 'x1', 'f1', 'w1', 'r3', 'k3'];
-  const resolvedStates = states({ k1: 'kept', k2: 'kept', k3: 'kept', r1: 'ready', r2: 'ready', r3: 'ready', n1: 'held', x1: 'none', f1: 'fixed', w1: 'ready' });
-  const fresh = ['r1', 'r2', 'r3', 'n1', 'w1', 'k3'];
-
-  it('puts every id in exactly one part and keeps the incoming order', () => {
-    const grid = splitAwayGrid(ordered, fresh, resolvedStates);
-    expect(grid).toEqual({
-      newReady: ['r1', 'r2', 'w1', 'r3'],
-      newNeedYou: ['n1'],
-      keptEarlier: ['k1', 'k2'],
-      // A photo with no result, one the person fixed, and a new one already kept stay on the open grid.
-      rest: ['x1', 'f1', 'k3'],
-    });
-    const all = [...grid.newReady, ...grid.newNeedYou, ...grid.keptEarlier, ...grid.rest];
-    expect([...all].sort()).toEqual([...ordered].sort());
-    expect(new Set(all).size).toBe(ordered.length);
-  });
-
-  it('keeps a new draft not yet measured out of the ready part, so its caption counts what the band counts', () => {
-    const measured = new Set(['r1', 'r3']);
-    const grid = splitAwayGrid(ordered, fresh, resolvedStates, measured);
-    expect(grid.newReady).toEqual(['r1', 'r3']);
-    expect(grid.rest).toEqual(['r2', 'x1', 'f1', 'w1', 'k3']);
-    expect(grid.newReady.length).toBe(awaySummary({ newIds: fresh, resolvedStates, measuredIds: measured }).ready);
-  });
-
-  it('folds nothing away when nothing is new', () => {
-    expect(splitAwayGrid(ordered, [], resolvedStates)).toEqual({ newReady: [], newNeedYou: [], keptEarlier: [], rest: ordered });
-  });
-
-  it('folds nothing away once every new photo is kept, or when the new ids are not on the grid', () => {
-    expect(splitAwayGrid(ordered, ['k3'], resolvedStates).keptEarlier).toEqual([]);
-    expect(splitAwayGrid(ordered, ['k3'], resolvedStates).rest).toEqual(ordered);
-    expect(splitAwayGrid(ordered, ['not-here'], resolvedStates).rest).toEqual(ordered);
   });
 });

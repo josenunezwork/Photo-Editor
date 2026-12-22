@@ -4,8 +4,3 @@ export const PROJECT_METHOD_NO_ENGINE_COPY = {
   turnOn: 'Turn On Engine',
   onDevice: 'Use on-device steps instead',
 } as const;
-
-/** A count line that may say the engine is the one working, for a run that uses it. */
-export function projectMethodCountLine(line: string, engineWorking: boolean): string {
-  return engineWorking ? `${line} · engine working` : line;
-}

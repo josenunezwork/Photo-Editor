@@ -5,7 +5,6 @@ import type { RecordedProjectRasterV1, RecordedProjectRunRowV1 } from '@/lib/aut
 
 import {
   EXPORT_ALL_COPY,
-  exportAllAvailable,
   exportAllRecordedReady,
   recordedExportFileName,
   type ExportAllDeps,
@@ -109,10 +108,6 @@ describe('exportAllRecordedReady', () => {
     expect(zipResult.cancelled).toBe(true);
   });
 
-  it('is unavailable with no ready photos', () => {
-    expect(exportAllAvailable([held])).toBe(false);
-    expect(exportAllAvailable([held, ready('a')])).toBe(true);
-  });
   it('never overwrites a file already in the picked folder; the new one takes a free name', async () => {
     const { files, directory } = folder({ 'Shoe-result.png': [7, 7, 7] });
     const { deps: d } = deps({ pickDirectory: async () => directory });

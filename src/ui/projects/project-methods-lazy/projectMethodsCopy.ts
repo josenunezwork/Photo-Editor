@@ -759,11 +759,6 @@ export function formatMethodResultCardMarks(notes: {
   };
 }
 
-export function formatMethodResultCardNotes(notes: Parameters<typeof formatMethodResultCardMarks>[0]): string | null {
-  const { visible } = formatMethodResultCardMarks(notes);
-  return visible.length ? visible.join(' · ') : null;
-}
-
 export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   overlap: 'The product would overlap the logo.',
   overlayText: 'Text over the product.',

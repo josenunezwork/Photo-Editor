@@ -1,5 +1,4 @@
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { Document } from '@/model/Document';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -46,12 +45,6 @@ export function projectEditorSession(projectId: string, refId: string, tabs: rea
 }
 
 const LOCAL_TAB_PREVIEW_PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
-
-/** Tab previews are local 1024px PNGs; the smaller durable-metadata budget does not apply to them. */
-export function projectEditorThumbnail(ref: LibraryDocumentRef, preview?: string): string | null {
-  if (preview && LOCAL_TAB_PREVIEW_PNG.test(preview)) return preview;
-  return isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
-}
 
 export function projectSessionHasUnsavedEdit(ref: LibraryDocumentRef, session: ReturnType<typeof projectEditorSession>): boolean {
   if (!session) return false;

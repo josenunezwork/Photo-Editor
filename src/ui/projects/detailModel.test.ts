@@ -3,20 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
-  batchExportLabel,
   photoQueryBatchExportButtonLabel,
   buildMetadataRows,
   showLayerCountRow,
   captureLine,
-  CULL_FILTER_OPTIONS,
-  cullFilterEmptyMessage,
-  cullTooltip,
   cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
   formatTimesOpened,
   nextRatingForStarClick,
-  notesCharsRemaining,
   firstTextLine,
   notesDefaultOpen,
   projectBriefPreview,
@@ -24,7 +19,6 @@ import {
   projectFooterSummary,
   ratingLabel,
   relativeAbsoluteTime,
-  searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
   showProjectStorageMeter,
@@ -92,15 +86,6 @@ describe('shouldShowNotesCounter', () => {
   it('rejects non-finite / negative lengths', () => {
     expect(shouldShowNotesCounter(Number.NaN)).toBe(false);
     expect(shouldShowNotesCounter(-5)).toBe(false);
-  });
-});
-
-describe('notesCharsRemaining', () => {
-  it('reports the gap to the cap and clamps at zero', () => {
-    expect(notesCharsRemaining(0)).toBe(CAP);
-    expect(notesCharsRemaining(CAP - 3)).toBe(3);
-    expect(notesCharsRemaining(CAP + 500)).toBe(0);
-    expect(notesCharsRemaining(Number.NaN)).toBe(CAP);
   });
 });
 
@@ -176,86 +161,6 @@ describe('cycleDocumentFlag', () => {
     expect(cycleDocumentFlag(null)).toBe('pick');
     expect(cycleDocumentFlag('pick')).toBe('reject');
     expect(cycleDocumentFlag('reject')).toBeNull();
-  });
-});
-
-describe('CULL_FILTER_OPTIONS', () => {
-  it('lists All / Picks / Rejects then five star chips in order', () => {
-    expect(CULL_FILTER_OPTIONS.map((option) => option.value)).toEqual([
-      'all',
-      'picks',
-      'rejects',
-      1,
-      2,
-      3,
-      4,
-      5,
-    ]);
-    expect(CULL_FILTER_OPTIONS.map((option) => option.key)).toHaveLength(new Set(CULL_FILTER_OPTIONS.map((o) => o.key)).size);
-  });
-});
-
-describe('cullFilterEmptyMessage', () => {
-  it('reads the flag / star empty grammar', () => {
-    expect(cullFilterEmptyMessage('picks')).toBe('No picks yet.');
-    expect(cullFilterEmptyMessage('rejects')).toBe('No rejects yet.');
-    expect(cullFilterEmptyMessage(3)).toBe('No documents rated ★3 or higher.');
-  });
-});
-
-describe('searchHitNeedsFilterReset', () => {
-  const pick = makeRef({ id: 'pick', flag: 'pick' });
-  const reject = makeRef({ id: 'reject', flag: 'reject' });
-  const rated = makeRef({ id: 'rated', rating: 4 });
-  const documents = [pick, reject, rated];
-
-  it('is true when the hit belongs to the project but the filter hides it', () => {
-    expect(searchHitNeedsFilterReset(documents, 'picks', 'reject')).toBe(true);
-    expect(searchHitNeedsFilterReset(documents, 'rejects', 'pick')).toBe(true);
-    expect(searchHitNeedsFilterReset(documents, 5, 'rated')).toBe(true);
-  });
-
-  it('is false when the hit is already visible', () => {
-    expect(searchHitNeedsFilterReset(documents, 'picks', 'pick')).toBe(false);
-    expect(searchHitNeedsFilterReset(documents, 'rejects', 'reject')).toBe(false);
-    expect(searchHitNeedsFilterReset(documents, 4, 'rated')).toBe(false);
-  });
-
-  it('leaves an unfiltered grid alone', () => {
-    expect(searchHitNeedsFilterReset(documents, 'all', 'reject')).toBe(false);
-  });
-
-  it('is false for an id this project does not hold, and for no hit at all', () => {
-    expect(searchHitNeedsFilterReset(documents, 'picks', 'somewhere-else')).toBe(false);
-    expect(searchHitNeedsFilterReset(documents, 'picks', null)).toBe(false);
-    expect(searchHitNeedsFilterReset([], 'picks', 'pick')).toBe(false);
-  });
-});
-
-describe('cullTooltip', () => {
-  it('keeps the whole-project sentence while nothing is filtered out', () => {
-    expect(cullTooltip('all', 12)).toBe('Go through the photos one by one: pick, reject or rate');
-    expect(cullTooltip('all', 1)).toBe('Go through the photos one by one: pick, reject or rate');
-  });
-
-  it('counts what the narrowed grid will actually walk', () => {
-    expect(cullTooltip('rejects', 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
-    expect(cullTooltip('picks', 2)).toBe('Go through the 2 documents shown one by one: pick, reject or rate');
-    expect(cullTooltip(3, 1)).toBe('Go through the 1 document shown one by one: pick, reject or rate');
-  });
-
-  it('takes no trailing period, as a single-sentence tooltip', () => {
-    for (const copy of [cullTooltip('all', 3), cullTooltip('picks', 3)]) {
-      expect(copy.endsWith('.')).toBe(false);
-    }
-  });
-});
-
-describe('batchExportLabel', () => {
-  it('names the picks export and falls back to "Export shown"', () => {
-    expect(batchExportLabel('picks')).toBe('Export picks');
-    expect(batchExportLabel('rejects')).toBe('Export shown');
-    expect(batchExportLabel(2)).toBe('Export shown');
   });
 });
 

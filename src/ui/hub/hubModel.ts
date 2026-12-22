@@ -41,13 +41,6 @@ export function initialHubSection(projectCount: number): HubSection {
   return projectCount > 0 ? 'projects' : 'start';
 }
 
-/** The one primary action of the first screen: the catalogue folder where the picker exists, else Open File. */
-export type StartPrimaryAction = 'folder' | 'open-file';
-
-export function startPrimaryAction(canPickDirectory: boolean): StartPrimaryAction {
-  return canPickDirectory ? 'folder' : 'open-file';
-}
-
 /**
  * Whether the hub header search (both the sm+ field and the below-`sm` icon)
  * should render at all. Gated on the library having *any* content to search — at

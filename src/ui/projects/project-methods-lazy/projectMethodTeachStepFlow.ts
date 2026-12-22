@@ -33,8 +33,6 @@ import type {
   CapabilityExpectedAnswer,
 } from '@/lib/automation/generalImage/capability/capabilityScoring';
 import {
-  isProjectCapabilityAuthoringRunId,
-  parseProjectCapabilityAuthoringSpend,
   parseProjectCapabilityAuthoringTurnRequest,
   PROJECT_CAPABILITY_AUTHORING,
   type ProjectCapabilityAuthoringRecipient,
@@ -218,40 +216,11 @@ export interface LastCapabilityAuthoringRun {
 
 const CAPABILITY_RUN_STORAGE_PREFIX = 'gimpshop.projectCapabilityAuthoring.v1:';
 
-export function readLastCapabilityAuthoringRun(projectId: string): LastCapabilityAuthoringRun | null {
-  try {
-    const raw = JSON.parse(sessionStorage.getItem(`${CAPABILITY_RUN_STORAGE_PREFIX}${projectId}`) ?? 'null') as Partial<LastCapabilityAuthoringRun> | null;
-    const calls = raw?.calls;
-    if (!isProjectCapabilityAuthoringRunId(raw?.runId) || typeof calls !== 'number' || !Number.isInteger(calls) || calls < 0 || calls > PROJECT_CAPABILITY_AUTHORING.calls) {
-      return null;
-    }
-    const spend = parseProjectCapabilityAuthoringSpend(raw.spend);
-    return {
-      runId: raw.runId,
-      calls,
-      spend,
-      ...(raw.finished === true && spend?.calls === calls ? { finished: true } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function rememberCapabilityAuthoringRun(projectId: string, run: LastCapabilityAuthoringRun): void {
   try {
     sessionStorage.setItem(`${CAPABILITY_RUN_STORAGE_PREFIX}${projectId}`, JSON.stringify(run));
   } catch {
     // Storage quota failures never block authoring recovery.
-  }
-}
-
-export function clearLastCapabilityAuthoringRun(projectId: string, runId: string): void {
-  try {
-    if (readLastCapabilityAuthoringRun(projectId)?.runId === runId) {
-      sessionStorage.removeItem(`${CAPABILITY_RUN_STORAGE_PREFIX}${projectId}`);
-    }
-  } catch {
-    // Ignore storage access failures.
   }
 }
 

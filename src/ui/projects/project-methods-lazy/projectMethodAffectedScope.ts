@@ -36,18 +36,3 @@ export interface AffectedDelta {
   readonly before: Readonly<Record<ProjectPhotoLookState, number>>;
   readonly after: Readonly<Record<ProjectPhotoLookState, number>>;
 }
-
-const tally = (ids: readonly string[], states: ReadonlyMap<string, ProjectPhotoLookState>) => {
-  const counts: Record<ProjectPhotoLookState, number> = { kept: 0, ready: 0, 'needs-check': 0, none: 0 };
-  for (const id of ids) counts[states.get(id) ?? 'none'] += 1;
-  return counts;
-};
-
-/** Counts of the affected photos by Look state before and after the run they were re-run in. */
-export function affectedDelta(
-  ids: readonly string[],
-  before: ReadonlyMap<string, ProjectPhotoLookState>,
-  after: ReadonlyMap<string, ProjectPhotoLookState>,
-): AffectedDelta {
-  return { total: ids.length, before: tally(ids, before), after: tally(ids, after) };
-}

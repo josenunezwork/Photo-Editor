@@ -353,11 +353,6 @@ export function reshotOutcome(projectId: string): ReshotOutcome | null {
   return outcomes.get(projectId) ?? null;
 }
 
-/** Clears the after-line once the person has read it (for example when the band closes). */
-export function dismissReshotOutcome(projectId: string): void {
-  if (outcomes.delete(projectId)) notify();
-}
-
 const getVersion = () => version;
 
 export function useReshots(project: Pick<LibraryProject, 'id' | 'documents'>): readonly ReshotQuestionView[] {
