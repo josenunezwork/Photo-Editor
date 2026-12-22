@@ -5804,7 +5804,7 @@ export function CanvasView() {
     const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
 
     if (!command?.enabled) {
-      showToast('New Document setup is still starting. Use File → New to continue.', 'info');
+      showToast('New Canvas setup is still starting. Use File → New Canvas to continue.', 'info');
       return;
     }
 

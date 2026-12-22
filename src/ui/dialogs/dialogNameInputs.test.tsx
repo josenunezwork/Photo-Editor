@@ -210,7 +210,7 @@ describe('dialog name inputs', () => {
  * Left alone by the round that fixed the name dialogs, these opened with the
  * header's close button focused — it is the first tabbable candidate and it sits
  * OUTSIDE the form — so the first Enter after opening Image Size, Canvas Size,
- * New Document, a photo action or Color Range activated Close.
+ * New Canvas, a photo action or Color Range activated Close.
  *
  * Every assertion below reads `document.activeElement` and compares it to the
  * control ELEMENT. That is not pedantry: NumberInput's own `forwardRef` lands on
@@ -241,7 +241,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
   });
 
-  it('opens New Document on the width field', async () => {
+  it('opens New Canvas on the width field', async () => {
     renderDialog(
       <DocumentSizeDialog
         {...sizeProps}
@@ -251,7 +251,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
         includeDpi
         onFillChange={vi.fn()}
         setDpi={vi.fn()}
-        title="New Document"
+        title="New Canvas"
       />,
     );
 

@@ -47,11 +47,11 @@ function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHa
 describe('editorHandoffPayload', () => {
   it('summarizes fallback dialog copy size', () => {
     expect(editorHandoffFallbackMeta('One\nTwo')).toEqual({
-      description: 'Clipboard access was blocked. The generated handoff pack is shown below so it can still be selected and copied manually.',
+      description: 'Clipboard access was blocked. The full editor report is shown below so it can still be selected and copied manually.',
       statsLabel: '2 lines · 7 characters',
     });
     expect(editorHandoffFallbackMeta('')).toEqual({
-      description: 'Clipboard access was blocked. The generated handoff pack is shown below so it can still be selected and copied manually.',
+      description: 'Clipboard access was blocked. The full editor report is shown below so it can still be selected and copied manually.',
       statsLabel: '0 lines · 0 characters',
     });
   });
@@ -65,7 +65,7 @@ describe('editorHandoffPayload', () => {
   it('exports workspace and explicit empty document state without requiring an open file', () => {
     const payload = editorHandoffPayload(makeInput());
 
-    expect(payload.successMessage).toBe('Copied editor handoff pack.');
+    expect(payload.successMessage).toBe('Copied the full editor report.');
     expect(payload.sectionCount).toBe(7);
     expect(payload.text).toContain('Editor handoff pack');
     expect(payload.text).toContain('Sections: Workspace, Document status, Navigator view, Layer stack, Active layer, Selection, History');

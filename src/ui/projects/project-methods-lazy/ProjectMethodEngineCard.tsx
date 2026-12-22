@@ -45,7 +45,7 @@ export interface ProjectMethodEngineCardProps {
    * request step has a single main button. Without it the primary stays in the card.
    */
   readonly actionHost?: HTMLElement | null;
-  /** Opens the shared engine door. Without it, Turn On Engine opens the Engine Door popover anchored to the button. */
+  /** Opens the shared engine door. Without it, Turn On Image Engine opens the Engine Door popover anchored to the button. */
   readonly onOpenEngineDoor?: () => void;
 }
 

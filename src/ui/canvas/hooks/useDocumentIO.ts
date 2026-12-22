@@ -1344,7 +1344,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken,
         reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
-      showInstalledDocumentToast('Created new document', 'success');
+      showInstalledDocumentToast('Created new canvas', 'success');
     },
     [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
   );

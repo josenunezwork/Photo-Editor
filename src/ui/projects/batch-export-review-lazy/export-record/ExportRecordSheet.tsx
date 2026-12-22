@@ -79,7 +79,7 @@ export function ExportRecordSheet({
 
   return (
     <Dialog
-      footer={<button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{COPY.done}</button>}
+      footer={<button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{COPY.close}</button>}
       icon={Download}
       onOpenChange={(next) => { if (!next) onClose(); }}
       open={open}

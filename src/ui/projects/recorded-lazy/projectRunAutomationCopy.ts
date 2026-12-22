@@ -15,7 +15,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   unreadable: 'Your saved automations couldn’t be read.',
   close: 'Close',
   dismiss: 'Close',
-  openInEditor: 'Open in editor',
+  openInEditor: 'Open in Editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
   refused: Object.freeze({
     'adds-text': 'Adds text, which needs the editor.',
@@ -38,7 +38,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   /** After a stop: runs only the photos that have no result yet; the finished ones stay. */
   recipeContinue: (left: number) => `Continue (${left} left)`,
   /** Under More after a stop: clears the results and runs every photo again. */
-  recipeStartOver: 'Start over',
+  recipeStartOver: 'Start Over',
   recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
 });
 

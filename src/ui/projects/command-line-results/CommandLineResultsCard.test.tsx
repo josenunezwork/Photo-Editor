@@ -37,7 +37,7 @@ describe('CommandLineResultsCard', () => {
     expect(screen.getByText('2. Open that file.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open File…' })).toBeTruthy();
     expect(screen.getByText('Why they stay apart: the command line and this app read a photo’s file in different ways, and this app has not measured those results. So it cannot show them here as Ready, and Keep cannot take them.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 
   it('copies exactly the constant once and reads Copied, then resets after 2 seconds', async () => {

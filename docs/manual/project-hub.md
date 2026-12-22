@@ -95,7 +95,7 @@ and movement wraps at the ends. When the hub opens, focus lands on the active ra
 **Header.** The section's title and **Ask** sit on the left; on the right are the search field
 (*"Search"*, once a project or recent file exists) and **Find an open document**, which lists every
 open document tab to switch to. To open a file or make a blank canvas, use **Start** (**Choose Photos…**,
-and **New Canvas…** under **More ways to start**), or **File > Open…** and **File > New…** from any section.
+and **New Canvas…** under **More ways to start**), or **File > Open…** and **File > New Canvas…** from any section.
 
 **Continue editing.** With documents open, a strip under the header lists each open document once.
 When two open documents share a name (open the sample twice and you have two), each card adds its tab
@@ -120,7 +120,7 @@ draws six product photos on this device and makes them into a project, so you ca
 flow without your own photos.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
+Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
 picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
 Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
 whether you left it open on this device.

@@ -65,9 +65,9 @@ export function folderImportMeta(canPickDirectory: boolean): FolderImportMeta {
       tooltip: importFolderTooltip(),
     }
     : {
-      actionLabel: 'Select Multiple Images…',
-      ariaLabel: 'Select multiple images',
-      tooltip: 'Open a multi-file picker for supported images',
+      actionLabel: 'Select Multiple Photos…',
+      ariaLabel: 'Select multiple photos',
+      tooltip: 'Open a multi-file picker for supported photos',
     };
 }
 

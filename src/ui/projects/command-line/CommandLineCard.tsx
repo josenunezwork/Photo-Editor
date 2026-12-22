@@ -77,7 +77,7 @@ export function CommandLineCard({ open, onClose, writeClipboard = defaultWriteCl
             ref={doneRef}
             type="button"
           >
-            {COPY.done}
+            {COPY.close}
           </button>
         </div>
       }

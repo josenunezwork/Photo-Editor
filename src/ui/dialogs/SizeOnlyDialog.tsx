@@ -488,7 +488,7 @@ export function SizeFields({
 }: {
   /**
    * A chain-link toggle between W and H that keeps the two in proportion. Absent
-   * (New Document) the fields render exactly as a plain two-column pair.
+   * (New Canvas) the fields render exactly as a plain two-column pair.
    */
   aspectLink?: { locked: boolean; onLockedChange: (locked: boolean) => void };
   height: number;

@@ -79,10 +79,10 @@ Committing a stroke bumps the document revision, so there is one full recomposit
 
 ## The Performance HUD
 
-**View ▸ Performance HUD** (Pro menu; Command Palette in Essentials) is a checkable toggle that
+**View ▸ Performance HUD** (Pro menu; Search Commands in Essentials) is a checkable toggle that
 opens an opt-in overlay in the top-left of the canvas. There is no keyboard shortcut for it.
 
-From the command palette (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
+From Search Commands (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
 `benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
 `profiler`, and `overlay`.
 
@@ -142,7 +142,7 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 - **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
   (1760 px and up). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
-- **Window ▸ Copy Workspace Summary** (Pro menu; Command Palette in Essentials) includes a `Performance HUD:` line with its visibility.
+- **Window ▸ Copy Workspace Summary** (Pro menu; Search Commands in Essentials) includes a `Performance HUD:` line with its visibility.
 - **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.
 
 ---
@@ -194,7 +194,7 @@ same numbers.
 
 Gestures that grow a document's durable GPU footprint are checked *before* their first GPU
 allocation, not after. The guarded entry points are **Scale Image**, **Content-Aware Scale**,
-**Canvas Size**, **New Document**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
+**Canvas Size**, **New Canvas**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
 placing an image into an open document.
 
 If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
@@ -674,7 +674,7 @@ Library snapshot." It never does this silently.
 
 | Task | Where |
 | --- | --- |
-| Show/hide the performance overlay | **View ▸ Performance HUD** (Pro menu; Command Palette in Essentials; no shortcut) |
+| Show/hide the performance overlay | **View ▸ Performance HUD** (Pro menu; Search Commands in Essentials; no shortcut) |
 | Find it from the palette | `Cmd/Ctrl+K` → **Benchmark** chip, or type `fps`, `frame timing`, `profiler` |
 | Measure true composite throughput | HUD ▸ **Run benchmark (60×)** |
 | Copy a benchmark for a report | The copy icon beside the result |

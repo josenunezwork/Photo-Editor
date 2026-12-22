@@ -64,7 +64,7 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('hub');
     expect(screen.getByText('Keys for Project Hub')).toBeTruthy();
     expect(dialog.textContent).toContain('Open file');
-    expect(dialog.textContent).toContain('New document');
+    expect(dialog.textContent).toContain('New canvas');
 
     await user.click(screen.getByRole('radio', { name: 'Project photos' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('project');
@@ -80,7 +80,7 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     await user.click(screen.getByRole('radio', { name: 'Editor' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('editor');
     expect(screen.getByText('Keys for Editor')).toBeTruthy();
-    expect(dialog.textContent).toContain('New document');
+    expect(dialog.textContent).toContain('New canvas');
   });
 
   it('points an empty search at the screen that has the key, keeping the words and the caret', async () => {

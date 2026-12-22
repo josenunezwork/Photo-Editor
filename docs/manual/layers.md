@@ -34,7 +34,7 @@ To reach the panel from the keyboard or the menus:
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
   Essentials tab, including when Layers is already selected. On narrow screens it opens the drawer.
-- Command palette (**Cmd/Ctrl+K**): search `layers panel`.
+- Search Commands (**Cmd/Ctrl+K**): search `layers panel`.
 
 Layers composite bottom to top. The panel draws the stack top-down, so the row at the top of the
 list is the layer painted last.
@@ -338,7 +338,7 @@ stack, which is then composited into the document as a unit. Quick switches:
 - **Set Group Pass-through** and **Set Group Normal** under **Groups** in a group row's context
   menu. They disable themselves when the group already uses that mode ("Group already uses
   Pass-through") and when the row is not a group ("Select a group layer first").
-- Command palette: search `passthrough group` or `isolated group mode`.
+- Search Commands: search `passthrough group` or `isolated group mode`.
 
 A pass-through group is **automatically isolated** when it carries an aggregate modifier that cannot
 be applied to pass-through output. The six modifiers are: opacity below 100%, an enabled mask, enabled
@@ -737,7 +737,7 @@ Boundaries worth knowing:
 
 ## Smart Objects
 
-**Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Command Palette in Essentials) protects a raster layer's pixels. Once marked,
+**Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Search Commands in Essentials) protects a raster layer's pixels. Once marked,
 Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge,
 Blur / Sharpen, Smudge, and Liquify all refuse the layer and say why. **Rasterize Smart Object**
 removes the marker when you do want to paint. Both are single undo steps, and neither touches a
@@ -946,7 +946,7 @@ collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 
-The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
+The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Search Commands in Essentials), or Cmd+K searches such as
 `layer stack handoff` or `copy layer hierarchy`.
 
 The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
@@ -1082,7 +1082,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
-| Command palette | **Cmd/Ctrl+K** |
+| Search Commands | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,
 `isolated group mode`, `collapse all groups`, `stamp visible`, `merge down`, `add white layer mask`,

@@ -110,8 +110,8 @@ describe('folderImportMeta', () => {
   it('describes the multi-file-picker fallback without promising folder traversal', () => {
     const fallback = folderImportMeta(false);
 
-    expect(fallback.actionLabel).toBe('Select Multiple Images…');
-    expect(fallback.ariaLabel).toBe('Select multiple images');
+    expect(fallback.actionLabel).toBe('Select Multiple Photos…');
+    expect(fallback.ariaLabel).toBe('Select multiple photos');
     expect(fallback.tooltip).toContain('multi-file picker');
     expect(fallback.tooltip.toLowerCase()).not.toContain('folder');
   });
@@ -176,7 +176,7 @@ describe('StartSection', () => {
     expect(screen.queryByText(START_SECTION_COPY.importFolderAsProject)).toBeNull();
     const user = userEvent.setup();
     await user.click(disclosure());
-    await user.click(screen.getByRole('button', { name: 'Select multiple images' }));
+    await user.click(screen.getByRole('button', { name: 'Select multiple photos' }));
     expect(input.onImportFolder).toHaveBeenCalledOnce();
     expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
   });
@@ -202,7 +202,7 @@ describe('StartSection', () => {
 
     await user.click(disclosure());
     const more = moreOptions(container);
-    expect(visibleLabel(within(more).getByRole('button', { name: 'Select multiple images' }))).toBe('Select Multiple Images…');
+    expect(visibleLabel(within(more).getByRole('button', { name: 'Select multiple photos' }))).toBe('Select Multiple Photos…');
   });
 
   it('keeps Open Folder in Tabs on the old callback', async () => {
@@ -302,7 +302,7 @@ describe('StartSection', () => {
     expect(disclosure().getAttribute('aria-expanded')).toBe('false');
     expect(disclosure().getAttribute('aria-controls')).toBe('empty-start-more-options');
     expect(panel.className).toContain('hidden');
-    for (const name of ['Select multiple images', QUICK_CANVAS, START_SECTION_COPY.marketplaceAction, START_SECTION_COPY.imageSizes]) {
+    for (const name of ['Select multiple photos', QUICK_CANVAS, START_SECTION_COPY.marketplaceAction, START_SECTION_COPY.imageSizes]) {
       expect(within(panel).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(panel).queryByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeNull();
@@ -322,11 +322,11 @@ describe('StartSection', () => {
     // The button row holds three controls; Quick Canvas is the first preset card.
     const rowButtons = [...groups[1]!.querySelector('div.flex')!.querySelectorAll('button')];
     expect(rowButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Open New Document setup to choose canvas size, DPI, and fill',
-      'Paste an image from the clipboard',
+      'Open New Canvas setup to choose canvas size, DPI, and fill',
+      'Paste Photo from the clipboard',
       START_SECTION_COPY.openFolderInTabsAria,
     ]);
-    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas…', 'Paste Image', 'Open Folder in Tabs…']);
+    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas…', 'Paste Photo', 'Open Folder in Tabs…']);
     const cards = [...groups[1]!.querySelectorAll('div.grid > button')];
     expect(cards.map((card) => [...card.querySelectorAll('span')].map((span) => span.textContent))).toEqual([
       ['Quick Canvas', '1600 × 1000'],
@@ -391,7 +391,7 @@ describe('StartSection', () => {
     const { input } = renderStart();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: 'Select multiple images' }));
+    await user.click(screen.getByRole('button', { name: 'Select multiple photos' }));
     const quickCanvas = screen.getByRole('button', { name: QUICK_CANVAS });
     expect(quickCanvas.textContent).toBe('Quick Canvas1600 × 1000');
     await user.click(quickCanvas);

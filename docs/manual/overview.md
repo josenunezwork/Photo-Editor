@@ -69,14 +69,14 @@ decoder. The worker caches each on that first load, so they keep working offline
    opens in the editor, several become a project. **Import Folder…** makes a project from a folder.
    To look around before using your own photos, **Try a sample** offers one sample photo and one
    sample project. **More ways to start** holds the rest: **New Project…**, **New Canvas…** (choose
-   size, DPI, and fill), **Paste Image**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   size, DPI, and fill), **Paste Photo**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
    document) and **Open Sample Document**, a layered demo with groups, a mask, live effects, layer
    styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
    browser profile starts in **Essentials**. Click it to switch; nothing about your document
    changes.
-4. **Try the command center.** Press **Cmd+K** (**Ctrl+K** on Windows/Linux). In Essentials the
+4. **Try Search Commands.** Press **Cmd+K** (**Ctrl+K** on Windows/Linux). In Essentials the
    launcher is labeled **What do you want to do?** and accepts outcome phrasing — `brighten photo`,
    `remove selected object`, `add headline`, `export for web`. In Pro it is labeled **Search
    commands**. Either way it searches the same complete catalog of menu commands, adjustments,
@@ -112,7 +112,7 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
   device-local analytics, and per-document Open / Remove / Export.
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
-- **Start** — the drop area with **Open File**, then New Canvas, Paste Image and Open Sample
+- **Start** — the drop area with **Open File**, then New Canvas, Paste Photo and Open Sample
   Document; folder import, quick canvas, the sample document and canvas presets under **More starting
   options**.
 
@@ -133,7 +133,7 @@ closing your last document does:
 - closing the last open tab.
 
 While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
-other command stays registered — the command palette still finds and describes them — but it holds
+other command stays registered — Search Commands still finds and describes them — but it holds
 them disabled with the reason "Return to the editor first" (said once above the results: "Dimmed commands work in the editor."), and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
 
@@ -146,7 +146,7 @@ Picker, Zoom, and Hand directly on the toolbar; the rest stay in **More tools** 
 shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Adjust, History,
 Color — where only the selected panel is shown and it gets the full dock height. The status bar
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
-steps with a **More actions** button into the command center.
+steps with a **More actions** button into Search Commands.
 
 The empty canvas in Essentials initially favours **New Canvas** and **Open File**.
 
@@ -156,7 +156,7 @@ Layers and History visible beside the full Adjust panel — typography, live eff
 scopes, and navigator controls all in view at once.
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
-history, renderer, `.gimpshop` format, exports, shortcuts, menus, command palette, command ids, and
+history, renderer, `.gimpshop` format, exports, shortcuts, menus, Search Commands, command ids, and
 automation bridge. Switching never changes pixels, clears history, marks the document dirty, or
 converts a file.
 
@@ -175,7 +175,7 @@ storage also falls back to Pro.
 
 Asking Essentials to show or focus **Scopes** or **Navigator** switches to Pro first, then opens the
 requested panel — those menu entries say so, for example **Window ▸ Panels ▸ Scopes in Pro**
-(registered in the command palette as **Open Scopes Panel in Pro Workspace**).
+(registered in Search Commands as **Open Scopes Panel in Pro Workspace**).
 
 ## The app shell, region by region
 
@@ -183,7 +183,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
 
 - **Menu bar** (top row; hidden only in Zen mode). From the left: the **GIMPshop Web** wordmark button,
   then File, Edit, Image, Layer, Select, Filter, View, Window, Help. At very narrow widths this
-  strip scrolls horizontally while the workspace and command-center controls stay fixed and
+  strip scrolls horizontally while the workspace and Search Commands controls stay fixed and
   reachable, and the canvas/panel grid itself stays contained to the viewport. When the row is too
   narrow to show every menu name, arrows appear on either side of it — **Show earlier menus** and
   **Show later menus** page the row, and each greys out when there is nothing further that way. A
@@ -218,7 +218,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   (and the matching entries for Adjust, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
   **Window ▸ Go to Panel** moves keyboard focus to a panel header while preserving other open panels,
-  and the command palette's **Focus … Panel** commands expand one panel while collapsing the other visible ones — Option-clicking a panel header does the same, including the **Automation** header, which
+  and Search Commands' **Focus … Panel** commands expand one panel while collapsing the other visible ones — Option-clicking a panel header does the same, including the **Automation** header, which
   previously ignored the gesture. Panel headers stay pinned while you scroll their body. Go to Panel and Focus
   commands also move keyboard focus to the editor panel header (or selected Essentials tab), and
   open a closed drawer on narrow screens.
@@ -316,10 +316,10 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
 
 | Action | Shortcut |
 | --- | --- |
-| Command center / palette | `Cmd+K` |
+| Search Commands | `Cmd+K` |
 | Keyboard shortcuts help | `?` |
 | Project Hub | `Cmd+Shift+P` |
-| New document | `Cmd+N` |
+| New canvas | `Cmd+N` |
 | Open | `Cmd+O` |
 | Save to Projects or save the open project file | `Cmd+S` |
 | Export Image | `Shift+Cmd+E` |

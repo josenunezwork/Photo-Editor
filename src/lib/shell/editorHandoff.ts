@@ -66,7 +66,7 @@ export function editorHandoffFallbackMeta(text: string): EditorHandoffFallbackMe
   const characterCount = text.length;
 
   return {
-    description: 'Clipboard access was blocked. The generated handoff pack is shown below so it can still be selected and copied manually.',
+    description: 'Clipboard access was blocked. The full editor report is shown below so it can still be selected and copied manually.',
     statsLabel: countNoun(lineCount, 'line') + ' · ' + countNoun(characterCount, 'character'),
   };
 }
@@ -122,7 +122,7 @@ export function editorHandoffPayload(input: EditorHandoffPayloadInput): EditorHa
 
   return {
     sectionCount: sections.length,
-    successMessage: 'Copied editor handoff pack.',
+    successMessage: 'Copied the full editor report.',
     text: [
       'Editor handoff pack',
       'Sections: ' + sections.map((handoffSection) => handoffSection.name).join(', '),

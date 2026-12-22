@@ -136,7 +136,7 @@ describe('since copy: the lines as the person reads them', () => {
     expect(SINCE_COPY.readySoFar(14, 'since Tuesday', 0)).toBe('14 new photos since Tuesday · none ready so far');
     expect(SINCE_COPY.noLookYet(14, 'since Tuesday', 'White square')).toBe('14 new photos since Tuesday don’t have “White square” yet');
     expect(SINCE_COPY.noLookYet(1, 'since 3 Dec', 'White square')).toBe('1 new photo since 3 Dec doesn’t have “White square” yet');
-    expect(SINCE_COPY.noLookYet(14, 'since Tuesday')).toBe('14 new photos since Tuesday without a saved Look');
+    expect(SINCE_COPY.noLookYet(14, 'since Tuesday')).toBe('14 new photos since Tuesday without a saved look');
   });
 
   it('writes the grid captions and their actions', () => {

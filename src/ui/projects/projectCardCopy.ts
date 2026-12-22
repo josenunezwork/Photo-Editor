@@ -66,7 +66,7 @@ export const PROJECT_CARD_COPY = {
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
-    : `${countNoun(count, 'new photo')} without a saved Look`,
+    : `${countNoun(count, 'new photo')} without a saved look`,
   newPhotosCard: (count: number) => countNoun(count, 'new photo'),
   photosToTry: (count: number, name?: string) =>
     `${countNoun(count, 'photo')} waiting to try ${name ? `“${name}”` : 'a saved look'}`,

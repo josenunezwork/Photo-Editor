@@ -659,7 +659,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                   ref={emptyPrimaryRef}
                   type="button"
                 >
-                  {COPY.done}
+                  {COPY.cancel}
                 </button>
               )
             ) : (

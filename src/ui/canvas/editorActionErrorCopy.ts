@@ -3,7 +3,7 @@ export const SAMPLE_OPEN_FAILED = 'The sample could not open. Your files are unc
 
 export const EDITOR_ACTION_ERROR_COPY = {
   inspectPixel: 'The editor could not inspect this pixel. The photo is unchanged. Try another point or reopen the inspector.',
-  newDocumentSetup: 'New Document could not open. Your current work is still open.',
+  newDocumentSetup: 'New Canvas could not open. Your current work is still open.',
   cut: 'The editor could not confirm the cut. Check the layer and History before trying again.',
   paste: 'The paste could not finish. Check Layers and your clipboard before trying again.',
   sample: 'The editor could not sample that color. Your photo is unchanged. Try another spot.',

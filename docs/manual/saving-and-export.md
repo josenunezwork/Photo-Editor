@@ -25,8 +25,8 @@ reached disk, so the app names the destination in its success message.
 | A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd/Ctrl+E`) | No, flattened |
 | Repeat your last export settings in one step | **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) | No |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
-| To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
-| To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Search Commands in Essentials) | Approximated |
+| To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Search Commands in Essentials) | Approximated |
 | Exact appearance, editability not needed, but in `.ora` | **File ▸ Export Layered File ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
 | To paste into another app right now | **Search Commands (Cmd+K) → Copy to Clipboard** (PNG) | No |
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
@@ -203,7 +203,7 @@ measure what you are about to ship.
 
 ## Export Image — the delivery preview
 
-`Shift+Cmd+E`, or **File ▸ Export Image…**, or the command palette (`Cmd+K`) — search for
+`Shift+Cmd+E`, or **File ▸ Export Image…**, or Search Commands (`Cmd+K`) — search for
 `export as`, which also matches keywords like *download, render, png, jpg, jpeg, webp, optimize,
 quality, publish, share*. The palette also lists it under its automation alias **Export As**; its
 command id is `editor.file.export-as`.

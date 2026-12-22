@@ -12,7 +12,7 @@ it('DPI accepts arithmetic and commits the result', () => {
   const setDpi = vi.fn();
   render(<TooltipProvider><DocumentSizeDialog actionLabel="Create" dpi={72} fill="white" height={100} includeDpi
     onFillChange={vi.fn()} onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn()} onWidthChange={vi.fn()}
-    open setDpi={setDpi} title="New Document" width={100} /></TooltipProvider>);
+    open setDpi={setDpi} title="New Canvas" width={100} /></TooltipProvider>);
   const field = screen.getByRole('spinbutton', { name: 'DPI' }) as HTMLInputElement;
   field.focus();
   fireEvent.change(field, { target: { value: '72+24' } });

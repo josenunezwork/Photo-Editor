@@ -1043,7 +1043,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
   });
 
-  it('refuses a New Document the GPU cannot allocate before the editor changes, and keeps the exact source', async () => {
+  it('refuses a New Canvas the GPU cannot allocate before the editor changes, and keeps the exact source', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source, { dirty: true });
     const session = useEditorStore.getState().captureDocumentSession();

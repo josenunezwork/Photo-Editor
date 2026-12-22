@@ -29,9 +29,9 @@ warning (see "Opening flat images").
 
 ## Starting a document
 
-### New Document (Cmd/Ctrl+N)
+### New Canvas (Cmd/Ctrl+N)
 
-**File ▸ New…** opens the **New Document** dialog. It contains:
+**File ▸ New Canvas…** opens the **New Canvas** dialog. It contains:
 
 - three canvas preset buttons (see below) that fill in width and height;
 - **Width** and **Height** fields;
@@ -54,7 +54,7 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 | Square | 2048 × 2048 |
 
 The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
-**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Canvas**
 dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
 In both workspaces the **Canvas presets** block sits behind the **More ways to start**
 disclosure. Each tile's tooltip spells out the full setup, for example
@@ -67,7 +67,7 @@ immediately:
 
 - **Quick Canvas** in the Project Hub's Start section, the first card under **More ways to start**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
-- The **+** button at the right end of the document tab strip (named and tooltipped **New Document**).
+- The **+** button at the right end of the document tab strip (named and tooltipped **New Canvas**).
 
 ### The Project Hub Start tiles
 
@@ -79,9 +79,9 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
   supported files from six folder levels to one project, without opening photo tabs.
 - **Try a sample** offers one sample photo and one sample project of six photos.
 - **More ways to start** — one disclosure, closed by default and remembered on this device — holds
-  **New Project…**, **New Canvas…**, **Paste Image**, **Open Folder in Tabs…**, **Quick Canvas**, the
+  **New Project…**, **New Canvas…**, **Paste Photo**, **Open Folder in Tabs…**, **Quick Canvas**, the
   canvas presets, **Make Marketplace-Ready Images…**, **Prepare Image Sizes…** and **Open Sample
-  Document**. Without a directory picker, **Open Folder in Tabs…** becomes **Select Multiple Images…**.
+  Document**. Without a directory picker, **Open Folder in Tabs…** becomes **Select Multiple Photos…**.
 
 ### Sample documents
 
@@ -637,7 +637,7 @@ and downloads it immediately. No dialog, no options.
 
 ### Export Image (Shift+Cmd/Ctrl+E)
 
-**File ▸ Export Image…** opens the **Export Image** dialog. In the command palette the same
+**File ▸ Export Image…** opens the **Export Image** dialog. In Search Commands the same
 command also answers to the alias **Export As** (`editor.file.export-as`).
 
 In the Essentials workspace it opens in a simple form: the preview with its **Encoded size**, the
@@ -834,9 +834,9 @@ interchangeable.
 
 ## Finding these commands
 
-Press **Cmd/Ctrl+K** for the command palette and search for the action rather than the menu:
+Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than the menu:
 
-- `new` → the New Document setup dialog
+- `new` → the New Canvas setup dialog
 - `open` → Open…, `open folder` → Open Folder in Tabs…, `open recent` → Open Recent…
 - `place` → Place as Layer…, `replace contents` → Replace Contents…
 - `save project` → Save to Projects / Save Project, Save Project File, and Save Project As…

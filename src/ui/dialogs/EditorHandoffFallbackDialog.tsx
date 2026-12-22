@@ -77,7 +77,7 @@ export function EditorHandoffFallbackDialog({
         </label>
         <textarea
           aria-describedby={helperId}
-          aria-label="Editor handoff pack text"
+          aria-label="Full editor report text"
           className="focus-ring h-64 w-full resize-none rounded-floating bg-control-fill p-3 font-mono text-[11px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           id={textareaId}
           onFocus={(event) => event.currentTarget.select()}

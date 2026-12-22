@@ -1,9 +1,8 @@
-# Shortcuts and the command palette
+# Shortcuts and Search Commands
 
 **Quick start:** press `Cmd/Ctrl+K`, search for the command by name, read any disabled-state explanation, and press Enter only after the active document and layer meet its preconditions.
 
-Almost everything in GIMPshop Web has three ways in: a menu item, a keyboard chord, and a row in the
-command palette. This chapter is the reference for the second and third. It covers how to open and
+Almost everything in GIMPshop Web has three ways in: a menu item, a keyboard chord, and a row in Search Commands. This chapter is the reference for the second and third. It covers how to open and
 drive the palette, how search and ranking actually work, how to pin and clear commands, the complete
 keyboard map as the app itself publishes it, the places where shortcuts deliberately stop working,
 and keyboard focus in Ask.
@@ -15,7 +14,7 @@ on this device and are never uploaded.
 
 ## Two things, one command list
 
-The **command palette** and the **menu bar** are not two catalogs. The palette is built by walking
+**Search Commands** (the command palette, called "the palette" below) and the **menu bar** are not two catalogs. The palette is built by walking
 the menu tree that the menu bar renders, then adding the tools, the Color Picker tool-option presets,
 and every look, layer-style, and Type Style preset — including the ones you saved yourself. A command
 that exists in a menu exists in the palette under the menu's name as its group, with the same label,
@@ -29,7 +28,7 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 
 ---
 
-## Opening the command palette
+## Opening Search Commands
 
 Three ways, all equivalent:
 
@@ -44,11 +43,10 @@ beside that **×** is the palette's only Esc hint. Cmd/Ctrl+K does *not* close
 an open palette: the chord is deliberately refused whenever focus sits in an editable control or
 inside a `dialog`, and the open palette is both — its search box has focus the moment it opens.
 
-The palette is named differently in the two workspaces, and the difference is more than a label. In
-Pro it is the **command palette** — a dense browser over everything. In Essentials it is the
-**command center**, which opens on an outcome-first home. Both search the same list.
+The palette opens differently in the two workspaces. In Pro it is a dense browser over everything. In
+Essentials it opens on an outcome-first home. Both search the same list.
 
-### Essentials: the command center home
+### Essentials: the Search Commands home
 
 With Essentials active, no query typed, and contextual suggestions available, the palette opens on a
 card grid instead of a result list:
@@ -66,7 +64,7 @@ straight to the full searchable list. The footer says so: *Arrow keys to choose,
 The Pinned and Recent rows are hidden before a document is open. Recents still influence ranking as
 soon as you type.
 
-[![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
+[![Essentials Search Commands showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
 
 <sub>Outcome-first home on an editable text layer · type to search the full catalog or Tab through the suggested actions · click for full resolution</sub>
 
@@ -330,7 +328,7 @@ the two Redo chords.
 
 In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
 
-Each shortcut is listed in one section: the command palette's chord is under **Search Commands** and
+Each shortcut is listed in one section: the palette's chord is under **Search Commands** and
 Project Hub's under **Project Hub**.
 
 ### Canvas and Pointer
@@ -450,7 +448,7 @@ the request box from anywhere outside typing):
 
 | Action | Shortcut |
 | --- | --- |
-| New document | Cmd/Ctrl+N |
+| New canvas | Cmd/Ctrl+N |
 | Open file | Cmd/Ctrl+O |
 | Save | Cmd/Ctrl+S |
 | Export Image | Shift+Cmd/Ctrl+E |
@@ -462,8 +460,8 @@ the request box from anywhere outside typing):
 | --- | --- |
 | Cut pixels | Cmd/Ctrl+X |
 | Copy composite | Cmd/Ctrl+C |
-| Copy editor handoff pack | Shift+Cmd/Ctrl+H |
-| Paste or place image | Cmd/Ctrl+V |
+| Copy full editor report | Shift+Cmd/Ctrl+H |
+| Paste or place photo | Cmd/Ctrl+V |
 | Clear selected pixels | Delete |
 | Fill selection or layer with foreground color | Alt+Backspace |
 | Fill selection or layer with background color | Cmd/Ctrl+Backspace |
@@ -496,7 +494,7 @@ without an image is left alone.
 | Select all | Cmd/Ctrl+A |
 | Select none (deselect) | Cmd/Ctrl+D |
 | Invert selection | Shift+Cmd/Ctrl+I |
-| Toggle quick mask | Shift+Q |
+| Quick mask | Shift+Q |
 | Switch an active Marquee between rectangle and ellipse | M |
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
@@ -643,7 +641,7 @@ intentional and worth memorising:
 | **G** — gradient | **Cmd/Ctrl+G** — group layer |
 | **T** — text tool | **Cmd/Ctrl+T** — free transform |
 | **E** — eraser | **Cmd/Ctrl+E** — merge down |
-| **N** — pencil | **Cmd/Ctrl+N** — new document |
+| **N** — pencil | **Cmd/Ctrl+N** — new canvas |
 | **0**–**9** — layer or active paint tool opacity | **Cmd/Ctrl+0** / **Cmd/Ctrl+1** — fit / actual size |
 
 Note also that **Ctrl+Y** is redo on every platform, but **Cmd+Y** is not — on macOS use

@@ -14,5 +14,5 @@ export const COMMAND_LINE_COPY = {
   copy: 'Copy the Command',
   copied: 'Copied',
   copyFailed: 'Couldn’t copy. Select the command and copy it.',
-  done: 'Done',
+  close: 'Close',
 } as const;

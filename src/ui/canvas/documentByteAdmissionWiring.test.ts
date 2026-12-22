@@ -144,7 +144,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   it('createNewDocument refuses on the hardware texture size and on the real allocation before it publishes', () => {
     const slice = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const createNewDocument = useCallback', 'const createSample = useCallback');
 
-    // A New Document is no longer refused at a fixed byte estimate (local
+    // A New Canvas is no longer refused at a fixed byte estimate (local
     // paging bounds residency). What must still hold is the order: the
     // hardware-dimension refusal comes before any resource work, and the
     // texture is allocated and filled inside the guarded block that disposes

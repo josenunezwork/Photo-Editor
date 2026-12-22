@@ -61,10 +61,9 @@ const DANGER_FOOTER_BUTTON_CLASS = `${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS
 const UI = {
   close: 'Close watch folder dialog',
   cancel: 'Close',
-  done: 'Done',
   openLooks: 'Open Looks…',
   retry: 'Try Again',
-  loadingLooks: 'Loading saved Looks…',
+  loadingLooks: 'Loading saved looks…',
   folderHeading: 'Folder',
   statusHeading: 'Status',
   activityHeading: 'Photos',
@@ -74,7 +73,7 @@ const UI = {
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
-    projectName ? `${projectName} · runs locally` : 'Runs a saved Look locally on new photos',
+    projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
   subtitleWatching: (projectName: string, outputSubfolder: string) =>
     `${projectName} · saves to ${outputSubfolder}`,
   subtitlePaused: (projectName: string) => `${projectName} · paused`,
@@ -737,7 +736,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ref={emptyPrimaryRef}
                     type="button"
                   >
-                    {UI.done}
+                    {UI.cancel}
                   </button>
                 )}
               </>

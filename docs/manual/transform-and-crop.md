@@ -9,7 +9,7 @@ per-layer fit / fill / crop / reset commands.
 
 Everything described here is available in both the **Essentials** and **Pro** workspaces. The Move,
 Free Transform, and Crop tools are all in the Essentials toolbar, and every menu command below lives
-in the shared menu bar and the shared command palette. Nothing in this chapter requires a hosted
+in the shared menu bar and Search Commands. Nothing in this chapter requires a hosted
 build, an account, or a network connection.
 
 ---
@@ -56,7 +56,7 @@ adjustment layers cannot carry one.
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
-The command palette is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
+Search Commands is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
 there by its exact title, and the synonyms listed in the last column are curated aliases that resolve
 to the same command.
 
@@ -217,7 +217,7 @@ summary shows `x, y · w×h`. Expanded, it offers:
   canvas and selection.
 - A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
   before you copy it — the same output as **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Position CSS / HTML /
-  HTML and CSS** (Pro menu; Command Palette in Essentials).
+  HTML and CSS** (Pro menu; Search Commands in Essentials).
 
 Disabled controls explain themselves on hover: *"Select a layer first"*, *"Select a raster or text
 layer first"*, *"Unlock the layer to move it"*, *"Make a selection first"*, *"Select a pixel layer

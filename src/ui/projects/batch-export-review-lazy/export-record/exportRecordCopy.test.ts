@@ -18,7 +18,7 @@ function everyString(): string[] {
     ...Object.values(COPY.destinations).map(destination => COPY.summary(164, destination)), COPY.summary(1, COPY.destinations.zip),
     COPY.stopped(80, 164), COPY.stopped(0, 1), COPY.unconfirmed, COPY.unhashed(1), COPY.unhashed(2), COPY.noFiles,
     COPY.find, COPY.noMatch, COPY.listLabel, ...Object.values(COPY.columns), COPY.gone, COPY.nameNotKept, COPY.more(364),
-    COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.done,
+    COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.close,
   ];
 }
 
@@ -72,7 +72,7 @@ describe('export record copy', () => {
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
     const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'leaveOut', 'when', 'title',
       'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'noFiles', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
-      'deviceOnly', 'done']);
+      'deviceOnly', 'close']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);
   });
 });

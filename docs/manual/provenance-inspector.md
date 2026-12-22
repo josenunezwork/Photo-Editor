@@ -27,7 +27,7 @@ the on-screen composite contains at one coordinate, broken down by stage. If you
 paint with, use the eyedropper; if you want statistics for the whole image, use the Scopes panel.
 
 **It is not** an automation surface. It is available only through the editor UI, which means
-it stays searchable in the command palette for you but is withheld from the agent command registry.
+it stays searchable in Search Commands for you but is withheld from the agent command registry.
 Automation callers cannot open it or read its values.
 
 ## Opening the inspector
@@ -254,7 +254,7 @@ These are guarantees of the implementation, not conventions:
   Edit, View (Appearance), and Help actions, so the palette shows the command disabled with the
   reason **Return to the editor first**. Enter a document first.
 - **Not available to automation callers.** The command is human-only by design.
-- **No keyboard shortcut.** Use the menu or the command palette.
+- **No keyboard shortcut.** Use the menu or Search Commands.
 - **One click, one snapshot.** The dialog does not track later edits. If you change the document,
   close the dialog and inspect again.
 

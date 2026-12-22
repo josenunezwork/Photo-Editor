@@ -41,7 +41,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
 | On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
-| Command palette (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
+| Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
 In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, and Magic
@@ -256,7 +256,7 @@ stay visible but applying is unavailable. Finish the other work and choose **Rev
 before continuing. An unconfirmed adjustment is never repeated automatically. If the optional panel
 cannot load, **Use Compact Adjustment** opens the installed fallback with the same review controls.
 
-All four are disabled unless a selection exists; from the command palette the disabled reason reads
+All four are disabled unless a selection exists; from Search Commands the disabled reason reads
 "Make a selection first". In the palette they are titled simply **Feather**, **Grow**, **Shrink**,
 and **Border**.
 
@@ -509,10 +509,10 @@ one History step.
 - **Layer ▸ Selection ▸ Layer Bounds to Selection** (plus **Add Layer Bounds to Selection**,
   **Subtract Layer Bounds from Selection**, **Intersect Layer Bounds with Selection**) — the
   selected non-group layer's document footprint as a rectangle.
-- **Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Command Palette in Essentials — plus **Add Text to Selection**, **Subtract Text from
+- **Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Search Commands in Essentials — plus **Add Text to Selection**, **Subtract Text from
   Selection**, **Intersect Text with Selection**) — the rendered type's alpha. It works on locked
   layers.
-- **Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Command Palette in Essentials) — a shape or path layer's rendered coverage. It
+- **Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Search Commands in Essentials) — a shape or path layer's rendered coverage. It
   replaces the selection; there is no Add, Subtract, or Intersect variant. It also works on locked
   layers.
 - **Select ▸ Alpha to Selection** — described above.
@@ -681,10 +681,10 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Clear the wand's hover preview | **Esc** |
 | Constrain marquee to a square | **Shift**-drag |
 | Draw marquee from the centre | **Alt/Option**-drag |
-| Command palette | **Cmd/Ctrl+K** |
+| Search Commands | **Cmd/Ctrl+K** |
 
 **Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,
-Select none, Invert selection, Toggle quick mask, and the mask thumbnail gestures; **Tools** holds
+Select none, Invert selection, Quick mask, and the mask thumbnail gestures; **Tools** holds
 the four tool keys; **Edit** holds Cut pixels; **Canvas and Pointer** holds Enter and Esc; and
 **Search Commands** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
 keys live in this table.

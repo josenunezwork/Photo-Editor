@@ -37,7 +37,7 @@ function renderNewDocument(overrides: {
         onWidthChange={onWidthChange}
         open
         setDpi={overrides.setDpi ?? vi.fn()}
-        title="New Document"
+        title="New Canvas"
         width={overrides.width ?? 1600}
       />
     </TooltipProvider>,
@@ -50,7 +50,7 @@ describe('DocumentSizeDialog dialog language', () => {
   it('renders a DialogIconTile header, live subtitle, and pinned footer without legacy wells', () => {
     renderNewDocument();
 
-    const dialog = screen.getByRole('dialog', { name: 'New Document' });
+    const dialog = screen.getByRole('dialog', { name: 'New Canvas' });
     expect(dialog.className).toContain('outline-none');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
     expect(screen.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeTruthy();
