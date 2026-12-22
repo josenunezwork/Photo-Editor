@@ -14,6 +14,9 @@ function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+/** Longer than the Hub takes to leave once a photo opened from it has its tab. */
+export const CONTINUE_STRIP_ARRIVAL_MS = 400;
+
 export interface ContinueStripProps {
   /** The open document tabs; only `kind:'document'` entries render as cards. */
   tabs: readonly DocumentTabSummary[];
@@ -36,6 +39,19 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [hasRightOverflow, setHasRightOverflow] = useState(false);
 
+  // A photo opened from the Hub gets its tab a moment before the editor replaces the Hub. A strip that appeared at
+  // once would push the page down for those few frames, so one that arrives while the Hub is on screen waits.
+  const hasCards = cards.length > 0;
+  const [arrived, setArrived] = useState(hasCards);
+  useEffect(() => {
+    if (!hasCards) {
+      setArrived(false);
+      return;
+    }
+    const timer = setTimeout(() => setArrived(true), CONTINUE_STRIP_ARRIVAL_MS);
+    return () => clearTimeout(timer);
+  }, [hasCards]);
+
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) {
@@ -56,9 +72,9 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
       scroller.removeEventListener('scroll', updateOverflowCue);
       resizeObserver.disconnect();
     };
-  }, [tabs]);
+  }, [arrived, tabs]);
 
-  if (cards.length === 0) {
+  if (!hasCards || !arrived) {
     return null;
   }
 

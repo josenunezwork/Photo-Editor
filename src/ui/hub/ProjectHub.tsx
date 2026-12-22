@@ -1261,7 +1261,8 @@ export function ProjectHub(props: ProjectHubProps) {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
-          <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
+          {/* Keyed: going to another project page or back is the person's move, and its strip is there at once. */}
+          <ContinueStrip key={inProjectDetail ? hubProjectId : null} activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />
 
           {shownSection === 'projects' ? (

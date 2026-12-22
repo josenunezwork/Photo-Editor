@@ -1413,7 +1413,8 @@ export function ProjectsSection() {
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
   const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
   const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
-  const projectsHeaderCount = !selectedProject && showProjectActions
+  // The first import runs with no project yet: a lone 0 beside the title would say nothing.
+  const projectsHeaderCount = !selectedProject && showProjectActions && projects.length + remoteProjects.length > 0
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
     // Archived and Recently deleted count their own rows; an empty one says so in its pane.
     : !selectedProject && projectsReady && lifecycleView !== 'active' && lifecycleCount > 0
