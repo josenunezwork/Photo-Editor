@@ -157,6 +157,20 @@ export function historyFooterRedoTitle(count: number): string {
   return countNoun(count, 'step') + ' to redo';
 }
 
+/** Shown once the timeline holds as many steps as it keeps: from then on each new step drops the oldest. */
+export function historyStepLimitNote(limit: number): string {
+  return 'History keeps the last ' + countNoun(limit, 'step') + '. Older ones can’t be undone.';
+}
+
+/** The Undo and Redo buttons while something unfinished on the canvas takes them; `step` is '' when it has none left. */
+export function historyDraftActionMeta(action: 'undo' | 'redo', step: string) {
+  const label = action === 'undo' ? 'Undo' : 'Redo';
+  // Only text can be open with nothing of its own to undo, so the sentence may name it.
+  const tooltip = step ? label + ' ' + step
+    : action === 'undo' ? 'Finish or cancel this text to undo earlier steps' : 'Nothing to redo';
+  return { ariaLabel: tooltip, label, tooltip };
+}
+
 // ── Header, menu and timeline controls ──────────────────────────────────────
 
 /** The Record button beside Undo and Redo; its hint names what it does, or why it cannot. */

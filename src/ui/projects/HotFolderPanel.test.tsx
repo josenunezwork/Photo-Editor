@@ -9,12 +9,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { PROJECT_DELIVERY_LEDGER_KEY, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { KEPT_FILES_KEY_PREFIX, savedFor } from './away/keptFiles';
-import { answerReshot, pendingReshots, replacePort, reshotKey, resetReshotsForTests } from './away/reshot';
+import { answerReshot, pendingReshots, reshotKey, resetReshotsForTests } from './away/reshot';
+import { replacePort } from './away/reshotPorts';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
 import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
-import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
@@ -49,6 +50,9 @@ vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) =
   ...(await importOriginal<Record<string, unknown>>()),
   runningHotFolder: () => fake.running,
   runningHotFolders: () => (fake.running ? [fake.running] : []),
+}));
+vi.mock('@/lib/automation/project/hotFolder/hotFolderRun', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   switchOnHotFolder: fake.switchOn,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
@@ -78,8 +82,8 @@ vi.mock('@/state/libraryStore', () => ({
     subscribe: (listener: () => void) => { fake.libraryListeners.add(listener); return () => { fake.libraryListeners.delete(listener); }; },
   }),
 }));
-vi.mock('@/ui/projects/away/reshot', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./away/reshot')>();
+vi.mock('@/ui/projects/away/reshotPorts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./away/reshotPorts')>();
   return { ...actual, replacePort: vi.fn(actual.replacePort) };
 });
 

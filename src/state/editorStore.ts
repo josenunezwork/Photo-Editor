@@ -6,7 +6,8 @@ import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/s
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
-import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
+import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -134,7 +135,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -1292,6 +1293,13 @@ export function matchesDocumentResourceRedo(command: Command, before: Document, 
   return witness?.supportsIsolatedResourceReplay === true && witness.before === before && witness.after === after;
 }
 
+/** Whether `document` is what `command` left, apart from layers shown, hidden or folded since. It may belong to a background tab. */
+export function documentStandsAtCommandResult(document: Document, command: Command): boolean {
+  const witness = completedDocumentCommandWitnesses.get(command);
+  return !!witness && (documentMatchesHistoryCheckpoint(document, witness.after)
+    || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter));
+}
+
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
   initialPublishedAfter: Document | null;
@@ -1384,6 +1392,8 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
 const publishedCommandsByDocument = new DocumentIdentityWeakMap<Command>();
+/** The command that published the document a fold or a shown or hidden layer changed: still the newest, so an offer to undo it can still do so. */
+const commandsUnderViewChange = new DocumentIdentityWeakMap<Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
 const publishedDocumentLineage = new DocumentIdentityWeakMap<object>();
 // File ancestry is separate from command ownership and History checkpoints.
@@ -1408,6 +1418,11 @@ export function documentMatchesHistoryCheckpoint(document: Document | null, targ
   if (document === target) return true;
   const checkpoint = documentHistoryCheckpoints.get(target);
   return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
+}
+
+/** Whether a recovery copy of `captured` holds `document`: an eye press keeps the History checkpoint, so the shown layers must match too. */
+export function recoveryCopyHoldsDocument(document: Document, captured: Document): boolean {
+  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured);
 }
 
 function linkPublishedDocuments(command: Command, published: Document, exactPredecessor?: Document): void {
@@ -1660,9 +1675,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   let pendingLayerSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
   const groupFolds = createGroupFoldHistory();
-  const createDocumentHistory = (clean: boolean): HistoryState => {
+  const layerVisibility = createLayerVisibilityHistory();
+  const createDocumentHistory = (clean: boolean, document?: Document | null): HistoryState => {
     const history = createHistoryState();
-    cleanHistory.initialize(history, clean);
+    cleanHistory.initialize(history, clean, document);
     return history;
   };
   const retiredSavedSelectionRequests = new WeakSet<SavedSelectionDialogRequest>();
@@ -3205,6 +3221,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
           groupFolds.record(state.history, contextualCommand);
+          layerVisibility.record(state.history, contextualCommand, publicationAttempt.sourceDocument, state.document);
           planRef.value = plan;
           if (plan.trimSignal) {
             buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3363,7 +3380,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
             groupFolds.record(state.history, contextual.command);
-            if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command);
+            layerVisibility.record(state.history, contextual.command, state.document, document);
+            if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command, document);
             planRef.value = plan;
             if (plan.trimSignal) {
               buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3884,14 +3902,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     executeCommand(command, options);
   };
 
-  /** Publishes a document that differs only in which groups are folded: no History, no revision, not unsaved. */
-  const publishFoldedDocument = (before: Document, document: Document): void => {
+  /**
+   * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
+   * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
+   */
+  const publishViewedDocument = (before: Document, document: Document, patch?: Pick<EditorState, 'dirty'>): void => {
     set((state) => {
       if (state.document !== before) return state;
       recordIsolationDocument(state, undefined, document);
       linkDocumentHistoryCheckpoint(before, document);
       linkPublishedDocumentPair(before, document);
-      return { document };
+      const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
+      if (command) commandsUnderViewChange.set(document, command);
+      return { document, ...patch };
     });
   };
 
@@ -3914,18 +3937,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!changed) return;
     const folded = { ...document, layers };
     groupFolds.fold(document, folded);
-    publishFoldedDocument(document, folded);
+    publishViewedDocument(document, folded);
   };
 
-  const keepFoldsAfterReplay = (command: Command, history: HistoryState): void => {
+  const changeLayerVisibility = (buildNext: (document: Document) => Document): void => {
+    assertHistoryTransactionIdle();
+    settleRasterEditsBeforeHistoryMoves();
+    retireActiveMaskPropertiesDraftToBefore();
+    assertDocumentMutationAllowed();
+    const { document } = get();
+    if (!document) return;
+    const after = buildNext(document);
+    if (after === document) return;
+    publishViewedDocument(document, layerVisibility.change(document, after), { dirty: true });
+  };
+
+  /** An isolated replay must publish its command's exact document for its owner to verify, so the view waits for the release. */
+  let viewHeldForRelease: { readonly command: Command; readonly history: HistoryState; readonly before: Document; readonly replayed: Document } | null = null;
+
+  /** Puts back the folds and the shown and hidden layers a replay of `command` over `before` took from an older document. */
+  const keepViewAfterReplay = (command: Command, history: HistoryState, before: Document | null): void => {
     const state = get();
-    if (!state.document || state.history !== history || activeDocumentIsolation
+    if (!before || !state.document || state.history !== history
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
-    const document = groupFolds.keep(command, state.document);
-    if (document === state.document) return;
+    if (activeDocumentIsolation) {
+      viewHeldForRelease = { command, history, before, replayed: state.document };
+      return;
+    }
+    const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
+    const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
+    if (document === state.document) {
+      if (dirty !== state.dirty) set({ dirty });
+      return;
+    }
     const verified = verifiedUndoPublications.get(history);
     if (verified?.preimage === state.document) verifiedUndoPublications.set(history, { ...verified, preimage: document });
-    publishFoldedDocument(state.document, document);
+    publishViewedDocument(state.document, document, { dirty });
   };
 
   const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
@@ -4231,6 +4278,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }, options);
   };
 
+  /**
+   * The unsaved mark as a replay lands. Once layers have been shown or hidden, the saved position alone does not prove
+   * the photo saved, and a passing clean mark could drop its recovery copy: it stays unsaved until `keepViewAfterReplay`.
+   */
+  const dirtyAfterReplay = (before: HistoryState, after: HistoryState, command: Command,
+    direction: 'undo' | 'redo'): boolean => {
+    const { document } = get();
+    const clean = cleanHistory.replay(before, after, command, direction);
+    return document !== null && (!clean || layerVisibility.hasChanged(document.id));
+  };
+
   const replaySelectedUndoCommand = (
     result: { readonly command: Command; readonly history: HistoryState },
     historyBefore: HistoryState,
@@ -4331,8 +4389,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (!reconciled) {
           cursorPublicationHistory = result.history;
           try {
-            set({ history: result.history, dirty: get().document !== null
-              && !cleanHistory.replay(historyBefore, result.history, result.command, 'undo') });
+            set({ history: result.history, dirty: dirtyAfterReplay(historyBefore, result.history, result.command, 'undo') });
           } catch (error) {
             const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
@@ -4508,7 +4565,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (
       result.command !== expectedCommand
       || !documentBefore
-      || commandPublishedForDocument(documentBefore) !== expectedCommand
+      || (publishedCommandsByDocument.get(documentBefore) ?? commandsUnderViewChange.get(documentBefore)) !== expectedCommand
     ) {
       return Object.freeze({ code: 'refused', reason: 'not-top' });
     }
@@ -4546,7 +4603,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       historyBefore,
       documentReplacementEpochBefore,
     );
-    return Object.freeze({ code: 'undone', preimage });
+    keepViewAfterReplay(result.command, result.history, documentBefore);
+    return Object.freeze({ code: 'undone', preimage: preimage && (verifiedUndoPublications.get(result.history)?.preimage ?? preimage) });
   };
 
   const selectFromLayer = async (
@@ -5011,6 +5069,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
       activeDocumentIsolation = null;
+      const held = viewHeldForRelease;
+      viewHeldForRelease = null;
+      // The release has already succeeded: a subscriber that throws here must not report it as failed.
+      try {
+        if (held && get().document === held.replayed) keepViewAfterReplay(held.command, held.history, held.before);
+      } catch { /* The kept view was published before the subscriber ran. */ }
     },
     assertDocumentIsolation: (token) => {
       if (!isActiveIsolationToken(token)) {
@@ -5370,6 +5434,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (session.document) {
         forgetFullResolutionUpgrade(session.document.id);
         groupFolds.forget(session.document.id);
+        layerVisibility.forget(session.document.id);
       }
       const errors: unknown[] = [];
       try {
@@ -5439,7 +5504,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           activeLayerId: installedDocument?.activeLayerId ?? null,
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           vectorSelection: null,
-          history: createDocumentHistory(!(options?.dirty ?? false)),
+          history: createDocumentHistory(!(options?.dirty ?? false), installedDocument),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
           historyThumbnailCaptureTarget: null,
@@ -5811,7 +5876,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const complete = expected?.complete !== false;
         // The file now lacks a mask. Leaving the older clean marker would let Undo mark the photo saved, and autosave would then delete the mask's only copy.
         if (!complete) cleanHistory.invalidate(state.history);
-        else if (destination !== 'downloaded') cleanHistory.save(state.history);
+        else if (destination !== 'downloaded') cleanHistory.save(state.history, state.document);
         return {
           dirty: !complete || (destination === 'downloaded' ? state.dirty : false),
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
@@ -6083,6 +6148,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (request === 'press' && queueBehindLoadingHistoryStep('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
+      const documentBefore = get().document;
       const result = undoCommand(historyBefore);
 
       if (!result.command) {
@@ -6106,7 +6172,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         documentReplacementEpochBefore,
         replay?.token,
       );
-      keepFoldsAfterReplay(result.command, result.history);
+      keepViewAfterReplay(result.command, result.history, documentBefore);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
     redo: (request) => {
@@ -6120,6 +6186,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (request === 'press' && queueBehindLoadingHistoryStep('redo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
+      const documentBefore = get().document;
       const result = redoCommand(historyBefore);
 
       if (!result.command) {
@@ -6220,8 +6287,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (!reconciled) {
           cursorPublicationHistory = result.history;
           try {
-            set({ history: result.history, dirty: get().document !== null
-              && !cleanHistory.replay(historyBefore, result.history, result.command, 'redo') });
+            set({ history: result.history, dirty: dirtyAfterReplay(historyBefore, result.history, result.command, 'redo') });
           } catch (error) {
             const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
@@ -6279,7 +6345,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
-      keepFoldsAfterReplay(result.command, result.history);
+      keepViewAfterReplay(result.command, result.history, documentBefore);
     },
     jumpToHistory: (entryIndex, whenLoaded) => {
       assertHistoryTransactionIdle();
@@ -6425,7 +6491,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
-      const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+      const label = horizontal ? 'Flip layer horizontal' : 'Flip layer vertical';
       // A linked mask's offset is a document-space shift from the layer's centre; the flip
       // mirrors the layer about that centre, so the shift mirrors too and the mask stays on
       // the same part of the layer. An unlinked mask keeps its offset. Read from the layer the
@@ -6887,7 +6953,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setAdjustmentScope: (layerId, scope) => {
-      runDocumentCommand('Set adjustment scope', (document) => {
+      runDocumentCommand('Change adjustment scope', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.type !== 'adjustment') {
@@ -6931,7 +6997,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const node = createNewAdjustmentNode(type);
-      const label = getOpDefinition(type).label;
+      const label = opDisplayLabel(type);
       const after = updateLayer(before, layer.id, (current) => ({
         ...current,
         effects: [...current.effects, node],
@@ -7686,7 +7752,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? 'committed' : 'publication-unconfirmed';
     },
     setLayoutFrames: (frames) => {
-      runDocumentCommand('Update layout frames', (document) => bumpRevision({
+      runDocumentCommand('Change layout frames', (document) => bumpRevision({
         ...document,
         layoutFrames: normalizeLayoutFrames(frames, { w: document.width, h: document.height }),
       }));
@@ -7957,7 +8023,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
       const node = createNewAdjustmentNode(type);
-      const label = getOpDefinition(type).label;
+      const label = opDisplayLabel(type);
       const layer = createAdjustmentLayer({
         name: label,
         width: before.width,
@@ -7987,7 +8053,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const document = get().document;
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
       if (current?.disabledReason === 'missing-lut-asset' && !current.enabled) return;
-      runDocumentCommand('Toggle effect', (document) =>
+      runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
         updateEffect(document, layerId, nodeId, (node) => (
           node.disabledReason === 'missing-lut-asset' && !node.enabled
             ? node
@@ -8009,7 +8075,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const label = getOpDefinition(duplicated.node.type).label;
+      const label = opDisplayLabel(duplicated.node.type);
       executeCommand({
         label: 'Duplicate ' + label,
         do: () => {
@@ -8024,13 +8090,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setEffectStackEnabled: (layerId, enabled) => {
       runDocumentCommand(
-        enabled ? 'Enable effect stack' : 'Bypass effect stack',
+        enabled ? 'Show adjustments' : 'Hide adjustments',
         (document) => setEffectStackEnabledValue(document, layerId, enabled),
       );
     },
     deleteEffect: (layerId, nodeId) => {
+      const document = get().document;
       runDocumentCommand(
-        'Delete effect',
+        effectActionHistoryLabel('Delete', document ? findLayerEffect(document, layerId, nodeId) : null),
         (document) => removeEffect(document, layerId, nodeId),
         () => get().resourceBridge?.invalidateEffectCache(nodeId),
       );
@@ -8056,7 +8123,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return get().document !== before;
     },
     reorderEffect: (layerId, nodeId, targetNodeId, position) => {
-      runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
+      runDocumentCommand('Reorder adjustments', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
       flushPendingRasterCommit();
@@ -8077,7 +8144,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
-      const label = node ? 'Reset ' + getOpDefinition(node.type).label : 'Reset effect';
+      const label = node ? 'Reset ' + opDisplayLabel(node.type) : 'Reset effect';
       if (!before) return;
       const after = resetEffectParamsValue(before, layerId, nodeId);
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
@@ -8407,12 +8474,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       },
       runDocumentCommand,
       setGroupsCollapsed,
-      commitLayerPropertyChange: (label, before, after, property) => runOperatorDocumentCommand(
-        label,
-        before,
-        after,
-        property ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', ...property }) : null,
-      ),
+      changeLayerVisibility,
       admitDocumentGrowthOrWarn,
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
@@ -8519,6 +8581,15 @@ export function commandPublishedForDocument(document: Document | null): Command 
   }
 
   return publishedCommandsByDocument.get(document) ?? null;
+}
+
+/**
+ * As {@link commandPublishedForDocument}, but still answers after layers were shown, hidden or folded, which add no
+ * History step. For offers to undo that command; a caller that must prove an untouched document keeps the exact one.
+ */
+export function newestCommandForDocument(document: Document | null): Command | null {
+  return commandPublishedForDocument(document)
+    ?? (document && useEditorStore.getState().document === document ? commandsUnderViewChange.get(document) ?? null : null);
 }
 
 /** Resolves the exact command that produced a completed-document witness. */

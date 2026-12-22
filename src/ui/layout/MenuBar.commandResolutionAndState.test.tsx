@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  EDITOR_COMMAND_PARAMETERS_V1,
-  editorCommandDescriptor,
-  type EditorCommandSource,
-} from '@/lib/automation/recipe/editorCommands';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { EDITOR_COMMAND_PARAMETERS_V1, editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
@@ -146,17 +143,16 @@ describe('MenuBar command ID stability and resolution', () => {
     const findCmd = (id: string) =>
       capturedRegistry!.getCommands().find((cmd) => editorCommandDescriptor(cmd).id === id)!;
 
-    // Hide Layer -> Undo restores visibility.
+    // Hide Layer adds no step, and the Undo of the next one leaves it hidden.
     act(() => { void findCmd('editor.layer.toggle-layer').run(); });
     expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.visible).toBe(false);
-    act(() => { void findCmd('editor.edit.undo').run(); });
-    expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.visible).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     // Lock Layer -> Undo restores unlocked state.
     act(() => { void findCmd('editor.layer.toggle-layer-lock').run(); });
     expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.locked).toBe(true);
     act(() => { void findCmd('editor.edit.undo').run(); });
-    expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.locked).toBe(false);
+    expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!).toMatchObject({ locked: false, visible: false });
   });
 
   it(

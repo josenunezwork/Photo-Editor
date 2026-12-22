@@ -39,7 +39,8 @@ import type { ObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards } from '@/ui/primitives/dialogChoiceParts';
 import { Select } from '@/ui/primitives/Select';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -73,7 +74,7 @@ import {
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';

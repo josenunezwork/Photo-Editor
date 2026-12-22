@@ -1,11 +1,14 @@
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasDraftHistoryStore } from './canvasDraftHistory';
 
 // Undo takes back the newest thing the person did. The canvas owns its unfinished drafts (crop, transform,
-// path, lasso) and the document owns History, so both are timed on one clock here. The keyboard, Edit > Undo
-// and the command palette ask `undoCanvasDraft` first and go to History when it declines; Redo works the same.
+// path, lasso) and the document owns History, so both are timed on one clock here. The keyboard, Edit > Undo,
+// the History panel and the command palette ask `undoCanvasDraft` first and go to History when it declines; Redo works the same.
 // While a pointer is still pressed on the canvas, Undo drops that drag and nothing else, unless an edit was
 // made since the press: then that edit goes first and the drag next.
+// Text being typed on the canvas is the one draft that keeps Undo and Redo to itself until it is closed: it
+// can only be applied to the exact document it opened on.
 
 /** What the canvas says about its live draft. */
 export interface CanvasDraft {
@@ -77,8 +80,9 @@ const newestUndone = () => {
 };
 
 const refreshLabels = () => {
-  const nextUndo = dragPort?.label() ?? newestDraft()?.draft?.label ?? null;
-  const nextRedo = newestUndone()?.label ?? null;
+  const text = useCanvasDraftHistoryStore.getState().draft;
+  const nextUndo = text ? text.canUndo ? text.stepLabel : '' : dragPort?.label() ?? newestDraft()?.draft?.label ?? null;
+  const nextRedo = text ? text.canRedo ? text.stepLabel : '' : newestUndone()?.label ?? null;
   if (nextUndo === undoLabel && nextRedo === redoLabel) return;
   undoLabel = nextUndo;
   redoLabel = nextRedo;
@@ -99,6 +103,8 @@ useEditorStore.subscribe((state, previous) => {
   if (replayable && !before.redoStack.includes(replayable)) undoTimes.set(replayable, ++clock);
   refreshLabels();
 });
+
+useCanvasDraftHistoryStore.subscribe(refreshLabels);
 
 function timeDraft(own: OwnedDraft, next: CanvasDraft | null): void {
   const newest = clock;
@@ -155,17 +161,29 @@ export function registerCanvasDrag(port: CanvasDragPort): () => void {
 /** The canvas calls this when the menu may be read during a drag; a press alone never re-renders the menu. */
 export const refreshCanvasDraftLabels = refreshLabels;
 
+/** Drops the drag that is live on the canvas; false when there is none, or an edit made since is newer. */
+export function dropCanvasDrag(): boolean {
+  if (!dragPort || dragPort.label() === null) return false;
+  dragPort.drop();
+  readDrafts();
+  refreshLabels();
+  return true;
+}
+
+/** Text being typed takes the step, or takes the press and does nothing when it has none. */
+function stepOpenText(intent: 'undo' | 'redo'): boolean {
+  const text = useCanvasDraftHistoryStore.getState().draft;
+  if (!text) return false;
+  if (intent === 'undo' ? text.canUndo : text.canRedo) text.step(intent);
+  return true;
+}
+
 /**
  * Drops a live drag, or takes the newest draft one step back when that step is newer than the last document
  * edit. False leaves Undo to History.
  */
 export function undoCanvasDraft(): boolean {
-  if (dragPort && dragPort.label() !== null) {
-    dragPort.drop();
-    readDrafts();
-    refreshLabels();
-    return true;
-  }
+  if (stepOpenText('undo') || dropCanvasDrag()) return true;
   readDrafts();
   const own = newestDraft();
   if (!own?.port) return false;
@@ -188,6 +206,7 @@ export function takeBackCanvasDraft(step: CanvasDraftPort['stepBack']): void {
 
 /** Brings back the point or box the last Undo took; false leaves Redo to History. */
 export function redoCanvasDraft(): boolean {
+  if (stepOpenText('redo')) return true;
   const box = newestUndone();
   if (!box) return false;
   undone.pop();
@@ -202,10 +221,10 @@ export function redoCanvasDraft(): boolean {
   }
 }
 
-/** Names what the next Undo takes back from the canvas, or `null` when it is a document edit. */
+/** Names what the next Undo takes back from the canvas, `null` when it is a document edit, '' when open text has no step left. */
 export const canvasDraftUndoLabel = (): string | null => undoLabel;
 
-/** Names the point or box the next Redo brings back, or `null` when it is a document edit. */
+/** Names the point or box the next Redo brings back, `null` when it is a document edit, '' when open text has none. */
 export const canvasDraftRedoLabel = (): string | null => redoLabel;
 
 export function subscribeCanvasDraftUndo(listener: () => void): () => void {

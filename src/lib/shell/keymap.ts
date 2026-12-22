@@ -4,6 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { toggleTwoUp } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
@@ -626,6 +627,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           event.preventDefault();
         }
 
+        return;
+      }
+
+      // Shift+Y sits beside Y (Before and After): two documents rather than two states of one. Zen shows no pane.
+      if (key === 'y') {
+        if (!event.repeat && !store.zenMode) toggleTwoUp();
+        event.preventDefault();
         return;
       }
 

@@ -2,18 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { TEXT_FONT_OPTIONS } from './textOptions';
 import {
-  TEXT_STYLE_PRESETS,
-  countTextStylePresets,
-  filterTextStylePresets,
   getTextStylePreset,
   loadCustomTextStylePresets,
   persistCustomTextStylePresets,
+  TEXT_STYLE_PRESETS,
+  type TextStylePreset,
   textStylePresetButtonMeta,
-  textStylePresetSearchEmptyState,
+} from './textStylePresets';
+import {
+  countTextStylePresets,
+  filterTextStylePresets,
   textStylePatchMatchesToolOptions,
   textStylePatchToToolOptions,
-  type TextStylePreset,
-} from './textStylePresets';
+  textStylePresetSearchEmptyState,
+} from './textStylePicker';
 
 function createStorageMock(getItem: (key: string) => string | null, setItem: (key: string, value: string) => void): Storage {
   return {

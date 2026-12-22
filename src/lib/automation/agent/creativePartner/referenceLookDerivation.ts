@@ -12,14 +12,11 @@ import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { subjectVignettePlacement } from './lookPhotoAnalysis';
 import {
   analysePhotoStatistics,
-  linearToSrgbUnit,
-  safeNegativeExposureMilliEv,
-  safePositiveExposureMilliEv,
   safeTemperaturePermille,
   safeTintPermille,
-  srgbByteToLinear,
   type PhotoStatistics,
 } from './photoStatistics';
+import { linearToSrgbUnit, srgbByteToLinear, safeNegativeExposureMilliEv, safePositiveExposureMilliEv } from './photoCorrection';
 
 export interface DerivedToneCurve {
   readonly blackPermille: number;

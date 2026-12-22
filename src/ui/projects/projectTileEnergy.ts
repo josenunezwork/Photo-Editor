@@ -1,4 +1,5 @@
-import { energyTints, type EnergyTints } from '@/ui/primitives/energy';
+import type { EnergyTints } from '@/ui/primitives/energy';
+import { energyTints } from '@/ui/primitives/energyTints';
 
 /**
  * Energy on a project tile while a Look run makes that photo (docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md). The light falls on

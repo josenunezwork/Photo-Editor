@@ -198,10 +198,12 @@ import {
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
-import { layerContentCorners, layerContentSourceBox } from '@/lib/layer/layerContentBounds';
-import { layerContentRotatedTo, layerWithContentCorners, layerWithContentFrame } from '@/lib/layer/layerContentGeometry';
-import { frameAngle, frameSize, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedLayerSet } from '@/lib/layer/layerSetTransform';
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import {
+  frameAngle, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedFrame, mappedLayerSet, rememberLayerSetFrame, translationMap,
+} from '@/lib/layer/layerSetTransform';
 import { commitLayerSetMap } from '@/state/layerSetTransform';
+import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
@@ -211,10 +213,6 @@ import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, wit
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
-  cornersRotated,
-  cornersTranslated,
-  cornersWithMovedCorner,
-  cornersScaledFromHandle,
   cropCursorClass,
   cropPressTurns,
   cropTurnCursor,
@@ -222,14 +220,11 @@ import {
   turningCursorClass,
   hitCropTarget,
   hitTransformHandle,
-  layerRect,
   normalizedRect,
-  quadCentroid,
   rectCenter,
   rectHasArea,
   shapeDragHasExtent,
   shapeDragRect,
-  snappedRotation,
   stepPlacementDrag,
   transformCorners,
   type LocalPoint,
@@ -328,6 +323,7 @@ import { steppedDraft, takeBackDraftPoint, type SteppedDraft } from './canvasDra
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/canvasHudText';
 import { alignMoveDrag } from './moveAlignment';
+import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, PICKER_PATCH_SIZE, pickerPatch, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
@@ -1888,7 +1884,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
-    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
+    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stroke';
     if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
@@ -2302,12 +2298,12 @@ const GRADIENT_MIN_DRAG_CSS_PIXELS = 4;
 function gradientPressIsDrag(press: LocalPoint, event: { readonly clientX: number; readonly clientY: number }): boolean {
   return Math.hypot(event.clientX - press.x, event.clientY - press.y) >= GRADIENT_MIN_DRAG_CSS_PIXELS;
 }
-/** Screen travel before a Free Transform press outside every handle starts rubber-banding the box. */
-const TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS = 4;
+/** Screen travel before a Free Transform press becomes a drag, as for Move: a click on a handle or beside the box changes nothing. */
+const TRANSFORM_MIN_DRAG_CSS_PIXELS = 3;
 
-function transformBoxPressIsDrag(draft: TransformInteraction, clientX: number, clientY: number): boolean {
+function transformPressIsDrag(draft: TransformInteraction, clientX: number, clientY: number): boolean {
   const press = draft.pendingPressClient;
-  return !press || Math.hypot(clientX - press.x, clientY - press.y) >= TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS;
+  return !press || Math.hypot(clientX - press.x, clientY - press.y) >= TRANSFORM_MIN_DRAG_CSS_PIXELS;
 }
 
 function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
@@ -2439,16 +2435,6 @@ interface BrushFlushState {
  * moving only the canvas draws the preview.
  */
 const DRAG_PREVIEW_REST_PUBLISH_MS = 120;
-
-/**
- * How far a quad turned, from its top edge, in (-pi, pi]: the edge crossing
- * the -x axis must not read as a 360 degree turn.
- */
-function quadRotationDelta(start: TransformCorners, corners: TransformCorners): number {
-  const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
-    - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
-  return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
-}
 
 /** The guides a Crop or Marquee edge snaps to now. Alt bypasses them, as it does for Move. */
 function edgeSnapGuides({ altKey }: { readonly altKey: boolean }): readonly Guide[] {
@@ -4890,7 +4876,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         expectedDocument.height,
       );
       attachCombinedSelectionBlockSummary(expectedDocument.selection, incoming, combined, mode);
-      store.setSelectionDirect(combined, 'Fuzzy select');
+      store.setSelectionDirect(combined, 'Magic wand select');
     },
     [],
   );
@@ -6533,117 +6519,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [cropPreviewCompletionRef],
   );
 
-  const commitTransform = useCallback(
-    (rect: RectShape) => {
-      const currentDocument = useEditorStore.getState().document;
-      const layer = activeRasterLayer(currentDocument);
-
-      if (!currentDocument || !layer || !rectHasArea(rect)) {
-        return;
-      }
-
-      const nextX = Math.round(rect.x);
-      const nextY = Math.round(rect.y);
-      const nextWidth = Math.max(1, Math.round(rect.w));
-      const nextHeight = Math.max(1, Math.round(rect.h));
-
-      const frame = layerRect(layer);
-      if (nextX === frame.x && nextY === frame.y && nextWidth === frame.w && nextHeight === frame.h) {
-        setInteraction(null);
-        return;
-      }
-
-      const after = updateLayer(currentDocument, layer.id, (current) => layerWithContentFrame(current, {
-        offset: { x: nextX, y: nextY },
-        size: { w: nextWidth, h: nextHeight },
-      }));
-      commitDocumentChange('Free transform', currentDocument, after);
-      setInteraction(null);
-    },
-    [activeRasterLayer, commitDocumentChange, setInteraction],
-  );
-
-  /**
-   * Quad drags retain the source pixels (ADR 0012). Corners scale unless
-   * distortion is explicit; edges stretch one axis and body drags translate.
-   * Returns null when the candidate is degenerate, so the caller keeps the last
-   * valid quad instead of committing something the compositor cannot render.
-   */
-  const nextTransformCorners = useCallback(
-    (draft: TransformInteraction, docPoint: LocalPoint, shiftKey: boolean, altKey: boolean): TransformCorners | null => {
-      const startCorners = draft.startCorners;
-
-      if (!startCorners) {
-        return null;
-      }
-
-      const dx = docPoint.x - draft.start.x;
-      const dy = docPoint.y - draft.start.y;
-      const index = draft.handleIndex ?? 0;
-      let candidate: TransformCorners;
-
-      if (draft.set && draft.mode === 'quad-move') {
-        // Whole pixels, so nothing in the set is redrawn between them by a plain move.
-        candidate = cornersTranslated(startCorners, Math.round(dx), Math.round(dy));
-        return candidate;
-      }
-
-      if (draft.mode === 'corner' && draft.distort) {
-        candidate = cornersWithMovedCorner(startCorners, index, { x: startCorners[index]!.x + dx, y: startCorners[index]!.y + dy });
-      } else if (draft.mode === 'corner' || draft.mode === 'edge') {
-        candidate = cornersScaledFromHandle(startCorners, draft.mode, index, dx, dy, Boolean(draft.lockAspect) !== shiftKey, altKey);
-      } else if (draft.mode === 'rotate') {
-        // The quad is authoritative, so rotation spins its four corners
-        // about their centroid. Shift snaps the drag delta, not an absolute angle.
-        const center = quadCentroid(startCorners);
-        const startAngle = Math.atan2(draft.start.y - center.y, draft.start.x - center.x);
-        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
-        candidate = cornersRotated(startCorners, center, snappedRotation(currentAngle - startAngle, shiftKey));
-      } else {
-        candidate = cornersTranslated(startCorners, dx, dy);
-      }
-
-      if (!isRenderableQuad(candidate)) return null;
-      if (draft.set) {
-        const map = mapBetweenFrames(startCorners, candidate);
-        return map && mappedLayerSet(draft.set.target, map) ? candidate : null;
-      }
-      // The handles sit on the artwork; the layer's own frame reaches further and must stay drawable too.
-      const layer = findLayerById(draft.before.layers, draft.layerId);
-      return !layer || draft.mode === 'quad-move' || layerWithContentCorners(layer, candidate) ? candidate : null;
-    },
-    [],
-  );
-
-  const quadPreviewDocument = useCallback(
-    (draft: TransformInteraction, corners: TransformCorners) => updateLayer(
-      draft.before,
-      draft.layerId,
-      (layer) => {
-        const start = draft.startCorners!;
-        const delta = quadRotationDelta(start, corners);
-        const maskProperties = draft.mode === 'quad-move' && layer.hasMask && layer.maskLinked === false
-          ? {
-              ...layer.maskProperties,
-              offset: {
-                x: (layer.maskProperties?.offset?.x ?? 0) - (corners[0].x - start[0].x),
-                y: (layer.maskProperties?.offset?.y ?? 0) - (corners[0].y - start[0].y),
-              },
-            }
-          : layer.maskProperties;
-        return {
-          ...layer,
-          // A body drag shifts the layer's own corners exactly; every other drag carries them along with the artwork's.
-          quad: draft.mode === 'quad-move' && layerContentSourceBox(layer)
-            ? { corners: cornersTranslated(transformCorners(layer), corners[0].x - start[0].x, corners[0].y - start[0].y) }
-            : layerWithContentCorners(layer, corners)?.quad ?? { corners },
-          rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation,
-          ...(maskProperties !== layer.maskProperties ? { maskProperties } : {}),
-        };
-      },
-    ),
-    [],
-  );
+  /** Null when the step could not be drawn, so the drag keeps the last shape that could (ADR 0012). */
+  const transformPreview = useCallback((draft: TransformInteraction, corners: TransformCorners): EditorDocument | null => {
+    const { before, set, startCorners } = draft;
+    if (!isRenderableQuad(corners)) return null;
+    if (set) {
+      const map = mapBetweenFrames(startCorners, corners);
+      const moved = map && mappedLayerSet(set.target, map);
+      return moved && { ...before, revision: before.revision + 1, layers: before.layers.map((layer) => moved.get(layer.id) ?? layer) };
+    }
+    const layer = findLayerById(before.layers, draft.layerId);
+    const next = layer && layerCarriedTo(layer, startCorners, corners);
+    return next ? updateLayer(before, layer.id, () => next) : null;
+  }, []);
 
   /**
    * Claims the exact preview object published by this drag, then republishes
@@ -6706,7 +6594,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const unchanged = !beforeLayer || !afterLayer || transformCorners(afterLayer).every(
         (corner, index) => {
           const startCorner = transformCorners(beforeLayer)[index];
-          return corner.x === startCorner.x && corner.y === startCorner.y;
+          return Math.abs(corner.x - startCorner.x) < 1e-6 && Math.abs(corner.y - startCorner.y) < 1e-6;
         },
       );
 
@@ -6718,12 +6606,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
           ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
           : null;
-        if (!uniformTextScale || !useEditorStore.getState().scaleTextLayerUniformly(
+        const redrawn = (uniformTextScale && useEditorStore.getState().scaleTextLayerUniformly(
           draft.layerId,
           uniformTextScale.scale,
           uniformTextScale.nextOffset,
           draft.before,
-        )) {
+        )) || (draft.mode === 'corner' && !draft.distort && redrawScaledShape(beforeLayer, afterLayer, label));
+        if (!redrawn) {
           commitDocumentChange(label, draft.before, after);
         }
       }
@@ -6734,6 +6623,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   /** The frame the last move of a set drag previewed; React may batch the interaction state past the release. */
   const layerSetCornersRef = useRef<TransformCorners | null>(null);
+  const toolBeforeTransformRef = useRef<ToolId>('move');
+  useEffect(() => {
+    if (activeTool !== 'transform') toolBeforeTransformRef.current = activeTool;
+  }, [activeTool]);
+
+  /** What the drag in flight can line up with, read at its first move. */
+  const transformSceneRef = useRef<TransformSnapScene | null>(null);
 
   const commitSetTransform = useCallback(
     (draft: TransformInteraction) => {
@@ -6747,58 +6643,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [claimDragPreviewForCommit, setInteraction],
   );
 
-  const commitRotation = useCallback(
-    (draft: TransformInteraction) => {
-      const after = claimDragPreviewForCommit(draft.before);
-      const beforeLayer = findLayerById(draft.before.layers, draft.layerId) ?? null;
-      const afterLayer = findLayerById(after?.layers, draft.layerId) ?? null;
-
-      if (after && beforeLayer && afterLayer && Math.abs(afterLayer.rotation - beforeLayer.rotation) >= 1e-6) {
-        commitDocumentChange('Free transform', draft.before, after);
-      }
-      setInteraction(null);
-    },
-    [claimDragPreviewForCommit, commitDocumentChange, setInteraction],
-  );
-
   /**
-   * Finish a Free Transform, whatever kind it is.
-   *
-   * Enter was the only route in, and a tablet has no Enter. The three commits
-   * are private to this hook and the choice between them is not a detail a
-   * caller should re-derive — a strip that picked `commitTransform` for a quad
-   * drag would bake the wrong geometry — so the fork lives here and both the
-   * key handler and the on-canvas strip call the same function.
+   * Finish a Free Transform, whatever it holds. Enter was the only route in, and a tablet has no Enter; the two commits
+   * are private to this hook, so the key handler and any on-canvas control call the same function.
    */
   const commitActiveTransform = useCallback(
     (draft: TransformInteraction) => {
-      if (draft.set) {
-        commitSetTransform(draft);
-      } else if (draft.startCorners) {
-        commitQuadTransform(draft);
-      } else if (draft.mode === 'rotate') {
-        commitRotation(draft);
-      } else if (draft.pendingPressClient) {
-        // A box press that never moved is a click: its rect is the layer's own
-        // box, and committing it would round a fractional offset or size into
-        // a stray undoable edit.
-        setInteraction(null);
-      } else {
-        commitTransform(draft.rect);
-      }
+      if (draft.set) commitSetTransform(draft);
+      else commitQuadTransform(draft);
     },
-    [commitQuadTransform, commitRotation, commitSetTransform, commitTransform, setInteraction],
+    [commitQuadTransform, commitSetTransform],
   );
 
   /** Abandon a Free Transform. Escape was likewise the only route out. */
   const cancelActiveTransform = useCallback(
     (draft: TransformInteraction) => {
-      if (draft.mode !== 'scale') {
-        // Rotate and every quad drag preview live, so cancelling must replay the
-        // pre-drag document; a box-scale drag never published a preview.
-        restoreDragStartDocument(draft.before);
-      }
-
+      // Every drag previews live, so cancelling must replay the pre-drag document.
+      restoreDragStartDocument(draft.before);
       interactionRef.current = null;
       setInteraction(null);
     },
@@ -8063,94 +7924,30 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const layer = transformLayer;
       const corners = transformStartCorners;
 
-      if (transformSet) {
-        event.preventDefault();
-        if (!corners || !transformHandle) return;
-        const angle = frameAngle(corners);
-        layerSetCornersRef.current = null;
-        setInteraction({
-          type: 'transform',
-          mode: transformHandle.kind === 'body' ? 'quad-move' : transformHandle.kind,
-          lockAspect: true,
-          layerId: document.activeLayerId ?? transformSet.members[0]!.id,
-          before: document,
-          start: docPoint,
-          current: docPoint,
-          rect: { ...corners[0], ...frameSize(corners) },
-          startRotation: angle,
-          rotation: angle,
-          startCorners: corners,
-          corners,
-          handleIndex: transformHandle.index,
-          set: { target: transformSet, memberIds: transformSet.members.map(({ id }) => id) },
-        });
-        event.currentTarget.setPointerCapture(event.pointerId);
-        return;
-      }
-
-      if (!layer || !corners) {
-        return;
-      }
-
-      const handle = transformHandle;
-
-      // No handle under the pointer: a drag keeps the pre-quad behavior of
-      // rubber-banding the layer box from its offset to the pointer. On a quad
-      // layer the box is superseded, so that drag would be a silent no-op — do
-      // nothing instead.
-      if (!handle && layer.quad) {
-        event.preventDefault();
-        return;
-      }
-
-      const rect = layerRect(layer);
-
-      // The quad carries the visible geometry for every handle, including a
-      // previously distorted photo; source pixels remain editable.
-      if (handle && handle.kind !== 'rotate') {
-        setInteraction({
-          type: 'transform',
-          mode: handle.kind === 'body' ? 'quad-move' : handle.kind,
-          distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey,
-          lockAspect: true,
-          layerId: layer.id,
-          before: currentDocument ?? document,
-          start: docPoint,
-          current: docPoint,
-          rect,
-          startRotation: layer.rotation,
-          rotation: layer.rotation,
-          startCorners: corners,
-          corners,
-          handleIndex: handle.index,
-        });
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-        return;
-      }
-
-      const rotate = handle?.kind === 'rotate';
-      const start = rotate ? docPoint : { x: rect.x, y: rect.y };
-
+      event.preventDefault();
+      if (!corners || !transformHandle || (!layer && !transformSet)) return;
+      const angle = transformSet ? frameAngle(corners) : layer!.rotation;
+      layerSetCornersRef.current = null;
+      transformSceneRef.current = null;
       setInteraction({
         type: 'transform',
-        mode: rotate ? 'rotate' : 'scale',
-        layerId: layer.id,
-        before: currentDocument ?? document,
-        start,
+        mode: transformHandle.kind === 'body' ? 'quad-move' : transformHandle.kind,
+        ...(transformSet
+          ? { set: { target: transformSet, memberIds: transformSet.members.map(({ id }) => id) } }
+          : { distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey }),
+        lockAspect: true,
+        layerId: layer?.id ?? document.activeLayerId ?? transformSet!.members[0]!.id,
+        before: document,
+        start: docPoint,
         current: docPoint,
-        // A quad layer's rotate arc spins its corners instead of the scalar angle.
-        ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle?.index ?? 0 } : {}),
-        // The box is the layer's own until the pointer travels: the press point
-        // alone is not a size, or one click outside the box would resize it
-        // (and a click above or left of the offset would collapse it to 1×1).
-        ...(rotate ? {} : { pendingPressClient: { x: event.clientX, y: event.clientY } }),
-        rect,
-        startRotation: layer.rotation,
-        rotation: layer.rotation,
+        startRotation: angle,
+        rotation: angle,
+        startCorners: corners,
+        corners,
+        handleIndex: transformHandle.index,
+        pendingPressClient: { x: event.clientX, y: event.clientY },
       });
       event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
       return;
     }
 
@@ -8363,7 +8160,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const transformHover = transformHoverCorners
       ? (() => {
           const corners = transformHoverCorners;
-          return cursorClassForTransformHandle(hitTransformHandle(corners, docPoint, viewport.zoom), corners) ?? 'cursor-default';
+          return cursorClassForTransformHandle(hitTransformHandle(corners, docPoint, viewport.zoom), corners);
         })()
       : null;
     setTransformHoverCursor((current) => (current === transformHover ? current : transformHover));
@@ -8563,6 +8360,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         outlines: maskTarget ? [] : move.outlines ??= moveOutlines(move.before, moveSelectionIds(
           findLayerById(move.before.layers, move.layerId)!, useEditorStore.getState().selectedLayerIds) ?? [move.layerId]),
         lines: aligned.lines,
+        gaps: aligned.gaps,
         text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
         pointer: docPoint,
       };
@@ -8666,71 +8464,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'transform') {
-      // startCorners is set exactly when this drag edits the quad (ADR 0012):
-      // corner, edge, body-translate, and rotate-on-a-quad-layer all land here.
-      if (interaction.startCorners) {
-        const next = nextTransformCorners(interaction, docPoint, event.shiftKey, event.altKey);
-
-        // A degenerate candidate is refused outright: the drag simply does not
-        // move, and the last valid quad stays on screen.
-        if (next) {
-          // The HUD angle is the one the release commits (quadPreviewDocument).
-          const rotation = interaction.mode === 'rotate'
-            ? interaction.startRotation + quadRotationDelta(interaction.startCorners, next)
-            : interaction.rotation;
-          setInteraction({ ...interaction, current: docPoint, corners: next, rotation });
-          const setMap = interaction.set && mapBetweenFrames(interaction.startCorners, next);
-          const moved = interaction.set && setMap ? mappedLayerSet(interaction.set.target, setMap) : null;
-          if (moved) {
-            layerSetCornersRef.current = next;
-            const { before } = interaction;
-            schedulePreviewDocument(before, { ...before, revision: before.revision + 1, layers: before.layers.map((layer) => moved.get(layer.id) ?? layer) });
-            event.preventDefault();
-            return;
-          }
-          schedulePreviewDocument(
-            interaction.before,
-            quadPreviewDocument({ ...interaction, current: docPoint }, next),
-          );
-        }
-
-        event.preventDefault();
-        return;
-      }
-
-      if (interaction.mode === 'rotate') {
-        const center = rectCenter(interaction.rect);
-        const startAngle = Math.atan2(interaction.start.y - center.y, interaction.start.x - center.x);
-        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
-        const rotation = snappedRotation(interaction.startRotation + currentAngle - startAngle, event.shiftKey);
-
-        setInteraction({
-          ...interaction,
-          current: docPoint,
-          rotation,
-        });
-        schedulePreviewDocument(
-          interaction.before,
-          updateLayer(interaction.before, interaction.layerId, (layer) => layerContentRotatedTo(layer, rotation)),
-        );
-        event.preventDefault();
-        return;
-      }
-
+      event.preventDefault();
       // Screen distance, so hand shake stays a click at any zoom. Once the press
       // becomes a drag it stays one, even if the pointer comes back.
-      if (!transformBoxPressIsDrag(interaction, event.clientX, event.clientY)) {
-        event.preventDefault();
-        return;
-      }
-
-      setInteraction({
-        ...interaction,
-        pendingPressClient: undefined,
-        current: docPoint,
-        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
-      });
-      event.preventDefault();
+      if (!transformPressIsDrag(interaction, event.clientX, event.clientY)) return;
+      const { before, set } = interaction;
+      const { showGuides: guidesShown } = useEditorStore.getState();
+      const scene = snapToGuides
+        ? transformSceneRef.current ??= transformSnapScene(before, set?.memberIds ?? [interaction.layerId], guidesShown ? before.guides : [])
+        : null;
+      const step = transformStep(
+        interaction, docPoint, event, set ? null : findLayerById(before.layers, interaction.layerId) ?? null, scene, viewport.zoom,
+      );
+      const next = transformPreview(interaction, step.corners);
+      // A shape that could not be drawn is refused outright: the drag does not
+      // move, and the last valid one stays on screen.
+      if (!next) return;
+      setInteraction({ ...interaction, pendingPressClient: undefined, current: docPoint, corners: step.corners, rotation: step.rotation, marks: step.marks });
+      if (set) layerSetCornersRef.current = step.corners;
+      schedulePreviewDocument(before, next);
       return;
     }
 
@@ -9240,28 +8992,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
       beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.press }, bounded);
       setInteraction(null);
-    } else if (interaction?.type === 'transform' && interaction.set) {
-      commitSetTransform(interaction);
-    } else if (interaction?.type === 'transform' && interaction.startCorners) {
-      commitQuadTransform(interaction);
-    } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
-      commitRotation(interaction);
-    } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
-      // A drag commits the box its last move previewed, so pressing or letting
-      // go of Shift between that move and the release cannot reshape it. A
-      // press still pending is a click and commits nothing, unless the release
-      // itself is past jitter: the browser skipped the last move, so the
-      // release supplies the endpoint.
-      const rect = !interaction.pendingPressClient
-        ? interaction.rect
-        : transformBoxPressIsDrag(interaction, event.clientX, event.clientY)
-          ? normalizedRect(interaction.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey, false)
-          : null;
-      if (rect && rectHasArea(rect)) {
-        commitTransform(rect);
-      } else {
-        setInteraction(null);
-      }
+    } else if (interaction?.type === 'transform') {
+      commitActiveTransform(interaction);
     } else if (document && interaction?.type === 'marquee') {
       const liveMarquee = interactionRef.current?.type === 'marquee' ? interactionRef.current : interaction;
       const combineMode = marqueeGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
@@ -9788,6 +9520,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Every release has already applied, so Enter means "done": back to the tool that was in hand.
+      if (event.key === 'Enter' && activeTool === 'transform' && !interaction && !event.repeat && !event.isComposing && event.keyCode !== 229
+        && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && !(event.target instanceof Element && event.target.closest('button, a, [role="button"], [role="menuitem"], [role="option"], [role="treeitem"], [tabindex="0"]'))) {
+        event.preventDefault();
+        useEditorStore.getState().setActiveTool(toolBeforeTransformRef.current);
+        return;
+      }
+
       if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
         // Too few corners to enclose an area: keep them rather than throw the trace away.
         if (liveInteraction.points.length >= 3) commitPolygonLasso(liveInteraction.points);
@@ -9854,10 +9595,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
             if (coverage) {
               const label = isClear
-                ? 'Delete Selected Pixels'
+                ? 'Delete selected pixels'
                 : isForegroundFill
-                  ? 'Fill with Foreground Color'
-                  : 'Fill with Background Color';
+                  ? 'Fill with foreground color'
+                  : 'Fill with background color';
               const fill = hexToRgba(isBackgroundFill ? backgroundColor : foregroundColor);
               const maskValue = isClear ? 0 : lumaSrgb(fill);
               applySelectionEdit({
@@ -9924,23 +9665,32 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (activeTool === 'move' && plainArrow) {
+      if ((activeTool === 'move' || activeTool === 'transform') && plainArrow) {
         // Mid-drag, a nudge would commit the live preview and strand the
         // drag's own commit on release.
-        if (moveRef.current || selectionMoveRef.current) {
+        if (moveRef.current || selectionMoveRef.current || interaction) {
           event.preventDefault();
           return;
         }
-        const currentDocument = useEditorStore.getState().document;
+        const store = useEditorStore.getState();
+        const currentDocument = store.document;
         const layer = activeLayerOf(currentDocument);
+        // Free Transform nudges what its frame holds, and leaves a set's locked layers where they are, as its drag does.
+        const frameSet = activeTool === 'transform' ? layerSetTarget(currentDocument, layer?.id, store.selectedLayerIds) : null;
 
         if (!currentDocument || !layer || layer.type === 'adjustment') {
           return;
         }
 
-        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
-        const selection = editKind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
-        if (moveRefusedByLock(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection)) {
+        const editKind = activeTool === 'move' && store.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+        const selection = editKind === 'mask' ? undefined : moveSelectionIds(layer, store.selectedLayerIds);
+        const frame = frameSet && layerSetFrame(frameSet);
+        if (frameSet && !frame) {
+          event.preventDefault();
+          showToast(toolPressBlockCopy[frameSet.locked + frameSet.hidden > 0 ? 'transform-set-fixed' : 'transform-set-empty'], 'info');
+          return;
+        }
+        if (!frameSet && moveRefusedByLock(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection)) {
           // The same reason the pointer readout gives a locked layer's drag.
           event.preventDefault();
           showToast(toolPressBlockCopy['move-locked'], 'info');
@@ -9957,11 +9707,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const offsets = moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
+        const offsets = frameSet
+          ? Object.fromEntries([...frameSet.members, ...frameSet.masks].map(({ id, offset }) => [id, { ...offset }]))
+          : moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
         const after = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
         const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
         // A different set of moved layers starts a fresh Undo run.
-        const runLayerId = selection ? Object.keys(offsets).join(',') : layer.id;
+        const runLayerId = selection || frameSet ? Object.keys(offsets).join(',') : layer.id;
         let run = layerNudgeRunRef.current;
 
         if (!run || run.key !== topKey || run.layerId !== runLayerId || run.kind !== editKind) {
@@ -9975,6 +9727,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
         );
+        if (frameSet && frame) {
+          const moved = after.layers.filter(({ id }) => frameSet.members.some((member) => member.id === id));
+          rememberLayerSetFrame(moved, mappedFrame(frame, translationMap(dx, dy)));
+        }
       }
     };
 
@@ -9991,7 +9747,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // this is a realistic edit, not a hypothetical.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, zoomRegionGesture, quickSelect]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {
@@ -10051,11 +9807,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'
-    ? interaction.corners ? turningCursorClass(interaction.corners, interaction.current) : 'cursor-transform-rotate'
-    : interaction?.type === 'transform' && interaction.startCorners
+    ? turningCursorClass(interaction.corners, interaction.current)
+    : interaction?.type === 'transform'
       ? cursorClassForTransformHandle(
           interaction.mode === 'corner' || interaction.mode === 'edge'
-            ? { kind: interaction.mode, index: interaction.handleIndex ?? 0 }
+            ? { kind: interaction.mode, index: interaction.handleIndex }
             : interaction.mode === 'quad-move' ? { kind: 'body', index: 0 } : null,
           interaction.startCorners,
         )

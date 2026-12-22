@@ -1,4 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
@@ -25,6 +26,7 @@ import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   commandPublishedForDocument,
+  newestCommandForDocument,
   documentCommandHasUndoPreimage,
   hasPendingRasterCommit,
   liveRasterGestureSettled,
@@ -575,6 +577,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
     if (!internal || !receipt) return false;
+    if (receipt.tabUndo && openTextEditRefusesUndo()) return false;
     if (!receipt.tabUndo && !receipt.projectRestore) {
       // Nothing recorded to revert: saying "undone" would turn the kept photo back into a draft that a
       // second Keep would apply on top of the first.
@@ -604,7 +607,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const command = tabUndo.command;
         const state = useEditorStore.getState();
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
-          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || newestCommandForDocument(state.document) !== command || hasPendingRasterCommit()
           || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           // Load the exact replay before the project transaction, whose callback must run synchronously.

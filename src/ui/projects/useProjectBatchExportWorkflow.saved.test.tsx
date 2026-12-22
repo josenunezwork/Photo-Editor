@@ -9,7 +9,8 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
-import { createProjectExportRecordHold, useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold } from './projectBatchExportRecords';
 
 afterEach(cleanup);
 

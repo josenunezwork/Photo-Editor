@@ -167,7 +167,7 @@ the **Threshold** readout keeps that seed's outline visible during the scrub and
 the pointer returns to the canvas. **Esc** clears the preview; so does leaving the canvas or
 switching tools.
 
-History records `Fuzzy select`.
+History records `Magic wand select`.
 
 ### Quick Selection — paint over something to select it (Q)
 
@@ -623,7 +623,7 @@ a scattered mask as its bounding rectangle. At zooms below 100% a screen pixel s
 selected document pixel falls under it, so a sparse selection does not silently collapse into a box.
 
 In the **History** panel, selection steps carry the `Selection` kind filter — click it to show only
-`Marquee select`, `Fuzzy select`, `Invert selection`, `Feather selection`, and their siblings.
+`Marquee select`, `Magic wand select`, `Invert selection`, `Feather selection`, and their siblings.
 History rows also carry composite thumbnails: hovering a row, or focusing it from the keyboard,
 scrubs that past state onto the canvas as a preview without committing anything, which is a quick way
 to confirm which step introduced the selection you want back.

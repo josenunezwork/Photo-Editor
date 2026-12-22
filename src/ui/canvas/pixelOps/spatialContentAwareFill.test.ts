@@ -2,9 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 import {
-  commitSpatialContentAwareFillResourceTransaction,
-  contentAwareFillReadbackMatches,
-  SpatialContentAwareFillIntegrityError,
   spatialContentAwareFillMutationIsAllowed,
   sourceRasterEditSessionBlocksTransientDocument,
   sourceDocumentDraftBlocksTransientDocument,
@@ -14,6 +11,11 @@ import {
   snapshotSpatialContentAwareFillRequest,
   type SpatialContentAwareFillLease,
 } from './spatialContentAwareFill';
+import {
+  commitSpatialContentAwareFillResourceTransaction,
+  contentAwareFillReadbackMatches,
+  SpatialContentAwareFillIntegrityError
+} from './spatialContentAwareFillCommit';
 
 const target = { documentId: 'document-1', revision: 7, activeRasterLayerId: 'layer-1', width: 4, height: 3 };
 

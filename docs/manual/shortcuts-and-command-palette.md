@@ -307,7 +307,8 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 Color Balance), and several words match in any order.
 
 With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
-another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
+another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept.
+Beside matches on this screen, **Show 2 more in Project photos** does the same for keys this screen does not list. Close it with **Close**, **Esc**, or the **×** button.
 
 Chords are labeled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive
@@ -345,8 +346,9 @@ Project Hub's under **Project Hub**.
 | Constrain move to axis | Shift+drag |
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, path, or lasso | Esc |
+| Apply Free Transform | Release drag |
+| Apply a crop or path, or finish Free Transform | Enter |
+| Cancel a crop, path, lasso, or active transform drag | Esc |
 | Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
 | Remove the focused gradient color stop | Delete / Backspace |
@@ -582,6 +584,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Compare Before and After | Y |
 | Hold to see Before; with a mask targeted, show its overlay | \ |
 | Hold to see Before for the selected adjustment only | Shift+\ |
+| Two Up: another open document beside this one | Shift+Y |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected

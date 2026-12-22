@@ -11,6 +11,7 @@ import { readProjectExportActivity } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import * as exportRecords from '@/ui/projects/projectBatchExportRecords';
 import * as workflow from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { runConfiguredBatchExport } from './batchExportDelivery';
@@ -184,8 +185,8 @@ afterEach(() => {
  * counts nothing and the tests that pin main's records still run unchanged.
  */
 function countStoppedArchiveReceipts(): { calls: () => number } {
-  if (!('recordDroppedArchiveReceipt' in workflow)) return { calls: () => 0 };
-  const spy = vi.spyOn(workflow, 'recordDroppedArchiveReceipt');
+  if (!('recordDroppedArchiveReceipt' in exportRecords)) return { calls: () => 0 };
+  const spy = vi.spyOn(exportRecords, 'recordDroppedArchiveReceipt');
   return { calls: () => spy.mock.calls.length };
 }
 /** The first photo of preset `preset` (1-based) in a several-preset export. */

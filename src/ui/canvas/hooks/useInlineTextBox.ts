@@ -3,13 +3,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject 
 import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
+import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
-import type { InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
+import type { CanvasActions, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 
 import type { InlineTextEditState } from './interactionTypes';
 
@@ -46,6 +49,9 @@ function streamOf(patch: TextDraftLayout): string | null {
   return kinds.size === 1 ? [...kinds][0]! : null;
 }
 
+const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
+  .every((key) => Object.is(a[key as keyof TextContent], b[key as keyof TextContent]));
+
 /** Box and type-size changes belong to the same local transaction as typing. */
 export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef, setEdit }: Ports) {
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
@@ -76,6 +82,16 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session) return;
+    if (intent === 'undo' && dropCanvasDrag()) {
+      // The handle put the text back as part of the drag's own step, which now changes nothing: it goes too.
+      const put = sessionRef.current;
+      const earlier = put?.past.at(-1)?.currentText;
+      if (put && put !== session && earlier && sameText(earlier, put.current.currentText)) {
+        sessionRef.current = { ...put, past: put.past.slice(0, -1) };
+        setEdit({ ...editRef.current ?? edit });
+      }
+      return;
+    }
     const before = atLiveSelection(session, inputRef?.current);
     const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
     if (next === before) return;
@@ -171,6 +187,28 @@ export function useInlineTextStylePublication({ edit, inputRef, publish }: {
     };
   }, [edit, inputRef, publish]);
   useEffect(() => () => publish(null), [publish]);
+}
+
+/**
+ * Edit ▸ Undo and the History panel step the draft too. Undoing the document instead would replace the
+ * one the draft must commit against, and the words could then not be applied.
+ */
+export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, stepHistory }: {
+  edit: InlineTextEditState | null;
+  sessionRef: MutableRefObject<TextDraftSession | null>;
+  showToast: CanvasActions['showToast'];
+  stepHistory: (intent: 'undo' | 'redo') => void;
+}) {
+  // Every session change is followed by a new edit, so reading the session here is never a render behind.
+  const session = edit ? sessionRef.current : null;
+  const open = session !== null;
+  const settled = session?.composition === null;
+  const canUndo = settled && session.past.length > 0;
+  const canRedo = settled && session.future.length > 0;
+  useLayoutEffect(() => open
+    ? publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo, canRedo, step: stepHistory,
+      refuseDocumentUndo: () => { inlineTextDraftAdmission({ hasInlineTextDraft: () => true, showToast }).admitEdit(); } })
+    : undefined, [canRedo, canUndo, open, showToast, stepHistory]);
 }
 
 /**

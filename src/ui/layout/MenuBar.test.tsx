@@ -349,9 +349,11 @@ import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDockView';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
@@ -422,6 +424,30 @@ describe('history commands', () => {
     }
     return undefined;
   }
+
+  it('names and steps an unfinished canvas draft in Undo and Redo, then goes back to the document', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn(), step = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    const row = (id: string) => findRow(capturedMenu('Edit'), (item) => item.commandId === id);
+    const rows = () => ['editor.edit.undo', 'editor.edit.redo'].map((id) => [row(id)?.label, row(id)?.disabled]);
+    try {
+      render(<MenuBar />);
+      const documentRows = rows();
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: false, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: true, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
+      act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
+      expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+      expect([undo, redo].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: null }));
+      expect(rows()).toEqual(documentRows);
+    } finally {
+      useCanvasDraftHistoryStore.setState({ draft: null });
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
 
   it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
     const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
@@ -614,7 +640,7 @@ describe('named tone adjustments', () => {
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId, firstControl: true },
       });
       act(() => state.undo());
       expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
@@ -667,7 +693,7 @@ describe('named tone adjustments', () => {
       const nodeId = afterFirst.selectedEffectId!;
       expect(afterFirst.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
 
       // Collapse back to Layers, hover-preview the same item, then click it again: reopens without stacking.
@@ -683,7 +709,7 @@ describe('named tone adjustments', () => {
       expect(afterSecond.activeEssentialPanel).toBe('properties');
       expect(afterSecond.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
       expect(previewRequests.at(-1)).toMatchObject({ kind: 'hide' });
     } finally {
@@ -1667,14 +1693,16 @@ describe('menu information architecture', () => {
       'Content-Aware Scale…',
       'Canvas Size…',
       '-',
-      'Flip Horizontal',
-      'Flip Vertical',
-      'Rotate 90° Right',
-      'Rotate 90° Left',
-      'Rotate 180°',
+      'Flip Image Horizontal',
+      'Flip Image Vertical',
+      'Rotate Image 90° Right',
+      'Rotate Image 90° Left',
+      'Rotate Image 180°',
+      'Rotate Image by Angle…',
       '-',
       'Crop to Selection',
       'Trim…',
+      'Reveal All',
       '-',
       'Flatten Image',
       '-',
@@ -1756,17 +1784,17 @@ describe('menu information architecture', () => {
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Merge Layers', 'Merge Visible', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
       'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
     expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 23 rows fit 1280×720 without scrolling (670 px tall there).
     expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
     expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(23);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
       'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);
@@ -2166,7 +2194,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
+    for (const label of ['Flip Image Horizontal', 'Flip Image Vertical', 'Rotate Image 90° Right', 'Rotate Image 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2182,8 +2210,8 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
-    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
+    await user.click(screen.getByRole('button', { name: 'Flip Image Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate Image 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);

@@ -158,7 +158,10 @@ export const TRANSFORM_HIT_RADIUS = { corner: 11, edge: 10, rotate: 12 } as cons
 /** The whole side stretches, not only its midpoint diamond. */
 const EDGE_LINE_HIT_DISTANCE = 6;
 const ROTATE_HANDLE_DISTANCE = 24;
-const ROTATE_FALLBACK_RADIUS = 44;
+/** The share of a small box's shorter side a handle may reach into, so its middle still moves it. */
+const INWARD_REACH = 0.25;
+/** A side shorter than this on screen keeps its corners and drops its own mark, which would sit on theirs. */
+const SIDE_MARK_MIN = 40;
 
 function scaled(value: number, zoom: number): number {
   return value / Math.max(zoom, 0.001);
@@ -228,13 +231,23 @@ function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): num
   return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
 }
 
+/** Whether side `index` is long enough on screen to carry its own mark. The whole side stretches either way. */
+export function transformSideHasMark(corners: TransformCorners, index: number, zoom: number): boolean {
+  const a = corners[index % 4]!, b = corners[(index + 1) % 4]!;
+  return Math.hypot(b.x - a.x, b.y - a.y) * zoom >= SIDE_MARK_MIN;
+}
+
 /**
  * Handle priority: corners first, then edge midpoints, then the rotate arcs,
- * then anywhere along a side, then the body. The outside-the-quad rotate
- * fallback is the pre-quad behavior, preserved.
+ * then anywhere along a side, then the body. Everywhere outside the box turns
+ * it, by the corner nearest the pointer.
  */
-export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle | null {
-  const cornerRadius = scaled(TRANSFORM_HIT_RADIUS.corner, zoom);
+export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle {
+  const inside = pointInQuad(point, corners);
+  const shortest = Math.min(...corners.map((corner, index) => Math.hypot(corners[(index + 1) % 4]!.x - corner.x, corners[(index + 1) % 4]!.y - corner.y)));
+  // From inside, handles give way on a small box: at 20 px across, eight full circles would leave nothing to move it by.
+  const reach = (value: number) => (inside ? Math.min(scaled(value, zoom), shortest * INWARD_REACH) : scaled(value, zoom));
+  const cornerRadius = reach(TRANSFORM_HIT_RADIUS.corner);
 
   for (let index = 0; index < 4; index += 1) {
     const corner = corners[index] as LocalPoint;
@@ -244,7 +257,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const edgeRadius = scaled(TRANSFORM_HIT_RADIUS.edge, zoom);
+  const edgeRadius = reach(TRANSFORM_HIT_RADIUS.edge);
   const midpoints = transformEdgeMidpoints(corners);
 
   for (let index = 0; index < 4; index += 1) {
@@ -266,7 +279,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const edgeLineDistance = scaled(EDGE_LINE_HIT_DISTANCE, zoom);
+  const edgeLineDistance = reach(EDGE_LINE_HIT_DISTANCE);
 
   for (let index = 0; index < 4; index += 1) {
     if (distanceToSegment(point, corners[index] as LocalPoint, corners[(index + 1) % 4] as LocalPoint) <= edgeLineDistance) {
@@ -274,16 +287,9 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const inside = pointInQuad(point, corners);
-
-  if (!inside) {
-    const fallbackRadius = scaled(ROTATE_FALLBACK_RADIUS, zoom);
-    const nearCorner = corners.findIndex((corner) => Math.hypot(point.x - corner.x, point.y - corner.y) <= fallbackRadius);
-
-    return nearCorner >= 0 ? { kind: 'rotate', index: nearCorner } : null;
-  }
-
-  return { kind: 'body', index: 0 };
+  if (inside) return { kind: 'body', index: 0 };
+  const distances = corners.map((corner) => Math.hypot(point.x - corner.x, point.y - corner.y));
+  return { kind: 'rotate', index: distances.indexOf(Math.min(...distances)) };
 }
 
 /** `map` loses the arity; building the four slots explicitly keeps the tuple type. */

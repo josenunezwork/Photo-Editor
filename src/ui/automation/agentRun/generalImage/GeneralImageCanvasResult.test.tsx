@@ -10,6 +10,7 @@ import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import * as generalImageLivePreview from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 import { ASK_REFINE_ROW_COPY } from '@/ui/automation/agentRun/creative/partner/askRefineRowCopy';
@@ -419,7 +420,7 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
 });
 
 it('matches a scaled whole-photo result to its full-size document when request dimensions were rounded', async () => {
-  const preview = vi.spyOn(generalImageCanvasHost, 'renderGeneralImageScaledPreviewPngAsync').mockResolvedValue(new Uint8Array([1]));
+  const preview = vi.spyOn(generalImageLivePreview, 'renderGeneralImageScaledPreviewPngAsync').mockResolvedValue(new Uint8Array([1]));
   const native = vi.spyOn(generalImageCanvasHost, 'renderGeneralImageNativePreviewPngAsync').mockResolvedValue(new Uint8Array([2]));
   Object.defineProperties(workspace, { clientWidth: { configurable: true, value: 200 }, clientHeight: { configurable: true, value: 100 } });
   const doc = createBlankDocument(300, 101, 'Panorama');
@@ -465,8 +466,8 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
   vi.useFakeTimers();
   let currentFraction: number | null = 0.12;
   const listeners = new Set<(fraction: number | null) => void>();
-  const getSpy = vi.spyOn(generalImageCanvasHost, 'getGeneralImageKeepProgress').mockImplementation(() => currentFraction);
-  const subSpy = vi.spyOn(generalImageCanvasHost, 'subscribeGeneralImageKeepProgress').mockImplementation((listener) => {
+  const getSpy = vi.spyOn(generalImageLivePreview, 'getGeneralImageKeepProgress').mockImplementation(() => currentFraction);
+  const subSpy = vi.spyOn(generalImageLivePreview, 'subscribeGeneralImageKeepProgress').mockImplementation((listener) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   });

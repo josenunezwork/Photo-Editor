@@ -1,6 +1,7 @@
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectMethodPhotos, readProjectKeptLooks } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { readProjectKeptLooks } from '@/lib/automation/project/jobs/projectMethodKeptReads';
 import { encodeStoredThumbnail, parseLibraryThumbnailReference, storedThumbnailMimeType,
   type StoredDocumentThumbnail } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';

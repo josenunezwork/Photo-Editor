@@ -1,4 +1,5 @@
-import { edgeRefinementMask, edgeRefinementSeed, refinementMask } from '@/lib/selection/refinementMask';
+import { refinementMask } from '@/lib/selection/refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed } from '@/lib/selection/edgeRefinementMask';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import { ensureSelectionBlockSummary, type SelectionBlockSummary } from '@/model/selectionBlockSummary';

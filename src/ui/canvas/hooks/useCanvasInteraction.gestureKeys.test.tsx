@@ -261,7 +261,7 @@ describe('Keys during a Move tool drag', () => {
     const bridge = bridgeRecorder();
     useEditorStore.setState({ resourceBridge: bridge });
     key({ key: 'Backspace', altKey: true });
-    expect(undoLabels()).toEqual(['Fill with Foreground Color']);
+    expect(undoLabels()).toEqual(['Fill with foreground color']);
   });
 });
 
@@ -345,7 +345,7 @@ describe('Keys pressed while a stroke is still being painted', () => {
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(false);
     expect(bridge.restoreLayer).not.toHaveBeenCalled();
     key({ key: 'Backspace', altKey: true });
-    expect(undoLabels()).toEqual(['Brush stroke', 'Fill with Foreground Color']);
+    expect(undoLabels()).toEqual(['Brush stroke', 'Fill with foreground color']);
   });
 });
 
