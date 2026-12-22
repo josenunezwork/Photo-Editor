@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -245,6 +246,14 @@ export interface AskConversationProps {
   readonly onClearEarlier?: ((messageIds: readonly string[]) => void) | undefined;
   /** What was just cleared, said where it stood with Undo beside it. */
   readonly cleared?: Readonly<{ line: string; onUndo: () => void }> | null;
+}
+
+/** A turn's fold, with Ask's own chevron in place of the browser's triangle. */
+function AskDetailsSummary({ children }: Readonly<{ children: ReactNode }>) {
+  return <summary className="focus-ring -mx-1 flex w-fit min-h-6 cursor-pointer list-none items-center gap-1 rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary [&::-webkit-details-marker]:hidden">
+    <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 transition-transform duration-150 group-open/details:rotate-90 motion-reduce:transition-none" />
+    <span className="min-w-0">{children}</span>
+  </summary>;
 }
 
 /** Where cleared steps stood. When Clear was pressed here, focus goes on to Undo, which reads the line out. */
@@ -619,9 +628,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const keepStanding = useAskRestoredKeeps(useAskKeepStanding(), messages);
   /** The photos a turn touched and the versions it saved, for the turn in progress and for an opened step row. */
   const turnDetails = (message: AskMessage): ReactNode => <>
-    {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
-    {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
-      <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
+    {message.photoIds?.length ? <details className="group/details text-[11px] text-secondary"><AskDetailsSummary>{ASK_PROJECT_COPY.affected(message.photoIds.length)}</AskDetailsSummary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
+    {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="group/details text-[11px] text-secondary">
+      <AskDetailsSummary>{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</AskDetailsSummary>
       <p>{ASK_SET_REVIEW_COPY.savedPhotosMeaning}</p>
       <ul className="grid gap-1">{message.savedPhotos.map(photo => {
         const ref = projects.find(project => project.id === photo.projectId)?.documents.find(ref => ref.id === photo.photoId);

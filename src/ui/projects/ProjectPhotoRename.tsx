@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Pencil } from '@/ui/icons/toolIcons';
 import { Dialog } from '@/ui/primitives';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -7,14 +7,15 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
-import { PRIMARY, SECONDARY } from './projectButtonStyles';
+import { SECONDARY } from './projectButtonStyles';
 import { ProjectUndoButton } from './ProjectUndoButton';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
 
-const RENAME_PATTERN_HELP =
-  'Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. Only display names change; files on disk keep their names.';
+const RENAME_FILES_HELP = 'Only display names change; files on disk keep their names.';
+const RENAME_PATTERN_HELP = `Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. ${RENAME_FILES_HELP}`;
 const RENAME_EMPTY_RESULT_HINT =
   'At least one photo would have an empty name or share a name with another. Add {n} or {nnnn} to tell them apart.';
 
@@ -75,23 +76,29 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
   targets: readonly PhotoNameTarget[]; busy: boolean; message: string; onClose: () => void; onSave: (pattern: string) => void;
 }) {
   const [pattern, setPattern] = useState(targets.length === 1 ? targets[0].title : 'Photo {n}');
+  const formId = useId();
+  const one = targets.length === 1;
   const changes = photoNameChanges(targets, pattern);
-  return <Dialog open icon={Pencil} title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
-    <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
-      <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
+  // Tokens work in a single name too, but there the result is worth a line only when it differs from what is typed.
+  const preview = one ? changes.filter(change => change.after !== pattern.trim()) : changes;
+  return <Dialog open icon={Pencil} title={one ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}
+    footer={<>
+      <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} type="button" onClick={() => { if (!busy) onClose(); }}>{COPY.cancel}</button>
+      {/* While busy, the click (and Enter's implicit click) is refused so the form never submits twice. */}
+      <button aria-disabled={(busy && changes.length > 0) || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={changes.length === 0} form={formId}
+        onClick={event => { if (busy) event.preventDefault(); }} type="submit">{COPY.save}</button>
+    </>}>
+    <form className="grid gap-2 text-[12px] text-secondary" id={formId} onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
+      <label className="block text-primary">{one ? COPY.name : COPY.pattern}
         <input autoFocus className={TEXT_FIELD_CLASS.dialog + ' mt-1'} maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
-      <p className="mt-2 text-[12px] text-secondary">{RENAME_PATTERN_HELP}</p>
+      <p>{one ? RENAME_FILES_HELP : RENAME_PATTERN_HELP}</p>
       {pattern.trim().length > 0 && changes.length === 0 ? (
-        <p className="mt-1.5 text-[12px] text-secondary" data-photo-rename-empty-hint="true" role="status">{RENAME_EMPTY_RESULT_HINT}</p>
+        <p data-photo-rename-empty-hint="true" role="status">{RENAME_EMPTY_RESULT_HINT}</p>
       ) : null}
-      <ul className="my-3 max-h-36 overflow-auto text-[12px] text-secondary">{changes.slice(0, 5).map(change => <li key={change.id}>{change.after}</li>)}</ul>
-      {message ? <p role="alert" className="my-2 text-[12px] text-secondary">{message}</p> : null}
-      <div className="flex justify-end gap-2"><button aria-disabled={busy || undefined} className={SECONDARY} type="button" onClick={() => { if (!busy) onClose(); }}>{COPY.cancel}</button>
-        {/* While busy, the click (and Enter's implicit click) is refused so the form never submits twice. */}
-        <button aria-disabled={(busy && changes.length > 0) || undefined} className={PRIMARY} disabled={changes.length === 0}
-          onClick={event => { if (busy) event.preventDefault(); }} type="submit">{COPY.save}</button></div>
+      {preview.length ? <ul className="max-h-36 overflow-auto">{preview.slice(0, 5).map(change => <li key={change.id}>{change.after}</li>)}</ul> : null}
+      {message ? <p role="alert">{message}</p> : null}
     </form>
   </Dialog>;
 }

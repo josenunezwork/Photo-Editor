@@ -1,3 +1,4 @@
+import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
@@ -301,12 +302,16 @@ function buildProductDraft(
     if (!resource) return null;
     resources.push(resource);
   }
+  // The photo's own filters are measured in its pixels. The draft's copy has fewer of them (a noise draft may already
+  // have shrunk the filters once); Keep's has them all, so its filters stay exactly as they are.
+  const photo = compiled.layers[0];
+  const effectScale = photo ? pixels.width / photo.sourceSize.w : 1;
   const product = {
     ...createRasterLayer({
       name: base.name, width: pixels.width * layout.scale, height: pixels.height * layout.scale,
       sourceSize: { w: pixels.width, h: pixels.height }, offset: { x: layout.translateX, y: layout.translateY },
     }),
-    effects: compiled.layers[0]?.effects ?? [],
+    effects: !photo ? [] : effectScale === 1 ? photo.effects : scaleAdjustmentEffectsForPreview(photo.effects, effectScale),
   };
   resources.push({ layer: product, pixels: cutout.foreground });
   const layers = [

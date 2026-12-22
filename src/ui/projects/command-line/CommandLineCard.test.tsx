@@ -38,7 +38,7 @@ describe('CommandLineCard', () => {
     expect(screen.getByText(COMMAND_LINE_RUN_TEXT).tagName).toBe('CODE');
   });
 
-  it('has one filled Done in the footer and Copy right under the well', () => {
+  it('has one quiet Close in the footer and a filled Copy right under the well', () => {
     renderCard(vi.fn().mockResolvedValue(undefined));
     const footerButtons = document.querySelectorAll('[data-command-line-footer] button');
     expect(footerButtons).toHaveLength(1);

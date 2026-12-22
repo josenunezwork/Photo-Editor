@@ -42,7 +42,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
     if (included) keepAllTileIds.push(tile.id);
     if (state === 'ready' && canKeepSetTile(tile) && !tile.smallerVersionAvailable) keepableTileIds.push(tile.id);
     byRef.set(tile.projectRefId, {
-      tileId: tile.id, refId: tile.projectRefId, name: tile.name,
+      tileId: tile.id, refId: tile.projectRefId, name: tile.name, number: tiles.length > 1 ? tile.ordinal : null,
       afterUrl: state === 'ready' ? tile.afterUrl : null,
       included, includable: state === 'ready' && canKeepSetTile(tile), state,
     });

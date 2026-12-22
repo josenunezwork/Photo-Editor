@@ -184,9 +184,8 @@ export function AskNextWords({
     {chips.map(chip => <button type="button" key={chip.id} className={`${ASK_CHIP_CLASS} gap-1.5`} data-ask-next-word={chip.id}
       disabled={chip.id === 'edit-words' ? false : disabled} aria-describedby={chip.id === 'edit-words' ? undefined : describedBy}
       onClick={() => (chip.id === 'edit-words' ? onEdit : onSend)(chip.text)}>
-      <span aria-hidden="true" data-ask-next-glyph={chip.glyph ?? undefined} className="inline-flex size-3 shrink-0 items-center justify-center">
-        {chip.glyph ? <AskGlyph name={chip.glyph} size={12} /> : <span className="size-1 rounded-full bg-[var(--ask)]" />}
-      </span>
+      {/* No drawing, no seat: a dot is Ask's mark for a question, never a bullet. */}
+      {chip.glyph ? <span aria-hidden="true" data-ask-next-glyph={chip.glyph} className="inline-flex size-3 shrink-0 items-center justify-center"><AskGlyph name={chip.glyph} size={12} /></span> : null}
       {chip.label}
     </button>)}
   </div>;
