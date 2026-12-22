@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -87,27 +87,29 @@ const project = (id: string, change: Partial<LibraryProject> = {}): LibraryProje
 const projectRow = () => document.querySelector<HTMLElement>('[data-start-project-row="true"]');
 const projectIds = () => [...projectRow()!.querySelectorAll<HTMLElement>('[data-start-project]')].map((card) => card.dataset.startProject);
 
-it('shows the three projects last worked in when no file is recent, and opens one on click', () => {
+it('shows the three projects last worked in when no file is recent, and opens one on click', async () => {
   useLibraryStore.setState({ projects: [project('old', { updatedAt: 2 }), project('edited', { updatedAt: 40 }), project('opened', { updatedAt: 3, lastOpenedAt: 50 }),
     project('third', { updatedAt: 30 }), project('archived', { updatedAt: 90, archivedAt: 90 }), project('deleted', { updatedAt: 99, deletedAt: 99 })] });
   renderHub([]);
   expect(sampleRow()).toBeNull();
+  await waitFor(() => expect(projectRow()).not.toBeNull());
   expect(projectIds()).toEqual(['opened', 'edited', 'third']);
   fireEvent.click(within(projectRow()!).getByRole('button', { name: RECENTS_SECTION_COPY.openProjectLabel('edited') }));
   expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'projects', hubProjectId: 'edited' });
 });
 
-it('leaves the place to recent files, and Show All to more than three projects', () => {
+it('leaves the place to recent files, and Show All to more than three projects', async () => {
   useLibraryStore.setState({ projects: ['a', 'b', 'c'].map((id) => project(id)) });
   renderHub([image('a.jpg', 1)]);
   expect(projectRow()).toBeNull();
   cleanup();
   renderHub([]);
+  await waitFor(() => expect(projectRow()).not.toBeNull());
   expect(screen.queryByRole('button', { name: RECENTS_SECTION_COPY.showAllProjectsLabel })).toBeNull();
   cleanup();
   useLibraryStore.setState({ projects: ['a', 'b', 'c', 'd'].map((id) => project(id)) });
   renderHub([]);
-  fireEvent.click(screen.getByRole('button', { name: RECENTS_SECTION_COPY.showAllProjectsLabel }));
+  fireEvent.click(await screen.findByRole('button', { name: RECENTS_SECTION_COPY.showAllProjectsLabel }));
   expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'projects', hubProjectId: null });
   expect(document.activeElement).toBe(document.querySelector('[data-hub-nav="projects"]'));
 });

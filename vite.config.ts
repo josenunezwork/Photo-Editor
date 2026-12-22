@@ -1189,6 +1189,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelNeedLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelRunLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/objectModelNeed.ts' },
+  // Asked only by the look proposal and a run of a look, both in this chunk: apart, each was installed with nothing offline to run it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/plainPhotoCheck.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/usePlainPhotoCheck.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoBrandRaster.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoPrepSubject.ts' },
   // Idle prep can start on the grid without downloading the Look dialog.

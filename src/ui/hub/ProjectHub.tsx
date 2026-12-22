@@ -3,6 +3,7 @@ import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext'
 import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import {
+  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -44,7 +45,8 @@ import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryChec
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
-import { StartProjectRow, useStartRecentProjects } from './StartProjectRow';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { useStartRecentProjects } from './startRecentProjects';
 import { RecentsSection, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -75,6 +77,12 @@ import { Spot } from '@/ui/primitives/Spot';
 type FolderPicker = typeof import('./pickFolderAsProject');
 /** Fetched as the hub opens. Once here it is called directly, so the browser's folder picker opens within the click. */
 let folderPicker: FolderPicker | null = null;
+const StartProjectRow = retryableSurface(async () => ({ default: (await import('./StartProjectRow')).StartProjectRow }), 'Recent projects', 'inline');
+/** Holds the row's own height while its code loads, so nothing under it moves. */
+const START_PROJECT_ROW_SEAT = <div aria-hidden="true">
+  <div className="mb-3 h-4" />
+  <div className="grid grid-cols-3 gap-4"><div><div className="aspect-[4/3] rounded-floating bg-inset" /><div className="h-[58px]" /></div></div>
+</div>;
 const loadFolderPicker = async (): Promise<FolderPicker> => (folderPicker ??= await import('./pickFolderAsProject'));
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
@@ -1318,7 +1326,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 quickCanvasRequest={props.quickCanvasRequest}
                 recent={ownRecents.length > 0 ? (
                   <StartRecentRow entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} />
-                ) : ownProjects.length > 0 ? <StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /> : undefined}
+                ) : ownProjects.length > 0 ? <Suspense fallback={START_PROJECT_ROW_SEAT}><StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /></Suspense> : undefined}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
               />

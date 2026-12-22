@@ -4,29 +4,17 @@ import { FolderOpen } from 'lucide-react';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { pickCoverThumbnails, projectOpenedAt } from '@/ui/projects/browserModel';
+import { pickCoverThumbnails } from '@/ui/projects/browserModel';
 import { projectContainsOnlyPhotos } from '@/ui/projects/detailModel';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { projectItemCount } from '@/ui/projects/projectDetailCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
-import { existingSampleProject } from './hubSampleExisting';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
+import { lastTouched } from './startRecentProjects';
 
 const START_PROJECT_COUNT = 3;
-
-/** When this project was last worked in: opened or changed, whichever is later. */
-const lastTouched = (project: LibraryProject) => Math.max(project.updatedAt, projectOpenedAt(project) ?? 0);
-
-/** The person's own live projects, newest first. The sample project is not theirs: with nothing else here, Start keeps offering the samples. */
-export function startRecentProjects(projects: readonly LibraryProject[]): LibraryProject[] {
-  const sample = existingSampleProject(projects);
-  return projects
-    .filter(project => project !== sample && project.archivedAt === undefined && project.deletedAt === undefined)
-    .sort((a, b) => lastTouched(b) - lastTouched(a));
-}
 
 function CoverPhoto({ photo, className = '' }: { photo: LibraryDocumentRef; className?: string }) {
   const source = useLibraryThumbnailSource(photo.thumbnail);
@@ -82,9 +70,4 @@ export function StartProjectRow({ projects, onShowAll }: { projects: readonly Li
       </div>
     </section>
   );
-}
-
-export function useStartRecentProjects(): LibraryProject[] {
-  const projects = useLibraryStore(state => state.projects);
-  return useMemo(() => startRecentProjects(projects), [projects]);
 }
