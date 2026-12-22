@@ -110,7 +110,6 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
---ease-switch:           cubic-bezier(0.34, 1.45, 0.64, 1);  /* a switch knob's overshoot, nothing else */
 --motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
 --motion-ai-reveal:      480ms;
 --motion-ai-region:      420ms;
@@ -263,16 +262,7 @@ opaque to retain text and icon contrast. Hover or focus inside each region resto
 it, and all targets remain operable. Ask, the draft bar and the canvas stay fully opaque. Reduced
 motion removes the transition; increased contrast disables the dimming entirely.
 
-Motion is one system. Shared dialogs, menus, selects, tooltips, the command palette and notices animate from
-the tokens above (`tailwind.config.js` keyframes read them): a quick fade with a small `--motion-distance` travel or
-`--motion-scale` pop on enter (`--motion-base` for dialogs, `--motion-fast` for menus and tooltips, `--motion-slow`
-for notices) and a `--motion-fast` ease-in exit. Animate only opacity and transform, never layout; pointer events and
-focus are live from the first frame. Under reduced motion the tokens collapse to 1 ms, 0 px and scale 1.
-Pick a duration by role, never by number: press `--mo-press` (90 ms), hover `--mo-hover` = `duration-150` (120 ms, the
-same with or without `mo-press`), exit `--mo-exit` (120 ms), swap in place `--mo-swap` (160 ms), panel and progress
-`--motion-base` (180 ms), enter `--mo-enter` (240 ms). Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
-`src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
-stylesheet's reduced-motion rule. `src/theme/motionFocusScan.contract.test.ts` fails on a one-off.
+Motion has its own section, [Motion](#motion), below.
 
 Keyboard focus is one ring: 2 px, `--accent-hover`, drawn just inside the edge. Use `focus-ring` on the control,
 `focus-ring-within` on a field's frame, `focus-ring-has` on a card around a hidden radio or checkbox, `focus-ring-peer` on
@@ -375,6 +365,39 @@ the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tel
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
 Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberately different radius is wanted.
+
+## Motion
+
+Motion says where a thing came from, where it went, or that a press landed. Anything else stays still. Nothing in the
+interface runs longer than 240 ms, bounces, or delays input: pointer events and focus are live from the first frame. The
+slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and to nothing else.
+
+| Use | Time | Curve |
+|---|---|---|
+| Press | `--mo-press` 90 ms | `--ease-out` |
+| Hover, menus, popovers, tooltips; every exit | `--motion-fast` = `duration-150` = `--mo-exit` 120 ms | in `--ease-out`, exits `--ease-in` |
+| Swap in place, cross-fade, a new list row | `--mo-swap` 160 ms | `--ease-out` |
+| Move: dialog in, fold, reorder, progress, switch | `--motion-base` 180 ms | `--ease-out` |
+| Enter from an edge: notice, sheet, selection bar | `--mo-enter` 240 ms | `--ease-out` |
+
+- **Dialogs** grow from the control that was clicked (`motionInput.ts` sets their origin) and leave the same way.
+- **Menus and popovers** grow from their anchor corner. Opened or closed from the keyboard, they and the command palette
+  are instant, as is a tooltip beside one already showing.
+- **Notices and the selection bar** rise 6 px and fade; on leaving, `leaveGhost` fades a copy, so the real node is gone at once.
+- **Folds** open and close by height while the content fades in: every `<details>` by stylesheet, a button-driven fold with
+  `FoldMotion`. A menu-like `<details>` opts out with `data-fold="none"`.
+- **Lists** (`ListMotion`): rows slide to a new place, a new row fades in, a removed row is gone at once and the rest close up.
+  A list with no row in common with the last one, or over 80 rows, does not move.
+- **Drag**: the picked-up item dims at hover speed; on drop the list settles as any reorder does.
+- **Tabs and segments** glide their mark (`useGlidingMark`); the content under them cross-fades or swaps.
+- **Progress** is `ProgressFill`, which slides by transform. **Numbers** change in place, in tabular figures, with no motion.
+- **Done** is one tick drawn left to right (`animate-done`), once, where the work finished.
+
+Animate opacity and transform. Height is animated only by a fold, never width, left or top. Under reduced motion the
+tokens collapse to 1 ms, 0 px and scale 1. Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
+`src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
+stylesheet's reduced-motion rule. `motionFocusScan.contract.test.ts` and `motionLanguage.contract.test.ts` in
+`src/theme/` fail on a one-off.
 
 ## Buttons
 
