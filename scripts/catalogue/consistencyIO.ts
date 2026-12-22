@@ -11,6 +11,8 @@ import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
 import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { DAMAGE_CHECK_REVISION, findFixDamage, fixVerdict } from './fixVerdict';
+import type { PhotoDamage, PhotoVerdict } from './photoDamage';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
@@ -57,7 +59,7 @@ interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPoli
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
-interface WorkResult { marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
+interface WorkResult { damage?: PhotoDamage[]; marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
 export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
@@ -68,7 +70,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
   const includeGroundline = work.spec?.framing.baseline !== undefined;
   const measurement = measure(source, matte, includeGroundline);
   const detectedMarks = work.target || work.anchorAdjustment ? detectConsistencyMarks(source, work.markSet) : [];
-  let marks: ConsistencyMarkEvidence[] | undefined;
+  let marks: ConsistencyMarkEvidence[] | undefined, damage: PhotoDamage[] = [];
   const preview = 'previews/' + work.id + '-before.png';
   const scale = Math.min(240 / source.width, 180 / source.height, 1);
   const files = [{ path: preview, bytes: encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)),
@@ -106,6 +108,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
     marks = result.marks;
     operations = result.operations; withheld = result.withheld; status = result.status; grades = result.grades;
     if (result.image) {
+      damage = findFixDamage(source, result, marks);
       output = 'images/' + work.id + '.png';
       const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
       outputSha256 = hash(encoded);
@@ -120,7 +123,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
           : measure(back.source, undefined, includeGroundline, targetBoxes);
     }
   }
-  return { files, result: { ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
+  return { files, result: { ...(damage.length ? { damage } : {}), ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
 export async function scanConsistencySources(
   root: string,
@@ -174,7 +177,7 @@ async function journalWork(journal: BatchJournal<WorkResult>, worker: Persistent
   const config = batchDigest({
     ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
     // Pre-ceiling candidates need a new size grade when Fix resumes.
-    ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
+    ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX, damageCheck: DAMAGE_CHECK_REVISION } : {}),
   });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
     const { result, files } = await worker.request(work, key).catch((error: unknown) => {
@@ -234,14 +237,15 @@ function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly
     || afterFlags.some(flag => flag.metric !== 'white-balance-unmeasurable' && flag.metric !== 'exposure-unmeasurable');
 }
 
-function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[], failures = new Map<string, string>()): string {
+function contactSheet(report: Report, results?: Map<string, WorkResult>, answers?: readonly ReturnType<typeof fixVerdict>[], failures = new Map<string, string>()): string {
   const { targets } = comparableTargets(report.rows, report.sets);
   const figures = (row: Report['rows'][number], result?: WorkResult) => {
     const before = result?.preview ?? (results ? null : row.preview);
     return (before ? `<figure><img alt="Before" src="${escapeHtml(before)}"><figcaption>Before</figcaption></figure>` : '')
       + (result?.output ? `<figure><a href="${escapeHtml(result.output)}"><img alt="After" src="${escapeHtml(result.output)}"></a><figcaption>After — open full size</figcaption></figure>` : '');
   };
-  const articles = report.rows.map(row => {
+  const articles = report.rows.map((row, index) => {
+    const answer = answers?.[index];
     const result = results?.get(row.path);
     const flagText = row.error ?? (row.flags.map(f => f.reason ?? `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
     const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? (result?.output && row.anchorAdjustment ? 'native tone' : 'no output'))}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : failures.get(row.path) ?? row.error ?? 'worker failed'))}</p>` : '';
@@ -249,7 +253,7 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
     const viewReason = approvalReason(row.comparableViewApproval);
     const badge = anchor ? '<p>' + escapeHtml(anchor.abstained ? 'Abstained — ' + anchor.abstainReason
       : 'Anchored — ' + [...new Set([...anchor.expSources, ...anchor.wbSource])].join(', ')) + '</p>' : '';
-    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${badge}${withheld}${viewReason ? '<p>' + escapeHtml(viewReason) + '</p>' : ''}
+    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${answer ? `<p><strong>${answer.verdict.toUpperCase()}</strong> ${escapeHtml(answer.reason ?? '')}</p>` : ''}${figures(row, result)}${badge}${withheld}${viewReason ? '<p>' + escapeHtml(viewReason) + '</p>' : ''}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ comparableView: row.comparableView, before: row.measurement, setTarget: targets.get(row.path) ?? report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
   const backgroundLabel = report.spec?.background ?? 'white';
@@ -276,7 +280,7 @@ ${anchors || `<p>Targets: ${backgroundLabel}, ${report.policy.width} × ${report
 Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Certain edges use exact cutout replacement; plain pale sweeps flatten the background field while preserving contact shadows; textured or lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>`}
 ${report.hero?.warnings.length ? '<ul>' + report.hero.warnings.map(warning => '<li>' + escapeHtml(warning) + '</li>').join('') + '</ul>' : ''}${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 <details><summary>Product set measurements</summary><pre>${escapeHtml(json(report.setMeasurements ?? {}))}</pre></details>
-${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
+${articles}${answers ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
 }
 
 function flagSeverity(flags: ReturnType<typeof findings>): number[] {
@@ -638,7 +642,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
+  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; verdicts: Record<PhotoVerdict, number>; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
     const losses = new WorkerLosses();
@@ -646,7 +650,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
-      const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
+      const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: object[] = [], costs: Cost[] = [];
       const outputFindings = new Map<string, Finding[]>();
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
       const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
@@ -679,7 +683,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           const afterTarget = result.grades?.background.applied ? { ...target, whiteBalance: [0, 0] } : target;
           const afterFlags = result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy, report.spec)) : null;
           if (afterFlags) outputFindings.set(row.path, afterFlags);
-          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, ...(result.marks ? { marks: result.marks } : {}), withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags,
+          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, ...(result.damage ? { damage: result.damage } : {}), confidence: result.grades, operations: result.operations, ...(result.marks ? { marks: result.marks } : {}), withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags,
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
           costs.push({ path: row.path, wallMs: result.wallMs, processWallMs, peakRssMiB: result.peakRssMiB });
         } else {
@@ -704,8 +708,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         });
       }
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
-      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
-      await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);
         const size = result?.grades?.size;
@@ -716,13 +718,18 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         return {
           photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
           status: reason ? 'failed' : !result?.output ? 'abstained' : needsCleanSource ? 'needs-clean-source'
-            : rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
+            : result.damage || rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
-          reasons: reason ? [reason] : [...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
+          reasons: reason ? [reason] : [...(result?.damage?.map(item => 'Held: ' + item.reason) ?? []), ...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
             ...(row.anchorAdjustment?.conflictFlags ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(afterFlags),
         };
       });
+      const answers = triage.map(photo => fixVerdict(photo, results.get(photo.photo)?.damage));
+      const verdicts = { pass: 0, look: 0, held: 0 };
+      for (const { verdict } of answers) verdicts[verdict]++;
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, verdicts, rows: rows.map((row, index) => ({ ...row, ...answers[index]! })), ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
+      await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, answers, failures));
       await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       const corrections = [...results.values()];
@@ -735,7 +742,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         needsCleanSource: triage.filter(row => row.status === 'needs-clean-source').length,
         skipped, withheld: skipped, partial: corrections.filter(result => result.status === 'corrected-partly').length,
         backgroundConsistent: corrections.filter(result => backgroundMatches(result, report.spec)).length,
-        unverifiedFolders: countUnverifiedFolders(report.sets), out, ...(comparableViews ? { comparableViews } : {}) };
+        unverifiedFolders: countUnverifiedFolders(report.sets), verdicts, out, ...(comparableViews ? { comparableViews } : {}) };
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }

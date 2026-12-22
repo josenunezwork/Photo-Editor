@@ -2,7 +2,7 @@
 // with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
-import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
@@ -17,7 +17,7 @@ import { CSV_COLUMNS } from './csv';
 import { writeFixtureFolder } from './fixtures';
 import { runMarketplaceBatch, type BatchResult } from './pipeline';
 
-const RANK = { error: 0, fail: 1, warn: 2, pass: 3 } as const;
+const RANK = { error: 0, held: 1, fail: 2, warn: 3, pass: 4 } as const;
 let root = '';
 let inDir = '';
 let stems: string[] = [];
@@ -144,8 +144,10 @@ afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }
 
 describe('marketplace batch over generated images (--sam none)', () => {
   it('writes every output image, report.json, report.csv and a contact sheet', async () => {
-    for (const stem of stems) for (const profile of ['amazon-main', 'ebay']) expect((await stat(join(root, 'png', 'images', profile, stem + '.png'))).size).toBeGreaterThan(0);
-    for (const stem of stems) expect((await stat(join(root, 'jpeg', 'images', 'amazon-main', stem + '.jpg'))).size).toBeGreaterThan(0);
+    // The product on clutter cannot be cut out, so it is held without a picture.
+    const cutStems = stems.filter(stem => stem !== 'b-cluttered');
+    for (const stem of cutStems) for (const profile of ['amazon-main', 'ebay']) expect((await stat(join(root, 'png', 'images', profile, stem + '.png'))).size).toBeGreaterThan(0);
+    for (const stem of cutStems) expect((await stat(join(root, 'jpeg', 'images', 'amazon-main', stem + '.jpg'))).size).toBeGreaterThan(0);
     expect(png.contactSheets).toHaveLength(1);
     const sheet = PNG.sync.read(await readFile(png.contactSheets[0]!));
     expect(sheet.width).toBeGreaterThan(0);
@@ -159,7 +161,7 @@ describe('marketplace batch over generated images (--sam none)', () => {
       expect(validateMarketplaceReport(onDisk)).toEqual({ ok: true });
       const hashes = new Set(run.report.images.flatMap(image => image.outputs.map(output => output.presetHash)));
       expect([...hashes]).toEqual([run.report.preset.sha256]);
-      expect(run.report.summary.checked).toBe(stems.length * 2);
+      expect(run.report.summary.checked).toBe((stems.length - 1) * 2);
     }
   });
 
@@ -178,7 +180,7 @@ describe('marketplace batch over generated images (--sam none)', () => {
     // Since the canvas adapts to the source size, each of these runs is uniform (PNG warns on the
     // reduced canvas size, JPEG fails drift), so mixed ordering is pinned by the orderCells unit test.
     expect(new Set([...png.sheetOrder, ...jpegRun.sheetOrder].map(cell => cell.verdict)).size).toBeGreaterThan(1);
-    expect(jpegRun.sheetOrder[0]!.verdict).toBe('fail');
+    expect(jpegRun.sheetOrder[0]!.verdict).toBe('held');
   });
 
   it('checks the re-decoded export: JPEG damage reaches the exact-255 metric, PNG stays exact', () => {
@@ -297,15 +299,15 @@ describe('marketplace batch subject evidence', () => {
   it('continues when one source disappears after inventory and retains its unreadable error row', async () => {
     const run = await disappearing;
     expect(run.report.images[0]).toMatchObject({ source: { sha256: '' }, error: expect.stringContaining('source-unreadable'), outputs: [] });
-    expect(run.report.images.slice(1).every(image => image.outputs.length === 1)).toBe(true);
+    expect(run.report.images.slice(1).map(image => image.outputs.length)).toEqual([0, 1]);
   });
-  it('fails a background-only photo whose every mask fails the polarity test, with the reason in the report', async () => {
+  it('holds a photo it cannot cut out and writes no framed picture of it', async () => {
     const run = await texture;
     const image = run.report.images[0]!;
     expect(image.segmentation).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringMatching(/source retained without cropping/) as unknown });
-    const output = image.outputs[0]!;
-    expect(output.verdict.overall).toBe('fail');
-    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: nonuniform-background/) as unknown });
+    expect(image).toMatchObject({ verdict: 'held', reason: expect.any(String) as unknown, outputs: [], error: null });
+    expect(run.verdicts).toEqual({ pass: 0, look: 0, held: 1 });
+    expect(await readdir(join(root, 'texture-out', 'images', 'amazon-main'))).toEqual([]);
   });
 
   it('reports source evidence for confident mattes, and no frame contact for an alpha input', () => {

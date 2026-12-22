@@ -5,7 +5,11 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
-  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail] [--json] [-h]`;
+  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail] [--json] [-h]
+Every photo ends as pass, look or held with a reason (verdict and reason in report.json, photoVerdict and photoReason in report.csv).
+A photo whose product cannot be cut out is held and gets no picture. A cutout that lost, whitened or tore a part, or kept
+patches of the old backdrop, is held and its picture is written under held/ instead of images/, for inspection.
+With --on-error fail, errors, failed checks and held photos exit 2.`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }

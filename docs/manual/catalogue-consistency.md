@@ -196,6 +196,26 @@ without a bounded exposure shortfall; it is not photographic approval. The opera
 also identifies `cutout`, `plain-background`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
 full-frame set targets still produce size-only outputs and explicitly withhold frame exposure.
 
+### Pass, look or held
+
+Every row of the fix manifest also ends in one `verdict` with a `reason` (null for `pass`):
+
+| `verdict` | When | Triage status |
+| --- | --- | --- |
+| `pass` | The photo is finished; tone may have stayed as it was for lack of evidence | `completed` |
+| `look` | A person should check it: background, framing or size was withheld, or the source is too small | `review`, `needs-clean-source` |
+| `held` | Do not use it: the damage check found something, or there is no corrected file | `review` or `needs-clean-source` with a `Held:` reason, `failed`, `abstained` |
+
+The damage check compares the corrected photo with its source on the device. It reports
+`part-gone`, `backdrop-left`, `pale-turned-white` and `lettering-ragged`, each in the row's `damage`
+list with a reason, a `box` in source pixels and the `measure` that crossed its limit. The corrected
+file stays in `images/` for inspection. Where the backdrop was not changed only missing parts are
+checked. Hardware tone keeps every source pixel in place and is not checked. A soft shadow that fades
+out is not damage; a shadow or backdrop that ends in a straight line or a hard edge is. The check
+measures outlines and color, not meaning: it can miss faint damage and can hold a good photo.
+Stdout and `manifest.json` carry the counts as `verdicts`. A held photo with a file counts in
+`needsReview` or `needsCleanSource`, so the exit codes keep their meaning.
+
 `images/` contains the outputs; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
 next image. `performance.json` holds worker wall time and peak process RSS per image, including
