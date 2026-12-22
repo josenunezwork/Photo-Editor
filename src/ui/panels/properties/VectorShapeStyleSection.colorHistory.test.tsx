@@ -17,6 +17,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { undoColorPick } from './undoColorPick';
 import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
 
 vi.stubGlobal('Path2D', class {
@@ -116,21 +117,36 @@ function closePick(element: HTMLElement): void {
 }
 
 describe('Vector colour pick history', () => {
-  it('leaves no entry when Escape cancels the pick, and never undoes newer work', () => {
+  it('leaves no entry when Escape cancels the pick, and the control is ready for the next one', () => {
     renderShapeInspector();
     const before = labels();
-    const cancel = () => act(() => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' }); });
     pickTicks(input(COPY.fillColor), ['#110000', '#220000']);
-    cancel();
+    act(() => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' }); });
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
     expect(shape().fill.color).toBe('#ff0000');
     expect(labels()).toEqual(before);
+    expect(screen.queryByText(COPY.stale)).toBeNull();
 
-    pickTicks(input(COPY.fillColor), ['#110000']);
-    act(() => { const s = useEditorStore.getState(); s.setLayerOpacity(s.document!.activeLayerId!, 0.5); });
+    pickTicks(input(COPY.fillColor), ['#330000']);
+    closePick(input(COPY.fillColor));
+    expect(shape().fill.color).toBe('#330000');
+    expect(labels()).toHaveLength(before.length + 1);
+  });
+
+  it('never undoes newer work when a cancelled pick is no longer the last change', () => {
+    renderShapeInspector();
+    const state = useEditorStore.getState();
+    const opacity = (value: number, key: string) => act(() => state.setLayerOpacity(state.document!.activeLayerId!, value, { coalesceKey: key }));
+    opacity(0.8, 'pick');
+    const pick = { key: 'pick', document: useEditorStore.getState().document };
+    opacity(0.5, 'newer');
     const after = labels();
-    cancel();
+    act(() => undoColorPick(pick));
     expect(layerOpacity()).toBe(0.5);
     expect(labels()).toEqual(after);
+    act(() => useEditorStore.getState().undo());
+    act(() => undoColorPick(pick));
+    expect(layerOpacity()).toBe(1);
   });
 
   it('three fill ticks then change make one entry whose undo restores the original colour', () => {
