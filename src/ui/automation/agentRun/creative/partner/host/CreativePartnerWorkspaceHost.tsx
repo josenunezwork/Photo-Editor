@@ -8,7 +8,7 @@ import { requestProjectVersionInspection } from '@/ui/projects/projectVersionIns
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
-import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { ASK_FIX_TURN, retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
@@ -2269,16 +2269,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setAskWorkspaceComposerOccupied(false);
     return reply;
   };
-  const recordSetRequest = (text: string, onDevice = false): AskSetReplyHandler => {
+  const recordSetRequest = (text: string, onDevice = false, turn = 'ask-set'): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
-    const requestId = createId('ask-set');
+    const requestId = createId(turn);
     setDeviceSetTurn(onDevice ? requestId : null);
     recordMessage(text, requestId);
     setFailure(null);
     return (reply, drafted, _actionId, _savedPhotos, closed) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted, closed));
   };
-  useAskSetFixIngress({ active, projectId: projectScopeId, onRecord: text => recordSetRequest(text, true), onStart: askSet.repeatKeptFix });
+  useAskSetFixIngress({ active, projectId: projectScopeId, onRecord: text => recordSetRequest(text, true, ASK_FIX_TURN), onStart: askSet.repeatKeptFix });
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId

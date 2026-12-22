@@ -2,6 +2,7 @@ import { isRepeatLastSetRequest, readSetSubsetRequest, type AskSetSubset } from 
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import type { AskMessage } from './askPresentationTypes';
+import { ASK_FIX_TURN } from './askSetReplies';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 
 /**
@@ -23,7 +24,8 @@ export function readAskProjectSetWords(text: string, messages: readonly AskMessa
     for (const message of [...messages].reverse()) {
       // A change to drafts already made ("a bit warmer") is not the request those drafts came from.
       if (message.role !== 'user' || !message.reply || message.discarded || ASK_SET_REVIEW_COPY.isAdjustedTiles(message.reply)) continue;
-      if (borrowsItsWords(message.text)) continue;
+      // A Check Consistency fix was measured for its photos; its title read as a request is another change.
+      if (message.id.startsWith(ASK_FIX_TURN) || borrowsItsWords(message.text)) continue;
       const request = read(message.text);
       // "The selected ones" were last time's; this time it is the photos the scope line names.
       if (request) return { kind: 'repeat', request: request.scope === 'selection' ? { ...request, scope: 'auto' } : request };
