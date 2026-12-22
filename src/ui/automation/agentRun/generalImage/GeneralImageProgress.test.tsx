@@ -96,8 +96,8 @@ describe('GeneralImageProgress', () => {
     }
     expect(status('reading')).toBe('done');
     expect(rendered.container.querySelector('[data-general-image-rail-step="planning"]')?.textContent).toContain(COPY.stepDuration(12_000));
-    expect([COPY.stepDuration(12_000), COPY.stepDuration(65_000)]).toEqual(['0:12', '1:05']);
-    expect(rendered.container.querySelector('[data-general-image-rail-step="painting"]')?.textContent).toContain('0:08');
+    expect([COPY.stepDuration(12_000), COPY.stepDuration(65_000)]).toEqual(['12 s', '1 min 5 s']);
+    expect(rendered.container.querySelector('[data-general-image-rail-step="painting"]')?.textContent).toContain('8 s');
     // One clock: the canvas pill's. The rail shows no running seconds and announces nothing on its own.
     expect(rendered.container.textContent).not.toMatch(/\d+ s\b|so far/);
     expect(rendered.container.querySelector('[aria-live="polite"], [role="status"]')).toBeNull();

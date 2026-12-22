@@ -350,7 +350,8 @@ e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors 
 bell when an error arrives, and goes once you open the panel.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, *2 hours ago*, *1 day ago*.
+tone icon, the message, and a relative age — **Just now**, *3 min ago*, *2 hr ago*, then
+*Yesterday*, the weekday, and after a week the date. Hover it for the exact time.
 The ages keep up while the panel is open.
 Opening the panel moves keyboard focus to its first enabled action, **Copy diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.

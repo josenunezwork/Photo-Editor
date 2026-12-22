@@ -28,6 +28,7 @@ import type { AskOpenQuestion, ObserveAskOpenQuestions } from '@/ui/automation/a
 import { useSavedContextWordsReview } from './useSavedContextWordsReview';
 import { SavedContextWordsReview } from './SavedContextWordsReview';
 import { SAVED_CONTEXT_WORDS_COPY } from './savedContextWordsCopy';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -486,7 +487,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     const resolvedUnresolvedChoice = record.payload.kind === 'unresolved-choice'
       && record.payload.status === 'resolved'
       && record.disposition === 'unresolved';
-    return [{ dependency, payload: record.payload, savedAtLabel: new Date(record.updatedAt).toLocaleString(),
+    return [{ dependency, payload: record.payload, savedAtLabel: exactTimeText(record.updatedAt),
       referenceLabel: record.payload.reference?.exampleId ?? null,
       previewUrl: record.payload.reference ? state.previewUrls[record.payload.reference.exampleId] ?? null : null,
       ownsPreview: record.ownsPreview === true,

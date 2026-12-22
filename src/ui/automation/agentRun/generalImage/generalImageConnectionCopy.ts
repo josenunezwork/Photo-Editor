@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { clockTimeText } from '@/lib/shell/timeFormat';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
 
@@ -197,7 +198,7 @@ export function engineProviderStateSentence(
     case 'signed-out': return ['claude-cli', 'codex-cli', 'agy-cli'].includes(planner) ? `${name} is signed out. Sign in, then send again.` : `${name} is signed out. Sign in, then restart the engine.`;
     case 'halted': return state.until === undefined
       ? `${name} paused after a cleanup problem. Restart the engine to carry on.`
-      : `${name} paused after a cleanup problem until ${new Date(state.until).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}.`;
+      : `${name} paused after a cleanup problem until ${clockTimeText(state.until, { locale })}.`;
   }
 }
 

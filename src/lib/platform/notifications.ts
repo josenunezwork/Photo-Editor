@@ -1,4 +1,5 @@
 import type { Command } from '@/state/history';
+import { whenText } from '@/lib/shell/timeFormat';
 
 export type NotificationTone = 'error' | 'info' | 'success';
 export type NotificationLifetime = 'inline-text-draft' | 'inline-text-locked-draft' | 'annotation-placement' | 'pixel-provenance-placement';
@@ -150,23 +151,5 @@ export function appendNotificationHistory(
 }
 
 export function notificationAgeLabel(createdAt: number, now = Date.now()): string {
-  const ageMs = Math.max(0, now - createdAt);
-
-  if (ageMs < 60_000) {
-    return 'Just now';
-  }
-
-  const minutes = Math.floor(ageMs / 60_000);
-
-  if (minutes < 60) {
-    return minutes.toString() + (minutes === 1 ? ' minute ago' : ' minutes ago');
-  }
-
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return hours.toString() + (hours === 1 ? ' hour ago' : ' hours ago');
-  }
-
-  const days = Math.floor(hours / 24);
-  return days.toString() + (days === 1 ? ' day ago' : ' days ago');
+  return whenText(createdAt, now);
 }

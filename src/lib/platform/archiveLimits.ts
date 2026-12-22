@@ -1,6 +1,6 @@
 import { inflateSync, strFromU8, type Unzipped } from 'fflate';
 
-import { formatBytes } from '@/lib/dimensions';
+import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 
 export const MAX_ARCHIVE_COMPRESSED_BYTES = 512 * 1024 * 1024;
 export const MAX_ARCHIVE_ENTRIES = 4_096;
@@ -502,8 +502,9 @@ function archiveLimitMessage({
   label: string;
   limit: number;
 }): string {
+  const [size, sizeLimit] = byteSizeAndLimit(actual, limit);
   if (code === 'compressed-file-limit') {
-    return `${label} is ${formatBytes(actual)}, above the ${formatBytes(limit)} compressed-file limit.`;
+    return `${label} is ${size}, above the ${sizeLimit} compressed-file limit.`;
   }
 
   if (code === 'entry-count-limit') {
@@ -513,10 +514,10 @@ function archiveLimitMessage({
   const entry = entryName ? ` entry ${quotedEntryName(entryName)}` : '';
 
   if (code === 'entry-expanded-limit') {
-    return `${label}${entry} expands to ${formatBytes(actual)}, above the ${formatBytes(limit)} per-entry limit.`;
+    return `${label}${entry} expands to ${size}, above the ${sizeLimit} per-entry limit.`;
   }
 
-  return `${label} expands to ${formatBytes(actual)} in total while reading${entry}, above the ${formatBytes(limit)} total-expanded limit.`;
+  return `${label} expands to ${size} in total while reading${entry}, above the ${sizeLimit} total-expanded limit.`;
 }
 
 function quotedEntryName(value: string): string {

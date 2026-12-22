@@ -13,6 +13,7 @@ import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBat
 import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { durationText } from '@/lib/shell/timeFormat';
 import {
   AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
   AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY,
@@ -403,11 +404,7 @@ export function automationJobActiveElapsedMs(
 }
 
 export function formatAutomationJobDuration(durationMs: number): string {
-  const seconds = Math.max(0, Math.round(durationMs / 1_000));
-  if (seconds < 60) return `${seconds} sec`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return remainder === 0 ? `${minutes} min` : `${minutes} min ${remainder} sec`;
+  return durationText(durationMs);
 }
 
 export function formatAutomationJobRate(targetsPerMinute: number): string {

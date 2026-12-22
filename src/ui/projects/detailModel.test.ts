@@ -1,3 +1,4 @@
+import { exactTimeText, shortDateText } from '@/lib/shell/timeFormat';
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -283,7 +284,7 @@ describe('relativeAbsoluteTime', () => {
   it('renders a relative label and a non-empty absolute for finite timestamps', () => {
     const now = 10 * 60_000;
     const result = relativeAbsoluteTime(now - 5 * 60_000, now);
-    expect(result.relative).toBe('5 minutes ago');
+    expect(result.relative).toBe('5 min ago');
     expect(result.absolute.length).toBeGreaterThan(0);
   });
 });
@@ -318,7 +319,7 @@ describe('buildMetadataRows', () => {
       now,
     );
     const lastOpened = rows.find((row) => row.key === 'lastOpened');
-    expect(lastOpened?.value).toBe('1 minute ago');
+    expect(lastOpened?.value).toBe('1 min ago');
     expect(lastOpened?.tooltip.length).toBeGreaterThan(0);
     expect(rows.find((row) => row.key === 'timesOpened')?.value).toBe('3 times');
   });
@@ -334,8 +335,8 @@ describe('projectFooterSummary', () => {
     expect(projectFooterSummary(makeProject({ documents: [captured, linked], updatedAt }), 1024, now)).toEqual({
       count: FOOTER_COPY.count(2, true),
       size: FOOTER_COPY.size('1.0 KB'),
-      edited: FOOTER_COPY.edited('1 hour ago'),
-      editedAt: new Date(updatedAt).toLocaleString(),
+      edited: FOOTER_COPY.edited('1 hr ago'),
+      editedAt: exactTimeText(updatedAt),
     });
     expect(projectFooterSummary(makeProject({ documents: [captured] }), null, now).count).toBe(FOOTER_COPY.count(1, true));
   });
@@ -375,8 +376,8 @@ describe('projectStorageEvictionPlacement', () => {
 describe('footer words', () => {
   it('reads as one short line', () => {
     expect(FOOTER_COPY.size('19 MB')).toBe('19 MB');
-    expect(FOOTER_COPY.edited('18 minutes ago')).toBe('edited 18 min ago');
-    expect(FOOTER_COPY.edited('1 minute ago')).toBe('edited 1 min ago');
+    expect(FOOTER_COPY.edited('18 min ago')).toBe('edited 18 min ago');
+    expect(FOOTER_COPY.edited('1 min ago')).toBe('edited 1 min ago');
     expect(FOOTER_COPY.edited('Just now')).toBe('edited just now');
   });
 });
@@ -386,7 +387,8 @@ describe('captureLine', () => {
 
   it('renders the local capture date alongside the camera', () => {
     const line = captureLine(makeRef({ capture: { capturedAt: captured, make: 'FUJIFILM', model: 'X-T5' } }));
-    expect(line?.value).toBe(new Date(captured).toLocaleDateString());
+    expect(line?.value).toBe(shortDateText(captured));
+    expect(line?.exact).toBe(exactTimeText(captured));
     expect(line?.camera).toBe('FUJIFILM X-T5');
   });
 

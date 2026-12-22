@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { NO_TIME, exactTimeText, exactTimeTitle } from '@/lib/shell/timeFormat';
 
 import type {
   AutomationJobControlCommand,
@@ -97,10 +98,11 @@ export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 
 }
 
 export function automationJobSavedStateTime(value: number): string {
-  return new Date(value).toLocaleString();
+  return exactTimeText(value);
 }
 
 export function automationJobEarliestStartTime(value: number): string {
+  if (exactTimeTitle(value) === undefined) return NO_TIME;
   return new Date(value).toLocaleString(undefined, {
     year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
     second: '2-digit', timeZoneName: 'longOffset', hour12: false,

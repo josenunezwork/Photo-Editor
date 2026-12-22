@@ -99,6 +99,7 @@ import {
   projectRollup,
 } from '@/lib/library/projectStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import {
   browserStoragePersisted,
   estimateBrowserStorage,
@@ -3353,7 +3354,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {countNoun(ref.layerCount, 'layer')}
           </span>
           {captured ? (
-            <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
+            <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id} title={captured.exact}>
               Captured {captured.value}
             </span>
           ) : null}
@@ -3363,7 +3364,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </span>
           ) : null}
           {typeof ref.lastOpenedAt === 'number' ? (
-            <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
+            <span className="text-[11px] text-muted" title={exactTimeTitle(ref.lastOpenedAt)}>{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
           ) : null}
           {edits !== null && edits > 0 ? (
             <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
@@ -4012,7 +4013,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             ) : null}
           </> : null,
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
-            <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
+            <p className="text-primary" title={exactTimeTitle(delivery.receipt.at)}>{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
               projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
             {delivery.changed ? <p>{delivery.changed.length > 0 ? PROJECT_DELIVERY_LEDGER_COPY.changedSince(delivery.changed.length)
               : PROJECT_DELIVERY_LEDGER_COPY.noneChanged}</p> : null}

@@ -1,6 +1,7 @@
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
+import { exactTimeText, exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
 import {
   Fragment,
   Suspense,
@@ -70,7 +71,7 @@ import {
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
-import { activityRowTime, groupActivityHistory } from './activityHistory';
+import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
@@ -608,16 +609,7 @@ function statusClass(status: AutomationJobStatus): string {
 }
 
 function formatTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15)
-    return 'Time unavailable';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(timestamp));
-  } catch {
-    return 'Time unavailable';
-  }
+  return exactTimeText(timestamp);
 }
 
 function artifactDescription(
@@ -1101,7 +1093,8 @@ function JobRow({
     : displayName;
   // A finished run has no progress left to show, and its badge already reads the outcome sentence.
   const finishedSteps = !isLook && job.status === 'succeeded';
-  const rowTime = activityRowTime(automationJobEndedAt(job));
+  const rowTime = whenText(automationJobEndedAt(job));
+  const rowExactTime = exactTimeTitle(automationJobEndedAt(job));
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
@@ -1236,7 +1229,7 @@ function JobRow({
         <h3 className="min-w-0 break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
           {title}
         </h3>
-        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">{rowTime}</span> : null}
+        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span> : null}
       </div>
 
       {/*
@@ -1426,9 +1419,9 @@ function JobRow({
       />
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="min-w-0 truncate text-[13px] font-medium leading-5" id={'automation-job-' + job.id}>
-          {earlier ? <><span className="sr-only">{title}, </span>{rowTime}</> : title}
+          {earlier ? <><span className="sr-only">{title}, </span><span title={rowExactTime}>{rowTime}</span></> : title}
         </h3>
-        {earlier ? null : <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
+        {earlier ? null : <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>
           {rowTime}
         </span>}
       </div>

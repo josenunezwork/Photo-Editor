@@ -1,6 +1,7 @@
 import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { arrowText } from '@/lib/shell/copyFormat';
+import { upcomingTimeText } from '@/lib/shell/timeFormat';
 // engineProblem.ts is a small leaf and platformHost is already in the shell; nothing of the request panel is imported,
 // so Ask's Send card can read these words without pulling the panel's modules into Ask's chunk.
 
@@ -26,12 +27,6 @@ const RESTART = 'choose Restart Image Engine';
 /** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Image Engine button. */
 export function engineProblemOnDesktop(): boolean {
   return Boolean(getPlatformHost().accounts);
-}
-
-/** "3:40 PM" within the next 20 hours, otherwise with the day ("Fri 3:40 PM"), in the person's own locale and time zone. */
-function resetTime(until: number, now: number, locale?: string): string {
-  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
-  return new Date(until).toLocaleString(locale, until - now < 20 * 3_600_000 ? time : { ...time, weekday: 'short' });
 }
 
 export interface EngineProblemWordsOptions {
@@ -70,7 +65,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
       const until = generalImageEngineProblemResetAt(problem, now);
       const other = desktop ? `choose another under Ask plans with in ${ACCOUNTS} and ${RESTART}` : 'restart the engine with a different model';
       return until !== null
-        ? `${who} has reached its usage limit until ${resetTime(until, now, options.locale)}. Try again then, or ${other}.`
+        ? `${who} has reached its usage limit until ${upcomingTimeText(until, now, options.locale)}. Try again then, or ${other}.`
         : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;
     }
     case 'key-missing':

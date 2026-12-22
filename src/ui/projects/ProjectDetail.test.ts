@@ -262,7 +262,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(second).toContain('Version 2 of 2 · “After retouch”');
     expect(first).not.toBe(second);
     expect(PROJECT_DETAIL_COPY.restoreVersionBody(first, 'Portrait')).toContain(first);
-    expect(projectVersionDescription({ savedAt: Number.NaN, title: '' }, 1, 1)).toBe('Version 1 of 1 · Save time unavailable');
+    expect(projectVersionDescription({ savedAt: Number.NaN, title: '' }, 1, 1)).toBe('Version 1 of 1 · —');
 
     expect(PROJECT_DETAIL_SOURCE).toContain('ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description');
     expect(PROJECT_DETAIL_SOURCE).toContain('setRestoreTarget(target);');

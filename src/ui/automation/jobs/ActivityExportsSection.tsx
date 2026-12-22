@@ -1,10 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { readProjectExportActivity, subscribeProjectExportActivity } from '@/lib/library/projectExportActivity';
+import { exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { readRunningProjectExports, subscribeRunningProjectExports } from '@/ui/projects/runningProjectExports';
-import { activityRowTime } from './activityHistory';
 import { activityExportRows, type ActivityExportRow } from './activityExports';
 import { ACTIVITY_COPY } from './automationJobsCopy';
 
@@ -18,7 +18,7 @@ function ExportRow({ row, onOpenProject }: { row: ActivityExportRow; onOpenProje
         <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-primary">
           {project ? project.name : PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}
         </span>
-        {row.kind === 'finished' ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">{activityRowTime(row.at)}</span> : null}
+        {row.kind === 'finished' ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={exactTimeTitle(row.at)}>{whenText(row.at)}</span> : null}
       </div>
       <div className="mt-0.5 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
         <p className="min-w-0 flex-1 break-words text-[12px] leading-4 text-secondary tabular-nums">{row.line}</p>

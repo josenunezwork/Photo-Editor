@@ -1,3 +1,5 @@
+import { upcomingTimeText } from '@/lib/shell/timeFormat';
+
 /** The words of the fix buttons under an engine problem sentence (EngineProblemFix.tsx). */
 export const ENGINE_PROBLEM_FIX_COPY = Object.freeze({
   /** Desktop Accounts holds sign-ins, keys, the planner choice and the sandbox helper, so one label serves every kind. */
@@ -19,8 +21,7 @@ export const ENGINE_PROBLEM_FIX_COPY = Object.freeze({
 
 /** "3:40 PM" within the next 20 hours, otherwise with the day ("Fri 3:40 PM"), as engineProblemCopy says the reset. */
 export function engineProblemFixTime(until: number, now: number, locale?: string): string {
-  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
-  return new Date(until).toLocaleString(locale, until - now < 20 * 3_600_000 ? time : { ...time, weekday: 'short' });
+  return upcomingTimeText(until, now, locale);
 }
 
 /** The chip's words at `now`: whole minutes, rounded up so it never says 0, under an hour; the clock time otherwise. */

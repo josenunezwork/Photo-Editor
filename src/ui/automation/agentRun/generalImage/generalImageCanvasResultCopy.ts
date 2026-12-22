@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
+import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import { generalImageMoney } from './generalImageMoney';
 
 /** A finding as one line: spaces collapsed and the closing full stop dropped, so it reads after "Fix:". */
@@ -6,11 +7,6 @@ export function generalImageRepairNote(note: string): string {
   return note.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
 }
 
-/** Every elapsed figure on an engine turn reads m:ss ('0:34', '1:05'), as the Ask live line and the pill's clock do. */
-function clockText(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-}
 const NBSP = '\u00a0';
 
 /** The joins between the pill's clock and its estimate; the canvas pill splits on either to show the clock alone behind a draft. */
@@ -67,7 +63,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   checkedDraftAvailable: (number: number) => `Draft ${String(number)} passed its check.`,
   showCheckedDraft: (number: number) => `Show Draft ${String(number)}`,
   notFoundInPhoto: (noun: string) => `I couldn’t find “${noun}” in this photo. Mark it with a selection and ask again.`,
-  stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${clockText(times.preparation)} · Checking ${clockText(times.checking)}${times.waiting ? ` · Waiting for you ${clockText(times.waiting)}` : ''}`,
+  stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${durationText(times.preparation)} · Checking ${durationText(times.checking)}${times.waiting ? ` · Waiting for you ${durationText(times.waiting)}` : ''}`,
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   groundingPicks: 'Choose the area you meant',
   groundingPick: (pick: number, label: string) => `Area ${String(pick)} · ${label}`,
@@ -87,10 +83,9 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   // The same words as the Ask live line ("0:42 of about 2 min"); every space non-breaking, so the figure never loses its unit.
   expectedSeconds: (seconds: number) => `about${NBSP}${String(seconds)}${NBSP}s`,
   expectedMinutes: (minutes: number) => `about${NBSP}${String(minutes)}${NBSP}min`,
-  expectedMinutesSeconds: (minutes: number, seconds: number) => `about${NBSP}${String(minutes)}:${String(seconds).padStart(2, '0')}`,
+  expectedMinutesSeconds: (minutes: number, seconds: number) => `about ${durationText((minutes * 60 + seconds) * 1000)}`.replaceAll(' ', NBSP),
   pillTiming: (elapsedMs: number, expectedLabel: string) => {
-    const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
-    const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+    const clock = runningClockText(elapsedMs);
     // A measured estimate reads as "0:42 of about 2 min"; a worded one ("usually a few minutes", "taking longer than usual") follows a dot.
     return !expectedLabel ? clock : expectedLabel.startsWith(`about${NBSP}`) ? `${clock}${PILL_OF}${expectedLabel}` : `${clock}${PILL_DOT}${expectedLabel}`;
   },
@@ -98,7 +93,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,
   notificationTitle: 'Your photo edit is ready',
   notificationBody: 'Return to GIMPshop Web to review or keep it.',
-  elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },
+  elapsed: (ms: number) => `${runningClockText(ms)} so far`,
   attemptLabel: (number: number) => `Draft ${String(number)} · still improving`,
   /** Keep on a draft the engine is still improving: available, but not the accent. */
   keepDraftNow: (number: number) => `Keep draft ${String(number)} now`,

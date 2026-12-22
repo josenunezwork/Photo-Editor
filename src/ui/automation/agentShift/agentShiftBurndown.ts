@@ -1,4 +1,5 @@
 import type { AgentShiftSnapshotV1 } from '@/lib/automation/project/jobs/shiftWindow';
+import { clockTimeText } from '@/lib/shell/timeFormat';
 
 export interface AgentShiftBurndownV1 {
   readonly completed: string;
@@ -16,14 +17,7 @@ const STOP_COPY = {
 } as const;
 
 export function formatAgentShiftClockV1(timestamp: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(new Date(timestamp));
-  } catch {
-    return 'Unknown time';
-  }
+  return clockTimeText(timestamp);
 }
 
 export function agentShiftBurndownV1(

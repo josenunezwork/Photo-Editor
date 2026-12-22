@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
@@ -122,7 +123,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   // The one just archived or deleted is the one a person comes here for.
-  const shown = projectsInView(projects, view).sort((a, b) => lifecycleTime(b, view) - lifecycleTime(a, view));
+  const shown = projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view));
   const searchHit = useRef<HTMLLIElement>(null);
   const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -207,7 +208,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
             ) : null}
             <p className="min-w-0 break-words text-[13px] font-medium text-primary">{project.name}</p>
           </div>
-          <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id}>{lifecycleRowMeta(project, view)}</p>
+          <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id} title={exactTimeTitle(lifecycleTime(project, view))}>{lifecycleRowMeta(project, view)}</p>
         </div>
         <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
         {view === 'deleted' ? <button aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
@@ -231,14 +232,19 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   </section>;
 }
 
-function lifecycleTime(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): number {
-  const at = view === 'deleted' ? project.deletedAt : project.archivedAt;
+function lifecycleTime(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): number | undefined {
+  return view === 'deleted' ? project.deletedAt : project.archivedAt;
+}
+
+/** A missing or damaged time sorts last. */
+function sortTime(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): number {
+  const at = lifecycleTime(project, view);
   return at !== undefined && Number.isFinite(at) ? at : 0;
 }
 
 function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): string {
   const count = project.documents.length;
-  const timestamp = view === 'deleted' ? project.deletedAt : project.archivedAt;
+  const timestamp = lifecycleTime(project, view);
   if (timestamp === undefined || !Number.isFinite(timestamp)) return COPY.photos(count);
   const when = formatRecentRelativeTime(timestamp);
   return view === 'deleted' ? COPY.deletedMeta(count, when) : COPY.archivedMeta(count, when);

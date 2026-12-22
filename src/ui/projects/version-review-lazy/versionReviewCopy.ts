@@ -1,12 +1,9 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import type { VersionReviewMetadata, VersionReviewPreview } from './versionReviewModel';
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
-});
 function timeText(time: number): string {
-  const date = new Date(time);
-  return Number.isFinite(date.getTime()) ? dateFormatter.format(date) : 'Time unavailable';
+  return exactTimeText(time, { seconds: true });
 }
 
 export const VERSION_REVIEW_COPY = {

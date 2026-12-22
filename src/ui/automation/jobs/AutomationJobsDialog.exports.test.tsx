@@ -10,7 +10,6 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { clearRunningProjectExport, publishRunningProjectExport } from '@/ui/projects/runningProjectExports';
-import { activityRowTime } from './activityHistory';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
 
@@ -64,7 +63,7 @@ it('lists a finished export after Queued with the Recents summary verbatim, its 
   const summary = PROJECT_EXPORT_ACTIVITY_COPY.summary(finished, projectExportReceiptStatus(finished));
   expect(within(rows[0]!).getByText(summary)).toBeTruthy();
   expect(within(rows[0]!).getByText('Catalogue')).toBeTruthy();
-  expect(within(rows[0]!).getByText(activityRowTime(finished.at))).toBeTruthy();
+  expect(within(rows[0]!).getByText('5 min ago')).toBeTruthy();
   const buttons = within(rows[0]!).getAllByRole('button');
   expect(buttons.map(button => button.textContent)).toEqual(['Open Project']);
   expect(buttons[0]!.className).not.toContain('bg-action');

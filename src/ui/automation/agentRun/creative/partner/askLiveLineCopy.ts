@@ -1,3 +1,5 @@
+import { durationText, runningClockText } from '@/lib/shell/timeFormat';
+
 /** The four steps of an engine turn, in the order the dots show them. */
 export type AskLivePhase = 'reading' | 'planning' | 'painting' | 'checking';
 export const ASK_LIVE_PHASES: readonly AskLivePhase[] = Object.freeze(['reading', 'planning', 'painting', 'checking']);
@@ -27,8 +29,7 @@ const NBSP = ' ';
 
 /** Elapsed time as `m:ss`: '0:07', '2:40', '12:05'. */
 export function askLiveClock(elapsedMs: number): string {
-  const seconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
-  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+  return runningClockText(elapsedMs);
 }
 
 /** The usual time rounded the way it is said: to five seconds under 50 s, else to whole minutes. Null when unknown. */
@@ -40,7 +41,7 @@ export function askLiveUsualRoundedMs(usualMs: number | null): number | null {
 
 /** 'about 40 s' or 'about 2 min', with no breaking space anywhere in it. */
 function usualWords(roundedMs: number): string {
-  return roundedMs < 60_000 ? `about${NBSP}${String(roundedMs / 1000)}${NBSP}s` : `about${NBSP}${String(roundedMs / 60_000)}${NBSP}min`;
+  return `about ${durationText(roundedMs)}`.replaceAll(' ', NBSP);
 }
 
 export type AskLiveLineStage = 'elapsed' | 'timing' | 'past' | 'twice';

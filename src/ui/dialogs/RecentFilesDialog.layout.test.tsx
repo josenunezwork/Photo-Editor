@@ -4,6 +4,7 @@
 // borderless clickable list rows with full filename width and relative timestamps
 // (full timestamp in tooltip), DialogEmptyState, and a pinned footer with a
 // single filled primary action.
+import { weekdayText } from '@/lib/shell/timeFormat';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -87,7 +88,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     const second = renderDialog([
       { id: 'image:studio-ceramic-glaze-01.png', kind: 'image', name: 'studio-ceramic-glaze-01.png', timestamp: NOW - 2 * 24 * 60 * 60_000 },
     ]);
-    fireEvent.click(screen.getByText('2 days ago'));
+    fireEvent.click(screen.getByText(weekdayText(NOW - 2 * 24 * 60 * 60_000)));
     expect(second.onPickFile).toHaveBeenCalledTimes(1);
   });
 
@@ -100,7 +101,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
       { id: 'image:unknown.png', kind: 'image', name: 'unknown.png', timestamp: Number.NaN },
     ]);
 
-    const timeEl = screen.getByText('2 days ago');
+    const timeEl = screen.getByText(weekdayText(NOW - 2 * 24 * 60 * 60_000));
     expect(timeEl.tagName).toBe('TIME');
     expect(timeEl.getAttribute('datetime')).toBe(new Date(twoDaysAgo).toISOString());
     expect(screen.getByText('—')).toBeTruthy();

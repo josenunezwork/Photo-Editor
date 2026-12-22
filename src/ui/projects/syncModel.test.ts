@@ -1,3 +1,4 @@
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
@@ -139,7 +140,7 @@ describe('syncBadgeLabel', () => {
 
   it('appends a relative timestamp to the synced label', () => {
     const project = makeProject({ sync: makeSync({ syncedAt: now - 60_000 }) });
-    expect(syncBadgeLabel('synced', project, null, now)).toBe('Backed up · 1 minute ago');
+    expect(syncBadgeLabel('synced', project, null, now)).toBe('Backed up · 1 min ago');
   });
 
   it('renders a bare synced label when no timestamp exists', () => {
@@ -164,8 +165,13 @@ describe('syncBadgeTitle', () => {
 
   it('returns the label for non-error states even when a stale lastError lingers', () => {
     const project = makeProject({ sync: makeSync({ lastError: 'old failure' }) });
-    expect(syncBadgeTitle('synced', project, 'Backed up · 1 minute ago')).toBe('Backed up · 1 minute ago');
+    expect(syncBadgeTitle('synced', project, 'Backed up · 1 min ago')).toBe('Backed up · 1 min ago');
     expect(syncBadgeTitle('local', makeProject(), 'Local only')).toBe('Local only');
+  });
+
+  it('gives the exact time of the last backup', () => {
+    const syncedAt = new Date(2026, 11, 3, 15, 40).getTime();
+    expect(syncBadgeTitle('synced', makeProject({ sync: makeSync({ syncedAt }) }), 'Backed up · Dec 3')).toBe(`Backed up · ${exactTimeText(syncedAt)}`);
   });
 });
 

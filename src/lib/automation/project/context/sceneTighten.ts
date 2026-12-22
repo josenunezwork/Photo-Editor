@@ -4,6 +4,7 @@
  * It never relaxes, never reads or changes hold reasons (`DENIED_ADJUSTMENT_REASONS` is untouched) and changes no
  * threshold; nothing that decides output calls it.
  */
+import { countNoun } from '@/lib/shell/copyFormat';
 import { MIN_FIXES_TO_TIGHTEN, MIN_RUNS_TO_RELAX } from './projectInference';
 import type { ContextOutcomeKind, ContextWhyV1, PhotoSceneBackdrop, PhotoSceneLighting, PhotoSceneV1 } from './contextTypes';
 
@@ -40,7 +41,6 @@ const LIGHTING_PHRASE: Readonly<Record<PhotoSceneLighting, string>> = {
 export const scenePhrase = (scene: PhotoSceneV1) => `on ${BACKDROP_PHRASE[scene.backdrop]}${LIGHTING_PHRASE[scene.lighting]}`;
 export const sceneKey = (scene: PhotoSceneV1) => `${scene.backdrop}/${scene.lighting}`;
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Scene classes whose released photos the person overrode at least `MIN_FIXES_TO_TIGHTEN` times across at least
@@ -74,7 +74,7 @@ export function sceneCheckFirst(events: readonly ReleasedSceneEvent[]): SceneChe
     out.push({
       scene: { backdrop: scene.backdrop, lighting: scene.lighting },
       why: {
-        sentence: `Checked first: you fixed ${plural(photos.size, 'released photo', 'released photos')} ${scenePhrase(scene)} in ${plural(runs, 'run', 'runs')}.`,
+        sentence: `Checked first: you fixed ${countNoun(photos.size, 'released photo', 'released photos')} ${scenePhrase(scene)} in ${countNoun(runs, 'run', 'runs')}.`,
         evidence: { outcome, reason: 'unknown', photos: photos.size, runs },
       },
     });

@@ -16,10 +16,6 @@ export interface CropToSelectionSummary {
   title: string;
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return countNoun(count, singular, plural);
-}
-
 function dimensionLabel(width: number, height: number): string {
   return dimensionText(width, height);
 }
@@ -55,7 +51,7 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
   const cropHeight = Math.max(1, Math.round(crop.h));
   const rasterLayers = document.layers.filter((layer) => layer.type === 'raster');
   const maskCount = rasterLayers.filter((layer) => layer.hasMask).length;
-  const maskSentence = maskCount > 0 ? ' and ' + countLabel(maskCount, 'raster mask') : '';
+  const maskSentence = maskCount > 0 ? ' and ' + countNoun(maskCount, 'raster mask') : '';
 
   return {
     body:
@@ -68,7 +64,7 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
       ' (' +
       dimensionLabel(cropWidth, cropHeight) +
       ')? The document contains ' +
-      countLabel(rasterLayers.length, 'raster layer') +
+      countNoun(rasterLayers.length, 'raster layer') +
       maskSentence +
       '. Layer pixels and masks stay intact. Layer positions, guides and selection coverage shift into the cropped canvas. Changes can be undone from History.',
     confirmLabel: 'Crop to Selection',

@@ -219,6 +219,7 @@ import {
 } from './properties/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -1690,7 +1691,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
   const modified = provenance.original.lastModified === null
     ? 'Unavailable'
-    : new Date(provenance.original.lastModified).toLocaleString();
+    : exactTimeText(provenance.original.lastModified);
   const exactByteSize = provenance.original.byteSize.toLocaleString() + ' bytes';
 
   return (
