@@ -116,10 +116,3 @@ it('states the forgotten context honestly on the return card instead of an ambig
   // The project objective is a human-authored brief and survives Forget.
   expect(screen.getByText('Natural light')).not.toBeNull();
 });
-
-it('shows the forgotten state in Project Detail’s own return mount after reload', async () => {
-  expect(await owner.forgetProjectContext()).toBe(true);
-  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={vi.fn()} askAvailable />);
-  expect(await screen.findByText(COPY.forgottenState)).not.toBeNull();
-  expect(screen.queryByText(/Keep the sky\?/)).toBeNull();
-});

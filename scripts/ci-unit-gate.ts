@@ -6,7 +6,7 @@
  * and then decides the job's exit code from that evidence rather than from the
  * child's status alone.
  *
- * `test:ci` is the same gate in its per-push, sharded mode (CI10): the alias
+ * `test:ci` is the same gate in its no-coverage mode, for CI's shards and the related tests of a push: the alias
  * passes `--no-coverage`, the workflow appends `--shard=N/M`, and the child runs
  * `vitest run --no-file-parallelism --shard=N/M` with the JSON report but with
  * no coverage at all — so there are no thresholds to hold and the gate says so
@@ -86,11 +86,13 @@ export interface UnitRunFacts {
 /** The gate's own arguments, split from what it forwards to the vitest child. */
 export interface GateOptions {
   readonly coverage: boolean;
+  /** Files in vitest's own number of parallel workers; the gate runs one file at a time without it. */
+  readonly parallel: boolean;
   readonly passthrough: readonly string[];
 }
 
 /**
- * `--no-coverage` is the gate's only own flag; everything else — `--shard=N/M`,
+ * `--no-coverage` and `--parallel` are the gate's own flags; everything else — `--shard=N/M`,
  * a path — reaches the child untouched, in order. `vite-node --script` keeps
  * the caller's `--` separator in argv; the plain `vite-node` entry (what the
  * npm aliases use) has already removed it.
@@ -99,7 +101,8 @@ export function parseGateArgv(argv: readonly string[]): GateOptions {
   const withoutSeparator = argv[0] === '--' ? argv.slice(1) : argv;
   return {
     coverage: !withoutSeparator.includes('--no-coverage'),
-    passthrough: withoutSeparator.filter((argument) => argument !== '--no-coverage'),
+    parallel: withoutSeparator.includes('--parallel'),
+    passthrough: withoutSeparator.filter((argument) => argument !== '--no-coverage' && argument !== '--parallel'),
   };
 }
 
@@ -212,13 +215,14 @@ export function buildChildArgs(
   env: NodeJS.ProcessEnv = process.env,
   passthrough: readonly string[] = [],
   coverage = true,
+  parallel = false,
 ): string[] {
   const consoleReporters = resolveCiReporters(env) ?? ['default'];
   return [
     'vitest',
     'run',
     ...(coverage ? ['--coverage'] : []),
-    '--no-file-parallelism',
+    ...(parallel ? [] : ['--no-file-parallelism']),
     ...consoleReporters.map((reporter) => `--reporter=${reporter}`),
     '--reporter=json',
     `--outputFile.json=${REPORT_PATH}`,
@@ -509,13 +513,13 @@ export function heldResourcesLine(resources: readonly string[]): string | null {
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
-  const { coverage, passthrough } = parseGateArgv(argv);
+  const { coverage, parallel, passthrough } = parseGateArgv(argv);
   const reportPath = resolve(ROOT, REPORT_PATH);
   const logPath = resolve(ROOT, RUN_LOG_PATH);
   mkdirSync(dirname(reportPath), { recursive: true });
   if (existsSync(reportPath)) writeFileSync(reportPath, '');
 
-  const args = buildChildArgs(process.env, passthrough, coverage);
+  const args = buildChildArgs(process.env, passthrough, coverage, parallel);
   if (!coverage) process.stdout.write(`${NO_COVERAGE_NOTICE}\n`);
   let output = '';
   const run = await runChild('npx', args, {
@@ -550,7 +554,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   return 0;
 }
 
-/** The two npm aliases that run this file: the nightly corpus and the per-push shard. */
+/** The two npm aliases that run this file: the nightly corpus, and the CI shard or related tests. */
 export const GATE_LIFECYCLE_EVENTS: ReadonlySet<string> = new Set(['test:coverage:ci', 'test:ci']);
 
 export function isCliInvocation(

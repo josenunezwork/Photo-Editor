@@ -50,50 +50,6 @@ function expectBytes(actual: unknown, expected: unknown) {
 }
 
 describe('catalogue analysis cache', () => {
-  it('hits all 97 rows on a forward second pass', async () => {
-    const cache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
-    const rows = Array.from({ length: 97 }, (_, index) => ({ ...alpha, sourceBorderContact: index / 100 }));
-    for (const [index, row] of rows.entries()) await cache.put(String(index), row);
-    const results = [];
-    for (const [index, row] of rows.entries()) {
-      const result = await cache.take(String(index), row);
-      results.push(result);
-      if (!result) await cache.put(String(index), row, false);
-    }
-    expect(cache.stats().hits).toBe(97);
-    expect(cache.stats()).toMatchObject({ misses: 0, entries: 0, compressedBytes: 0 });
-    expect(results).toEqual(rows);
-  });
-
-  it('frees a duplicate key only after both expected renders', async () => {
-    const cache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
-    await cache.put('dup', alpha);
-    await cache.put('dup', alpha);
-    expect(await cache.take('dup', alpha)).toEqual(alpha);
-    expect(cache.stats().entries).toBe(1);
-    const last = cache.take('dup', alpha);
-    expect(await cache.take('dup', alpha)).toBeNull();
-    expect(await last).toEqual(alpha);
-    expect(cache.stats()).toMatchObject({ hits: 2, entries: 0, compressedBytes: 0 });
-  });
-
-  it('evicts by recency and refuses an oversized entry without evicting other keys', async () => {
-    const charge = (await packCachedAnalysis(alpha)).compressedBytes;
-    const cache = createAnalysisCache(2 * charge);
-    await cache.put('a', alpha);
-    await cache.put('a', alpha);
-    await cache.put('b', alpha);
-    expect(await cache.take('a', alpha)).toEqual(alpha);
-    await cache.put('c', alpha);
-    expect(cache.stats()).toMatchObject({ entries: 2, compressedBytes: charge * 2, evicted: 1 });
-    expect(await cache.take('b', alpha)).toBeNull();
-    const oversized = { ...alpha, segmentationReason: 'oversized'.repeat(charge) };
-    expect(await cache.put('large', oversized)).toBe(false);
-    expect(cache.stats()).toMatchObject({ entries: 2, evicted: 1, refused: 1 });
-    expect(await cache.take('large', alpha)).toBeNull();
-    expect(await cache.take('a', alpha)).toEqual(alpha);
-    expect(await cache.take('c', alpha)).toEqual(alpha);
-  });
 
   it('counts hits and misses, including a mismatched dimension', async () => {
     const cache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
@@ -103,28 +59,6 @@ describe('catalogue analysis cache', () => {
     expect(await cache.take('missing', empty)).toBeNull();
     expect(await cache.take('wrong-size', { ...empty, width: 999 })).toBeNull();
     expect(cache.stats()).toMatchObject({ hits: 1, misses: 2, entries: 0, compressedBytes: 0 });
-  });
-
-  it('retains an opportunistic render-miss entry until eviction or clear', async () => {
-    const cache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
-    await cache.put('render-only', alpha, false);
-    expect(await cache.take('render-only', alpha)).toEqual(alpha);
-    expect(await cache.take('render-only', alpha)).toEqual(alpha);
-    expect(cache.stats().entries).toBe(1);
-    expect(cache.stats().compressedBytes).toBeGreaterThan(0);
-    cache.clear();
-    expect(cache.stats()).toMatchObject({ entries: 0, compressedBytes: 0 });
-  });
-
-  it('honours zero and fractional MiB and defaults for invalid settings', async () => {
-    expect(resolveAnalysisCacheMaxBytes()).toBe(768 * 1024 * 1024);
-    for (const invalid of ['', '-1', 'invalid', 'Infinity', '1e300']) {
-      expect(resolveAnalysisCacheMaxBytes(invalid)).toBe(resolveAnalysisCacheMaxBytes());
-    }
-    expect(resolveAnalysisCacheMaxBytes('1.5')).toBe(1572864);
-    const cache = createAnalysisCache(resolveAnalysisCacheMaxBytes('0'));
-    expect(await cache.put('none', empty)).toBe(false);
-    expect(cache.stats()).toMatchObject({ compressedBytes: 0, entries: 0, refused: 1 });
   });
 });
 

@@ -489,11 +489,11 @@ Thirty-four proposals merged into the item that carries them (`slate.json` → `
 **Receipts that must pass byte-unchanged:**
 
 - src/ui/canvas/CanvasView.busyOverlay.contract.test.ts - pins the role="status" span mounted outside the busyLabel branch and empty at rest, the.
-- src/ui/canvas/CanvasView.viewChrome.contract.test.ts:63-98 - the crop strip's coarse Apply/Cancel is the template mobile-and-touch-1 copies; if this.
-- src/ui/dialogs/dialogNameInputs.test.tsx:43-52 - the six dialogs already opening on an input with the value selected; dialogs-and-forms-1 extends,.
-- src/ui/panels/ColorPanel.test.tsx:595-636 - the fine-pointer swatch path pinned byte-for-byte; precision-panels-10 adds only coarse clauses.
+- CanvasView.viewChrome.contract.test.ts:63-98 - the crop strip's coarse Apply/Cancel is the template mobile-and-touch-1 copies; if this.
+- dialogNameInputs.test.tsx:43-52 - the six dialogs already opening on an input with the value selected; dialogs-and-forms-1 extends,.
+- ColorPanel.test.tsx:595-636 - the fine-pointer swatch path pinned byte-for-byte; precision-panels-10 adds only coarse clauses.
 - src/ui/layout/MenuBar.test.tsx:969-972 - a disabledReason never ends in a period; copy-and-jargon-5 and -7 collapse seven reasons into shared.
-- src/ui/primitives/Dropdown.test.tsx - label and chord dim, the reason does not, and the item element stays untitled so AT hears it once.
+- Dropdown.test.tsx - label and chord dim, the reason does not, and the item element stays untitled so AT hears it once.
 - src/ui/automation/agentRun/autopilot/AutopilotPanel.test.tsx:257-261 - the disclosureOnly list is the record of a known gap;.
 - src/ui/dialogs/ExportDialog.test.tsx:795-807 and :844 - that ExportDialog builds from dialogSurfaceClass, and round 4's right-column order.
 - src/ui/panels/LayersPanel.rowWidth.test.ts's `auto` mask and lock track assertions and its five-track count - layers-panel-7 corrects 288 -> 270 and.

@@ -1,0 +1,22 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-psd-output",
+  "description": "A PSD export whose file would be over the size limit.",
+  "limits": {
+    "psd-output": 1000000
+  },
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "click", "role": "menuitem", "name": "File", "exact": false },
+    { "step": "click", "role": "menuitem", "name": "Export Layered File", "exact": false },
+    { "step": "click", "role": "menuitem", "name": "Photoshop", "exact": false },
+    { "step": "pause", "ms": 800 },
+    { "step": "click", "role": "button", "name": "Prepare Export", "exact": false },
+    { "step": "wait", "text": "The finished PSD would be", "timeoutMs": 30000 },
+    { "step": "pause", "ms": 500 },
+    { "step": "views", "name": "psd-output" }
+  ]
+}

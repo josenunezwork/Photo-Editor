@@ -9,7 +9,7 @@ const RING = 6.25;
 const LENGTH = 100;
 /** Batch work is not Ask's: the ring takes the accent. On a filled action button the accent would vanish, so it takes that button's own text colour. */
 const ACCENT: CSSProperties = { color: 'var(--accent)' };
-const ON_FILL: CSSProperties = { color: 'var(--on-action)' };
+const ON_FILL: CSSProperties = { color: 'inherit' };
 
 /**
  * The waiting ring for export and jobs: a track and an arc on a 16-unit grid, 1.5 px strokes (see `BUSY_MARK_STROKE_PX`). With a measured

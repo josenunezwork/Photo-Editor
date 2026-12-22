@@ -165,7 +165,7 @@ Test Files  463 passed (463)
 | `src/lib/automation/agent` | 251 | 4,629 |
 | `src/lib/marketplace` | 18 | 197 |
 | `src/lib/color` | 7 | 62 |
-| `scripts/catalogue/roleProgramParity.test.ts` | 1 | 4 |
+| roleProgramParity.test.ts (since removed) | 1 | 4 |
 
 The E15 test verified 30/30 saved-look and 30/30 role-program output digests. The isolated NumPy process parity test compared 1,000 RGB colours across 12 outputs at a maximum allowed error of `1e-5`. Comparing the original TypeScript agent functions to the moved functions on the 4,096-colour lattice gave exact Lab and CIEDE2000 values. The isolated marketplace source-list test ran 8/8 tests across one file.
 

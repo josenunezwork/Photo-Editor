@@ -1,10 +1,11 @@
 /**
  * The one folder scan for the folder commands (`catalogue:release`, `audit-set`): which entries are originals the batch
- * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP, plus HEIC/HEIF and DNG), and which are left out and why. With
+ * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP, plus HEIC/HEIF, DNG, NEF and ARW), and which are left out and why. With
  * `recursive`, subfolders are walked too and every path is relative to the input folder, with `/` separators.
  */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import { refuseHeldOutPath } from './batchJournal';
 
@@ -13,14 +14,10 @@ import { refuseHeldOutPath } from './batchJournal';
  * decoder (`decodeSourceSrgb`); Prepare does not read them, Method does.
  */
 const HEIC_NAME = /\.(heic|heif|hif)$/iu;
-/**
- * Camera RAW the editor's RAW decoder is proven on (`rawImageDecode.ts`: DNG). Method reads it through
- * `decodeSourceSrgbCached`; Prepare does not. The proprietary containers stay in `PHOTO_LIKE` below: no local tool can
- * write a synthetic CR2/NEF/ARW to prove the decoder on.
- */
-const RAW_NAME = /\.dng$/iu;
+/** Camera RAW the editor's decoder reads. Method reads it through `decodeSourceSrgbCached`; Prepare does not. */
+const RAW_NAME = new RegExp(`(?:${RAW_DECODED_EXTENSIONS.map(extension => `\\${extension}`).join('|')})$`, 'iu');
 
-/** A file name the catalogue folder commands read: the editor's batch list plus HEIC/HEIF and DNG. */
+/** A file name the catalogue folder commands read: the editor's batch list plus HEIC/HEIF and camera RAW (DNG, NEF, ARW). */
 export const isCatalogueSourceFileName = (name: string): boolean => isBatchCliImageFileName(name) || HEIC_NAME.test(name) || RAW_NAME.test(name);
 
 /** Extensions a person would call a photo; any of them a folder run cannot read is reported, never dropped silently. */
@@ -67,4 +64,4 @@ export function folderOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash);
 }
 
-export const NO_ORIGINALS = 'Input needs PNG, JPEG, WebP or HEIC originals (or DNG camera RAW) in a flat folder (or pass --recursive for subfolders).';
+export const NO_ORIGINALS = 'Input needs PNG, JPEG, WebP or HEIC originals (or DNG, NEF or ARW camera RAW) in a flat folder (or pass --recursive for subfolders).';

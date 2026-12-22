@@ -32,7 +32,7 @@ integration; one writer/checkout, preserve unrelated edits and retained branches
 
 ## Deferred acceptance
 
-`npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts`
+`npm test -- activityProjection.test.ts`
 and one frozen combined `npm run gate` stay deferred until owner authorization.
 Hold native Compare Looks and Guide revision decisions, open Activity, confirm
 Needs a decision and exact Open Review; resolve explicitly with no auto work.

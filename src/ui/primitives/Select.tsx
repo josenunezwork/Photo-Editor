@@ -457,7 +457,7 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner pl-6 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner pl-6 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-dim data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}

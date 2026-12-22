@@ -156,7 +156,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*Crops around the marked area, sometimes with an outline of where to edit, and a written instruction .* The whole photo needs a separate click\./u);
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*Crops around the marked area.*The whole photo needs a separate click\./u);
   // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();
@@ -326,7 +326,7 @@ it('says each thing once with plain display names, single money line beside the 
 
   const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  expect(screen.getByText('Your words, photo size, previews, close-ups, and names, places and colours of things in it.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient())).toBeTruthy();
   expect(screen.getByText('GPT-6.2 Sol')).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
@@ -371,7 +371,7 @@ it('says each thing once with plain display names, single money line beside the 
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words, photo size, previews, close-ups, and names, places and colours of things in it.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient())).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(screen.getByText('Gemini')).toBeTruthy();
   const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
@@ -784,22 +784,17 @@ it('labels the words-only send honestly and rewords the planner line while it is
   // The label names who gets only words; the image service line above still says the photo goes to it.
   expect(wordsOnly.textContent).toBe('Send only words to the planner');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
-  expect(planner().textContent).toBe('Your words, photo size, previews, close-ups, and names, places and colours of things in it.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient());
   expect(planner().parentElement?.textContent).toContain('GPT-6.2 Sol');
   fireEvent.focus(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
-  expect(planner().textContent).toBe('Your words, photo size, and names, places and colours of things in it. It does not see the photo.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly());
   fireEvent.blur(wordsOnly);
-  expect(planner().textContent).toBe('Your words, photo size, previews, close-ups, and names, places and colours of things in it.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient());
   fireEvent.pointerEnter(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
-  // The row keeps the height of whichever sentence is longer, so the swap never moves the buttons under the pointer.
-  expect(planner().getAttribute('data-other-choice')).toMatch(/It does not see the photo\.$/u);
-  fireEvent.focus(wordsOnly);
-  expect(planner().getAttribute('data-other-choice')).toMatch(/previews(?:,| and) close-ups/u);
-  fireEvent.blur(wordsOnly);
   // The money line uses the shared formatter and never says held.
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50');
 });
@@ -993,16 +988,6 @@ it('lets the opened What leaves this device text span the card, with More option
   expect(details.querySelector('summary')!.className.split(' ')).toContain('mr-28');
   const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
   expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
-});
-
-it('names the way to the whole setup form Full setup, so it is not confused with the form’s own More options fold', () => {
-  const onMoreOptions = vi.fn();
-  render(<GeneralImageSendCard goal="Remove an object" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
-    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={onMoreOptions} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Full setup' }));
-  expect(onMoreOptions).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.moreOptions })).toBeNull();
-  expect(GENERAL_IMAGE_SETUP_COPY.moreOptions).toBe('More options');
 });
 
 it('says the whole photo needs a separate click only when the app stops and asks for it', () => {

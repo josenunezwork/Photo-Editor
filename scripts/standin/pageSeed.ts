@@ -8,8 +8,7 @@
  * `projectMethodRunSubmission` (as Apply builds it) and the page's published job coordinator executes it, so the skipped
  * items and their notes are written by the executor itself. Nothing here writes a job row, an item or a note by hand.
  * The holds come from the runner's own size rule: the `too-small` pictures would need more enlargement than the look
- * allows. `seed.test.ts` runs this same function with an unmocked runner on fake IndexedDB and checks that the repeat
- * offer then names exactly `held - 1` photos; that test is what settles that no hand-written fallback is needed.
+ * allows, so the repeat offer then names exactly `held - 1` photos.
  *
  * Two things differ from a person's Apply, on purpose:
  * - The run is on-device only (`browserOnly`), as an on-device look's run is. Otherwise a paired engine could be asked
@@ -126,6 +125,23 @@ async function saveLook(projectId: string, context: MethodProofContext, proof: M
   const stored = after.evidence.find(row => row.methodId === context.version.methodId && row.contentDigest === context.version.contentDigest);
   if (!version || !stored?.summary.sampleProof) throw new Error('seedHeldRun: the saved look is missing after Save.');
   return { version, proof: stored.summary.sampleProof };
+}
+
+/**
+ * A project of `count` pictures the seed look finishes, and the submission Apply would send for that look over all of
+ * them: the drive seed's stored look runs (scripts/drive/page/storedRuns.ts) start here.
+ */
+export async function provenLookSubmission(name: string, count: number, given?: SeedHeldRunPorts): Promise<{ readonly project: LibraryProject; readonly submission: AutomationJobSubmission }> {
+  const ports = given ?? await pagePorts();
+  const pictures = Array.from({ length: count }, (_, index) => drawStandInPicture(index, 'fits'));
+  const project = await ports.createProject(name, await Promise.all(pictures.map(async picture => ({ name: picture.name, bytes: await ports.encode(picture) }))));
+  const refIds = project.documents.map(ref => ref.id);
+  const samples = await Promise.all(refIds.slice(0, SEED_MIN_READY).map(async refId => ({ refId, source: await ports.readSource(project, refId) })));
+  const { context, proof: issued } = await proveLook(await sampleTestVersion(SEED_LOOK_EDGE), samples);
+  const { version, proof } = await saveLook(project.id, context, issued);
+  const { submission } = await projectMethodRunSubmission(project, version, proof, refIds, ports.readSource, undefined,
+    { browserOnly: true, reviewDrafts: true });
+  return { project, submission };
 }
 
 /** The seed against any stores; `seedHeldRun` binds the page's. Exported for the test. */

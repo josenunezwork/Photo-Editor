@@ -15,7 +15,7 @@ export function validMarks(size: Size, marks: Marks, partial = false): boolean {
 }
 /** Half-open focus bounds exclude the far edge; ties select the smaller integer origin. */
 export function geometry(source: Size, target: Size, marks: Marks): Geometry {
-  if (![source.width, source.height, target.width, target.height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 8192)) return { status: 'held', reason: 'invalid-dimensions' };
+  if (![source.width, source.height, target.width, target.height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 12_000)) return { status: 'held', reason: 'invalid-dimensions' };
   if (!validMarks(source, marks)) return { status: 'held', reason: 'missing-or-invalid-protection' };
   const g = gcd(target.width, target.height), a = target.width / g, b = target.height / g;
   const k = Math.floor(Math.min(source.width / a, source.height / b));

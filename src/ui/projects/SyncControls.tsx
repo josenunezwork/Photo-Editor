@@ -526,13 +526,13 @@ function HostedCloudBackupSection({
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className="opacity-40"><SwitchFace on={enabled} /></span>
+                <span className="opacity-dim"><SwitchFace on={enabled} /></span>
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
             aria-checked={enabled}
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
-            className="focus-ring inline-flex shrink-0 rounded-full disabled:cursor-default disabled:opacity-40"
+            className="focus-ring inline-flex shrink-0 rounded-full disabled:cursor-default disabled:opacity-dim"
             data-cloud-backup-toggle="true"
             id="cloud-backup-toggle"
             onClick={toggle}

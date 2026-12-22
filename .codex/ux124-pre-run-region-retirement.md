@@ -72,7 +72,7 @@ separate. No automatic cleanup of saved Library records.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/hooks/useRegionPause.test.tsx src/ui/automation/agentRun/hooks/useRegionPause.reviewedRun.test.ts src/ui/automation/agentRun/hooks/useRegionPause.preRunMark.test.ts src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx
+npm test -- src/ui/automation/agentRun/hooks/useRegionPause.test.tsx useRegionPause.reviewedRun.test.ts useRegionPause.preRunMark.test.ts src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx
 npm run verify:quick
 npm run gate
 ```

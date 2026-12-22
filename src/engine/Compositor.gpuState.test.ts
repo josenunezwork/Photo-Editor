@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 
 import { Compositor } from './Compositor';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import type { Texture } from './gl/texture';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, createAdjustmentLayer } from '@/model/Layer';
+import { discardStaleGlErrors, setGlPerCallErrorChecks } from './gl/glErrorPolicy';
 
 function groupLayer(id: string, parentId: string | null, hasMask = false) {
   return {
@@ -488,5 +491,692 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
     expect(deletedFbos).toHaveLength(3);
     expect(deletedTextures).toHaveLength(3);
+  });
+});
+
+describe('Compositor.exportReadback', () => {
+  function harness(native = true, edited = false) {
+    const texture = { width: native ? 8000 : 2000, height: native ? 6000 : 1500 };
+    const full = { width: 8000, height: 6000 };
+    let exactActive = false;
+    const exactDuringComposite: boolean[] = [];
+    const composite = vi.fn(() => {
+      exactDuringComposite.push(exactActive);
+      return { texture: full };
+    });
+    const withExactSpatialOps = vi.fn(<T,>(fn: () => T): T => {
+      exactActive = true;
+      try { return fn(); } finally { exactActive = false; }
+    });
+    const read = vi.fn().mockResolvedValue({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
+    const readFull = vi.fn().mockResolvedValue({ width: 8000, height: 6000, data: new Uint8Array(4) });
+    const compositor = Object.assign(Object.create(Compositor.prototype), {
+      resources: { getTexture: () => texture }, cachedComposite: null, pendingDirty: null,
+      previewTargetSizes: new Map([['photo', { width: 8000, height: 6000 }]]),
+      composite,
+      withExactSpatialOps,
+      readback: { readTextureRegionSrgbAsync: read, readTextureSrgbAsync: readFull },
+      isContextLost: () => false,
+    }) as Compositor;
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const document = createDocument({ name: 'Photo', width: 8000, height: 6000,
+      layers: [{ ...layer, opacity: edited ? 0.5 : 1 }] });
+    return { compositor, texture, full, composite, withExactSpatialOps, exactDuringComposite, read, readFull, document };
+  }
+
+  describe('native export regional readback', () => {
+    it('reads a plain native photo without allocating a full float composite', async () => {
+      const h = harness();
+      const rect = { x: 100, y: 200, w: 256, h: 256 };
+      const signal = new AbortController().signal;
+      const raw = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 0, 200, 100, 37, 1]) };
+      h.read.mockResolvedValueOnce(raw);
+      const result = await h.compositor.readCompositeRegionPixelsSrgbAsync(h.document, rect, signal);
+      expect(result?.data).toEqual(new Uint8Array([0, 0, 0, 0, 200, 100, 37, 1]));
+      expect(h.composite).not.toHaveBeenCalled();
+      expect(h.read).toHaveBeenCalledWith(h.texture, 8000, 6000, rect, false, signal, undefined);
+    });
+    it.each([[false, false], [true, true]])('composites when native=%s and edited=%s', async (native, edited) => {
+      const h = harness(native, edited);
+      await h.compositor.readCompositeRegionPixelsSrgbAsync(h.document, { x: 0, y: 0, w: 128, h: 128 });
+      expect(h.composite).toHaveBeenCalledOnce();
+      expect(h.read.mock.calls[0]![0]).toBe(h.full);
+    });
+    it('does no GPU work for a canceled request', async () => {
+      const h = harness();
+      const controller = new AbortController(); controller.abort();
+      expect(await h.compositor.readCompositeRegionPixelsSrgbAsync(h.document, { x: 0, y: 0, w: 128, h: 128 }, controller.signal)).toBeNull();
+      expect(h.read).not.toHaveBeenCalled();
+      expect(h.composite).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('pipelined full-document async readback', () => {
+    it('runs exactSpatialOps synchronously around composite() before submitting one pipelined readTextureSrgbAsync', async () => {
+      const h = harness(true, true);
+      const signal = new AbortController().signal;
+      let exactAtAsyncSubmit = false;
+      h.readFull.mockImplementationOnce(async () => {
+        // Exact mode must already be restored once composite() finished before the first await.
+        exactAtAsyncSubmit = h.withExactSpatialOps.mock.calls.length === 1 && h.exactDuringComposite[0] === true;
+        return { width: 8000, height: 6000, data: new Uint8Array([12, 34, 56, 255]) };
+      });
+
+      const result = await h.compositor.readCompositePixelsSrgbAsync(h.document, signal, { exactSpatialOps: true });
+      expect(result?.data).toEqual(new Uint8Array([12, 34, 56, 255]));
+      expect(h.withExactSpatialOps).toHaveBeenCalledTimes(1);
+      expect(h.composite).toHaveBeenCalledTimes(1);
+      expect(h.exactDuringComposite).toEqual([true]);
+      expect(exactAtAsyncSubmit).toBe(true);
+      expect(h.readFull).toHaveBeenCalledTimes(1);
+      expect(h.readFull).toHaveBeenCalledWith(h.full, 8000, 6000, false, signal);
+    });
+
+    it('uses the direct single-layer fast path and clears hidden RGB at zero alpha', async () => {
+      const h = harness(true, false);
+      const signal = new AbortController().signal;
+      h.readFull.mockResolvedValueOnce({ width: 2, height: 1, data: new Uint8Array([255, 0, 255, 0, 40, 80, 120, 200]) });
+
+      const result = await h.compositor.readCompositePixelsSrgbAsync(h.document, signal, { exactSpatialOps: true });
+      expect(result?.data).toEqual(new Uint8Array([0, 0, 0, 0, 40, 80, 120, 200]));
+      expect(h.composite).not.toHaveBeenCalled();
+      expect(h.withExactSpatialOps).not.toHaveBeenCalled();
+      expect(h.readFull).toHaveBeenCalledWith(h.texture, 8000, 6000, false, signal);
+    });
+
+    it('returns null without GPU work when already aborted', async () => {
+      const h = harness(true, true);
+      const controller = new AbortController();
+      controller.abort();
+      expect(await h.compositor.readCompositePixelsSrgbAsync(h.document, controller.signal, { exactSpatialOps: true })).toBeNull();
+      expect(h.composite).not.toHaveBeenCalled();
+      expect(h.readFull).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('Compositor.glErrorPolicy', () => {
+const GL = {
+  ACTIVE_TEXTURE: 0x84e0, CLAMP_TO_EDGE: 0x812f, COLOR_ATTACHMENT0: 0x8ce0, COLOR_BUFFER_BIT: 0x4000,
+  CURRENT_PROGRAM: 0x8b8d, FRAMEBUFFER: 0x8d40, FRAMEBUFFER_BINDING: 0x8ca6, FRAMEBUFFER_COMPLETE: 0x8cd5,
+  NEAREST: 0x2600, NO_ERROR: 0, R8: 0x8229, RED: 0x1903, RGBA: 0x1908, RGBA8: 0x8058, SCISSOR_BOX: 0x0c10,
+  SCISSOR_TEST: 0x0c11, TEXTURE0: 0x84c0, TEXTURE_2D: 0x0de1, TEXTURE_BINDING_2D: 0x8069, TEXTURE_MAG_FILTER: 0x2800,
+  TEXTURE_MIN_FILTER: 0x2801, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803, UNPACK_ALIGNMENT: 0x0cf5,
+  UNSIGNED_BYTE: 0x1401, VIEWPORT: 0x0ba2,
+} as const;
+const OUT_OF_MEMORY = 0x0505;
+const INVALID_OPERATION = 0x0502;
+
+/** A mocked compositor whose GL error queue is scripted: `queue` holds pending flags, `getError` pops one. */
+function harness(options: { readonly failAllocation?: boolean; readonly failBand?: number; readonly lost?: () => boolean } = {}) {
+  const queue: number[] = [];
+  let lost = false;
+  let nowMs = 100;
+  let bands = 0;
+  const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+  const gl = {
+    ...GL,
+    activeTexture: vi.fn(), bindFramebuffer: vi.fn(), bindTexture: vi.fn(),
+    checkFramebufferStatus: vi.fn(() => GL.FRAMEBUFFER_COMPLETE), clear: vi.fn(), clearColor: vi.fn(),
+    createFramebuffer: vi.fn(() => ({}) as WebGLFramebuffer), createTexture: vi.fn(() => ({}) as WebGLTexture),
+    deleteFramebuffer: vi.fn(), deleteTexture: vi.fn(), disable: vi.fn(), enable: vi.fn(),
+    fenceSync: vi.fn(() => ({}) as WebGLSync), framebufferTexture2D: vi.fn(), getBufferSubData: vi.fn(),
+    getError: vi.fn(() => queue.shift() ?? GL.NO_ERROR),
+    getParameter: vi.fn((parameter: number) => {
+      if (parameter === GL.VIEWPORT || parameter === GL.SCISSOR_BOX) return new Int32Array([0, 0, 16, 16]);
+      if (parameter === GL.ACTIVE_TEXTURE) return GL.TEXTURE0;
+      if (parameter === GL.UNPACK_ALIGNMENT) return 4;
+      return null;
+    }),
+    isContextLost: vi.fn(() => options.lost?.() ?? lost),
+    isEnabled: vi.fn(() => false), pixelStorei: vi.fn(), scissor: vi.fn(), texImage2D: vi.fn(), texParameteri: vi.fn(),
+    texSubImage2D: vi.fn(() => {
+      bands += 1;
+      if (options.failBand === bands) queue.push(INVALID_OPERATION);
+      nowMs += 9;
+    }),
+    useProgram: vi.fn(), viewport: vi.fn(),
+  } as unknown as WebGL2RenderingContext;
+
+  const textures = new Map<string, Texture>();
+  const masks = new Map<string, Texture>();
+  const disposeLayerResource = vi.fn((id: string) => { textures.delete(id); masks.delete(id); });
+  const bumpLayerSourceRevision = vi.fn();
+  const createLayerSourceTexture = vi.fn((layer: { id: string; size: { w: number; h: number } }) => {
+    if (options.failAllocation) queue.push(OUT_OF_MEMORY);
+    const texture = { handle: {} as WebGLTexture, width: layer.size.w, height: layer.size.h, storageMutationGeneration: 0 } as unknown as Texture;
+    textures.set(layer.id, texture);
+    return texture;
+  });
+  const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+    bumpLayerSourceRevision,
+    convertProgram: { setUniform: vi.fn(), use: vi.fn() },
+    disposeLayerResource,
+    disposed: false,
+    gl,
+    invalidate: vi.fn(),
+    layerResourceWitnesses: new WeakMap(),
+    quad: { drawFullscreen: vi.fn() },
+    // Verifies that never notice a failed allocation: only the batch boundary can.
+    readback: {
+      verifyInstalledMatchesUploadRgba8Sync: vi.fn(() => true),
+      verifyTextureMatchesUploadRgba8Async: vi.fn(async () => true),
+    },
+    resources: {
+      createLayerSourceTexture,
+      getMask: vi.fn((id: string) => masks.get(id) ?? null),
+      getMaskGeneration: vi.fn(() => 0),
+      getTexture: vi.fn((id: string) => textures.get(id) ?? null),
+    },
+    sourceRevisions: new Map<string, number>(),
+  }) as unknown as Compositor;
+  return {
+    compositor, gl, queue, textures, disposeLayerResource, bumpLayerSourceRevision, perfSpy,
+    setLost: (value: boolean) => { lost = value; },
+    getErrorCalls: () => (gl.getError as unknown as { mock: { calls: unknown[] } }).mock.calls.length,
+  };
+}
+
+afterEach(() => {
+  setGlPerCallErrorChecks(null);
+  vi.restoreAllMocks();
+});
+
+describe('Compositor GL error policy', () => {
+  it('runs witness checks without a single getError call in production', () => {
+    setGlPerCallErrorChecks(false);
+    const h = harness();
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 8, height: 8 });
+    h.textures.set(layer.id, { width: 8, height: 8, storageMutationGeneration: 0 } as unknown as Texture);
+    // A pending error from unrelated work must not be consumed or reported by a witness.
+    h.queue.push(INVALID_OPERATION);
+    const witness = h.compositor.captureLayerResourceWitness(layer.id, 8, 8);
+    expect(witness).not.toBeNull();
+    for (let index = 0; index < 20; index += 1) expect(h.compositor.layerResourceWitnessMatches(witness!)).toBe(true);
+    expect(h.compositor.layerResourceMatches(layer.id, 8, 8)).toBe(true);
+    expect(h.getErrorCalls()).toBe(0);
+    expect(h.queue).toEqual([INVALID_OPERATION]);
+  });
+
+  it('keeps the per-call witness check in dev builds', () => {
+    setGlPerCallErrorChecks(true);
+    const h = harness();
+    h.textures.set('layer', { width: 8, height: 8, storageMutationGeneration: 0 } as unknown as Texture);
+    const witness = h.compositor.captureLayerResourceWitness('layer', 8, 8);
+    expect(witness).not.toBeNull();
+    h.queue.push(INVALID_OPERATION);
+    expect(h.compositor.layerResourceWitnessMatches(witness!)).toBe(false);
+    expect(h.getErrorCalls()).toBe(2);
+  });
+
+  it('witness still fails on context loss in production', () => {
+    setGlPerCallErrorChecks(false);
+    const h = harness();
+    h.textures.set('layer', { width: 8, height: 8, storageMutationGeneration: 0 } as unknown as Texture);
+    const witness = h.compositor.captureLayerResourceWitness('layer', 8, 8);
+    h.setLost(true);
+    expect(h.compositor.layerResourceWitnessMatches(witness!)).toBe(false);
+    expect(h.compositor.captureLayerResourceWitness('layer', 8, 8)).toBeNull();
+  });
+
+  for (const dev of [false, true]) {
+    const mode = dev ? 'dev' : 'production';
+
+    it(`falls back when an allocation reports OUT_OF_MEMORY only at the batch boundary (${mode}, sync)`, () => {
+      setGlPerCallErrorChecks(dev);
+      const h = harness({ failAllocation: true });
+      const layer = createRasterLayer({ id: 'text', name: 'Text', width: 4, height: 4 });
+      expect(h.compositor.installLayerPixelsChecked(layer, 4, 4, new Uint8Array(64))).toBe(false);
+      expect(h.disposeLayerResource).toHaveBeenCalledWith('text');
+      expect(h.bumpLayerSourceRevision).not.toHaveBeenCalled();
+      expect(h.textures.has('text')).toBe(false);
+    });
+
+    it(`falls back when an allocation reports OUT_OF_MEMORY only at the batch boundary (${mode}, async)`, async () => {
+      setGlPerCallErrorChecks(dev);
+      const h = harness({ failAllocation: true });
+      const layer = createRasterLayer({ id: 'keep', name: 'Keep', width: 16, height: 300 });
+      expect(await h.compositor.installLayerPixelsCheckedAsync(layer, 16, 300, new Uint8Array(16 * 300 * 4), { stripRows: 64 })).toBe(false);
+      expect(h.disposeLayerResource).toHaveBeenCalledWith('keep');
+      expect(h.bumpLayerSourceRevision).not.toHaveBeenCalled();
+    });
+
+    it(`does not blame a stale error from an earlier caller on the next install (${mode})`, async () => {
+      setGlPerCallErrorChecks(dev);
+      const h = harness();
+      h.queue.push(INVALID_OPERATION, OUT_OF_MEMORY);
+      const layer = createRasterLayer({ id: 'text', name: 'Text', width: 4, height: 4 });
+      expect(h.compositor.installLayerPixelsChecked(layer, 4, 4, new Uint8Array(64))).toBe(true);
+      h.queue.push(INVALID_OPERATION);
+      const big = createRasterLayer({ id: 'keep', name: 'Keep', width: 16, height: 300 });
+      expect(await h.compositor.installLayerPixelsCheckedAsync(big, 16, 300, new Uint8Array(16 * 300 * 4), { stripRows: 64 })).toBe(true);
+    });
+
+    it(`does not let another caller's start drain swallow a band error across a yield (${mode})`, async () => {
+      setGlPerCallErrorChecks(dev);
+      const h = harness({ failBand: 1 });
+      // Another operation starting during the first yield drains the queue, as installs now do.
+      setTimeout(() => discardStaleGlErrors(h.gl), 0);
+      const layer = createRasterLayer({ id: 'keep', name: 'Keep', width: 16, height: 300 });
+      expect(await h.compositor.installLayerPixelsCheckedAsync(layer, 16, 300, new Uint8Array(16 * 300 * 4), { stripRows: 64 })).toBe(false);
+      expect(h.disposeLayerResource).toHaveBeenCalledWith('keep');
+    });
+  }
+
+  it('asks getError a handful of times per install in production, not once per band', async () => {
+    setGlPerCallErrorChecks(false);
+    const h = harness();
+    const layer = createRasterLayer({ id: 'keep', name: 'Keep', width: 16, height: 1024 });
+    expect(await h.compositor.installLayerPixelsCheckedAsync(layer, 16, 1024, new Uint8Array(16 * 1024 * 4), { stripRows: 64 })).toBe(true);
+    // 16 bands, a yield after each: start drain + one boundary per yield + conversion + final residency.
+    const production = h.getErrorCalls();
+    setGlPerCallErrorChecks(true);
+    const d = harness();
+    const devLayer = createRasterLayer({ id: 'keep', name: 'Keep', width: 16, height: 1024 });
+    expect(await d.compositor.installLayerPixelsCheckedAsync(devLayer, 16, 1024, new Uint8Array(16 * 1024 * 4), { stripRows: 64 })).toBe(true);
+    expect(production).toBeLessThan(d.getErrorCalls());
+  });
+
+  it('refuses an install on a lost context without draining', () => {
+    setGlPerCallErrorChecks(false);
+    const h = harness();
+    h.setLost(true);
+    const layer = createRasterLayer({ id: 'text', name: 'Text', width: 4, height: 4 });
+    expect(h.compositor.installLayerPixelsChecked(layer, 4, 4, new Uint8Array(64))).toBe(false);
+    expect(h.getErrorCalls()).toBe(0);
+  });
+});
+});
+
+describe('Compositor.asyncCheckedInstall', () => {
+  const GL = {
+    ACTIVE_TEXTURE: 0x84e0,
+    CLAMP_TO_EDGE: 0x812f,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    COLOR_BUFFER_BIT: 0x4000,
+    CONDITION_SATISFIED: 0x911c,
+    CURRENT_PROGRAM: 0x8b8d,
+    FRAMEBUFFER: 0x8d40,
+    FRAMEBUFFER_BINDING: 0x8ca6,
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    NEAREST: 0x2600,
+    NO_ERROR: 0,
+    R8: 0x8229,
+    RED: 0x1903,
+    RGBA: 0x1908,
+    RGBA8: 0x8058,
+    SCISSOR_BOX: 0x0c10,
+    SCISSOR_TEST: 0x0c11,
+    SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+    TEXTURE0: 0x84c0,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_BINDING_2D: 0x8069,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    TIMEOUT_EXPIRED: 0x911b,
+    UNPACK_ALIGNMENT: 0x0cf5,
+    UNSIGNED_BYTE: 0x1401,
+    VIEWPORT: 0x0ba2,
+  } as const;
+
+  function createMockAsyncCompositor(options?: {
+    readonly gpuVerifyResult?: boolean;
+    readonly stallPerSubUploadMs?: number;
+  }) {
+    let activeTexture: number = GL.TEXTURE0;
+    let framebuffer: WebGLFramebuffer | null = null;
+    let program: WebGLProgram | null = null;
+    let scissorEnabled = false;
+    let scissor: [number, number, number, number] = [0, 0, 16, 16];
+    let viewport: [number, number, number, number] = [0, 0, 16, 16];
+    const subUploads: Array<{ yOffset: number; height: number; format?: number }> = [];
+    let nowMs = 100;
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+
+    const gl = {
+      ...GL,
+      activeTexture: vi.fn((unit: number) => {
+        activeTexture = unit;
+      }),
+      bindFramebuffer: vi.fn((_target: number, next: WebGLFramebuffer | null) => {
+        framebuffer = next;
+      }),
+      bindTexture: vi.fn(),
+      checkFramebufferStatus: vi.fn(() => GL.FRAMEBUFFER_COMPLETE),
+      clear: vi.fn(),
+      clearColor: vi.fn(),
+      createFramebuffer: vi.fn(() => ({ label: 'fbo' }) as unknown as WebGLFramebuffer),
+      createTexture: vi.fn(() => ({ label: 'upload-tex' }) as unknown as WebGLTexture),
+      deleteFramebuffer: vi.fn(),
+      deleteTexture: vi.fn(),
+      disable: vi.fn((cap: number) => {
+        if (cap === GL.SCISSOR_TEST) scissorEnabled = false;
+      }),
+      enable: vi.fn((cap: number) => {
+        if (cap === GL.SCISSOR_TEST) scissorEnabled = true;
+      }),
+      fenceSync: vi.fn(() => ({}) as WebGLSync),
+      framebufferTexture2D: vi.fn(),
+      getBufferSubData: vi.fn(),
+      getError: vi.fn(() => GL.NO_ERROR),
+      getParameter: vi.fn((parameter: number) => {
+        if (parameter === GL.ACTIVE_TEXTURE) return activeTexture;
+        if (parameter === GL.FRAMEBUFFER_BINDING) return framebuffer;
+        if (parameter === GL.CURRENT_PROGRAM) return program;
+        if (parameter === GL.TEXTURE_BINDING_2D) return null;
+        if (parameter === GL.VIEWPORT) return new Int32Array(viewport);
+        if (parameter === GL.SCISSOR_BOX) return new Int32Array(scissor);
+        if (parameter === GL.UNPACK_ALIGNMENT) return 4;
+        return null;
+      }),
+      isContextLost: vi.fn(() => false),
+      isEnabled: vi.fn((cap: number) => cap === GL.SCISSOR_TEST && scissorEnabled),
+      pixelStorei: vi.fn(),
+      scissor: vi.fn((x: number, y: number, w: number, h: number) => {
+        scissor = [x, y, w, h];
+      }),
+      texImage2D: vi.fn(),
+      texParameteri: vi.fn(),
+      texSubImage2D: vi.fn((_target: number, _level: number, _x: number, y: number, _w: number, h: number, format: number) => {
+        subUploads.push({ yOffset: y, height: h, format });
+        nowMs += options?.stallPerSubUploadMs ?? 5;
+      }),
+      useProgram: vi.fn((next: WebGLProgram | null) => {
+        program = next;
+      }),
+      viewport: vi.fn((x: number, y: number, w: number, h: number) => {
+        viewport = [x, y, w, h];
+      }),
+    } as unknown as WebGL2RenderingContext;
+
+    const textures = new Map<string, Texture>();
+    const masks = new Map<string, Texture>();
+    const verifyTextureMatchesUploadRgba8Async = vi.fn(async () => options?.gpuVerifyResult ?? true);
+    const verifyMaskMatchesUploadAlpha8Async = vi.fn(async () => options?.gpuVerifyResult ?? true);
+    const disposeLayerResource = vi.fn((layerId: string) => {
+      textures.delete(layerId);
+      masks.delete(layerId);
+    });
+    const deleteMaskResource = vi.fn((layerId: string) => {
+      masks.delete(layerId);
+    });
+    const bumpLayerSourceRevision = vi.fn();
+    const invalidate = vi.fn();
+
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      bumpLayerSourceRevision,
+      convertProgram: {
+        setUniform: vi.fn(),
+        use: vi.fn(),
+      },
+      deleteMaskResource,
+      disposeLayerResource,
+      disposed: false,
+      gl,
+      invalidate,
+      quad: {
+        drawFullscreen: vi.fn(),
+      },
+      readback: {
+        verifyMaskMatchesUploadAlpha8Async,
+        verifyTextureMatchesUploadRgba8Async,
+      },
+      resources: {
+        createLayerSourceTexture: vi.fn((layer: { id: string; size: { w: number; h: number } }) => {
+          const tex = {
+            handle: { label: layer.id } as unknown as WebGLTexture,
+            height: layer.size.h,
+            width: layer.size.w,
+          } as unknown as Texture;
+          textures.set(layer.id, tex);
+          return tex;
+        }),
+        createMaskTexture: vi.fn((layerId: string, width: number, height: number) => {
+          let storageMutationGeneration = 0;
+          const maskTex = {
+            handle: { label: `${layerId}-mask` } as unknown as WebGLTexture,
+            height,
+            get storageMutationGeneration() {
+              return storageMutationGeneration;
+            },
+            uploadSubPixels: vi.fn((xOffset: number, yOffset: number, w: number, h: number, data: ArrayBufferView, format: number, type: number) => {
+              storageMutationGeneration += 1;
+              gl.texSubImage2D(GL.TEXTURE_2D, 0, xOffset, yOffset, w, h, format, type, data);
+            }),
+            width,
+          } as unknown as Texture;
+          masks.set(layerId, maskTex);
+          return maskTex;
+        }),
+        ensureLayerSourceTexture: vi.fn((layer: { id: string; size: { w: number; h: number } }) => {
+          const existing = textures.get(layer.id);
+          if (existing) return existing;
+          const tex = {
+            handle: { label: layer.id } as unknown as WebGLTexture,
+            height: layer.size.h,
+            width: layer.size.w,
+          } as unknown as Texture;
+          textures.set(layer.id, tex);
+          return tex;
+        }),
+        getMask: vi.fn((layerId: string) => masks.get(layerId) ?? null),
+        getTexture: vi.fn((layerId: string) => textures.get(layerId) ?? null),
+      },
+      sourceRevisions: new Map<string, number>(),
+    }) as unknown as Compositor;
+
+    return {
+      bumpLayerSourceRevision,
+      compositor,
+      deleteMaskResource,
+      disposeLayerResource,
+      invalidate,
+      masks,
+      perfSpy,
+      subUploads,
+      textures,
+      verifyMaskMatchesUploadAlpha8Async,
+      verifyTextureMatchesUploadRgba8Async,
+    };
+  }
+
+  describe('Compositor async checked layer installation', () => {
+    it('uploads large rasters in row bands, yields to the event loop, and verifies GPU residency without full CPU readback', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 9 });
+      try {
+        const layer = createRasterLayer({ id: 'keep-layer', name: 'Engine Keep', width: 32, height: 300 });
+        const pixels = new Uint8Array(32 * 300 * 4).fill(180);
+        const progress: number[] = [];
+        let macrotaskRanMidInstall = false;
+        setTimeout(() => {
+          if (harness.subUploads.length > 0 && harness.subUploads.length < 5) {
+            macrotaskRanMidInstall = true;
+          }
+        }, 0);
+
+        const ok = await harness.compositor.installLayerPixelsCheckedAsync(layer, 32, 300, pixels, {
+          stripRows: 64,
+          onProgress: (value) => progress.push(value),
+        });
+
+        expect(ok).toBe(true);
+        expect(macrotaskRanMidInstall).toBe(true);
+        expect(harness.subUploads.map(({ yOffset, height }) => ({ yOffset, height }))).toEqual([
+          { yOffset: 0, height: 64 },
+          { yOffset: 64, height: 64 },
+          { yOffset: 128, height: 64 },
+          { yOffset: 192, height: 64 },
+          { yOffset: 256, height: 44 },
+        ]);
+        expect(harness.verifyTextureMatchesUploadRgba8Async).toHaveBeenCalledTimes(1);
+        expect(harness.bumpLayerSourceRevision).toHaveBeenCalledExactlyOnceWith('keep-layer');
+        expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+        expect(progress.at(-1)).toBe(1);
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+
+    it('fails closed and disposes partial resources when GPU residency verification rejects', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: false });
+      try {
+        const layer = createRasterLayer({ id: 'bad-layer', name: 'Corrupt', width: 16, height: 16 });
+        const pixels = new Uint8Array(16 * 16 * 4);
+        const ok = await harness.compositor.installLayerPixelsCheckedAsync(layer, 16, 16, pixels);
+
+        expect(ok).toBe(false);
+        expect(harness.bumpLayerSourceRevision).not.toHaveBeenCalled();
+        expect(harness.disposeLayerResource).toHaveBeenCalledExactlyOnceWith('bad-layer');
+        expect(harness.textures.has('bad-layer')).toBe(false);
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+
+    it('fails closed and cleans up when aborted mid-upload', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 10 });
+      try {
+        const abort = new AbortController();
+        const layer = createRasterLayer({ id: 'aborted-layer', name: 'Aborted', width: 16, height: 200 });
+        const pixels = new Uint8Array(16 * 200 * 4);
+        setTimeout(() => abort.abort(), 0);
+
+        const ok = await harness.compositor.installLayerPixelsCheckedAsync(layer, 16, 200, pixels, {
+          signal: abort.signal,
+          stripRows: 64,
+        });
+
+        expect(ok).toBe(false);
+        expect(harness.bumpLayerSourceRevision).not.toHaveBeenCalled();
+        expect(harness.disposeLayerResource).toHaveBeenCalledExactlyOnceWith('aborted-layer');
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Compositor async checked installs superseded mid-flight', () => {
+    it('leaves a source another owner installed under the same id while the upload was yielding', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 10 });
+      try {
+        const layer = createRasterLayer({ id: 'retried-layer', name: 'Retried', width: 16, height: 200 });
+        const replacement = { handle: {}, height: 200, width: 16 } as unknown as Texture;
+        // A cancel-and-retry owner swaps in its own finished source during the first yield.
+        setTimeout(() => harness.textures.set('retried-layer', replacement), 0);
+
+        const ok = await harness.compositor.installLayerPixelsCheckedAsync(layer, 16, 200, new Uint8Array(16 * 200 * 4), { stripRows: 64 });
+
+        expect(ok).toBe(false);
+        expect(harness.textures.get('retried-layer')).toBe(replacement);
+        expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+        expect(harness.bumpLayerSourceRevision).not.toHaveBeenCalled();
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+
+    it('leaves a mask another owner installed under the same id while the upload was yielding', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 10 });
+      try {
+        const layer = createAdjustmentLayer({ id: 'retried-mask', name: 'Retried Mask', width: 16, height: 200, effects: [] });
+        layer.hasMask = true;
+        const replacement = { handle: {}, height: 200, width: 16 } as unknown as Texture;
+        setTimeout(() => harness.masks.set('retried-mask', replacement), 0);
+
+        const ok = await harness.compositor.installLayerMaskCheckedAsync(layer, 16, 200, new Uint8Array(16 * 200).fill(90), { stripRows: 64 });
+
+        expect(ok).toBe(false);
+        expect(harness.masks.get('retried-mask')).toBe(replacement);
+        expect(harness.textures.has('retried-mask')).toBe(true);
+        expect(harness.deleteMaskResource).not.toHaveBeenCalled();
+        expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+        expect(harness.invalidate).not.toHaveBeenCalled();
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Compositor async checked mask installation', () => {
+    it('uploads masks in bottom-up row bands, yields to the event loop, and verifies GPU mask residency without full CPU readback', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 5 });
+      try {
+        const layer = createAdjustmentLayer({ id: 'mask-layer', name: 'Blur Background', width: 17, height: 200, effects: [] });
+        layer.hasMask = true;
+        const alpha8 = Uint8Array.from({ length: 17 * 200 }, (_, index) => index % 256);
+        let macrotaskRanMidInstall = false;
+        setTimeout(() => {
+          if (harness.subUploads.length > 0 && harness.subUploads.length < 8) {
+            macrotaskRanMidInstall = true;
+          }
+        }, 0);
+
+        const ok = await harness.compositor.installLayerMaskCheckedAsync(layer, 17, 200, alpha8, {
+          stripRows: 64,
+        });
+
+        expect(ok).toBe(true);
+        expect(macrotaskRanMidInstall).toBe(true);
+        expect(harness.subUploads.filter((u) => u.format === GL.RED)).toEqual([
+          { yOffset: 0, height: 64, format: GL.RED },
+          { yOffset: 64, height: 64, format: GL.RED },
+          { yOffset: 128, height: 64, format: GL.RED },
+          { yOffset: 192, height: 8, format: GL.RED },
+        ]);
+        expect(harness.subUploads.filter((u) => u.format === GL.RGBA)).toEqual([
+          { yOffset: 136, height: 64, format: GL.RGBA },
+          { yOffset: 72, height: 64, format: GL.RGBA },
+          { yOffset: 8, height: 64, format: GL.RGBA },
+          { yOffset: 0, height: 8, format: GL.RGBA },
+        ]);
+        expect(harness.verifyMaskMatchesUploadAlpha8Async).toHaveBeenCalledTimes(1);
+        expect(harness.invalidate).toHaveBeenCalledTimes(1);
+        expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+
+    it('fails closed and disposes partial resources when GPU mask residency verification rejects', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: false });
+      try {
+        const layer = createAdjustmentLayer({ id: 'bad-mask', name: 'Corrupt Mask', width: 16, height: 16, effects: [] });
+        layer.hasMask = true;
+        const alpha8 = new Uint8Array(16 * 16).fill(128);
+        const ok = await harness.compositor.installLayerMaskCheckedAsync(layer, 16, 16, alpha8);
+
+        expect(ok).toBe(false);
+        expect(harness.invalidate).not.toHaveBeenCalled();
+        expect(harness.disposeLayerResource).toHaveBeenCalledExactlyOnceWith('bad-mask');
+        expect(harness.textures.has('bad-mask')).toBe(false);
+        expect(harness.masks.has('bad-mask')).toBe(false);
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
+
+    it('fails closed and cleans up when aborted mid-mask-upload', async () => {
+      const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 6 });
+      try {
+        const abort = new AbortController();
+        const layer = createAdjustmentLayer({ id: 'aborted-mask', name: 'Aborted Mask', width: 16, height: 200, effects: [] });
+        layer.hasMask = true;
+        const alpha8 = new Uint8Array(16 * 200).fill(90);
+        setTimeout(() => abort.abort(), 0);
+
+        const ok = await harness.compositor.installLayerMaskCheckedAsync(layer, 16, 200, alpha8, {
+          signal: abort.signal,
+          stripRows: 64,
+        });
+
+        expect(ok).toBe(false);
+        expect(harness.invalidate).not.toHaveBeenCalled();
+        expect(harness.disposeLayerResource).toHaveBeenCalledExactlyOnceWith('aborted-mask');
+      } finally {
+        harness.perfSpy.mockRestore();
+      }
+    });
   });
 });

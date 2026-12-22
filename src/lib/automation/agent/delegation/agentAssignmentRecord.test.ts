@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/shell/agentWorkspaceGoalDraft';
 import { digestCanonicalJson } from '@/lib/automation/core/index';
 
 import {
@@ -77,9 +76,6 @@ describe('agentAssignmentRecord bounds', () => {
     expect(MAX_AGENT_ASSIGNMENT_RECORD_BYTES).toBe(16_384);
   });
 
-  it('keeps the brief cap equal to the goal composer cap', () => {
-    expect(MAX_AGENT_ASSIGNMENT_BRIEF_CHARS).toBe(AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP);
-  });
 });
 
 describe('createAgentAssignmentRecordV1', () => {

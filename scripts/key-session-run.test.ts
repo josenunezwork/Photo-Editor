@@ -1,10 +1,21 @@
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, afterEach } from 'vitest';
 // @ts-expect-error plain ESM launcher without type declarations
 import { keySessionCommand, parseKeySessionArgs } from './key-session-run.mjs';
+// @ts-expect-error plain ESM launcher without type declarations
+import { engineLaunchCommand } from './engine-launch.mjs';
 
 const wrapper = (home: string, ...rest: string[]) => [home, '.config', 'ai-keys', ...rest].join('/');
 
@@ -62,5 +73,112 @@ describe('key session runner for the live aliases', () => {
     }
     expect(status).toBe(1);
     expect(stderr).toContain('not installed');
+  });
+});
+
+describe('engine-launch', () => {
+  const engine = ['vite-node', 'scripts/generalImageWorker/engine.ts', '--', '--doctor'];
+
+  describe('engine launcher keys', () => {
+    it('starts the engine under the photo-editor key wrapper when the key session is installed', () => {
+      const command = engineLaunchCommand(['--doctor'], { home: '/Users/dev', exists: () => true, env: {} });
+      expect(command).toEqual([
+        ['/Users/dev', '.config', 'ai-keys', 'session-node'].join('/'), ['/Users/dev', '.config', 'ai-keys', 'session', 'cli.mjs'].join('/'),
+        'run', '--profile', 'photo-editor', '--aliases', 'openai,gemini', '--', ...engine,
+      ]);
+    });
+
+    it('starts the engine directly where no key session is installed', () => {
+      expect(engineLaunchCommand(['--doctor'], { home: '/home/ci', exists: () => false, env: {} })).toEqual(engine);
+    });
+
+    it('keeps the caller environment when asked to', () => {
+      const command = engineLaunchCommand(['--doctor'], { home: '/Users/dev', exists: () => true, env: { GIMPSHOP_ENGINE_KEYS: 'ambient' } });
+      expect(command).toEqual(engine);
+    });
+
+    it('never puts a key in the command line', () => {
+      const env = { OPENAI_API_KEY: 'sk-fixture-inherited', GEMINI_API_KEY: 'fixture-inherited' };
+      const command = engineLaunchCommand([], { home: '/Users/dev', exists: () => true, env });
+      expect(command.join(' ')).not.toMatch(/fixture-inherited/);
+    });
+  });
+});
+
+describe('openai-automation-cli', () => {
+  const temporaryDirectories: string[] = [];
+
+  afterEach(() => temporaryDirectories.splice(0).forEach((directory) => rmSync(directory, { force: true, recursive: true })));
+
+  function runCli(script: string, args: string[]) {
+    return spawnSync(process.execPath, [
+      resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs'),
+      resolve(process.cwd(), script),
+      ...args,
+    ], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GEMINI_API_KEY: '',
+        GOOGLE_API_KEY: '',
+        OPENAI_API_KEY: '',
+      },
+    });
+  }
+
+  describe('Gemini-first automation CLIs', () => {
+    it('advertises the photo-editor key wrapper rather than the shared-profile run.zsh or load.zsh', () => {
+      const result = runCli('scripts/openai-automation-edit.ts', ['--help']);
+      const output = result.stderr + result.stdout;
+
+      expect(result.status).toBe(0);
+      expect(output).toContain('<your own key wrapper> run --profile photo-editor --aliases gemini -- npm run automation:ai-edit');
+      expect(output).not.toMatch(/run\.zsh|load\.zsh/);
+    });
+
+    it('fails closed instead of silently selecting OpenAI when the edit CLI lacks Gemini credentials', () => {
+      const result = runCli('scripts/openai-automation-edit.ts', [
+        '--live',
+        '--allow-remote-content',
+        '--instruction',
+        'Denoise this image.',
+      ]);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr + result.stdout).toContain('GEMINI_API_KEY or GOOGLE_API_KEY is required');
+      expect(result.stderr + result.stdout).toContain('--provider openai');
+    });
+
+    it('fails closed instead of silently selecting OpenAI when the smoke CLI lacks Gemini credentials', () => {
+      const result = runCli('scripts/openai-automation-smoke.ts', ['--live', '--allow-remote-content']);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr + result.stdout).toContain('GEMINI_API_KEY or GOOGLE_API_KEY is required');
+      expect(result.stderr + result.stdout).toContain('--provider openai');
+    });
+
+    it('clears a prior queue handoff before a later same-id attempt fails', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'gimpshop-ai-edit-queue-'));
+      temporaryDirectories.push(directory);
+      const outputDirectory = join(directory, 'runs');
+      const successQueuePath = join(directory, 'success-queue.json');
+      const failureQueuePath = join(directory, 'failure-queue.json');
+
+      writeFileSync(successQueuePath, JSON.stringify({ jobs: [{ id: 'shared-job', instruction: 'Denoise this image.' }], mock: true }), 'utf8');
+      writeFileSync(failureQueuePath, JSON.stringify({ jobs: [{ id: 'shared-job', instruction: 'Denoise this image.', model: 'gpt-4.1' }], mock: true }), 'utf8');
+
+      const success = runCli('scripts/openai-automation-edit.ts', ['--queue', successQueuePath, '--out-dir', outputDirectory, '--provider', 'openai']);
+      const agentCommandPath = join(outputDirectory, 'shared-job', 'agent-command.json');
+
+      expect(success.status).toBe(0);
+      expect(readFileSync(agentCommandPath, 'utf8')).toContain('apply-photo-action');
+
+      const failure = runCli('scripts/openai-automation-edit.ts', ['--queue', failureQueuePath, '--out-dir', outputDirectory]);
+
+      expect(failure.status).toBe(1);
+      expect(failure.stderr + failure.stdout).toContain('is an OpenAI model');
+      expect(existsSync(agentCommandPath)).toBe(false);
+    });
   });
 });

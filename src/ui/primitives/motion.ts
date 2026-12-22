@@ -1,7 +1,7 @@
 /**
  * The motion grammar for script: the same numbers as `src/theme/motion.css`, for the Web Animations API, which
- * cannot read CSS variables. `motionGrammar.test.ts` holds every number here equal to its CSS token, so retime a
- * motion in both places or the test fails.
+ * cannot read CSS variables. Every number here equals its CSS token, so retime a
+ * motion in both places.
  *
  * In CSS, `.mo-press` is written `:root .mo-press` on purpose: the base layer gives `[role='button']` and
  * `[role='menuitem']` a 150 ms transition at the same specificity as a single class, and it is emitted after this

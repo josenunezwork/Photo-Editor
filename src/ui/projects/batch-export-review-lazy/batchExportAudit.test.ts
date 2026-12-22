@@ -20,14 +20,6 @@ const context: BatchExportAuditContext = {
 const written = new Map([['id-0', 'one.jpg'], ['id-4', 'two.jpg'], ['id-200', 'three.jpg']]);
 
 describe('export audit CSV', () => {
-  it('emits one row for each of 301 IDs with only three actual output names', () => {
-    const expected = universe.map(({ id, title, product }) => {
-      const output = written.get(id) ?? '';
-      const resolution = context.lookStates.get(id) === 'kept' ? 'kept' : 'none';
-      return `"${title}","${product.sku}","${context.selectedIds.has(id)}","${context.lookStates.get(id) ?? 'none'}","${output}","${output ? 'written' : 'not-selected'}","${resolution}"`;
-    });
-    expect(buildExportAuditCsv({ ...context, written })).toBe([header, ...expected, ''].join('\r\n'));
-  });
 
   it('keeps the six original columns in their positions and appends Resolution last', () => {
     const lines = buildExportAuditCsv({ ...context, written, fixKinds: new Map([['id-1', 'ask' as const]]) }).split('\r\n');

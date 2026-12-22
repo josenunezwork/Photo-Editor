@@ -63,7 +63,7 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
   const segments: readonly Segment[] = [
     { key: 'ready', count: ready, className: 'bg-success' },
     { key: 'needsCheck', count: needsCheck, className: 'bg-warn' },
-    { key: 'settled', count: settled, className: 'bg-accent-muted' },
+    { key: 'settled', count: settled, className: 'bg-muted' },
     { key: 'remaining', count: remaining, className: '', style: 'var(--control-track-fill)' },
   ];
   const drawn = segments.filter(segment => segment.count > 0);
@@ -79,7 +79,7 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
     <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-secondary" data-project-method-running-legend="true">
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-success" />{COPY.ready(ready)}</li>
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-warn" />{COPY.needsCheck(needsCheck)}</li>
-      {settled ? <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-accent-muted" />{COPY.settled(settled)}</li> : null}
+      {settled ? <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-muted" />{COPY.settled(settled)}</li> : null}
       {/* Retried is not a share of the bar, so it carries no swatch: a grey one matched the remaining track. */}
       {retried ? <li data-project-method-running-retried="true">{COPY.retried(retried)}</li> : null}
     </ul>

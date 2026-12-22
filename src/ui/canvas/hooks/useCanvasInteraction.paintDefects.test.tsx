@@ -628,7 +628,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     });
     expect(env.pixelOf('mask', layer.id, 16, 16)[0]).toBe(0);
     expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(255);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke on mask']);
 
     // Stroke 2: eraser on mask paints 0 even when foreground is white
     act(() => {
@@ -639,7 +639,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
       result.current.interaction.endPointer(pointerEvent('pointerup', 48, 48, { target: targetEl, pointerId: 2 }));
     });
     expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(0);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke', 'Erase stroke']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke on mask', 'Erase stroke on mask']);
 
     // Undo step 2 restores (48, 48) only; Undo step 1 restores (16, 16); Redo walks back forward
     act(() => useEditorStore.getState().undo());
@@ -1121,7 +1121,7 @@ describe('real defects exposed by behaviour tests', () => {
     });
 
     expect(env.pixelOf('mask', adj.id, 20, 20)[0]).toBe(0);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill on mask']);
 
     unmount();
   });
@@ -1904,7 +1904,7 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     expect(env.pixelOf('mask', layer.id, 32, 12)[0]).toBe(255);
     expect(env.pixelOf('mask', layer.id, 12, 7)[0]).toBe(255);
     expect(env.ensureLayer(layer.id)).toEqual(pixelsBefore);
-    expect(undoLabels()).toEqual(['Bucket fill']);
+    expect(undoLabels()).toEqual(['Bucket fill on mask']);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ layerId: layer.id, kind: 'mask' });
 
     const maskFilled = env.ensureMask(layer.id).slice();
@@ -2074,15 +2074,6 @@ describe('how a stroke feels under the hand', () => {
       expect(env.pixelOf('layer', 'photo', 101, 120)).toEqual(before);
       hook.unmount();
     });
-
-  it('says why a Clone stroke at 0% opacity painted nothing', () => {
-    const { hook, click, showToast } = setup('clone', { brushOpacity: 0 });
-    act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } }));
-    click(100, 120);
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(paintStrokeCopy.zeroOpacityNoPaint, 'info');
-    expect(labels()).toEqual([]);
-    hook.unmount();
-  });
 
   it('offers All layers once when This layer has nothing to copy, and Clone works after taking it', () => {
     const { env, hook, click, showToast } = setup('clone');

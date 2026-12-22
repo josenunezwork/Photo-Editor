@@ -36,7 +36,7 @@ export const MASK_PROPERTIES_COPY = {
   alone: 'Alone',
   aloneHint: 'The mask in black and white: black is hidden',
   overlay: 'Overlay',
-  overlayHint: 'The photo with hidden areas in red',
+  overlayHint: 'The photo with hidden areas in color',
   copy: 'Copy Mask',
   copyTo: 'Copy mask to layer',
   copyOpen: 'Copy Mask…',

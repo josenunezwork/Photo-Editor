@@ -25,7 +25,7 @@ const TARGET_LABELS: Record<ToolbarColorTarget, string> = {
   foreground: 'Foreground',
   background: 'Background',
 };
-const HEX_FORMAT_HELP = 'accepts #RGB or #RRGGBB. Enter applies; Esc reverts.';
+const HEX_FORMAT_HELP = 'takes any CSS color: #3366CC, rgb(), hsl() or a name. Enter applies; Esc reverts.';
 const COLOR_CHANNEL_META: Record<ColorChannelInput, { label: string; name: string; range: string }> = {
   b: { label: 'B', name: 'blue channel', range: '0-255' },
   g: { label: 'G', name: 'green channel', range: '0-255' },
@@ -100,7 +100,7 @@ export function colorHexInputMeta(target: ToolbarColorTarget, color: string): Co
 
   return {
     ariaLabel: targetLabel + ' HEX color' + (hex ? ' ' + hex : ''),
-    error: 'Invalid ' + targetLabel.toLowerCase() + ' HEX. Use #RGB or #RRGGBB.',
+    error: 'Invalid ' + targetLabel.toLowerCase() + ' color. Try #3366CC, rgb(51 102 153) or tomato.',
     label: 'HEX',
     tooltip: targetLabel + ' HEX ' + (hex ?? 'color') + ' - ' + HEX_FORMAT_HELP,
   };

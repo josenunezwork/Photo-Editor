@@ -48,7 +48,7 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
         {view.refused === 'changed' || view.refused === 'unread' ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void reviewProjectPhotosAgain()}>{COPY.again}</button> : null}
         <button className={button} type="button" disabled={disabled || view.busy} onClick={() => onSelect(chosen)}>{COPY.select}</button>
       </> : null}
-      {saved !== null && changes[0] === saved ? <ProjectUndoButton busy={disabled || view.busy} className={button + ' aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={() => onUndo(saved)}>{COPY.undo}</ProjectUndoButton> : null}
+      {saved !== null && changes[0] === saved ? <ProjectUndoButton busy={disabled || view.busy} className={button + ' aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={() => onUndo(saved)}>{COPY.undo}</ProjectUndoButton> : null}
       <button className={button} type="button" disabled={view.busy} onClick={clearProjectTriage}>{saved ? KEEP_FLAGS_CLOSE : COPY.clear}</button>
     </div>
   </section>;

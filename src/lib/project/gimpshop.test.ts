@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextParagraph, type TextRun } from '@/model/Layer';
-import { createDocument } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextParagraph, type TextRun, type Layer } from '@/model/Layer';
+import { createDocument, type Document, createBlankDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
@@ -22,8 +22,17 @@ import {
   parseTextContent,
   projectAssetBlob,
   projectDownloadName,
-  projectFileNamePreview,
+  projectFileNamePreview, projectEffectAdmissionCopy, readProjectDeepRasterAsset, PROJECT_MANIFEST_TOO_LARGE_MESSAGE,
 } from './gimpshop';
+import { OP_DEFINITIONS, createAdjustmentNode, defaultCurveMap, defaultGradientRamp, defaultLevelsMap } from '@/engine/ops/registry';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { floorShadowParams, readFloorShadow } from '@/lib/selection/floorShadowMap';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { createSavedSelection, type SavedSelection, MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
+import type { ReadbackPixels } from '@/engine/Compositor';
+import { buildPreparedProjectArchive, openProjectArchive } from './projectArchive';
+import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
+import { parseDeepLayerFields } from './deepRasterArchive';
 
 interface MutableProjectManifest {
   document: Record<string, unknown>;
@@ -2171,4 +2180,1044 @@ it('loads a mask with only inversion saved and defaults the other live propertie
   const archive = rewriteProjectArchive(await simpleProjectArchive(), manifest => { manifest.layers[0]!.maskProperties = { inverted: true }; });
   const project = await parseGimpshopProject(projectFile(archive));
   expect(project.document.layers[0]!.maskProperties).toEqual({ inverted: true, density: 1, feather: 0 });
+});
+
+describe('gimpshop.admission', () => {
+  /** Real manifest bytes enter the production ZIP reader; no parser or decoder seam. */
+  function projectWithEffects(effects: unknown[], replaceJson?: (json: string) => string): File {
+    const json = JSON.stringify({
+      format: 'gimpshop-web', version: 1, savedAt: '2026-09-10T00:00:00.000Z',
+      document: { id: 'doc', name: 'Admission', width: 1, height: 1, dpi: 72, guides: [], revision: 1 },
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      layers: [{ id: 'layer', name: 'Group', type: 'group', size: { w: 1, h: 1 }, offset: { x: 0, y: 0 }, effects }],
+    });
+    const archive = zipSync({ 'manifest.json': strToU8(replaceJson ? replaceJson(json) : json) });
+    return { size: archive.byteLength, arrayBuffer: async () => archive.slice().buffer } as File;
+  }
+
+  const malformedParams: Array<[string, string, unknown]> = [
+    ['null params', 'levels', null],
+    ['array params', 'levels', []],
+    ['primitive params', 'levels', true],
+    ['null channel', 'levels', { levels: { ...defaultLevelsMap(), value: null } }],
+    ['empty channel', 'levels', { levels: { ...defaultLevelsMap(), red: {} } }],
+    ['wrong boolean', 'levels', { levels: { ...defaultLevelsMap(), alpha: { ...defaultLevelsMap().alpha, clampOutput: 'false' } } }],
+    ['wrong numeric primitive', 'levels', { levels: { ...defaultLevelsMap(), green: { ...defaultLevelsMap().green, gamma: '1' } } }],
+    ['scalar in place of levels', 'levels', { levels: 1 }],
+    ['null curve point', 'curves', { curves: { ...defaultCurveMap(), blue: [null, { x: 1, y: 1 }] } }],
+    ['gradient color array', 'gradient-map', { gradient: { stops: [{ ...defaultGradientRamp().stops[0], color: ['#112233'] }, defaultGradientRamp().stops[1]] } }],
+    ['mixed numeric array', 'hue-saturation', { hue: [0, 0, 0, false, 0, 0, 0] }],
+    ['short numeric array', 'color-balance', { cyanRed: [0, 0] }],
+    ['scalar in place of array', 'hue-saturation', { hue: 0 }],
+    ['wrong scalar', 'exposure', { exposure: true }],
+    ['wrong checkbox', 'color-balance', { preserveLuminosity: 'false' }],
+    ['wrong choice', 'levels', { space: 1 }],
+    ['wrong color', 'color-fill', { color: 1 }],
+    ['arbitrary legacy record', 'levels', { extra: { unsupported: true } }],
+    ['invalid migrated ramp', 'gradient-map', { shadow: 'bad-color', highlight: '#ffffff' }],
+  ];
+
+  describe('native project adjustment admission', () => {
+    it('rejects unknown operations with the project refusal before rendering', async () => {
+      await expect(parseGimpshopProject(projectWithEffects([{ id: 'effect', type: 'future-operation', params: {} }])))
+        .rejects.toThrow(projectEffectAdmissionCopy.unsupportedOperation);
+    });
+
+    it.each(malformedParams)('rejects %s with the project parameter refusal', async (_label, type, params) => {
+      await expect(parseGimpshopProject(projectWithEffects([{ id: 'effect', type, params }])))
+        .rejects.toThrow(projectEffectAdmissionCopy.malformedParams);
+    });
+
+    it.each(['1e400', '-1e400'])('rejects non-finite JSON number %s in a levels channel', async (number) => {
+      const levels = { ...defaultLevelsMap(), value: { ...defaultLevelsMap().value, gamma: 'OVERFLOW' } };
+      const file = projectWithEffects([{ id: 'effect', type: 'levels', params: { levels } }],
+        (json) => json.replace('"OVERFLOW"', number));
+      await expect(parseGimpshopProject(file)).rejects.toThrow(projectEffectAdmissionCopy.malformedParams);
+    });
+
+    it('rejects non-finite legacy numeric fields and arrays before typed node construction', () => {
+      for (const value of [NaN, Infinity, -Infinity, [0, NaN], [Infinity]]) {
+        expect(() => parseEffects([{ id: 'effect', type: 'levels', params: { legacy: value } }]))
+          .toThrow(projectEffectAdmissionCopy.malformedParams);
+      }
+    });
+
+    it('loads every current operation including nested maps and hidden seeds', async () => {
+      const nodes = OP_DEFINITIONS.map((definition) => createAdjustmentNode(definition.type));
+      const project = await parseGimpshopProject(projectWithEffects(nodes));
+      expect(project.document.layers[0]!.effects).toEqual(nodes.map((node) => node.type === '3d-lut'
+        ? { ...node, enabled: false, disabledReason: 'missing-lut-asset' } : node));
+    });
+
+    it('reopens a background fill with the map of its floor shadow exactly as saved', async () => {
+      const shadow = Uint8Array.from({ length: 64 * 48 }, (_, i) => i % 64 > 20 && i % 64 < 50 && i > 64 * 30 ? i % 200 : 0);
+      const node: AdjustmentNode = { id: 'fill', type: 'color-fill', enabled: true, opacity: 1, params: { color: '#ffffff', opacity: 1, subjectSafeMask: true, ...floorShadowParams(64, 48, shadow) } };
+      const project = await parseGimpshopProject(projectWithEffects([node]));
+      expect(project.document.layers[0]!.effects).toEqual([node]);
+      expect(readFloorShadow(project.document.layers[0]!.effects[0]!.params)).not.toBeNull();
+    });
+
+    it('preserves legacy defaults, scalar fields, gradient migration and dynamic LUT strings', () => {
+      const [levels, gradient, lut] = parseEffects([
+        { id: 'levels', type: 'levels', params: { gamma: 1.2 } },
+        { id: 'gradient', type: 'gradient-map', params: { shadow: '#112233', highlight: '#ddeeff', mix: 0.4 }, opacity: 0.5 },
+        { id: 'lut', type: '3d-lut', params: { assetId: 'local-asset', digest: 'local-digest' } },
+      ]);
+      expect(levels).toMatchObject({ params: { gamma: 1.2 }, enabled: true, opacity: 1 });
+      expect(gradient?.opacity).toBe(0.2);
+      expect(gradient?.params.gradient).toMatchObject({ stops: [{ color: '#112233' }, { color: '#ddeeff' }] });
+      expect(lut?.params).toEqual({ assetId: 'local-asset', digest: 'local-digest' });
+      expect(parseEffects([{ id: 'missing', type: 'levels' }])[0]?.params).toEqual({});
+    });
+  });
+});
+
+describe('gimpshop.archiveCompression', () => {
+  /**
+   * `pngWriter.ts` justifies its per-scanline adaptive-filtering pass with
+   * "archives store these entries uncompressed", and `openRaster.ts` has always
+   * honoured that by tagging its PNG entries `{ level: 0 }`. This file is the
+   * gate that makes the same claim true of the `.gimpshop` writer: a finished PNG
+   * is a zlib stream, so running the archive's DEFLATE over it again is a full
+   * high-entropy scan on the main thread for no size gain.
+   *
+   * These assertions read the ZIP central directory rather than the inflated
+   * bytes, because the defect is invisible after inflation — a double-deflated
+   * archive round-trips perfectly, it just costs multiples of the time to write.
+   */
+
+  const ZIP_METHOD_STORE = 0;
+  const ZIP_METHOD_DEFLATE = 8;
+  const END_OF_CENTRAL_DIRECTORY = 0x0605_4b50;
+  const CENTRAL_DIRECTORY_ENTRY = 0x0201_4b50;
+
+  /**
+   * Maps every archive entry to its ZIP compression method, walking the central
+   * directory the way any ZIP reader does. Deliberately hand-rolled: fflate's
+   * `unzipSync` inflates and then discards the method, which is the one field
+   * this test exists to inspect.
+   */
+  function entryCompressionMethods(archive: Uint8Array): Map<string, number> {
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    let eocd = -1;
+
+    for (let offset = archive.byteLength - 22; offset >= 0; offset -= 1) {
+      if (view.getUint32(offset, true) === END_OF_CENTRAL_DIRECTORY) {
+        eocd = offset;
+        break;
+      }
+    }
+
+    if (eocd < 0) {
+      throw new Error('Archive has no end-of-central-directory record.');
+    }
+
+    const count = view.getUint16(eocd + 10, true);
+    const methods = new Map<string, number>();
+    let cursor = view.getUint32(eocd + 16, true);
+
+    for (let index = 0; index < count; index += 1) {
+      if (view.getUint32(cursor, true) !== CENTRAL_DIRECTORY_ENTRY) {
+        throw new Error(`Central directory entry ${index.toString()} has a bad signature.`);
+      }
+
+      const method = view.getUint16(cursor + 10, true);
+      const nameLength = view.getUint16(cursor + 28, true);
+      const extraLength = view.getUint16(cursor + 30, true);
+      const commentLength = view.getUint16(cursor + 32, true);
+      const name = new TextDecoder().decode(archive.subarray(cursor + 46, cursor + 46 + nameLength));
+
+      methods.set(name, method);
+      cursor += 46 + nameLength + extraLength + commentLength;
+    }
+
+    return methods;
+  }
+
+  /** Photo-shaped bytes: a flat fill deflates to nothing and would hide the defect. */
+  function noisyPixels(width: number, height: number, seedValue: number): Uint8Array {
+    const data = new Uint8Array(width * height * 4);
+    let seed = seedValue >>> 0 || 1;
+
+    for (let index = 0; index < data.length; index += 4) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      seed >>>= 0;
+      data[index] = seed & 0xff;
+      data[index + 1] = (seed >>> 8) & 0xff;
+      data[index + 2] = (seed >>> 16) & 0xff;
+      data[index + 3] = 255;
+    }
+
+    return data;
+  }
+
+  function projectFile(archive: Uint8Array): File {
+    return {
+      arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
+      size: archive.byteLength,
+    } as File;
+  }
+
+  function parkedSelection(): SavedSelection {
+    const mask = new Float32Array(8 * 8);
+    mask[27] = 1;
+    mask[28] = 0.5;
+
+    return createSavedSelection({
+      id: 'saved-1',
+      name: 'Sky',
+      selection: createSelectionFromMask(8, 8, mask, 1),
+    })!;
+  }
+
+  /**
+   * One archive carrying every entry kind the writer can emit: raster PNG, mask
+   * PNG, selection PNG, composite PNG, an ICC profile, a 3D LUT payload, a parked
+   * selection blob and the JSON manifest. Uses the production PNG encoder — the
+   * `encodePixels` seam would let a fake return incompressible junk and make the
+   * STORE/DEFLATE distinction meaningless.
+   */
+  async function everyAssetKindArchive(): Promise<Uint8Array> {
+    const profile = new Uint8Array(512);
+    profile.set([0, 0, 2, 0, 97, 99, 115, 112]);
+    const lut = await createLutAsset('lut-1', {
+      title: 'Teal',
+      size: 2,
+      domainMin: [0, 0, 0],
+      domainMax: [1, 1, 1],
+      data: new Float32Array(24).fill(0.25),
+    });
+    const layer = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8, hasMask: true });
+    const mask = new Float32Array(8 * 8).fill(1);
+    const document = {
+      ...createDocument({
+        colorSettings: createDocumentColorSettings({
+          byteLength: profile.length,
+          colorSpace: 'RGB',
+          fingerprint: 'abcd1234',
+          name: 'Source profile',
+          pcs: 'XYZ',
+          source: 'embedded',
+          version: '4.3.0',
+        }),
+        embeddedColorProfile: profile,
+        height: 8,
+        layers: [layer],
+        lutAssets: { [lut.id]: lut },
+        name: 'Compression project',
+        width: 8,
+      }),
+      selection: createSelectionFromMask(8, 8, mask, 0),
+    };
+
+    return createGimpshopArchive({
+      document,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 8, height: 8, data: noisyPixels(8, 8, 0x9e37) }),
+      readMaskPixels: () => ({ width: 8, height: 8, data: noisyPixels(8, 8, 0x1234) }),
+      compositePixels: { width: 8, height: 8, data: noisyPixels(8, 8, 0x5bf0) },
+      savedSelections: [parkedSelection()],
+    });
+  }
+
+  describe('.gimpshop archive entry compression', () => {
+    it('stores already-deflated PNG entries and keeps DEFLATE for entries that are not pre-compressed', async () => {
+      const methods = entryCompressionMethods(await everyAssetKindArchive());
+      const png = [...methods.keys()].filter((name) => name.endsWith('.png'));
+
+      // Guards the fixture itself: a regression that stopped emitting an asset
+      // kind would otherwise make the STORE assertion below vacuously true.
+      expect(png.sort()).toEqual(['composite.png', 'layers/base.png', 'masks/base.png', 'selection.png']);
+
+      for (const name of png) {
+        expect({ name, method: methods.get(name) }).toEqual({ name, method: ZIP_METHOD_STORE });
+      }
+
+      for (const name of ['manifest.json', 'profiles/source.icc', 'luts/', 'selections/']) {
+        const entry = [...methods.keys()].find((candidate) => candidate.startsWith(name));
+
+        expect(entry).toBeDefined();
+        expect({ name, method: methods.get(entry!) }).toEqual({ name, method: ZIP_METHOD_DEFLATE });
+      }
+    });
+
+    it('round-trips a stored archive and a legacy fully-deflated one to identical pixels', async () => {
+      const stored = await everyAssetKindArchive();
+
+      // Exactly what the pre-fix writer emitted: same entries, same bytes, every
+      // one of them run through the archive's level-6 DEFLATE.
+      const legacy = zipSync(unzipSync(stored), { level: 6 });
+      const legacyMethods = entryCompressionMethods(legacy);
+
+      expect(legacyMethods.get('layers/base.png')).toBe(ZIP_METHOD_DEFLATE);
+
+      const fromStored = await parseGimpshopProject(projectFile(stored));
+      const fromLegacy = await parseGimpshopProject(projectFile(legacy));
+
+      for (const asset of ['layers/base.png', 'masks/base.png', 'selection.png', 'composite.png']) {
+        expect(fromStored.files[asset]).toBeDefined();
+        // Both directions: today's reader opens a stored archive, and an archive
+        // already on a user's disk from the deflating writer still opens.
+        expect(fromLegacy.files[asset]).toEqual(fromStored.files[asset]);
+        expect(unzipSync(stored)[asset]).toEqual(fromStored.files[asset]);
+      }
+
+      expect(fromLegacy.document.embeddedColorProfile).toEqual(fromStored.document.embeddedColorProfile);
+      expect(fromLegacy.document.lutAssets['lut-1']?.digest).toBe(fromStored.document.lutAssets['lut-1']?.digest);
+      expect(fromLegacy.savedSelections[0]?.data).toEqual(fromStored.savedSelections[0]?.data);
+      expect(fromStored.compositeAsset).toBe('composite.png');
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    });
+
+    it('encodes .gimpshop PNG entries in parallel via exportEncodePool exactPng workers with bit-identical straight-alpha output', async () => {
+      const dispatched: Array<{ exactPng?: boolean; transfer?: Transferable[] }> = [];
+      let activeCount = 0;
+      let maxConcurrent = 0;
+      class PoolFakeWorker {
+        onmessage: ((event: { data: { id: number; blob: Blob } }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        terminate = vi.fn();
+        postMessage = vi.fn((request: { id: number; exactPng?: boolean; pixels: { width: number; height: number; data: Uint8Array } }, transfer?: Transferable[]) => {
+          dispatched.push({ exactPng: request.exactPng, transfer });
+          activeCount += 1;
+          maxConcurrent = Math.max(maxConcurrent, activeCount);
+          const bytes = encodeRgba8Png(request.pixels);
+          setTimeout(() => {
+            activeCount -= 1;
+            this.onmessage?.({ data: { id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) } });
+          }, 0);
+        });
+      }
+      vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+      vi.stubGlobal('Worker', PoolFakeWorker);
+      vi.resetModules();
+
+      const { exportEncodePool } = await import('@/lib/export/encoderWorker');
+      try {
+        const { createGimpshopArchive: createArchiveInWorker } = await import('./gimpshop');
+        const bottom = createRasterLayer({ id: 'l1', name: 'Bottom', width: 2, height: 1 });
+        const top = createRasterLayer({ id: 'l2', name: 'Top', width: 2, height: 1 });
+        const doc = createDocument({ name: 'Worker save', width: 2, height: 1, layers: [bottom, top] });
+        const lowAlphaPixels = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 10, 20, 30, 255]) };
+        const topPixels = { width: 2, height: 1, data: new Uint8Array([50, 60, 70, 2, 80, 90, 100, 255]) };
+
+        const archive = await createArchiveInWorker({
+          document: doc,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+          readMaskPixels: () => null,
+          compositePixels: lowAlphaPixels,
+        });
+
+        expect(dispatched).toHaveLength(3);
+        expect(dispatched.every((call) => call.exactPng === true && (call.transfer?.length ?? 0) === 0)).toBe(true);
+        expect(maxConcurrent).toBeGreaterThanOrEqual(2);
+        expect(lowAlphaPixels.data.byteLength).toBe(8);
+
+        const methods = entryCompressionMethods(archive);
+        expect(methods.get('layers/l1.png')).toBe(ZIP_METHOD_STORE);
+        expect(methods.get('layers/l2.png')).toBe(ZIP_METHOD_STORE);
+        expect(methods.get('composite.png')).toBe(ZIP_METHOD_STORE);
+
+        const extracted = unzipSync(archive);
+        expect(extracted['layers/l1.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
+        expect(extracted['layers/l2.png']).toEqual(encodeRgba8Png(topPixels));
+        expect(extracted['composite.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
+
+        // Ordinary save (no compositePixels, matching File -> Save Project) produces byte-for-byte
+        // identical archive contents to the synchronous encodeRgba8Png baseline and writes no composite.png.
+        const fixedNow = new Date('2026-12-01T12:00:00.000Z');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(fixedNow);
+        try {
+          const ordinaryWorker = await createArchiveInWorker({
+            document: doc,
+            viewport: { zoom: 1, panX: 0, panY: 0 },
+            readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+            readMaskPixels: () => null,
+          });
+          const ordinarySync = await createArchiveInWorker({
+            document: doc,
+            viewport: { zoom: 1, panX: 0, panY: 0 },
+            readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+            readMaskPixels: () => null,
+            encodePixels: async (pixels) => encodeRgba8Png(pixels),
+          });
+          expect(ordinaryWorker).toEqual(ordinarySync);
+          expect(unzipSync(ordinaryWorker)['composite.png']).toBeUndefined();
+        } finally {
+          vi.useRealTimers();
+        }
+      } finally {
+        exportEncodePool().dispose();
+      }
+    });
+  });
+});
+
+describe('gimpshop.canvasio', () => {
+  function archiveFile(bytes: Uint8Array, name = 'project.gimpshop'): File {
+    return {
+      name,
+      type: 'application/x-gimpshop',
+      size: bytes.byteLength,
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    } as File;
+  }
+
+  function solidPixels(width: number, height: number, rgba: readonly [number, number, number, number]): ReadbackPixels {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = rgba[0];
+      data[i + 1] = rgba[1];
+      data[i + 2] = rgba[2];
+      data[i + 3] = rgba[3];
+    }
+    return { width, height, data };
+  }
+
+  describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
+    it('.gimpshoproj archive written for handle filenames with leading-space dots or NUL can be reopened by openProjectArchive', async () => {
+      // sanitizePathSegment used to strip leading dots before trimming and kept NUL, so `"  .."` became `".."`
+      // and `"photo\0.png"` kept `\0`: writing succeeded, then safeArchiveEntryPath refused the archive on open.
+      for (const oddFileName of ['  ..', ' . ', 'photo\u0000.png']) {
+        const built = await buildPreparedProjectArchive(
+          { name: 'Portable Test', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 },
+          (async function* () {
+            yield {
+              document: {
+                id: 'doc-1',
+                title: 'Odd file',
+                width: 2,
+                height: 2,
+                layerCount: 1,
+                addedAt: 1_700_000_000_000,
+                sourceKind: 'handle' as const,
+              },
+              bytes: new Uint8Array([1, 2, 3, 4]),
+              fileName: oddFileName,
+            };
+          })(),
+        );
+        const opened = await openProjectArchive(built.archive);
+        expect(opened.manifest.documents).toHaveLength(1);
+      }
+    });
+
+    it('parseGimpshopProject rejects a raster layer whose manifest omits rasterAsset (null)', async () => {
+      const layer = createRasterLayer({ id: 'layer-1', name: 'Photo', width: 4, height: 4 });
+      const doc = createDocument({ id: 'doc-1', name: 'Damaged', width: 4, height: 4, layers: [layer] });
+      const archive = await createGimpshopArchive({
+        document: doc,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => solidPixels(4, 4, [10, 20, 30, 255]),
+        readMaskPixels: () => null,
+      });
+      const parsed = await parseGimpshopProject(archiveFile(archive));
+      const damagedManifest = {
+        ...parsed.manifest,
+        layers: parsed.manifest.layers.map((entry) => ({ ...entry, rasterAsset: null })),
+      };
+      const damagedZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(damagedManifest)) });
+      await expect(parseGimpshopProject(archiveFile(damagedZip))).rejects.toThrow(/missing its raster asset/i);
+    });
+
+    it('round-trips a zero-layer empty document and re-saves identically', async () => {
+      const emptyDoc = createDocument({
+        id: 'doc-empty',
+        name: 'Empty Canvas',
+        width: 1,
+        height: 1,
+        dpi: 72,
+        layers: [],
+        activeLayerId: null,
+      });
+      const firstArchive = await createGimpshopArchive({
+        document: emptyDoc,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => null,
+        readMaskPixels: () => null,
+      });
+      const first = await parseGimpshopProject(archiveFile(firstArchive));
+      expect(first.document.layers).toEqual([]);
+      expect(first.document.activeLayerId).toBeNull();
+      expect(first.document.width).toBe(1);
+      expect(first.document.height).toBe(1);
+
+      const secondArchive = await createGimpshopArchive({
+        document: first.document,
+        viewport: first.viewport,
+        readLayerPixels: () => null,
+        readMaskPixels: () => null,
+      });
+      const second = await parseGimpshopProject(archiveFile(secondArchive));
+      expect({ ...second.manifest, savedAt: '' }).toEqual({ ...first.manifest, savedAt: '' });
+    });
+
+    it('preserves zero-opacity layers, negative offsets, odd Unicode names, and caps saved selections cleanly', async () => {
+      const group = createGroupLayer({
+        id: 'g-1',
+        name: '  Café / <Group> "1" 🎨  ',
+        width: 10,
+        height: 10,
+        opacity: 0,
+        visible: false,
+      });
+      const layer = createRasterLayer({
+        id: 'l-1',
+        name: 'Layer <A> & "B"',
+        width: 1,
+        height: 1,
+        offset: { x: -250, y: -120 },
+        opacity: 0,
+        parentId: 'g-1',
+      });
+      const doc: Document = createDocument({
+        id: 'doc-odd',
+        name: 'Café / 100% <test> "quoted" 🎨',
+        width: 10,
+        height: 10,
+        layers: [group, layer],
+        activeLayerId: layer.id,
+      });
+      const extraSelections: SavedSelection[] = Array.from(
+        { length: MAX_SAVED_SELECTIONS_PER_DOCUMENT + 2 },
+        (_, index) => ({
+          id: `sel-${index.toString()}`,
+          name: `Selection #${index.toString()} <&>`,
+          width: 10,
+          height: 10,
+          feather: 0,
+          bounds: { x: 0, y: 0, w: 2, h: 2 },
+          encoding: 'raw8' as const,
+          data: new Uint8Array([255, 128, 64, 0]),
+        }),
+      );
+
+      const archive = await createGimpshopArchive({
+        document: doc,
+        viewport: { zoom: 0.5, panX: -50, panY: 25 },
+        readLayerPixels: () => solidPixels(1, 1, [255, 0, 128, 255]),
+        readMaskPixels: () => null,
+        savedSelections: extraSelections,
+      });
+      const parsed = await parseGimpshopProject(archiveFile(archive));
+      expect(parsed.document.name).toBe('Café / 100% <test> "quoted" 🎨');
+      expect(parsed.document.layers[0]!.opacity).toBe(0);
+      expect(parsed.document.layers[0]!.visible).toBe(false);
+      expect(parsed.document.layers[1]!.offset).toEqual({ x: -250, y: -120 });
+      expect(parsed.document.layers[1]!.opacity).toBe(0);
+      expect(parsed.savedSelections).toHaveLength(MAX_SAVED_SELECTIONS_PER_DOCUMENT);
+      expect(parsed.savedSelections[0]!.name).toBe('Selection #0 <&>');
+    });
+  });
+});
+
+describe('gimpshop.deep', () => {
+  const W = 8;
+  const H = 4;
+
+  function deepDoc() {
+    const layer = createRasterLayer({ id: 'deep', name: 'Deep', width: W, height: H });
+    return createDocument({ id: 'doc-deep', name: 'Deep', width: W, height: H, layers: [layer], activeLayerId: layer.id });
+  }
+
+  function halfRamp(): Uint16Array {
+    const data = new Uint16Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) {
+      data[i * 4] = 0x3000 + i * 17;
+      data[i * 4 + 1] = 0x3400;
+      data[i * 4 + 2] = 0x3800;
+      data[i * 4 + 3] = 0x3c00;
+    }
+    return data;
+  }
+
+  const rgba8 = () => ({ width: W, height: H, data: new Uint8Array(W * H * 4).fill(200) });
+  const file = (bytes: Uint8Array, name = 'deep.gimpshop') => new File([bytes as Uint8Array<ArrayBuffer>], name);
+
+  type LooseManifest = { version: number; layers: Array<Record<string, unknown>> };
+
+  function rewriteManifest(archive: Uint8Array, change: (manifest: LooseManifest, entries: Record<string, Uint8Array>) => void): Uint8Array {
+    const entries = unzipSync(archive);
+    const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as LooseManifest;
+    change(manifest, entries);
+    return zipSync({ ...entries, 'manifest.json': strToU8(JSON.stringify(manifest)) });
+  }
+
+  async function deepArchive(withComposite = false): Promise<Uint8Array> {
+    return createGimpshopArchive({
+      document: deepDoc(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: rgba8,
+      readLayerDeepPixels: () => ({ format: 'rgba16f-half', width: W, height: H, data: halfRamp() }),
+      readMaskPixels: () => null,
+      ...(withComposite ? { compositePixels: rgba8() } : {}),
+    });
+  }
+
+  describe('V8 deep raster layers always carry an 8-bit fallback (review F2)', () => {
+    it('refuses to write a deep-only raster layer that has no 8-bit pixels', async () => {
+      await expect(createGimpshopArchive({
+        document: deepDoc(),
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => null,
+        readLayerDeepPixels: () => ({ format: 'rgba16f-half', width: W, height: H, data: halfRamp() }),
+        readMaskPixels: () => null,
+      })).rejects.toThrow(/Unable to read pixels for layer "Deep"/);
+    });
+
+    it('refuses to open a V8 deep layer whose 8-bit raster asset is missing, instead of opening it blank', async () => {
+      const deepOnly = rewriteManifest(await deepArchive(), (manifest, entries) => {
+        manifest.layers[0]!.rasterAsset = null;
+        delete entries['layers/deep.png'];
+      });
+      await expect(parseGimpshopProject(file(deepOnly))).rejects.toThrow(/deep raster/i);
+      await expect(syncArchiveToSnapshot(rewriteManifest(await deepArchive(true), (manifest, entries) => {
+        manifest.layers[0]!.rasterAsset = null;
+        delete entries['layers/deep.png'];
+      }))).rejects.toThrow(/deep raster/i);
+    });
+
+    it('a written V8 deep layer reopens through the 8-bit readers with pixels, and keeps its deep asset', async () => {
+      const archive = await deepArchive(true);
+      const parsed = await parseGimpshopProject(file(archive));
+      expect(parsed.manifest.version).toBe(8);
+      expect(parsed.manifest.layers[0]?.rasterAsset).toBe('layers/deep.png');
+      expect(readProjectDeepRasterAsset(parsed, parsed.manifest.layers[0]!.deepRasterAsset!).data).toEqual(halfRamp());
+      const snapshot = await syncArchiveToSnapshot(archive);
+      expect(snapshot.layerPixels.has('deep')).toBe(true);
+      expect(snapshot.layerPixels.get('deep')!.data[0]).toBe(200);
+    });
+  });
+
+  describe('deep raster declarations are validated strictly (review F4)', () => {
+    it('parseDeepLayerFields refuses an empty, null or non-string asset and a missing format once either field is present', () => {
+      expect(parseDeepLayerFields('raster', undefined, undefined)).toEqual({});
+      expect(() => parseDeepLayerFields('raster', '', undefined)).toThrow(/invalid deep raster declaration/i);
+      expect(() => parseDeepLayerFields('raster', 42, undefined)).toThrow(/invalid deep raster declaration/i);
+      expect(() => parseDeepLayerFields('raster', null, null)).toThrow(/invalid deep raster declaration/i);
+      expect(() => parseDeepLayerFields('raster', 'layers/x.deep.bin', undefined)).toThrow(/invalid deep raster declaration/i);
+      expect(() => parseDeepLayerFields('raster', undefined, 'rgba16f-half')).toThrow(/invalid deep raster declaration/i);
+      expect(() => parseDeepLayerFields('text', 'layers/x.deep.bin', 'rgba16f-half')).toThrow(/invalid deep raster declaration/i);
+      expect(parseDeepLayerFields('raster', 'layers/x.deep.bin', 'rgba16f-half'))
+        .toEqual({ deepRasterAsset: 'layers/x.deep.bin', deepRasterFormat: 'rgba16f-half' });
+    });
+
+    it('refuses a V8 manifest whose layer declares deepRasterAsset "" with no format', async () => {
+      const corrupt = rewriteManifest(await deepArchive(), (manifest, entries) => {
+        manifest.layers[0]!.rasterAsset = null;
+        manifest.layers[0]!.deepRasterAsset = '';
+        delete manifest.layers[0]!.deepRasterFormat;
+        delete entries['layers/deep.png'];
+      });
+      await expect(parseGimpshopProject(file(corrupt))).rejects.toThrow(/invalid deep raster declaration/i);
+    });
+
+    it('refuses deep raster fields in a manifest older than V8', async () => {
+      const older = rewriteManifest(await deepArchive(), (manifest) => { manifest.version = 2; });
+      await expect(parseGimpshopProject(file(older))).rejects.toThrow(/deep raster/i);
+    });
+  });
+});
+
+describe('gimpshop.fullRoundTrip', () => {
+  /**
+   * One document with every persisted property moved off its default at once.
+   * The per-feature suites in `gimpshop.test.ts` prove each field alone; this one
+   * exists so a field added to `Layer` or `Document` without a reader line shows
+   * up as a whole-document inequality rather than waiting for its own test.
+   */
+
+  function projectFile(archive: Uint8Array): File {
+    return {
+      arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
+      size: archive.byteLength,
+    } as File;
+  }
+
+  async function encodePng(pixels: ReadbackPixels): Promise<Uint8Array> {
+    const png = new PNG({ width: pixels.width, height: pixels.height });
+    png.data = Buffer.from(pixels.data);
+    return new Uint8Array(PNG.sync.write(png));
+  }
+
+  function decodePng(bytes: Uint8Array): Uint8Array {
+    return new Uint8Array(PNG.sync.read(Buffer.from(bytes)).data);
+  }
+
+  function gradientPixels(width: number, height: number, seed: number): ReadbackPixels {
+    const data = new Uint8Array(width * height * 4);
+    for (let index = 0; index < data.length; index += 1) data[index] = (index * 7 + seed * 31) % 256;
+    return { width, height, data };
+  }
+
+  const TEXT: TextContent = {
+    content: 'First line\nSecond line',
+    fontFamily: 'Source Serif 4',
+    fontSize: 36,
+    color: '#123456',
+    align: 'right',
+    bold: true,
+    italic: true,
+    fontWeight: 650,
+    fontStretch: 125,
+    letterSpacing: -1.5,
+    baselineShift: 3,
+    underline: true,
+    strikethrough: true,
+    caps: 'small',
+    lineHeight: 1.6,
+    spaceBefore: 4,
+    spaceAfter: 6,
+    firstLineIndent: 12,
+    x: 7,
+    y: 9,
+    boxWidth: 30,
+    boxHeight: 20,
+    overflow: 'clip',
+    runs: [{ start: 0, end: 5, style: { color: '#ff0044', fontSize: 48, bold: false, underline: false } }],
+    paragraphs: [{ index: 0, style: { align: 'justify', firstLineIndent: 5 } }, { index: 1, style: { spaceBefore: 2, spaceAfter: 3 } }],
+  };
+
+  const VECTOR = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: 0, hOut: { x: 3, y: 0 } }, { x: 10, y: 5, hIn: { x: 7, y: 5 } }, { x: 0, y: 5 }] }] },
+      fill: { color: '#3b82f6', alpha: 0.75, enabled: true },
+      stroke: { color: '#ececf0', alpha: 0.5, width: 6, enabled: true, align: 'outside', cap: 'square', join: 'miter', miterLimit: 2.5, dash: { pattern: [8, 3], offset: -4 } },
+    }],
+  };
+
+  const PROVENANCE = {
+    version: 1 as const,
+    importMode: 'place' as const,
+    original: { name: 'portrait.png', type: 'image/png', byteSize: 4567, lastModified: 1_725_000_000_000, fingerprint: { algorithm: 'sha-256' as const, value: 'ab'.repeat(32) } },
+    capabilities: { pixelStorage: 'embedded' as const, originalFileBytes: 'not-retained' as const, linkedFile: 'not-linked' as const, refresh: 'reimport-required' as const },
+  };
+
+  async function everythingDocument(): Promise<Document> {
+    const lut = await createLutAsset('lut-1', { title: 'Warm', size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.25) });
+    const profile = new Uint8Array([0, 0, 0, 8, 97, 99, 115, 112]);
+    const group: Layer = {
+      ...createGroupLayer({ id: 'group', name: 'Folder', width: 40, height: 30, opacity: 0.8, blendMode: 'pass-through', collapsed: true, colorLabel: 'purple', hasMask: true, maskEnabled: false, maskLinked: false, locked: true }),
+      maskProperties: { inverted: true, feather: 2.5, density: 0.4, offset: { x: 3, y: -2 } },
+    };
+    const photo: Layer = {
+      ...createRasterLayer({
+        id: 'photo', name: 'Photo', width: 20, height: 10, sourceSize: { w: 8, h: 4 }, offset: { x: 5, y: -3 }, rotation: 12.5, opacity: 0.35,
+        blendMode: 'multiply', locked: true, visible: false, parentId: 'group', hasMask: true, maskEnabled: false, maskLinked: false,
+        colorLabel: 'red', sourceProvenance: PROVENANCE,
+        blendIf: { channel: 'red', thisLayer: { blackFull: 10, blackFade: 20, whiteFade: 200, whiteFull: 240 }, underlying: { blackFull: 5, blackFade: 15, whiteFade: 210, whiteFull: 250 } } as never,
+      }),
+      maskProperties: { inverted: true, feather: 4, density: 0.5, offset: { x: -1, y: 2 } },
+      smartObject: { version: 1, name: 'Linked portrait' } as never,
+      effects: [
+        { id: 'fx-levels', type: 'brightness-contrast', params: { brightness: 0.2, contrast: -0.1 }, enabled: false, opacity: 0.6 },
+        { id: 'fx-lut', type: '3d-lut', params: { assetId: lut.id, digest: lut.digest }, enabled: true, opacity: 1 },
+      ],
+      styles: [
+        { id: 'style-shadow', type: 'drop-shadow', enabled: false, params: { color: '#102030', distance: 7, blur: 3, opacity: 0.5, knockout: true } },
+        { id: 'style-stroke', type: 'stroke', enabled: true, params: { color: '#ffffff', width: 2 } },
+      ],
+    };
+    const warped: Layer = {
+      ...createRasterLayer({ id: 'warped', name: 'Warped', width: 10, height: 5, clipToBelow: true, colorLabel: 'green' }),
+      quad: { corners: [{ x: 2, y: 0 }, { x: 8, y: 1 }, { x: 10, y: 5 }, { x: 0, y: 5 }] } as never,
+    };
+    const caption: Layer = { ...createRasterLayer({ id: 'caption', name: 'Caption', width: 30, height: 20 }), text: TEXT };
+    const shape: Layer = { ...createRasterLayer({ id: 'shape', name: 'Shape', width: 10, height: 5 }), vector: VECTOR as never };
+    const adjustment: Layer = {
+      ...createAdjustmentLayer({
+        id: 'adjust', name: 'Tone', width: 40, height: 30, opacity: 0.7, locked: true, visible: false,
+        effects: [{ id: 'fx-posterize', type: 'posterize', params: { levels: 5 }, enabled: true, opacity: 0.9 }],
+      }),
+      adjustmentScope: 'clipping-base',
+      clipToBelow: true,
+      adjustmentSelection: 'ignore',
+      hasMask: true,
+      colorLabel: 'blue',
+    };
+    const document = createDocument({
+      id: 'doc-everything',
+      name: 'Everything',
+      width: 40,
+      height: 30,
+      dpi: 300,
+      colorSettings: createDocumentColorSettings({ byteLength: profile.length, colorSpace: 'RGB', fingerprint: 'a1b2c3d4', name: 'Studio RGB', pcs: 'XYZ', source: 'embedded', version: '4.3.0' }),
+      embeddedColorProfile: profile,
+      guides: [{ id: 'guide-h', orientation: 'horizontal', position: 12 }, { id: 'guide-v', orientation: 'vertical', position: 33 }],
+      annotations: [{ id: 'note-1', x: 4, y: 6, text: 'Retouch here', createdAt: 1_725_000_000_000 }],
+      layoutFrames: [{ id: 'frame-1', name: 'Card', x: 2, y: 3, width: 20, height: 15, columns: 3, gutter: 2, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 4, right: 3, bottom: 2, left: 1 }, visible: false }],
+      layers: [group, photo, warped, caption, shape, adjustment],
+      activeLayerId: 'caption',
+      lutAssets: { [lut.id]: lut },
+    });
+    const selectionMask = new Float32Array(40 * 30);
+    for (let y = 4; y < 12; y += 1) for (let x = 6; x < 20; x += 1) selectionMask[y * 40 + x] = x === 6 ? 0.5 : 1;
+    return { ...document, revision: 42, selection: createSelectionFromMask(40, 30, selectionMask, 3) };
+  }
+
+  describe('.gimpshop whole-document round trip', () => {
+    it('keeps every layer and document property through save and reopen', async () => {
+      const document = await everythingDocument();
+      // The fixture must really hold the non-default values it claims: a factory
+      // that normalised one away would make the equality below vacuous.
+      expect(document.layers.find((layer) => layer.id === 'adjust')).toMatchObject({ adjustmentScope: 'clipping-base', adjustmentSelection: 'ignore', clipToBelow: true });
+      expect(document.layers.find((layer) => layer.id === 'photo')).toMatchObject({ parentId: 'group', blendMode: 'multiply', rotation: 12.5 });
+      expect(document.layers.find((layer) => layer.id === 'warped')?.quad).toBeDefined();
+
+      const layerPixels = new Map(document.layers.filter((layer) => layer.type === 'raster').map((layer, index) => [layer.id, gradientPixels(layer.sourceSize.w, layer.sourceSize.h, index + 1)]));
+      const maskPixels = new Map(document.layers.filter((layer) => layer.hasMask).map((layer, index) => {
+        const pixels = gradientPixels(layer.sourceSize.w, layer.sourceSize.h, index + 11);
+        for (let offset = 3; offset < pixels.data.length; offset += 4) pixels.data[offset] = 255;
+        return [layer.id, pixels];
+      }));
+      const savedSelection = { id: 'saved-1', name: 'Sky', width: 40, height: 30, feather: 2, bounds: { x: 1, y: 2, w: 3, h: 2 }, encoding: 'raw8' as const, data: new Uint8Array([255, 128, 0, 64, 255, 32]) };
+      const viewport = { zoom: 2.5, panX: -14, panY: 9 };
+      const archive = await createGimpshopArchive({
+        document,
+        viewport,
+        encodePixels: encodePng,
+        readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+        readMaskPixels: (layer) => maskPixels.get(layer.id) ?? null,
+        savedSelections: [savedSelection as never],
+      });
+      const parsed = await parseGimpshopProject(projectFile(archive));
+
+      // The parser hands the active selection back as a manifest row plus pixels
+      // (the editor rebuilds it), so compare the rest of the document whole.
+      expect({ ...parsed.document, selection: null }).toEqual({ ...document, selection: null });
+      expect(parsed.viewport).toEqual(viewport);
+
+      const selection = parsed.manifest.document.selection!;
+      expect(selection).toMatchObject({ width: 40, height: 30, feather: 3, bounds: document.selection!.bounds });
+      const selectionRgba = decodePng(parsed.files[selection.asset]!);
+      const reopenedMask = Float32Array.from({ length: 40 * 30 }, (_, index) => selectionRgba[index * 4]! / 255);
+      const reopened = createSelectionFromMask(selection.width, selection.height, reopenedMask, selection.feather);
+      expect(reopened.bounds).toEqual(document.selection!.bounds);
+      expect(Array.from(reopened.data, (value) => Math.round(value * 255))).toEqual(Array.from(document.selection!.data, (value) => Math.round(value * 255)));
+
+      for (const layer of parsed.manifest.layers) {
+        if (layer.type === 'raster') expect(decodePng(parsed.files[layer.rasterAsset!]!), layer.id).toEqual(layerPixels.get(layer.id)!.data);
+        if (layer.hasMask) expect(decodePng(parsed.files[layer.maskAsset!]!), layer.id + ' mask').toEqual(maskPixels.get(layer.id)!.data);
+      }
+      expect(parsed.savedSelections).toEqual([savedSelection]);
+    });
+
+    it('re-saves the reopened document to the same manifest', async () => {
+      const document = await everythingDocument();
+      const write = (source: Document) => createGimpshopArchive({
+        document: source,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        encodePixels: encodePng,
+        readLayerPixels: (layer) => gradientPixels(layer.sourceSize.w, layer.sourceSize.h, 1),
+        readMaskPixels: (layer) => gradientPixels(layer.sourceSize.w, layer.sourceSize.h, 2),
+      });
+      const first = await parseGimpshopProject(projectFile(await write(document)));
+      const second = await parseGimpshopProject(projectFile(await write({ ...first.document, selection: document.selection })));
+
+      expect({ ...second.manifest, savedAt: '' }).toEqual({ ...first.manifest, savedAt: '' });
+    });
+  });
+
+  // The reader caps manifest.json at 16 MiB and the writer had no matching check, so a document
+  // with enough metadata saved a project that could never be opened.
+  describe('.gimpshop manifest size', () => {
+    const write = (document: Document) => createGimpshopArchive({
+      document,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+    });
+    const base = () => createDocument({ name: 'Heavy', width: 64, height: 64, layers: [createGroupLayer({ id: 'group', name: 'Group', width: 64, height: 64 })] });
+
+    it('saves a manifest that only overflows when indented in a form the reader opens', async () => {
+      const annotations = Array.from({ length: 200_000 }, (_, index) => ({ id: 'note-' + index.toString(), x: index % 64, y: 7, text: 'n', createdAt: 1_725_000_000_000 + index }));
+      const document = { ...base(), annotations };
+      expect(JSON.stringify(annotations, null, 2).length).toBeGreaterThan(16 * 1024 * 1024);
+
+      const parsed = await parseGimpshopProject(projectFile(await write(document)));
+
+      expect(parsed.document.annotations).toHaveLength(200_000);
+      expect(parsed.document.annotations[199_999]).toEqual(annotations[199_999]);
+    }, 60_000);
+
+    it('refuses at save time a manifest no reader would open, rather than writing it', async () => {
+      const document = { ...base(), annotations: [{ id: 'note-1', x: 1, y: 1, text: 'x'.repeat(17 * 1024 * 1024), createdAt: 1 }] };
+
+      await expect(write(document)).rejects.toThrow(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+    }, 60_000);
+  });
+});
+
+describe('gimpshop.savedSelections', () => {
+  interface MutableManifest {
+    document: Record<string, unknown>;
+    format: unknown;
+    layers: unknown;
+    savedAt: unknown;
+    version: unknown;
+    viewport: unknown;
+  }
+
+  function projectFile(archive: Uint8Array): File {
+    return {
+      arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
+      size: archive.byteLength,
+    } as File;
+  }
+
+  function rewrite(
+    archive: Uint8Array,
+    mutate: (manifest: MutableManifest, files: Record<string, Uint8Array>) => void,
+  ): Uint8Array {
+    const files = unzipSync(archive);
+    const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as MutableManifest;
+    mutate(manifest, files);
+    files['manifest.json'] = strToU8(JSON.stringify(manifest));
+    return zipSync(files);
+  }
+
+  function savedSelection(name: string, id: string): SavedSelection {
+    const data = new Float32Array(16 * 16);
+
+    for (let y = 4; y < 6; y += 1) {
+      for (let x = 4; x < 6; x += 1) {
+        data[y * 16 + x] = 1;
+      }
+    }
+
+    return createSavedSelection({ id, name, selection: createSelectionFromMask(16, 16, data, 3) })!;
+  }
+
+  async function archiveWith(savedSelections: readonly SavedSelection[]): Promise<Uint8Array> {
+    return createGimpshopArchive({
+      document: createBlankDocument(16, 16, 'Saved selection project'),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) }),
+      readMaskPixels: () => null,
+      savedSelections,
+      encodePixels: async () => new Uint8Array([1, 2, 3]),
+    });
+  }
+
+  describe('.gimpshop saved selections', () => {
+    it('round-trips stored selections through the archive', async () => {
+      const source = savedSelection('Sky line', 'saved-1');
+      const parsed = await parseGimpshopProject(projectFile(await archiveWith([source])));
+
+      expect(parsed.savedSelections).toHaveLength(1);
+
+      const restored = parsed.savedSelections[0]!;
+      expect(restored.id).toBe('saved-1');
+      expect(restored.name).toBe('Sky line');
+      expect(restored.width).toBe(16);
+      expect(restored.height).toBe(16);
+      expect(restored.feather).toBe(3);
+      expect(restored.bounds).toEqual({ x: 4, y: 4, w: 2, h: 2 });
+      expect(restored.encoding).toBe(source.encoding);
+      expect(Array.from(restored.data)).toEqual(Array.from(source.data));
+    });
+
+    it('writes each stored selection as its own archive entry, not a PNG', async () => {
+      const files = unzipSync(await archiveWith([savedSelection('Sky', 'saved-1')]));
+
+      expect(Object.keys(files)).toContain('selections/saved-1.bin');
+    });
+
+    it('loads a legacy archive that has no savedSelections field at all', async () => {
+      const archive = rewrite(await archiveWith([savedSelection('Sky', 'saved-1')]), (manifest, files) => {
+        delete manifest.document.savedSelections;
+        delete files['selections/saved-1.bin'];
+      });
+
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      expect(parsed.savedSelections).toEqual([]);
+      expect(parsed.document.name).toBe('Saved selection project');
+    });
+
+    it('omits the field for a caller that passes no stored selections', async () => {
+      const parsed = await parseGimpshopProject(projectFile(await archiveWith([])));
+
+      expect(parsed.savedSelections).toEqual([]);
+    });
+
+    it('drops a malformed row without failing the whole project load', async () => {
+      const archive = rewrite(await archiveWith([savedSelection('Sky', 'saved-1')]), (manifest) => {
+        const rows = manifest.document.savedSelections as Array<Record<string, unknown>>;
+        rows.push({ ...rows[0], id: 'saved-2', encoding: 'rle16', asset: 'selections/saved-2.bin' });
+        rows.push({ ...rows[0], id: 'saved-3', bounds: { x: 40, y: 40, w: 2, h: 2 } });
+      });
+
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      expect(parsed.savedSelections.map((entry) => entry.id)).toEqual(['saved-1']);
+    });
+
+    it('drops a row whose asset is missing rather than throwing', async () => {
+      const archive = rewrite(await archiveWith([savedSelection('Sky', 'saved-1')]), (_manifest, files) => {
+        delete files['selections/saved-1.bin'];
+      });
+
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      expect(parsed.savedSelections).toEqual([]);
+    });
+
+    it('rejects coverage bytes that disagree with their manifest bounds', async () => {
+      const archive = rewrite(await archiveWith([savedSelection('Sky', 'saved-1')]), (manifest) => {
+        const rows = manifest.document.savedSelections as Array<Record<string, unknown>>;
+        rows[0]!.bounds = { x: 4, y: 4, w: 3, h: 3 };
+      });
+
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      expect(parsed.savedSelections).toEqual([]);
+    });
+  });
+});
+
+describe('gimpshop.selectionIgnore', () => {
+  const projectFile = (archive: Uint8Array): File => ({
+    arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
+    size: archive.byteLength,
+  }) as File;
+
+  // ADR draft j-askmarquee: a kept Ask look marks its own nodes whole, so a later marquee cannot clip them.
+  // The marker has to survive a save, or the look vanishes outside a selection after reopening the project.
+  describe('.gimpshop selection-independent effect nodes', () => {
+    it('round-trips the node marker and writes the version that carries it', async () => {
+      const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }),
+        effects: [{ id: 'warm', type: 'color-temperature', enabled: true, params: { temperature: 0.3, tint: 0 }, selection: 'ignore' },
+          { id: 'own', type: 'exposure', enabled: true, params: { exposure: 0.1 } }] as AdjustmentNode[] };
+      const pixels = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(200) };
+      const archive = await createGimpshopArchive({ document: createDocument({ name: 'Kept look', width: 4, height: 4, layers: [layer] }),
+        readLayerPixels: () => pixels, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+      const manifest = JSON.parse(strFromU8(unzipSync(archive)['manifest.json']!)) as { version: number };
+      expect(manifest.version).toBeGreaterThanOrEqual(6);
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      expect(parsed.document.layers[0]!.adjustmentSelection).toBeUndefined();
+      expect(parsed.document.layers[0]!.effects.map(effect => [effect.id, effect.selection])).toEqual([['warm', 'ignore'], ['own', undefined]]);
+    });
+
+    it('refuses a malformed node marker, on open and on save', async () => {
+      const node = { id: 'warm', type: 'color-temperature', enabled: true, params: { temperature: 0.3, tint: 0 }, selection: 'ignore' } as AdjustmentNode;
+      const save = (effect: AdjustmentNode) => {
+        const pixels = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(200) };
+        const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }), effects: [effect] };
+        return createGimpshopArchive({ document: createDocument({ name: 'Bad marker', width: 4, height: 4, layers: [layer] }),
+          readLayerPixels: () => pixels, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+      };
+      const files = unzipSync(await save(node));
+      await expect(parseGimpshopProject(projectFile(zipSync(files)))).resolves.toBeDefined();
+      files['manifest.json'] = strToU8(strFromU8(files['manifest.json']!).replace('"selection": "ignore"', '"selection": "sometimes"'));
+      await expect(parseGimpshopProject(projectFile(zipSync(files)))).rejects.toThrow();
+
+      await expect(save({ ...node, selection: 'sometimes' as unknown as 'ignore' })).rejects.toThrow(/nothing was saved/);
+    });
+  });
 });

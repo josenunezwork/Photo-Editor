@@ -14,6 +14,8 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
+import { noteAnsweredWithoutModel, noteObjectModelRefusal } from '@/lib/segmentation/objectModelChoice';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -28,6 +30,7 @@ import { acceptProjectSample, deriveProjectMethodRowFreshness, passingOrdinals, 
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
+import { savedLookDeleted } from './projectMethodSavedLooks';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
@@ -113,7 +116,7 @@ describe('project method proof and Save', () => {
       store.put({ ...methodRow, futureBuildField: 'from-newer-tab' });
     });
     const withUnknownKey = await rows();
-    expect(await readSavedProjectMethods('project')).toBeNull();
+    expect(await readSavedProjectMethods('project')).toEqual({ methods: [], unreadableMethodIds: [context.version.methodId] });
     expect(await rows()).toEqual(withUnknownKey);
 
     const v7Definition = {
@@ -144,6 +147,35 @@ describe('project method proof and Save', () => {
     const withFutureSchema = await rows();
     expect(await readSavedProjectMethods('project')).toEqual({ methods: [], unavailableCount: 1 });
     expect(await rows()).toEqual(withFutureSchema);
+  });
+
+  it.each([['years ahead', Date.UTC(2099, 0, 1)], ['at the start of 1970', 0]])('loads a look saved by a clock that was %s', async (_when, savedAt) => {
+    const { context, proof, version } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const row = (await rows()).find((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && 'version' in entry)!;
+    await runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => { store.put({ ...row, savedAt }); });
+    const saved = await readSavedProjectMethods('project');
+    expect(saved?.methods.map(look => look.methodId)).toEqual([version.methodId]);
+    expect(saved?.unreadableMethodIds).toBeUndefined();
+  });
+
+  it('leaves out the whole look when one of its versions cannot be read, names it, and keeps the other looks', async () => {
+    const { context, proof, version } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const row = (await rows()).find((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && 'version' in entry)!;
+    const put = (methodId: string) => runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => {
+      store.put({ ...row, id: JSON.stringify(['image-method', 'project', methodId, 'f'.repeat(64)]) });
+    });
+    await put('damaged-look');
+    expect(await readSavedProjectMethods('project')).toMatchObject({ methods: [{ methodId: version.methodId }], unreadableMethodIds: ['damaged-look'] });
+    expect(await savedLookDeleted('project', 'damaged-look')).toBe(false);
+    expect(await savedLookDeleted('project', 'never-saved')).toBe(true);
+    await put(version.methodId);
+    const before = await rows();
+    const saved = await readSavedProjectMethods('project');
+    expect(saved).toEqual({ methods: [], unreadableMethodIds: ['damaged-look', version.methodId].sort() });
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('failed');
+    expect(await rows()).toEqual(before);
   });
 
   it('re-proves an engine-authored look on-device and appends a successor while retaining the previous proof and Keep coverage', async () => {
@@ -226,6 +258,30 @@ describe('project method proof and Save', () => {
     expect(trial!.trial?.result.status).toBe('needs-check');
     expect(trial!.reason).toBeTruthy();
     expect(await acceptProjectSample(trial!)).toBe(false);
+  });
+
+  it('says a sample is waiting for the look model only when the model was refused and nothing else held the photo', async () => {
+    const [source] = await sampleTestSources(3);
+    const project = { id: 'project', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject;
+    const version = await sampleTestVersion();
+    const reasonFor = async (refusalReason: string, refused: boolean, answeredWithout: boolean) => {
+      const evidence: ProjectMethodExecutionPorts['subjectEvidence'] = async (_definition, bound) => {
+        if (refused) noteObjectModelRefusal();
+        const { pixelDigest } = (await methodSampleWitness(source!.identity, bound))!;
+        const answer = { width: bound.width, height: bound.height, pixelDigest, refusalReason, route: 'smooth-backdrop' };
+        if (answeredWithout) noteAnsweredWithoutModel(answer, [{ reason: 'local-object-model-unavailable' }]);
+        return answer;
+      };
+      const [trial] = await tryProjectMethodOnSamples(project, version, {}, [source!.identity], async () => source!, undefined, undefined, evidence);
+      expect(trial!.trial?.result.status).toBe('needs-check');
+      return trial!.reason;
+    };
+    expect(await reasonFor('not-separated', true, true)).toBe(COPY.sampleNeedsModel);
+    expect(await reasonFor('not-separated; local-object-model-unavailable', true, false)).toBe(COPY.sampleNeedsModel);
+    // The model is here but failed to load, the photo was judged on its own merits, or something else held it.
+    expect(await reasonFor('not-separated', false, true)).toBe(projectMethodReasonText(['not-separated']));
+    expect(await reasonFor('not-separated', true, false)).toBe(projectMethodReasonText(['not-separated']));
+    expect(await reasonFor('more-than-one-product', true, true)).toBe(projectMethodReasonText(['more-than-one-product']));
   });
 
   it('stops cancelled sample trials without reading the next photo or publishing progress', async () => {

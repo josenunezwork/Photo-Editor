@@ -23,7 +23,7 @@ import { readRegularMethodFile } from './methodFileIO';
 
 const schema = 'method-margin-marks-v1';
 const heldOutPath = /hold[-_]?out|held[-_]?out/iu;
-const supported = new Set(['.png', '.jpg', '.jpeg', '.jpe', '.webp', '.heic', '.heif', '.hif', '.dng']);
+const supported = new Set(['.png', '.jpg', '.jpeg', '.jpe', '.webp', '.heic', '.heif', '.hif', '.dng', '.nef', '.arw']);
 const maxProposalBytes = 1024 * 1024;
 const exclusive = { flag: 'wx', mode: 0o600 } as const;
 

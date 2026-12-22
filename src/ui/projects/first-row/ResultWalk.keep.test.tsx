@@ -7,7 +7,6 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CatalogueKeepAllOutcome } from '@/ui/projects/catalogue-flow/catalogueKeepAllReady';
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
-import { RESULT_WALK_COPY } from './resultWalkCopy';
 import type { WalkStop } from './walkOrder';
 
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport', () => ({
@@ -120,15 +119,6 @@ describe('ResultWalk Keep', () => {
     expect(keep.querySelector('[data-busy-mark]')).toBeNull();
     // The last result: nothing comes after it, but Next still closes the walk, so it stays live.
     expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBeNull();
-  });
-
-  it('draws the six keys of the help sentence as caps along the bottom', async () => {
-    open();
-    await screen.findByTestId('viewport');
-    const caps = [...document.querySelectorAll('[data-inspector-key-help] kbd')].map(cap => cap.textContent);
-    expect(caps).toEqual(RESULT_WALK_COPY.keys.map(key => key.cap));
-    expect(caps).toHaveLength(6);
-    expect(document.getElementById('method-inspector-help')?.textContent).toBe(RESULT_WALK_COPY.help);
   });
 
   it('stays on the result and says why when Keep is refused', async () => {

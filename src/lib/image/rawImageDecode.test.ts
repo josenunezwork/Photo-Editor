@@ -59,10 +59,16 @@ describe('sniffRawContainer', () => {
     expect(sniffRawContainer(tiffHead([[256, 4, 1, 8], [50706, 1, 4, 0x0104]], false))).toBe('dng');
     const cr2 = tiffHead([[256, 4, 1, 8]]); cr2.set([0x43, 0x52, 2, 0], 8); new DataView(cr2.buffer).setUint32(4, 16, true);
     expect(sniffRawContainer(cr2)).toBe('cr2');
-    const sony = tiffHead([[271, 2, 4, 0x594e4f53]]); // Make "SONY", inline
+    // NEF and ARW keep a reduced-size preview in the first IFD (NewSubfileType 1) and the sensor data in SubIFDs (330).
+    const sony = tiffHead([[254, 4, 1, 1], [271, 2, 4, 0x594e4f53], [330, 4, 1, 60]]); // Make "SONY", inline
     expect(sniffRawContainer(sony)).toBe('arw');
-    const nikon = tiffHead([[271, 2, 18, 40]]); nikon.set(new TextEncoder().encode('NIKON CORPORATION\0'), 40);
+    const nikon = tiffHead([[254, 4, 1, 1], [330, 4, 1, 60]], false); nikon.set([0, 3], 8);
+    new DataView(nikon.buffer).setUint16(34, 271); new DataView(nikon.buffer).setUint16(36, 2);
+    new DataView(nikon.buffer).setUint32(38, 6); new DataView(nikon.buffer).setUint32(42, 50);
+    nikon.set(new TextEncoder().encode('NIKON\0'), 50);
     expect(sniffRawContainer(nikon)).toBe('nef');
+    // A TIFF the makers' own software exports names the same Make and stays a TIFF.
+    expect(sniffRawContainer(tiffHead([[254, 4, 1, 0], [271, 2, 4, 0x594e4f53]]))).toBeNull();
     const ascii = (text: string) => { const out = new Uint8Array(64); out.set(new TextEncoder().encode(text)); return out; };
     expect(sniffRawContainer(ascii('FUJIFILMCCD-RAW 0201'))).toBe('raf');
     expect(sniffRawContainer(ascii('\0\0\0\x18ftypcrx \0\0\0\x01'))).toBe('cr3');
@@ -80,7 +86,7 @@ describe('sniffRawContainer', () => {
 describe('decodeRawImage', () => {
   it('develops DNG patches within ΔE 3 of the colours written, with the as-shot white balance applied', async () => {
     const { bytes, width, height } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 16 });
-    const image = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+    const image = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
     expect([image.width, image.height]).toEqual([width, height]);
     PATCHES.forEach((expected, index) => {
       const got = pixel(image, (index % 3) * 16 + 8, Math.floor(index / 3) * 16 + 8);
@@ -91,7 +97,7 @@ describe('decodeRawImage', () => {
 
   it('applies the orientation: 6 turns the image a quarter clockwise', async () => {
     const { bytes, width, height } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 16, orientation: 6 });
-    const image = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+    const image = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
     expect([image.width, image.height]).toEqual([height, width]);
     // Sensor top-left patch (red) lands top-right; sensor top-right patch (blue) lands bottom-right.
     expect(deltaE(pixel(image, image.width - 8, 8).slice(0, 3), PATCHES[0]!)).toBeLessThan(3);
@@ -100,33 +106,33 @@ describe('decodeRawImage', () => {
 
   it('refuses a file over the pixel limit from its header', async () => {
     const { bytes } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 16 });
-    await expect(decodeRawImage(bytes, { maxPixels: 48 * 32 - 1, wasm })).rejects.toThrow(/larger than 1535 pixels/u);
+    await expect(decodeRawImage(bytes, { rendering: 'plain', maxPixels: 48 * 32 - 1, wasm })).rejects.toThrow(/larger than 1535 pixels/u);
   });
 
   it('refuses a binary that is not the pinned one, and an offline first use, with a plain reason', async () => {
     const { bytes } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 8 });
-    await expect(decodeRawImage(bytes, { maxPixels: MAX, wasm, expectedSha256: '0'.repeat(64) }))
+    await expect(decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, expectedSha256: '0'.repeat(64) }))
       .rejects.toMatchObject({ name: 'RawDecoderUnavailableError', message: expect.stringMatching(/is not the decoder/u) as unknown, cause: { message: expect.stringMatching(/is not the pinned/u) as unknown } });
     await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '3'.repeat(64) })).rejects.toThrow(/no page to load it from/u);
     vi.stubGlobal('location', new URL('http://127.0.0.1/app/'));
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
     try {
-      await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '1'.repeat(64) }))
+      await expect(decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, expectedSha256: '1'.repeat(64) }))
         .rejects.toThrow(/network is unavailable/u);
       fetch.mockResolvedValue(new Response(null, { status: 404 }));
-      await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '2'.repeat(64) })).rejects.toMatchObject({ name: 'RawDecoderUnavailableError', cause: { message: 'HTTP 404' } });
-      expect(String(fetch.mock.calls[0]![0])).toMatch(/^http:\/\/127\.0\.0\.1\/.*raw-wasm\/raw_decoder\.wasm$/u);
+      await expect(decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, expectedSha256: '2'.repeat(64) })).rejects.toMatchObject({ name: 'RawDecoderUnavailableError', cause: { message: 'HTTP 404' } });
+      expect(String(fetch.mock.calls[0]![0])).toMatch(/native\/raw-wasm\/raw_decoder\.wasm$/u);
     } finally { fetch.mockRestore(); vi.unstubAllGlobals(); }
   });
 
   it('refuses the proprietary containers and damaged DNGs as RawImageDecodeError', async () => {
     const cr2 = tiffHead([[256, 4, 1, 8]]); cr2.set([0x43, 0x52, 2, 0], 8); new DataView(cr2.buffer).setUint32(4, 16, true);
-    await expect(decodeRawImage(cr2, { maxPixels: MAX, wasm })).rejects.toThrow(/CR2\) is not supported yet/u);
+    await expect(decodeRawImage(cr2, { rendering: 'plain', maxPixels: MAX, wasm })).rejects.toThrow(/CR2\) is not supported yet/u);
     const { bytes } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 8 });
     const truncated = bytes.slice(0, 400);
-    await expect(decodeRawImage(truncated, { maxPixels: MAX, wasm })).rejects.toBeInstanceOf(RawImageDecodeError);
+    await expect(decodeRawImage(truncated, { rendering: 'plain', maxPixels: MAX, wasm })).rejects.toBeInstanceOf(RawImageDecodeError);
     // The instance survives (or is replaced after a trap): a good file still decodes.
-    expect((await decodeRawImage(bytes, { maxPixels: MAX, wasm })).width).toBe(24);
+    expect((await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm })).width).toBe(24);
   });
 
   it('ships the LGPL notice with the crate and the committed tiny DNG fixture decodes', async () => {
@@ -135,7 +141,7 @@ describe('decodeRawImage', () => {
     const committed = new Uint8Array(readFileSync(repoFile('tests/fixtures/formats/raw-patches.dng')));
     expect(committed.length).toBeLessThan(64 * 1024);
     expect(committed).toEqual(writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 16, orientation: 1 }).bytes);
-    const image = await decodeRawImage(committed, { maxPixels: MAX, wasm });
+    const image = await decodeRawImage(committed, { rendering: 'plain', maxPixels: MAX, wasm });
     expect([image.width, image.height]).toEqual([48, 32]);
   });
 });

@@ -182,6 +182,8 @@ export interface ImageRow {
   marketplace: MarketplaceReportOutput | null;
   evidenceDirectory: string;
   timingsMs: Record<string, number>;
+  /** Fresh workers this photo needed because one died on it; absent when none did. */
+  workerRetries?: number;
   approvedForRelease: boolean;
   tierVerdicts: QualificationTierVerdicts;
   feasibilityStatus: FeasibilityStatus;
