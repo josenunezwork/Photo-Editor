@@ -6,6 +6,7 @@ import { isScrubGesture } from '@/lib/shell/scrub';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
 
 const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
@@ -19,9 +20,11 @@ interface LayerOpacityControlProps {
   mixed: boolean;
   label: string;
   tooltip: string;
+  /** Says why a typed number was moved to 0% or 100%. */
+  onNotice?: (text: string) => void;
 }
 
-export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: LayerOpacityControlProps) {
+export function LayerOpacityControl({ layerId, value, mixed, label, tooltip, onNotice }: LayerOpacityControlProps) {
   const createGesture = useLayerOpacityGesture(layerId);
   const gesture = useRef<{ handle: LayerOpacityGesture | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean; generation: number;
     scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(
@@ -177,6 +180,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
         <div className="absolute right-0 top-0">
           <DraftNumberInput aria-label={label} autoFocus className="!w-12" label="" math max={100} min={0} mixed={mixed}
             onBlur={() => setTypingFor(null)} onCommit={setOpacity}
+            onClamp={(typed, kept) => onNotice?.(clampNoticeText('Opacity', typed, kept, '%'))}
             onEnterCommit={leaveField} onKeyDown={event => { if (event.key === 'Escape') leaveField(); }}
             unit="%" value={Math.round(value)} variant="inline" />
         </div>

@@ -217,6 +217,18 @@ it('says once that layers show through a mask, over the panel, then keeps the wo
   } finally { vi.useRealTimers(); }
 });
 
+it('says over the panel why a typed opacity became another number', () => {
+  openStack([raster('A')], 'A');
+  fireEvent.click(document.querySelector('[data-scrub-readout]')!);
+  const field = screen.getByRole('spinbutton', { name: /opacity/i });
+  fireEvent.change(field, { target: { value: '-20' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(layer('A').opacity).toBe(0);
+  const status = screen.getByTestId('drive-layers-panel').querySelector('p[role="status"]')!;
+  expect(status.textContent).toBe('Opacity set to the 0 % minimum.');
+  expect(status.className).toContain('absolute');
+});
+
 it('duplicates or groups layers dropped on those footer buttons, and asks before deleting', async () => {
   openStack([raster('A'), raster('B')], 'A');
   const action = (name: string) => document.querySelector<HTMLElement>(`[data-layer-drop-action="${name}"]`)!;

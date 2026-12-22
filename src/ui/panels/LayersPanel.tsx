@@ -1583,6 +1583,8 @@ export function LayersPanel() {
     () => Boolean(paintingActiveMask && document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
     [activeLayer, document, paintingActiveMask],
   );
+  // Why a typed opacity became another number: a quiet line, like the results of a drag.
+  const [opacityNotice, setOpacityNotice] = useState<string | null>(null);
   const [maskHintFaded, setMaskHintFaded] = useState(false);
   useEffect(() => {
     setMaskHintFaded(false);
@@ -2669,7 +2671,8 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   const hoverText = dragFeedback || clipLine?.text || '';
-  const quietNotice = !hoverText && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated);
+  const quietNotice = !hoverText && moveNotice !== null && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated
+    || moveNotice === opacityNotice);
   const maskHint = !hoverText && showMaskBackdropHint && (!moveNotice || (quietNotice && moveNoticeFaded));
   const showTopStripAdjustmentScope = activeLayer?.type === 'adjustment' && selectedLayerIds.length === 1;
 
@@ -2702,7 +2705,7 @@ export function LayersPanel() {
           )}
           {/* Own row without headerActions: explicit row keeps DOM (focus) order while Find and More share row one. */}
           <div className={headerActions ? 'contents' : 'col-span-full row-start-2 min-w-0'}>
-            <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
+            <LayerOpacityControl onNotice={(text) => { setOpacityNotice(text); publishLayerDragNotice(text); }} layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
               label={opacityControlLabel} tooltip={opacityControlTooltip} />
           </div>
           {headerActions ? null : headerButtons}
@@ -3849,19 +3852,18 @@ const LayerRow = memo(function LayerRow({
               )}
               // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
               style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
+            />
+          ) : null}
+          {dropIndicator && dropCopies ? (
+            <span
+              className={clsx(
+                'pointer-events-none absolute right-2 z-20 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent',
+                // Inside the row: past the last row's edge it would make a list that fits scroll.
+                dropIndicator === 'inside' ? 'top-1/2 -translate-y-1/2' : dropIndicator === 'above' ? 'top-0' : 'bottom-0',
+              )}
+              data-layer-drop-copy=""
             >
-              {dropCopies ? (
-                <span
-                  className={clsx(
-                    'absolute right-2 z-20 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent',
-                    // Inside the row: past the last row's edge it would make a list that fits scroll.
-                    dropIndicator === 'inside' ? 'top-1/2 -translate-y-1/2' : dropIndicator === 'above' ? 'top-0' : 'bottom-0',
-                  )}
-                  data-layer-drop-copy=""
-                >
-                  <Plus aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
-                </span>
-              ) : null}
+              <Plus aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
             </span>
           ) : null}
           <span className="grid place-items-center" role="gridcell">
