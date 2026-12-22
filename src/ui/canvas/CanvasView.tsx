@@ -68,6 +68,7 @@ import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
+  drawSelectionCarryReadout,
 } from './overlay/selectionDragOverlay';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
@@ -5055,6 +5056,10 @@ export function CanvasView() {
           context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
           context.restore();
+          const carriedBounds = document?.selection?.bounds;
+          if (carriedBounds && brushCursorRef.current) {
+            drawSelectionCarryReadout(context, { x: carriedBounds.x + carried.x, y: carriedBounds.y + carried.y }, brushCursorRef.current, canvasSize);
+          }
         } else {
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
         }

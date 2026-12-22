@@ -73,6 +73,7 @@ Modifiers while dragging:
 
 - **Shift** constrains to a square (or circle). It overrides the ratio preset.
 - **Alt/Option** draws from the centre instead of from the corner.
+- Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
 - **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
 
 Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in

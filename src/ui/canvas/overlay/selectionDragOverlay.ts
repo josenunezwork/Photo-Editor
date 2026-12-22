@@ -89,8 +89,25 @@ export function drawPointerSizeReadout(
   if (roundedW < 1 || roundedH < 1) {
     return;
   }
+  drawPointerReadout(context, dimensionText(roundedW, roundedH), pointerScreen, canvasSize);
+}
 
-  const label = dimensionText(roundedW, roundedH);
+/** Where a carried outline would land, in the words the status bar uses for a selection's origin. */
+export function drawSelectionCarryReadout(
+  context: CanvasRenderingContext2D,
+  origin: LocalPoint,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
+  drawPointerReadout(context, 'x ' + origin.x.toString() + ', y ' + origin.y.toString(), pointerScreen, canvasSize);
+}
+
+function drawPointerReadout(
+  context: CanvasRenderingContext2D,
+  label: string,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
   const padX = 6;
   const height = 20;
 

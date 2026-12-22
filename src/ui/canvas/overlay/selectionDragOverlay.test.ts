@@ -4,6 +4,7 @@ import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
+  drawSelectionCarryReadout,
   pointerSizeReadoutPlacement,
   snapScreenCoordToDeviceHalfPixel,
 } from './selectionDragOverlay';
@@ -83,6 +84,12 @@ describe('selectionDragOverlay', () => {
     // Readout is placed right beside cursorScreen (70, 50), not at bottom-right (220, 150).
     expect(Number(textCall?.[2])).toBeLessThan(120);
     expect(Number(textCall?.[3])).toBeLessThan(100);
+  });
+
+  it('names where a carried selection would land', () => {
+    const { calls, context } = createMockContext();
+    drawSelectionCarryReadout(context, { x: 140, y: 0 }, { x: 70, y: 50 }, { width: 800, height: 600 });
+    expect(calls.find(([name]) => name === 'fillText')?.[1]).toBe('x 140, y 0');
   });
 
   it('clips an off-edge Ellipse Marquee to document bounds instead of squashing its radii', () => {
