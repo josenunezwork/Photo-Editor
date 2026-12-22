@@ -177,7 +177,7 @@ describe('Saved looks', () => {
     await choose('Warm', 'Duplicate');
     const field = await screen.findByRole('textbox', { name: 'New name for “Warm Copy”' });
     expect(labels()).toEqual(['Warm', 'Warm Copy']);
-    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
     fireEvent.change(field, { target: { value: 'Cool' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.getByRole('alert').textContent).toContain('The name was not changed.');
@@ -192,7 +192,7 @@ describe('Saved looks', () => {
     save('mine', 'Warm');
     await choose('Warm', 'Delete…');
     const confirm = await screen.findByRole('button', { name: 'Delete Effect Preset' });
-    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
     fireEvent.click(confirm);
     expect((await screen.findByRole('alert')).textContent).toContain('The browser would not save it.');
     expect(labels()).toEqual(['Warm']);
@@ -200,5 +200,40 @@ describe('Saved looks', () => {
     fireEvent.click(confirm);
     await waitFor(() => { expect(labels()).toEqual([]); });
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search look presets' })); });
+  });
+});
+
+describe('Save Effect Preset', () => {
+  const openSave = () => {
+    act(() => useEditorStore.getState().addEffectToActiveLayer('vibrance'));
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 effect as an effect preset' }));
+    return screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  };
+
+  it('opens with the name ready to type over, then closes onto the saved look without trying it', async () => {
+    const name = openSave();
+    await waitFor(() => { expect(name.selectionEnd).toBe(name.value.length); });
+    expect(name.selectionStart).toBe(0);
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    fireEvent.change(name, { target: { value: 'Shop Warm' } });
+    fireEvent.submit(name.form!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const saved = useEditorStore.getState().customPresets[0]!;
+    expect(saved.label).toBe('Shop Warm');
+    expect(document.querySelector('[data-look-group="saved"]')?.contains(look(saved.id))).toBe(true);
+    expect(requests.filter(request => request.kind === 'show')).toEqual([]);
+  });
+
+  it('stays open with Retry Save when the browser refuses the save', () => {
+    const name = openSave();
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    fireEvent.submit(name.form!);
+    expect(screen.getByRole('button', { name: 'Retry Save' })).not.toBeNull();
+    expect(screen.getByText('The browser would not save it.')).not.toBeNull();
+    write.mockRestore();
+    fireEvent.submit(name.form!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(useEditorStore.getState().customPresets).toHaveLength(1);
   });
 });

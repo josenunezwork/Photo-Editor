@@ -7,7 +7,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { SaveLookReview } from './useSaveLookWorkflow';
-import { LOOK_EXCLUSION_COPY, LOOK_WRITE_REASON_COPY, SAVE_LOOK_COPY, lookCapturePosition, lookCaptureState, lookChosenCount, savedLookText } from './saveLookCopy';
+import { LOOK_EXCLUSION_COPY, LOOK_WRITE_REASON_COPY, SAVE_LOOK_COPY, lookCaptureState, lookChosenCount, savedLookText } from './saveLookCopy';
 
 const EFFECTS_LABEL = 'Effects';
 
@@ -25,6 +25,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
   const id = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const visit = review?.visit ?? null;
+  const selectedVisit = useRef<number | null>(null);
   const composition = useRef({ visit, active: false, implicitSubmitBlocked: false });
   if (composition.current.visit !== visit) composition.current = { visit, active: false, implicitSubmitBlocked: false };
   const stored = review?.result?.code === 'stored';
@@ -56,20 +57,26 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
       <label className="grid gap-1.5">
         <span className={DIALOG_SECTION_LABEL_CLASS}>{SAVE_LOOK_COPY.name}</span>
         <input ref={nameRef} className={TEXT_FIELD_CLASS.dialog}
+          onFocus={event => {
+            // The suggested name is ready to type over, once per visit; a later click still places the caret.
+            if (selectedVisit.current === visit) return;
+            selectedVisit.current = visit;
+            event.currentTarget.select();
+          }}
           onCompositionStart={event => { if (nameRef.current === event.currentTarget) composition.current.active = true; }}
           onCompositionEnd={event => { if (nameRef.current === event.currentTarget) composition.current.active = false; }}
           value={review.name} onChange={event => onNameChange(event.currentTarget.value)} readOnly={Boolean(review.candidate) || writing} />
       </label>
       <div className="-mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className={DIALOG_SECTION_LABEL_CLASS}>{EFFECTS_LABEL}</p>
-        <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onRefresh} disabled={writing || stored}>{SAVE_LOOK_COPY.refresh}</button>
+        {/* Only when there is something to refresh: the layer moved on, or an earlier save may have gone through. */}
+        {!stored && (review.stale || review.result) ? <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onRefresh} disabled={writing}>{SAVE_LOOK_COPY.refresh}</button> : null}
       </div>
       <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" aria-describedby={`${id}-capture-state`}>
         {review.rows.map(row => <li key={row.id} className="px-3 py-1.5">
           <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
-            label={<span className="block min-w-0 break-words"><span className="block text-[11px] text-secondary">{lookCapturePosition(row.index)}</span>
-              {hasOp(row.type) ? getOpDefinition(row.type).label : row.type}
-              <span className="block text-[11px] text-secondary">{lookCaptureState(row.enabled, row.strength)}</span>
+            label={<span className="block min-w-0 break-words">{hasOp(row.type) ? getOpDefinition(row.type).label : row.type}
+              {lookCaptureState(row.enabled, row.strength) ? <span className="ml-2 text-[11px] text-secondary">{lookCaptureState(row.enabled, row.strength)}</span> : null}
               {row.exclusion ? <span className="block text-[11px] text-secondary">{LOOK_EXCLUSION_COPY[row.exclusion]}</span> : null}
             </span>}
             onChange={() => onToggle(row.id)} rowClassName="min-h-7 items-start [@media(pointer:coarse)]:min-h-11" />

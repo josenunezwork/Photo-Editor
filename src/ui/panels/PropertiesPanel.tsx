@@ -1192,6 +1192,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     return true;
   };
 
+  // A confirmed save is its own result: the dialog closes onto the new look. Anything else stays open and says why.
+  const saveAndShowLook = () => {
+    saveLook.save();
+    const saved = saveLook.show(showSavedLook);
+    if (saved) setLookPresetAnnouncement(savedLookText(saved));
+  };
+
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
@@ -1631,9 +1638,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 visibleLookPresetCount.toString() +
                 ' of ' +
                 totalLookPresetCount.toString() +
-                ' look ' +
-                (totalLookPresetCount === 1 ? 'preset' : 'presets') +
-                ' visible'
+                ' looks'
               }
               inputRef={lookPresetSearchInputRef}
               label="Search look presets"
@@ -1659,12 +1664,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             percent={lookStrengthPercent}
           />
           <p className="sr-only" id={LOOK_PRESET_AUDITION_HELP_ID}>
-            Hover or focus to preview · click or press Enter to apply · Esc restores
+            Arrow keys preview each look · Enter applies it · Esc restores the photo
           </p>
           <div aria-atomic="true" aria-live="polite" className="sr-only">
             {lookPresetAnnouncement}
           </div>
           <div className="mt-1.5 grid gap-1.5">
+            {canAddToLayer ? null : <p className="text-[11px] leading-4 text-secondary">{LOOK_LIST_COPY.notOnGroups}</p>}
             {lookPresetEmptyState ? (
               <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded bg-inset px-2 py-1 text-[11px] text-muted">
                 <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -1783,7 +1789,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       ) : null}
       {layoutFramesLead ? null : layoutFrames}
       <SaveLookWorkspace review={saveLook.review} onNameChange={saveLook.changeName} onToggle={saveLook.toggle}
-        onSave={saveLook.save} onRefresh={saveLook.refresh} onClose={saveLook.close} onShowSavedLook={() => saveLook.show(showSavedLook)} />
+        onSave={saveAndShowLook} onRefresh={saveLook.refresh} onClose={saveLook.close} onShowSavedLook={() => saveLook.show(showSavedLook)} />
       <ConfirmDialog
         key={deletePresetId ?? 'closed-look-delete'}
         body={deleteLookText(presetPendingDelete?.label)}

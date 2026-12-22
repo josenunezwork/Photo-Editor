@@ -152,18 +152,23 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
     if (ownerRef.current !== owner || !latest || latest.visit !== captured.visit || !current()) return;
     publish({ ...latest, candidate: result.preset, result, phase: 'result' });
   };
-  const show = (reveal: (presetId: string) => boolean) => {
+  /** The name of the look it went to, or null when there is no confirmed save to show. */
+  const show = (reveal: (presetId: string) => boolean): string | null => {
     const captured = reviewRef.current;
-    if (!current()) { close(); return; }
+    if (!current()) { close(); return null; }
     const owner = ownerRef.current;
-    if (captured?.result?.code !== 'stored' || !owner) return;
+    if (captured?.result?.code !== 'stored' || !owner) return null;
     const request: LookRevealRequest = { owner, presetId: captured.result.preset.id, source: globalThis.document.activeElement };
     revealRef.current = request;
     if (!reveal(request.presetId)) {
-      if (revealRef.current !== request) return;
+      if (revealRef.current !== request) return null;
       revealRef.current = null;
       publish({ ...captured, message: SAVE_LOOK_COPY.showUnavailable });
-    } else if (revealRef.current === request && ownerRef.current === owner && current()) publish(null);
+      return null;
+    }
+    if (revealRef.current !== request || ownerRef.current !== owner || !current()) return null;
+    publish(null);
+    return captured.result.preset.label;
   };
   const consumeReveal = () => {
     const request = revealRef.current;

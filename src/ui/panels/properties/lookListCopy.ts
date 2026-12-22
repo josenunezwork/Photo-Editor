@@ -2,6 +2,7 @@
 export const LOOK_LIST_COPY = {
   strength: 'Strength',
   strengthLabel: 'Look strength',
+  notOnGroups: 'Looks go on a photo or adjustment layer. Select one to use them.',
   rename: 'Rename…',
   duplicate: 'Duplicate',
   delete: 'Delete…',
