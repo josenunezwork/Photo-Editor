@@ -79,6 +79,9 @@ export default {
         'ai-error': 'var(--ai-error)',
         'ai-error-raised': 'var(--ai-error-raised)',
       },
+      // Without `inset`: a ring color of that name turns `ring-inset` into a color too, and it painted over the real one
+      // (every refused field drew a black or white edge instead of the danger hue).
+      ringColor: { inset: undefined },
       borderRadius: {
         DEFAULT: 'var(--radius)',
         md: 'var(--radius)',

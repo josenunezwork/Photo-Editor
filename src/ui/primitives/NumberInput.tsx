@@ -50,15 +50,40 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    * until hovered or focused, so the row reads as a label and a figure, and a click types into it.
    */
   variant?: 'field' | 'inline';
+  /**
+   * Inline only: the field's side padding hangs outside the row, so the figure (or its `unit`) ends exactly where the
+   * slider under it ends. Leave it off when a printed suffix follows the field.
+   */
+  flush?: boolean;
 }
 
 // dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
 // fill, focus draws the accent ring and keeps the fill.
-const FIELD_CLASS = 'h-7 w-full min-w-0 rounded bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
-const INLINE_CLASS = 'h-6 w-[7ch] min-w-[4.5ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1.5 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
+// The enabled face is kept apart from the shape: Tailwind orders classes by name, not by use, so a disabled fill named
+// beside an enabled one could lose to it.
+const SHAPE_CLASS = {
+  field: 'h-7 w-full min-w-0 rounded px-2',
+  inline: 'h-6 w-[7ch] min-w-[4.5ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1.5',
+} as const;
+const FACE_CLASS = {
+  field: 'bg-control-fill text-primary hover:bg-control-fill-hover',
+  inline: 'text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary',
+} as const;
 
 // Keys that step a number field; refused on an aria-disabled field so the value cannot move.
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']);
+
+const DISABLED_CLASS = {
+  field: 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
+  // Nothing to fill at rest, so a refused figure only goes quiet.
+  inline: 'cursor-default text-[var(--button-disabled-text)]',
+} as const;
+
+/** The right padding that keeps a figure clear of its unit. `%` is drawn wider than a digit. */
+function unitRoom(unit: string, inset: number): string {
+  const digits = [...unit].reduce((sum, letter) => sum + (letter === '%' ? 1.3 : 0.95), 0);
+  return `calc(${digits.toFixed(2)}ch + ${(inset + 4).toString()}px)`;
+}
 
 function swallowEdit(event: { preventDefault: () => void }): void {
   event.preventDefault();
@@ -67,6 +92,7 @@ function swallowEdit(event: { preventDefault: () => void }): void {
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
   expression = false,
+  flush = false,
   inputRef,
   label,
   labelReset,
@@ -98,13 +124,14 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   }, []);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
-    'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100',
+    'control-field focus-ring numeric text-right text-[12px] tabular-nums transition-colors duration-150 ease-pro placeholder:text-muted',
     // Refused text keeps its colour (danger red is under the text contrast floor); the ring carries the state.
     'aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
-    variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
+    disabled ? SHAPE_CLASS[variant] : [SHAPE_CLASS[variant], FACE_CLASS[variant]],
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
     'data-[scrubbing]:cursor-ew-resize data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
-    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100',
+    disabled && DISABLED_CLASS[variant],
+    variant === 'inline' && flush && !unit && '-mr-1.5',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -158,8 +185,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       } : onKeyDown}
       onWheel={ariaDisabled ? undefined : onWheel}
       readOnly={ariaDisabled || readOnly}
-      // Room for the unit printed over the right edge: 8px inset + its own width + 6px gap.
-      style={unit ? { paddingRight: `calc(${unit.length}ch + 14px)`, ...props.style } : props.style}
+      style={unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8), ...props.style } : props.style}
     />
   );
   // The tooltip is anchored on the <input>, the element that takes focus, so the focused
@@ -173,12 +199,12 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   ) : input;
 
   return (
-    <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" ref={ref}>
+    <label className="flex min-w-0 items-baseline gap-2 text-[11px] text-secondary" ref={ref}>
       {labelSpan}
       {unit ? (
-        <span className={clsx('relative flex min-w-0 items-center', variant === 'inline' ? 'shrink-0' : 'flex-1')}>
+        <span className={clsx('relative flex min-w-0 items-center', variant === 'inline' ? 'shrink-0' : 'flex-1', variant === 'inline' && flush && '-mr-1.5')}>
           {field}
-          <span aria-hidden="true" className="pointer-events-none absolute right-2 select-none text-[11px] text-muted" data-number-unit="">{unit}</span>
+          <span aria-hidden="true" className={clsx('pointer-events-none absolute select-none text-[11px]', variant === 'inline' ? 'right-1.5' : 'right-2', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} data-number-unit="">{unit}</span>
         </span>
       ) : field}
     </label>

@@ -236,11 +236,11 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   // One figure per row, like every other adjustment slider: drag it to scrub, click it to type.
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
           scrub={{ min, max, step }} value={entry} />
-        <span className="flex min-w-0 items-center gap-0.5">
-          <EffectNumberInput createGesture={entryGesture} inline label={spec.label + ' ' + label + ' value'}
+        <span className="flex min-w-0 items-baseline gap-0.5">
+          <EffectNumberInput createGesture={entryGesture} flush={!suffix} inline label={spec.label + ' ' + label + ' value'}
             max={max} min={min} onSet={update} step={step} value={entry}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
           {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}

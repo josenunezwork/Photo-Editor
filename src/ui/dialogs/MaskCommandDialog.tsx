@@ -345,6 +345,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                     step={1}
                     unit={unit}
                     value={value}
+                    flush
                     variant="inline"
                   />
                 </div>

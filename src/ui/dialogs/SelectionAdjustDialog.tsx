@@ -224,6 +224,7 @@ export function SelectionAdjustDialog({
               onCommit={(next) => { setClampNotice(null); onRadiusChange(next); }}
               unit="px"
               value={radius}
+              flush
               variant="inline"
             />
           </div>

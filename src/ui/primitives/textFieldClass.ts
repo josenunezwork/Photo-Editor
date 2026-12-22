@@ -1,18 +1,35 @@
 /**
- * The one text-field look (dialog-language.md "Controls"): filled, no border, 32 px in a dialog and 28 px in a panel,
- * beside the 28 px number field and select. Written out whole because Tailwind scans source text.
+ * The one text-field look (docs/DESIGN_SYSTEM.md, Form controls): filled, no border, 32 px in a dialog and 28 px in a
+ * panel, beside the 28 px number field and select. Written out whole because Tailwind scans source text.
+ * `:read-only` also matches a disabled field, so its dimming is limited to an enabled one.
  */
-const TEXT_FIELD_BASE =
-  'control-field focus-ring w-full min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
+const FIELD_FACE =
+  'control-field focus-ring min-w-0 rounded border-0 bg-control-fill text-primary transition-colors duration-150 ease-pro '
   + 'placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill '
+  + 'enabled:read-only:cursor-default enabled:read-only:opacity-70 enabled:read-only:hover:bg-control-fill '
   + 'disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] '
   + 'aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger '
   + '[@media(pointer:coarse)]:min-h-11 ';
 
-export const TEXT_FIELD_CLASS = {
-  dialog: TEXT_FIELD_BASE + 'h-8 px-2.5 text-[13px]',
-  panel: TEXT_FIELD_BASE + 'h-7 px-2 text-[12px]',
-} as const;
+export type TextFieldSize = 'dialog' | 'panel';
 
-export type TextFieldSize = keyof typeof TEXT_FIELD_CLASS;
+/** A one-line field that takes its width from the call site (`w-24`, `flex-1`). */
+export const FIELD_CLASS: Record<TextFieldSize, string> = {
+  dialog: FIELD_FACE + 'h-8 px-2.5 text-[13px]',
+  panel: FIELD_FACE + 'h-7 px-2 text-[12px]',
+};
+
+/** A one-line field as wide as its column. */
+export const TEXT_FIELD_CLASS: Record<TextFieldSize, string> = {
+  dialog: 'w-full ' + FIELD_CLASS.dialog,
+  panel: 'w-full ' + FIELD_CLASS.panel,
+};
+
+/** Added to either for a figure: right-aligned digits that keep their width. */
+export const FIELD_FIGURE_CLASS = ' numeric text-right tabular-nums';
+
+/** Several lines, as wide as the column. The call site sets the minimum height and whether it resizes. */
+export const TEXT_AREA_CLASS: Record<TextFieldSize, string> = {
+  dialog: 'block w-full ' + FIELD_FACE + 'px-2.5 py-2 text-[13px] leading-5',
+  panel: 'block w-full ' + FIELD_FACE + 'px-2 py-1.5 text-[12px] leading-[18px]',
+};

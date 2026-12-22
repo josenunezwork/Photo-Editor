@@ -305,6 +305,7 @@ function SliderFieldRow({
             onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, unit))}
             onCommit={(next) => { setNotice(null); onChange(next); }}
             value={value}
+            flush={!unit}
             variant="inline"
           />
           {unit ? <span className="text-[11px] text-muted">{unit}</span> : null}

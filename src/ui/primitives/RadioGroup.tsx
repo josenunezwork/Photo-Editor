@@ -31,7 +31,7 @@ interface RadioGroupProps {
 
 /**
  * Native radios in a `radiogroup`: the browser already roves focus with the arrow keys and keeps one tab stop. Drawn by
- * the control baseline (16px circle; checked = accent with a 6px white dot). For 2-4 visual choices prefer choice
+ * the control baseline (16px circle; checked = accent with a 6px on-accent dot). For 2-4 visual choices prefer choice
  * cards or a `ToggleGroup`.
  */
 export function RadioGroup({ className, disabled = false, hideLabel = false, label, name, onValueChange, options, orientation = 'vertical', rowClassName, value }: RadioGroupProps) {

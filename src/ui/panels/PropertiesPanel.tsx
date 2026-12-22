@@ -2082,6 +2082,7 @@ function LayoutFrameNumber({ label, max, min, onCommit, resetTo, unit, value }: 
         step={1}
         unit={unit}
         value={value}
+        flush
         variant="inline"
       />
       <ClampNotice text={clampNotice} />

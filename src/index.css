@@ -390,6 +390,33 @@
     animation: pop-in var(--motion-fast) var(--ease-out);
   }
 
+  /*
+   * Tailwind's preflight sets `color: inherit; padding: 0` on bare `input` and `select`, which outranks a `:where()`.
+   * These three carry the element's own specificity so they win by order, and a class at the call site still beats them.
+   * Without them a check mark takes the text colour and disappears into its own fill.
+   */
+  input:where([type='checkbox'], [type='radio']) {
+    color: var(--on-accent);
+  }
+
+  input:where([type='checkbox'][role='switch']) {
+    padding: 2px;
+  }
+
+  input:where([type='color']) {
+    padding: 3px;
+  }
+
+  select:where(:not([multiple], [size])) {
+    padding: 0 26px 0 8px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
   @keyframes check-draw {
     from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0 0 0); }

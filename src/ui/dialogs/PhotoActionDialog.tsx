@@ -231,6 +231,7 @@ function ParamControl({
               onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
               step={percent ? 1 : sliderStep(spec)}
               value={shown}
+              flush={!suffix}
               variant="inline"
             />
             {suffix ? (
