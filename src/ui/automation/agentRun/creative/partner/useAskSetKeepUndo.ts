@@ -1,4 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
@@ -572,6 +573,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
     if (!internal || !receipt) return false;
+    if (receipt.tabUndo && openTextEditRefusesUndo()) return false;
     if (!receipt.tabUndo && !receipt.projectRestore) {
       // Nothing recorded to revert: saying "undone" would turn the kept photo back into a draft that a
       // second Keep would apply on top of the first.

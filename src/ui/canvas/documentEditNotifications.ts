@@ -1,3 +1,4 @@
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { undoableNotificationPolicy, type NotificationAction, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
@@ -17,7 +18,7 @@ export function undoNotificationAction(document: Document, epoch: number, comman
       if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
         && live.history.undoStack.at(-1) === command
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-        && !live.studioPublicationTransitionQuarantine) live.undoExpectedCommand(command, { refusePendingEdits: true });
+        && !live.studioPublicationTransitionQuarantine && !openTextEditRefusesUndo()) live.undoExpectedCommand(command, { refusePendingEdits: true });
     },
   };
 }

@@ -5994,7 +5994,7 @@ export function CanvasView() {
     }
   }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
 
-  useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, stepHistory: inlineTextBox.stepHistory });
+  useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
   const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {

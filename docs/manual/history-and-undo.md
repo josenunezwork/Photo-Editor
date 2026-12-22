@@ -517,7 +517,7 @@ panel do not change. When no points are left, the next Undo is the document's ag
 
 Text being edited on the canvas works the same way: Undo and Redo, by key, by **Edit** menu (*Undo Text edit*) or by the
 panel's buttons, step the typing and styling of that edit only, wherever in the editor you last clicked. With nothing of the edit left to undo, Undo is dimmed
-until you apply or cancel the text. Clicking a timeline row or a bookmark meanwhile asks you to finish the text first,
+until you apply or cancel the text. Clicking a timeline row, a bookmark, or an **Undo** button in Ask, a notice or the Adjust panel meanwhile asks you to finish the text first,
 because the text could not be applied to a different state of the photo. Applying it is one step.
 
 ### Ask and history

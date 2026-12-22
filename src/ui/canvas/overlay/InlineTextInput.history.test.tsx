@@ -4,13 +4,14 @@ import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-l
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { openTextEditRefusesUndo, useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { applyTextDraftMutation, createTextDraftSession, type TextDraftSession } from '@/lib/text/textDraft';
 import { createDocument } from '@/model/Document';
 import { createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
 import { useInlineTextBox, useInlineTextHistoryPublication } from '@/ui/canvas/hooks/useInlineTextBox';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import { InlineTextEditor } from './InlineTextEditor';
 import { InlineTextInput } from './InlineTextInput';
@@ -19,6 +20,8 @@ const live = {
   box: null as ReturnType<typeof useInlineTextBox> | null,
   edit: null as InlineTextEditState | null,
 };
+
+const showToast = vi.fn();
 
 /** The draft wiring CanvasView mounts, over the real session, history hook and projected caret. */
 function Draft({ content }: { readonly content: string }) {
@@ -36,7 +39,7 @@ function Draft({ content }: { readonly content: string }) {
   sessionRef.current ??= createTextDraftSession(edit.currentText, { direction: 'forward', end: content.length, start: 0 });
   const setEdit = (next: InlineTextEditState) => { editRef.current = next; setEditState(next); };
   const box = useInlineTextBox({ editRef, inputRef, sessionRef, setEdit });
-  useInlineTextHistoryPublication({ edit, sessionRef, stepHistory: box.stepHistory });
+  useInlineTextHistoryPublication({ edit, sessionRef, showToast, stepHistory: box.stepHistory });
   live.box = box;
   live.edit = edit;
   return <InlineTextInput
@@ -173,6 +176,11 @@ it('offers the same steps to Edit > Undo and the History panel, and takes the of
   act(() => offered()!.step('redo'));
   expect(field().value).toBe('HelloX');
   expect(useEditorStore.getState().history).toBe(documentHistory);
+  // Every other Undo (Ask, a notice, the Adjust panel) asks this first, even with nothing of the text left to undo.
+  act(() => useEditorStore.getState().setDocument(createDocument({ height: 200, name: 'Photo', width: 400 })));
+  expect(openTextEditRefusesUndo()).toBe(true);
+  expect(showToast.mock.calls.map(([message]) => message)).toEqual([textPlacementCopy.finishCanvasDraft]);
   unmount();
   expect(offered()).toBeNull();
+  expect(openTextEditRefusesUndo()).toBe(false);
 });

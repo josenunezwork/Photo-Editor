@@ -7,6 +7,7 @@ import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget, type LayerResourceBridge } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
@@ -327,7 +328,7 @@ function executeSimpleLayerMaskOperation(
       if (live.document === publishedDocument && live.documentReplacementEpoch === epoch && !live.hubOpen
         && live.history.undoStack.at(-1) === newest
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-        && !live.studioPublicationTransitionQuarantine) {
+        && !live.studioPublicationTransitionQuarantine && !openTextEditRefusesUndo()) {
         live.undoExpectedCommand(newest, { refusePendingEdits: true });
       }
     },
