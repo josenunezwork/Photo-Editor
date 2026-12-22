@@ -128,7 +128,7 @@ describe('Searching the sheet', () => {
   const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
 
   it('reads one character as a key', () => {
-    expect(found('b')).toEqual(['Brush', 'Color Balance adjustment']);
+    expect(found('b')).toEqual(['Brush', 'Bold, while editing text on the canvas', 'Color Balance adjustment']);
     expect(found('Z')).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Zoom']));
     expect(found('/')).toEqual(['Open Ask']);
     expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));

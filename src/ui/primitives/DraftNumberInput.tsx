@@ -25,6 +25,8 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
    * Enter submits.
    */
   onClamp?: (typed: number, committed: number) => void;
+  /** The things this field sets differ: it shows "—" until a number is typed, and any number typed is a change. */
+  mixed?: boolean;
   onCommit: (value: number) => void;
   onEnterCommit?: (value: number) => void;
   value: number;
@@ -70,8 +72,10 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  // What a typed number is compared with; NaN equals nothing, so over mixed values even the shown first one commits.
+  const current = mixed ? Number.NaN : value;
   // The last typed number that was out of range. The caller prints its own reason where its layout has room; this one
   // is tied to the field, so a screen reader hears it on the field too. Gone once the field moves on.
   const [clamp, setClamp] = useState<{ typed: number; kept: number } | null>(null);
@@ -94,7 +98,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   useLayoutEffect(() => {
     const field = fieldRef.current;
     if (draft !== null || !field || !Number.isFinite(value)) return;
-    const canonical = String(value);
+    const canonical = mixed ? '' : String(value);
     if (field.value !== canonical) field.value = canonical;
   });
 
@@ -111,10 +115,11 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   // The number a typed draft stands for: arithmetic in a `math` field, a plain number otherwise. Null when the
   // edit should be skipped (not started, blank, unreadable, unchanged).
   const resolveDraft = (text: string | null): number | null => {
-    if (!math) return resolveNumericDraft(text, value);
+    if (!math) return resolveNumericDraft(text, current);
     if (text === null) return null;
-    const result = evaluateNumberExpression(text, value);
-    return result === null || result === value ? null : result;
+    const result = evaluateNumberExpression(text, current);
+    // "*2" over mixed values has no one number to double.
+    return result === null || !Number.isFinite(result) || result === current ? null : result;
   };
 
   const commitDraft = () => {
@@ -129,7 +134,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     // The resolver already skips a no-op edit; clamping can create a second one
     // (clearing a width whose minimum is its current value), so skip that too
     // rather than spending a history entry on nothing.
-    if (clamped !== value) {
+    if (clamped !== current) {
       onCommit(clamped);
     }
     // After the commit, so a caller that clears its reason on every commit
@@ -164,7 +169,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     const next = clampToFieldBounds(Number((from + direction * amount).toFixed(6)), rest.min, rest.max);
     event.preventDefault();
     // At a bound with nothing typed there is no edit to hold.
-    if (draft === null && next === value) return;
+    if (draft === null && next === current) return;
     setDraft(String(next));
   };
 
@@ -247,7 +252,8 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
         event.preventDefault();
       }}
       onKeyDown={handleKeyDown}
-      value={draft ?? value}
+      {...(mixed && draft === null ? { 'aria-valuetext': 'Mixed', placeholder: '—' } : null)}
+      value={draft ?? (mixed ? '' : value)}
     />
     {clampShown ? <span hidden id={clampId}>{clampRangeText(clampShown.typed, clampShown.kept)}</span> : null}
     </>

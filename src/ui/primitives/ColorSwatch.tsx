@@ -19,6 +19,11 @@ interface ColorSwatchProps {
   /** Why the swatch is off; it stays focusable, refuses to open and says why (the `DialogButtons` pattern). */
   disabledReason?: string;
   className?: string;
+  /**
+   * The things this swatch colors differ: it shows "—" on no color, and picking any color sets them all. `value` stands
+   * for only one of them, so hold ticks until `onClose` or pass `onCancel`: Escape could not put the others back.
+   */
+  mixed?: boolean;
   /** Show the opacity strip; `value` and `onChange` then carry `#rrggbbaa`. */
   alpha?: boolean;
   /** Called once when the picker closes after the colour was changed (the commit moment; `onChange` is every tick). Not after Escape. */
@@ -36,6 +41,7 @@ interface ColorSwatchProps {
 
 const SWATCH_COPY = {
   current: (hex: string) => `Current color ${hex}`,
+  mixed: 'Mixed colors',
   picker: (label: string) => `${label} picker`,
 } as const;
 
@@ -44,7 +50,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter in a value field, keeps the new
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). Focus returns to the swatch.
  */
-export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, onCancel, onChange, onClose, onOpenChange: onOpenChanged, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -55,6 +61,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const latest = useRef(value);
   const eyedropping = useRef(false);
   const cancelled = useRef(false);
+  // Over mixed colors a pick counts even when it is the first of them.
+  const pickedOverMixed = useRef(false);
   latest.current = value;
 
   const onOpenChange = (next: boolean) => {
@@ -62,11 +70,12 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
     if (next) {
       openedWith.current = value;
       cancelled.current = false;
+      pickedOverMixed.current = false;
     } else {
       eyedropping.current = false;
       // Only a colour the user actually picked joins the recent row. Run onClose before
       // rememberPickerColor so callers with an owned recent-color workflow commit once cleanly.
-      if (!cancelled.current && latest.current !== openedWith.current) { onClose?.(latest.current); rememberPickerColor(latest.current); }
+      if (!cancelled.current && (latest.current !== openedWith.current || pickedOverMixed.current)) { onClose?.(latest.current); rememberPickerColor(latest.current); }
     }
     setOpen(next);
     onOpenChanged?.(next);
@@ -97,7 +106,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           disabled={disabled && !reason}
           type="button"
         >
-          <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>
+          {mixed ? <span aria-hidden="true" className={clsx('grid h-full w-full place-items-center bg-control-fill text-[11px] leading-none text-secondary', fill ? 'rounded-[inherit]' : 'rounded-[4px]')}>—</span>
+            : <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>}
         </button>
       </Popover.Trigger>
       {labelText}
@@ -106,7 +116,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const row = (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {/* One stable wrapper so opening the popover never remounts the trigger; the hex tip hides while it is open. */}
-      <Tooltip content={reason ?? <span className="numeric font-mono uppercase">{shown}</span>} open={!reason && (open || disabled) ? false : undefined} side="top">{appRow}</Tooltip>
+      <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side="top">{appRow}</Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"
@@ -122,7 +132,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
         >
           <ColorPickerPanel
             alpha={alpha}
-            onChange={onChange}
+            mixed={mixed}
+            onChange={(next) => { pickedOverMixed.current ||= mixed; onChange(next); }}
             onDone={() => onOpenChange(false)}
             onEyedroppingChange={(active) => { eyedropping.current = active; }}
             value={value}
@@ -137,7 +148,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
       {row}
       {description ? <span className={hideLabel ? 'sr-only' : 'pl-8 text-[11px] text-secondary'} id={descriptionId}>{description}</span> : null}
       {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
-      <span className="sr-only" id={valueId}>{SWATCH_COPY.current(shown)}</span>
+      <span className="sr-only" id={valueId}>{mixed ? SWATCH_COPY.mixed : SWATCH_COPY.current(shown)}</span>
     </div>
   );
 }

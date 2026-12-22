@@ -86,6 +86,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
       // Escape too; round 5 widened the Enter row above and left this one behind.
       { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
+      // One row: alone, these chords are Color Balance and Invert.
+      { action: 'Bold or italic, while editing text on the canvas', shortcut: displayShortcut('Cmd+B / Cmd+I') },
       { action: 'Remove the last lasso point', shortcut: 'Delete / Backspace' },
       { action: 'Delete the focused guide', shortcut: 'Delete / Backspace' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },

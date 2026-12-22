@@ -9,6 +9,7 @@ import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
+import type { TextInputSelection } from '@/lib/text/textInputSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
@@ -272,7 +273,13 @@ export interface InlineTextEditState {
   layerId: string;
   original: string;
   splices: readonly TextSplice[];
+  /** Read once, when the native input mounts. Without it all the text starts selected, ready to be typed over. */
+  initialSelection?: TextInputSelection;
+  /** The Text tool press that opened this edit: the caret goes where it landed. */
+  openedAt?: InlineTextPress;
 }
+
+export type InlineTextPress = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'timeStamp'>;
 
 export interface GuideDragSession {
   guideId: string | null;

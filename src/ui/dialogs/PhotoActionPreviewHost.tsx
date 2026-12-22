@@ -93,7 +93,8 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
   const release = (event: PointerEvent<HTMLElement>) => { if (dragging.current === event.pointerId) dragging.current = null; };
   const nudge = (event: KeyboardEvent<HTMLElement>) => {
     const step = AIM_KEYS[event.key];
-    if (!step) return;
+    // Alt and Cmd with an arrow are the browser's own.
+    if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     const share = event.shiftKey ? 1 : 0.25;
     aimAt(region.x + region.w / 2 + step[0] * region.w * share, region.y + region.h / 2 + step[1] * region.h * share);

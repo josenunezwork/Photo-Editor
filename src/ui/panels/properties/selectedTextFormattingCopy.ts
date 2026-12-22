@@ -13,6 +13,11 @@ export const SELECTED_TEXT_FORMAT_COPY = {
   cancel: 'Cancel',
   close: 'Close',
   defaultsTitle: 'Layer Defaults',
+  selectedTitle: 'Selected Text',
+  wholeTitle: 'Whole Text',
+  phrase: (phrase: string) => `“${phrase}”`,
+  styleWhole: 'Style Whole Text',
+  wholeTextOnly: (action: string) => `${action} (whole text)`,
   selection: (layer: string, phrase: string) => `Selected text in “${layer}”: “${phrase}”`,
 } as const;
 

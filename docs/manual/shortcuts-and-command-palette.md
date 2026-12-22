@@ -342,6 +342,7 @@ Project Hub's under **Project Hub**.
 | Apply Free Transform | Release drag |
 | Apply a crop, path, or active transform drag | Enter |
 | Cancel a crop, path, lasso, or active transform drag | Esc |
+| Bold or italic, while editing text on the canvas | Cmd+B / Cmd+I |
 | Remove the last lasso point | Delete / Backspace |
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
@@ -717,7 +718,13 @@ Some keys belong to whatever you have focused rather than to the app.
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
   double-clicking recentres it at 50%.
-- **The on-canvas text editor**: **Esc** cancels the edit, **Cmd/Ctrl+Enter** commits it.
+- **The on-canvas text editor**: **Esc** cancels the edit, **Cmd/Ctrl+Enter** commits it, and
+  **Cmd/Ctrl+B** and **Cmd/Ctrl+I** turn bold and italic on and off.
+- **The color picker**: **Enter** applies a typed value, and pressed again closes the picker. **Esc** reverts
+  a value you are typing, or else closes the picker and puts the old color back.
+- **Saved palette swatches**: arrow keys move between colors, **Shift+arrow** moves the color itself.
+- **The small preview in a filter dialog**: arrow keys move the area shown at 100%, **Shift+arrow** moves
+  it a whole area at a time.
 - **History rows**: focusing a row with Tab scrubs that past state onto the canvas as a preview.
   Moving focus away restores the live canvas; nothing is committed. See the history chapter.
 
