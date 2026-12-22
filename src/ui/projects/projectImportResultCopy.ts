@@ -5,6 +5,7 @@ export function importResultHasDiagnostics(result: ProjectImportResult): boolean
   return result.kind !== 'returned'
     || result.stopped
     || result.scanLimitReached
+    || (result.folderNotes?.length ?? 0) > 0
     || (result.skipped ?? 0) > 0
     || (result.unattempted ?? 0) > 0
     || (result.alreadyInProject ?? 0) > 0;
@@ -14,11 +15,25 @@ export function isCleanImportResult(result: ProjectImportResult): boolean {
   return !importResultHasDiagnostics(result) && !result.upgrade;
 }
 
+/** Reasons named in the summary itself; the rest are one click away in Import Results. */
+const SHOWN_SKIP_REASONS = 3;
+
 export const PROJECT_IMPORT_RESULT_COPY = {
   title: 'Import Results',
   description: 'Photos added to your project and any files that need attention.',
   review: 'View Import Results…', close: 'Close', done: 'Done', dismiss: 'Dismiss Result', cancel: 'Cancel Review',
+  showNewPhotos: 'Show New Photos',
   chooseResult: 'Import result',
+  /** One line per reason files were skipped, then what the folder scan left out. */
+  why: (result: ProjectImportResult): readonly string[] => {
+    const reasons = result.skipReasons ?? [];
+    const lines = reasons.slice(0, SHOWN_SKIP_REASONS).map(entry => `${entry.name ?? countNoun(entry.count, 'file')}: ${entry.reason}`);
+    const rest = reasons.slice(SHOWN_SKIP_REASONS).reduce((sum, entry) => sum + entry.count, 0);
+    if (rest > 0) lines.push(`${countNoun(rest, 'more file')} skipped for other reasons`);
+    // “Import interrupted.” is already the lead.
+    const failure = result.failure && result.failure.text !== PROJECT_IMPORT_RESULT_COPY.importFailed ? [result.failure.text] : [];
+    return [...failure, ...lines, ...(result.folderNotes ?? [])];
+  },
   attentionHeading: 'Files needing attention',
   moreFiles: (count: number) => countNoun(count, 'more file'),
   subtitleContext: (result: ProjectImportResult) => `“${result.projectName.text}” · ${PROJECT_IMPORT_RESULT_COPY.route(result.route)}`,
@@ -35,7 +50,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   recovery: 'Before adding the same files again, check the project. Adding them twice makes duplicates.',
   retention: 'Your latest import results are available here during this visit.',
   previous: 'Previous Page', next: 'Next Page', pagination: 'Import result pages',
-  beforeAdding: 'Stopped during preparation before the importer started.',
+  beforeAdding: 'Stopped before any photos were added.',
   preparationFailed: 'The files could not be prepared.',
   importFailed: 'Import was interrupted.',
   noSources: 'No supported photos were found.',
@@ -43,7 +58,10 @@ export const PROJECT_IMPORT_RESULT_COPY = {
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} already in this project.`,
   banner: (result: ProjectImportResult): string => {
     const name = `“${result.projectName.text}”`;
-    if (result.kind === 'incomplete') return `${PROJECT_IMPORT_RESULT_COPY.incomplete} · ${name}`;
+    if (result.kind === 'incomplete') {
+      if (result.stopped) return `${PROJECT_IMPORT_RESULT_COPY.stopped} for ${name}`;
+      return result.resolvedTotal === 0 ? `No photos added to ${name}` : `${PROJECT_IMPORT_RESULT_COPY.incomplete} · ${name}`;
+    }
     const replacedCount = result.upgrade?.phase === 'replaced' ? result.upgrade.replacedCount : 0;
     const rawAdded = result.reportedAdded ?? 0;
     const added = replacedCount > 0 ? Math.max(0, rawAdded - replacedCount) : rawAdded;
