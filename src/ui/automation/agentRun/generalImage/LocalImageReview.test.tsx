@@ -26,4 +26,14 @@ describe('LocalImageReview', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.close }));
     expect(revokeObjectURL).toHaveBeenCalledTimes(3);
   });
+
+  it('sits on the family 12 px edge gap with one height cap, not a raw viewport percentage', () => {
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+    render(<TooltipProvider><LocalImageReview source={pixels} candidate={pixels} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.open }));
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(dialog.className).toContain('w-[min(1100px,calc(100vw-24px))]');
+    expect(dialog.className).not.toContain('92vh');
+    expect(screen.getByRole('region', { name: COPY.title }).className).toContain('max-h-[calc(100vh-200px)]');
+  });
 });
