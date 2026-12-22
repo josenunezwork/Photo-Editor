@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d9b83020448d7b50e1b3d71b1ed54f180fcb6565",
-  "editorRevision": "d9b83020448d7b50e1b3d71b1ed54f180fcb6565",
+  "qualifiedBase": "80221bf8f442b2eff6cfb0c8d35a4ce33635623c",
+  "editorRevision": "80221bf8f442b2eff6cfb0c8d35a4ce33635623c",
   "files": [
     {
       "path": "index.html",
@@ -18581,8 +18581,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "a307119fafbe00ba8a49a7d02986b8ee837e7eea965fbf5cafac827a3f4be213",
-      "bytes": 211305
+      "sha256": "0892c8f04a6bef6a3194a9cc41a0f5118283d4833b5f3143856a91eb658c4af7",
+      "bytes": 211225
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -19231,8 +19231,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "5a64bcf82ef4bd970c109a28b7eb641e7719307a3fdc7afbf64be3dde16d25c2",
-      "bytes": 54258
+      "sha256": "bb6375c23625b7f004b129be5a4a72144f79cb2522d5d4e04ed0e3c65464250c",
+      "bytes": 54203
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
