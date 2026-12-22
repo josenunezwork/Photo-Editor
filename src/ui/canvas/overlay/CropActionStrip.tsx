@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
+import { forwardRef, useId, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
 
 import type { RectShape } from '@/model/Selection';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
@@ -57,6 +57,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const [clampNote, setClampNote] = useState('');
   // Why a typed number was not taken at all; the field still shows it, and the next change replaces this.
   const [refusal, setRefusal] = useState('');
+  const [refusedField, setRefusedField] = useState('');
+  const statusId = useId();
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
   // The Auto line describes one proposal for one crop: anything that replaces
@@ -116,7 +118,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     setClampNote(clampNoticeText(field, typed, kept, cropActionStripCopy.unit));
   };
 
-  const refuse = (field: string, minimum: number) => setRefusal(cropActionStripCopy.belowMinimum(field, minimum));
+  const refuse = (field: string, minimum: number) => {
+    setRefusedField(field);
+    setRefusal(cropActionStripCopy.belowMinimum(field, minimum));
+  };
+  /** The id of the line that says why, while this field holds a refused number. */
+  const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : refusal ? refusal : clampNote ? clampNote
@@ -129,8 +136,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
       data-crop-preview={idle ? undefined : 'true'}
       data-crop-strip-idle={idle ? 'true' : undefined}
-      // A refused field shows the box value again on blur, so its reason no longer describes anything.
-      onBlurCapture={() => setRefusal('')}
+      // A refused or blank field shows the box value again on blur, so its reason no longer describes anything.
+      onBlurCapture={() => { setRefusal(''); setFinishFields(false); }}
       onChangeCapture={() => {
         setFinishFields(false);
         setClampNote('');
@@ -186,6 +193,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <div className="flex w-max items-center gap-2">
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.x}
+              invalidReasonId={reasonFor(cropActionStripCopy.xField)}
               label="X"
               max={Math.max(0, documentSize.width - rect.w)}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.xField, typed, kept)}
@@ -195,6 +203,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.y}
+              invalidReasonId={reasonFor(cropActionStripCopy.yField)}
               label="Y"
               max={Math.max(0, documentSize.height - rect.h)}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.yField, typed, kept)}
@@ -204,6 +213,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.width}
+              invalidReasonId={reasonFor(cropActionStripCopy.widthField)}
               label="W"
               max={documentSize.width}
               min={1}
@@ -214,6 +224,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.height}
+              invalidReasonId={reasonFor(cropActionStripCopy.heightField)}
               label="H"
               max={documentSize.height}
               min={1}
@@ -222,7 +233,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />
-            <span aria-hidden="true" className="text-[10px] text-muted">{cropActionStripCopy.unit}</span>
+            <span aria-hidden="true" className="text-[11px] text-secondary">{cropActionStripCopy.unit}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -270,7 +281,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}
-      <p className="min-h-4 w-full text-[11px] leading-4 text-secondary" role="status">{status}</p>
+      <p className={'min-h-4 w-full text-[11px] leading-4 ' + (!idle && (finishFields || refusal) ? 'text-ai-error-raised' : 'text-secondary')} id={statusId} role="status">{status}</p>
     </div>
   );
 });
