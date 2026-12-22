@@ -1,5 +1,5 @@
-// The Playwright side of `app:drive`: one Chromium persistent context at a real device scale, listeners
-// that record page errors and egress, guards against native dialogs, and a `DrivePage` over it.
+// The Playwright side of `app:drive`: one Chromium persistent context at a real device scale whose only way
+// off this machine is the egress proxy, listeners that record page errors, guards against native dialogs, and a `DrivePage` over it.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { chromium, type BrowserContext, type CDPSession, type Page } from '@play
 import type {} from '@/driver/driverApi';
 import { driverAnchorSelector } from '@/driver/driverAnchors';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
-import { isLocalRequestUrl } from './guards';
+import { egressArgs, startEgressProxy, watchEgress, withoutUrlQueries } from './egress';
 import { installDriveCursor } from './pointer';
 import type { Box, DriverCalls, DrivePage, FrameMark, RunEvents, SeedFile } from './runner';
 
@@ -32,7 +32,8 @@ export function chromiumArgs(o: { width: number; height: number; scale: number }
     '--ignore-gpu-blocklist',
     '--no-first-run',
     '--no-default-browser-check',
-    '--disable-features=Translate,MediaRouter',
+    // Chrome keeps only the last such flag, so Playwright's own network-quieting entries are repeated here.
+    '--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades',
   ];
 }
 
@@ -170,10 +171,12 @@ class Screencast {
   }
 }
 
+/** Launches the browser. It reaches this machine and `events.egress.allowHosts`, nothing else. */
 export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEvents, origin: string, log: (line: string) => void): Promise<DriveBrowser> {
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
-  const launch = headlessLaunchOptions({ args: chromiumArgs(o) });
+  const proxy = await startEgressProxy(events.egress);
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port)] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -182,17 +185,18 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     deviceScaleFactor: o.scale,
     colorScheme: o.scheme,
     ignoreDefaultArgs: ['--enable-automation'],
+  }).catch(async (error: unknown) => {
+    await proxy.close();
+    throw error;
   });
+  watchEgress(context, events.egress);
   const page = context.pages()[0] ?? await context.newPage();
 
-  page.on('pageerror', (error) => events.pageErrors.push(error.message.split('\n')[0]!.slice(0, 500)));
+  page.on('pageerror', (error) => events.pageErrors.push(withoutUrlQueries(error.message.split('\n')[0]!).slice(0, 500)));
   page.on('console', (entry) => {
     const text = entry.text();
     if (text.startsWith('[app:drive] native picker refused')) events.nativeDialogs.push(text.slice('[app:drive] '.length));
-    else if (entry.type() === 'error') events.consoleErrors.push(text.slice(0, 500));
-  });
-  context.on('request', (request) => {
-    if (!isLocalRequestUrl(request.url())) events.nonLoopbackRequests.push(request.url().slice(0, 300));
+    else if (entry.type() === 'error') events.consoleErrors.push(withoutUrlQueries(text).slice(0, 500));
   });
   // Intercepting the chooser keeps the OS file dialog from opening; nothing is chosen.
   page.on('filechooser', (chooser) => events.nativeDialogs.push(`file chooser (${chooser.isMultiple() ? 'multiple' : 'single'}) left unanswered`));
@@ -261,6 +265,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     };
     const outcome = await Promise.race([shut(), timeout]);
     if (outcome === 'timeout') log(`the browser did not close within ${CLOSE_TIMEOUT_MS.toString()} ms; leaving it to process exit`);
+    await proxy.close();
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
   return { context, page, drivePage, close };
