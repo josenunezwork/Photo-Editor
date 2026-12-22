@@ -66,7 +66,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, Star, SwatchBook, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, ScanSearch, Star, SwatchBook, Upload, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { downloadBlob } from '@/lib/export/encode';
@@ -335,6 +335,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
+
+const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-check-lazy/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 
@@ -767,6 +769,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Set by "Run on this project" after a recording is saved: the picker opens with this automation chosen.
   const [runAutomationPreselect, setRunAutomationPreselect] = useState<string | null>(null);
   const duplicatesOpen = duplicateReview?.id === project.id;
+  const [consistencyCheck, setConsistencyCheck] = useState<{ projectId: string; selectedIds: readonly string[] } | null>(null);
+  const consistencyOpen = consistencyCheck?.projectId === project.id;
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -1264,7 +1268,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     change => void selection.undoMarks(change), selection.focusPhotos, selection.selectIds);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || consistencyOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -1678,7 +1682,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -3277,6 +3281,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
+    {
+      key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
+      detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] }); },
+    },
   ], [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -3873,6 +3882,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
+      {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
+        <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}
+          fixBlocked={askResults && askResults.drafts > 0 ? 'drafts' : working || ingestBusy ? 'busy' : null} onClose={() => setConsistencyCheck(null)}
+          onShow={ids => {
+            setConsistencyCheck(null);
+            photoQuery.clear();
+            selectProjectReviewPhotos(project.id, ids);
+            if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          }} />
+      </Suspense> : null}
       {forgetting ? <Suspense fallback={null}><ForgetDialog choice={forgetting.choice} drafts={forgetting.opening.plan.drafts.length}
         kept={forgetting.opening.plan.kept.length} exportedNames={forgetting.opening.exportedNames} progress={forgetting.progress}
         onPutBack={() => runForgetChoice(true)} onForgetOnly={() => runForgetChoice(false)}
@@ -4123,6 +4142,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
+                {/* Beside Ask in a small window the row has no room for it; the ⋯ menu still does. */}
+                {visibleDocuments.length > 1 && !(titleRow.tools === 'compact' && titleRow.layout !== 'full') ? (
+                  <button aria-haspopup="dialog" aria-label={PROJECT_DETAIL_COPY.checkConsistencyShort} className={TOOLBAR_GHOST} data-consistency-open="true"
+                    onClick={event => {
+                      if (duplicatesRefusal !== null) return;
+                      rememberDialogOpener(event.currentTarget);
+                      setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] });
+                    }} title={titleRow.tools === 'compact' ? PROJECT_DETAIL_COPY.checkConsistencyShort : undefined} type="button">
+                    <ScanSearch aria-hidden="true" className="h-3.5 w-3.5" />
+                    {titleRow.tools === 'compact' ? null : PROJECT_DETAIL_COPY.checkConsistencyShort}
+                  </button>
+                ) : null}
                 {visibleDocuments.length > 0 ? (
                   <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
@@ -4578,6 +4609,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
+        onCheckConsistency={() => {
+          rememberDialogOpener(selectionTriggerRef.current);
+          setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
+        }}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

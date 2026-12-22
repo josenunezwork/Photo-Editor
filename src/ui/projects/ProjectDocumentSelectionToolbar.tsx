@@ -22,7 +22,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
-import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { BUTTON_ASK } from '@/ui/primitives/buttonStyles';
@@ -96,13 +96,14 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
   onClearProductDetails?: () => void;
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
+  onCheckConsistency?: () => void;
   onInvertSelection?: () => void;
   onSelectSample?: () => void;
   onSelectIds?: (ids: readonly string[]) => void;
@@ -247,6 +248,10 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                   <RowLabel>{PROJECT_METHODS_LAUNCH}</RowLabel>
                   {needsMorePhotos ? <span className="text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
                 </span>
+              </SelectionMenuRow> : null}
+              {onCheckConsistency ? <SelectionMenuRow data-project-selection-consistency="true" disabled={busy} refusedBy={noneSelected}
+                onSelect={() => runOverlayAction(() => onCheckConsistency())}>
+                <RowLabel>{PROJECT_DETAIL_COPY.checkConsistency}</RowLabel>
               </SelectionMenuRow> : null}
               <SelectionMenuRow data-project-selection-open="true" disabled={busy} refusedBy={noneSelected ?? (canExport ? undefined : openReasonId)}
                 onSelect={() => runOverlayAction(onOpenSelected)}>
