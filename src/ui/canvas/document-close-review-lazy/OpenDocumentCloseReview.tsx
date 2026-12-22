@@ -7,7 +7,6 @@ import {
   FileImage,
   Layers,
   Minus,
-  Search,
   TriangleAlert,
   X,
   type LucideIcon,
@@ -396,7 +395,7 @@ export function OpenDocumentCloseReview({
                         </button>
                       ) : undefined
                     }
-                    icon={Search}
+                    spot="searchMiss"
                     message={COPY.noMatches}
                   />
                 </div>
@@ -415,7 +414,7 @@ export function OpenDocumentCloseReview({
                       <span className="truncate">{fact.name}</span>
                       <button
                         aria-label={COPY.remove(fact.ordinal, fact.name)}
-                        className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)]"
+                        className="btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 shrink-0 place-items-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                         disabled={state.composing}
                         onClick={() => workflow.choose(fact.id)}
                         type="button"

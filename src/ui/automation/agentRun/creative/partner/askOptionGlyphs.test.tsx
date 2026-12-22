@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AskCompareGlyph, AskFollowEditGlyph, AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph, AskReviewedAreasGlyph,
-  AskStopGlyph } from './askOptionGlyphs';
+import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph, AskStopGlyph } from './askOptionGlyphs';
 
 afterEach(cleanup);
 
@@ -21,8 +20,7 @@ function pathPoints(d: string): Array<[number, number]> {
 }
 
 const glyphs = {
-  'latest-request': <AskLatestRequestGlyph />, 'mark-area': <AskMarkAreaGlyph />, 'reviewed-areas': <AskReviewedAreasGlyph />,
-  'follow-edit': <AskFollowEditGlyph />, compare: <AskCompareGlyph />, stop: <AskStopGlyph />, 'more-options': <AskOptionsGlyph open />,
+  'latest-request': <AskLatestRequestGlyph />, 'mark-area': <AskMarkAreaGlyph />, stop: <AskStopGlyph />, 'more-options': <AskOptionsGlyph open />,
 };
 
 describe('More Options glyphs', () => {

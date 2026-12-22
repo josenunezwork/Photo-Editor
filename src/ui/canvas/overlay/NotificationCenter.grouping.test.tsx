@@ -12,14 +12,15 @@ vi.mock('@/ui/primitives', () => ({
 }));
 afterEach(cleanup);
 
-it('shows a repeat count on the live error and keeps individual history entries', () => {
+it('shows a repeat count on the live error and folds the repeats into one panel line', () => {
   const first = { ...operationNotificationPolicy(null, 'info'), createdAt: 1, id: 1, message: 'Failed', tone: 'error' as const };
   const second = { ...first, id: 2, ...operationNotificationPolicy(null, 'info'), createdAt: 2 };
   const dismiss = vi.fn();
   render(<NotificationCenter active={[{ ...second, count: 2 }]} history={[first, second]} onClearHistory={vi.fn()} onDismiss={dismiss} />);
   expect(screen.getByText(NOTIFICATION_CENTER_COPY.repeated(2))).toBeTruthy(); expect(screen.getByText('×2')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Recent notifications, 2 total/ }));
-  expect(screen.getAllByText(first.message + '.')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: /Recent notifications, 1 total/ }));
+  expect(screen.getAllByText(first.message + '.')).toHaveLength(2);
+  expect(screen.getAllByText('×2')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: ' + first.message }));
   expect(dismiss).toHaveBeenCalledWith(2);
 });

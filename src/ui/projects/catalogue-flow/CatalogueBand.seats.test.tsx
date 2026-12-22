@@ -32,7 +32,7 @@ const BEFORE_SEATS = '<section aria-label="Project status: 3 photos kept, not ex
   + '<path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
   + '<p class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
   + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span>`
-  + '<span aria-atomic="true" aria-live="polite" class="sr-only" role="status">3 photos kept, not exported yet</span></section>';
+  + '</section>';
 
 describe('CatalogueBand: lines mounted under the row', () => {
   it('puts them inside the band, after the row', () => {
@@ -134,10 +134,10 @@ describe('CatalogueBand: throttled live announcements', () => {
 
     expect(visibleUpdates).toHaveLength(301);
     expect(announcedUpdates).toEqual([
-      '1 of 300 photos · 1 ready',
-      '75 of 300 photos · 75 ready',
-      '150 of 300 photos · 150 ready',
-      '225 of 300 photos · 225 ready',
+      'Preparing 1 of 300 photos · 1 ready',
+      'Preparing 75 of 300 photos · 75 ready',
+      'Preparing 150 of 300 photos · 150 ready',
+      'Preparing 225 of 300 photos · 225 ready',
       `300 drafts ready · ${COPY.nothingChangedYet}`,
     ]);
     expect(announcedUpdates).toHaveLength(5);
@@ -148,11 +148,11 @@ describe('CatalogueBand: throttled live announcements', () => {
     vi.setSystemTime(0);
     const props = { details: {}, handlers: { ...handlers(), onStopRun: vi.fn() } };
     const { rerender } = render(<CatalogueBand model={runModel(1)} {...props} />);
-    expect(screen.getByRole('status').textContent).toBe('1 of 300 photos · 1 ready');
+    expect(screen.getByRole('status').textContent).toBe('Preparing 1 of 300 photos · 1 ready');
 
     vi.setSystemTime(200);
     rerender(<CatalogueBand model={runModel(5)} {...props} />);
-    expect(screen.getByRole('status').textContent).toBe('1 of 300 photos · 1 ready');
+    expect(screen.getByRole('status').textContent).toBe('Preparing 1 of 300 photos · 1 ready');
 
     vi.setSystemTime(300);
     rerender(<CatalogueBand model={runModel(5, 300, true)} {...props} />);

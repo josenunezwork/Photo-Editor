@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { EngineStateMark } from '@/ui/automation/agentRun/generalImage/EngineStateMark';
 import { AskCanvasStatus } from './AskCanvasStatus';
 import { ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { ASK_OUTCOME_KINDS, AskAvailableMark, AskOutcomeMark, AskOutcomeSeat, askOutcomeKind, askOutcomeKindForRefusal, useAskOutcomeRetry, type AskOutcomeKind } from './AskOutcomeMark';
@@ -85,9 +86,11 @@ describe('AskOutcomeMark', () => {
   it('tells the kinds apart by shape, not colour', () => {
     const shapes = ASK_OUTCOME_KINDS.map(kind => { const view = render(<AskOutcomeMark kind={kind} />); const html = view.container.querySelector('svg')!.innerHTML; view.unmount(); return html; });
     expect(new Set(shapes).size).toBe(ASK_OUTCOME_KINDS.length);
-    const cannot = render(<AskOutcomeMark kind="cannot" />).container.querySelector('path')!;
-    expect(cannot.getAttribute('stroke-dasharray')).toBe('1.6 2.2');
-    expect(cannot.getAttribute('fill')).toBeNull();
+    // Refused is one drawing for Ask and the image engine: the ring with a level bar.
+    const cannot = render(<AskOutcomeMark kind="cannot" />).container.querySelector('svg')!;
+    const refused = render(<EngineStateMark kind="refused" size={14} />).container.querySelector('svg')!;
+    expect(cannot.querySelector('path')!.getAttribute('d')).toBe(refused.querySelector('path')!.getAttribute('d'));
+    expect(cannot.querySelector('circle')!.getAttribute('r')).toBe(refused.querySelector('circle')!.getAttribute('r'));
   });
 
   it('draws the available mark as the shared ring and tick, still where nothing can animate', () => {

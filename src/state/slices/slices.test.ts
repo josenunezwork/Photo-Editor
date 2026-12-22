@@ -428,6 +428,32 @@ describe('viewport slice', () => {
     expect(imagePointUnderBoxCentre(get())).toEqual(centredOn);
   });
 
+  it.each([1, -1, 0.4])('keeps a held view centred while a panel edge is dragged %s px at a time', (step) => {
+    const { get, slice } = viewportHarness(createBlankDocument(2000, 1500, 'Viewport'));
+    slice.setCanvasSize({ width: 900, height: 700, dpr: 1 });
+    slice.setViewport({ zoom: 1, panX: -550, panY: -400 });
+    const centredOn = imagePointUnderBoxCentre(get());
+
+    for (let i = 1; i <= 100; i += 1) slice.setCanvasSize({ width: 900 + step * i, height: 700, dpr: 1 });
+
+    expect(Math.abs(imagePointUnderBoxCentre(get()).x - centredOn.x)).toBeLessThanOrEqual(1);
+    expect(imagePointUnderBoxCentre(get()).y).toBe(centredOn.y);
+  });
+
+  it('leaves the view alone, still following Fit, when a zoom step cannot change the zoom', () => {
+    const { get, slice } = viewportHarness(createBlankDocument(4, 4, 'Icon'));
+    slice.setCanvasSize({ width: 900, height: 700, dpr: 1 });
+    slice.fitToWindow();
+    const fitted = get().viewport;
+    expect(fitted.zoom).toBe(64);
+
+    slice.zoomAtPoint(333.3, 77.7, 80);
+    slice.zoomAtPoint(333.3, 77.7, Number.NaN);
+
+    expect(get().viewport).toBe(fitted);
+    expect(get().viewportFollowsCanvas).toBe(true);
+  });
+
   it('leaves the viewport object untouched when there is nothing to re-anchor', () => {
     const document = createBlankDocument(200, 100, 'Viewport');
     const { get, slice } = viewportHarness(document);

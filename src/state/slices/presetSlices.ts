@@ -1,5 +1,5 @@
 import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { OP_PRESETS, getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
 import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
@@ -47,12 +47,16 @@ export interface OperationPresetSlice {
   applyPreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentLayerAsPreset(label?: string): void;
   saveLookPreset(candidate: OpPreset): LookPresetSaveResult;
+  /** Changes the name only; a name already in use gets a number, as saving does. */
+  renameCustomPreset(presetId: string, label: string): LookPresetRenameResult;
   deleteCustomPreset(presetId: string): LookPresetDeleteResult;
 }
 
 export type LookPresetWriteReason = 'storage-unavailable' | 'storage-write-failed' | 'invalid-candidate' | 'identity-conflict' | 'publication-changed' | 'save-unconfirmed';
 export type LookPresetSaveResult = Readonly<{ code: 'stored'; preset: OpPreset }>
   | Readonly<{ code: 'refused' | 'uncertain'; preset: OpPreset; reason: LookPresetWriteReason }>;
+export type LookPresetRenameResult = Readonly<{ code: 'renamed'; label: string }>
+  | Readonly<{ code: 'refused' | 'uncertain'; reason: LookPresetWriteReason }>;
 export type LookPresetDeleteResult = Readonly<{ code: 'deleted' }>
   | Readonly<{ code: 'refused' | 'uncertain'; reason: LookPresetWriteReason }>;
 
@@ -87,7 +91,7 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
     const current = get().customPresets;
     const existing = current.find(preset => preset.id === input.id);
     if (existing && !sameLookPreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const preset = existing ?? { ...input, label: customPresetLabel(input.label, current) };
+    const preset = existing ?? { ...input, label: customPresetLabel(input.label, [...OP_PRESETS, ...current]) };
     const receipt = detachPortableLookPreset(preset);
     if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
     const next = existing ? current : [...current, preset];
@@ -115,6 +119,20 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
       saveLookPreset({ id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes });
     },
     saveLookPreset,
+    renameCustomPreset: (presetId, label) => {
+      const current = get().customPresets;
+      const target = current.find(preset => preset.id === presetId);
+      if (!target) return { code: 'refused', reason: 'publication-changed' };
+      if (!label.trim()) return { code: 'refused', reason: 'invalid-candidate' };
+      const others = current.filter(preset => preset !== target);
+      const renamed = { ...target, label: customPresetLabel(label, [...OP_PRESETS, ...others]) };
+      const customPresets = current.map(preset => preset === target ? renamed : preset);
+      const storage = persistCustomPresets(customPresets);
+      if (storage.code === 'refused') return storage;
+      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
+      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
+      return get().customPresets === customPresets ? { code: 'renamed', label: renamed.label } : { code: 'uncertain', reason: 'publication-changed' };
+    },
     deleteCustomPreset: (presetId) => {
       const current = get().customPresets;
       const customPresets = current.filter((preset) => preset.id !== presetId);

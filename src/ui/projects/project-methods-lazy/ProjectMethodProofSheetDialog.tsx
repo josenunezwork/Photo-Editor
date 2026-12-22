@@ -19,7 +19,7 @@ import {
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { ASK_TICK_PATH } from '@/ui/primitives/askStatusGlyphs';
-import { MOTION_EASE } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -71,7 +71,7 @@ const RING_GAP = 1.5;
 /** Tiles stamp in 30ms apart; only the first few are staggered so a long run still settles in well under a second. */
 const STAMP_STAGGER_MS = 30;
 const STAMP_STAGGERED_TILES = 14;
-const STAMP_MS = 200;
+const STAMP_MS = MOTION_MS.swap;
 const TILE_LIMIT = 42;
 
 type ProofBucket = ProofSheetEntry['bucket'];
@@ -566,7 +566,7 @@ export function ProjectMethodProofSheetDialog({
                 {COPY.loadingResults}
               </p>
             ) : !currentPage ? (
-              <DialogEmptyState icon={FileText} message={COPY.emptyScope} />
+              <DialogEmptyState spot="searchMiss" message={COPY.emptyScope} />
             ) : pageFailed ? (
               <div className="grid justify-items-center gap-2.5 px-4 text-center" data-project-proof-sheet-page-failed="true">
                 <TriangleAlert aria-hidden="true" className="h-5 w-5 text-warn" strokeWidth={2} />

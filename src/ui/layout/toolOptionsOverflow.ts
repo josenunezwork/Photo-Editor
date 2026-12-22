@@ -23,6 +23,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'paint-smoothing',
     'paint-spacing',
     'paint-symmetry',
+    'paint-retouch-layer',
     'paint-blend-mode',
     'paint-flow',
     'paint-opacity',
@@ -35,6 +36,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-line-height',
     'text-style-preset',
     'text-alignment',
+    'text-weight',
     'text-emphasis',
     'text-font',
     'text-color',
@@ -69,6 +71,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
   /** Shape and Pen. */
   vector: ['vector-guide', 'vector-colors'],
   picker: ['picker-guide', 'picker-sample-size'],
+  move: ['move-distribute', 'move-align'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ToolOptionsGroupId =

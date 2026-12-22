@@ -2,7 +2,6 @@ import {
   AUTOMATION_PHOTO_ACTIONS,
   automationRecipeDefaultVariables,
   automationRecipeStats,
-  automationRecipeStepLabel,
   bindAutomationRecipeParameters,
   validateAutomationRecipe,
   type AutomationRecipeStep,
@@ -32,6 +31,7 @@ import {
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
+import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
   canonicalProjectMissionScopeV1Json,
@@ -274,14 +274,25 @@ export interface ProjectAutomationJobReceipt {
 function sourceSummary(
   ref: LibraryDocumentRef,
 ): ProjectAutomationSourceSummary {
-  if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
+  // A run reads saved photos and original files; it has no reader for a desktop folder link.
+  if (ref.source.kind === 'folder') {
+    return {
+      fidelity: 'handle',
+      refId: ref.id,
+      status: 'skipped',
+      title: ref.title,
+      detail: 'Linked from a folder. Open it and save it to this project first.',
+    };
+  }
+
+  if (ref.source.kind === 'handle') {
     return {
       fidelity: 'handle',
       refId: ref.id,
       status: 'verification-needed',
       title: ref.title,
       detail:
-        'Original file; read permission is checked only when the run starts.',
+        'Original file. If it can’t be read when the run starts, it is skipped.',
     };
   }
 
@@ -291,7 +302,7 @@ function sourceSummary(
       refId: ref.id,
       status: 'ready',
       title: ref.title,
-      detail: 'Saved photo; recipe results stay in the project with editable adjustments.',
+      detail: 'Saved in this project.',
     };
   }
 
@@ -302,8 +313,8 @@ function sourceSummary(
     title: ref.title,
     detail:
       ref.source.reason === 'remote-handle'
-        ? 'Skipped: the original file is available only on another device.'
-        : 'Skipped: download this cloud snapshot before running it.',
+        ? 'The original file is on another device.'
+        : 'Still in the cloud. Download it first.',
   };
 }
 
@@ -457,7 +468,7 @@ function reviewDetail(step: AutomationRecipeStep): string | null {
     ].filter((value): value is string => value !== null);
     return settings.join(' · ');
   }
-  return step.type === 'operator-note' ? step.note : null;
+  return null;
 }
 
 export function projectAutomationReviewedSteps(
@@ -466,7 +477,7 @@ export function projectAutomationReviewedSteps(
   return recipe.steps.map((step, index) => ({
     detail: reviewDetail(step),
     index: index + 1,
-    label: automationRecipeStepLabel(step),
+    label: recordedStepLabel(step),
     type: step.type,
   }));
 }
@@ -479,7 +490,7 @@ export function validateProjectAutomationPlan(
 ): ProjectAutomationPlanValidation {
   if (!recipe) {
     return {
-      errors: ['Choose recorded steps before reviewing the plan.'],
+      errors: ['Choose steps first.'],
       plan: null,
     };
   }
@@ -499,7 +510,9 @@ export function validateProjectAutomationPlan(
     cursor !== documentRefIds.length
   ) {
     return {
-      errors: ['Select one or more current project targets in project order.'],
+      errors: [documentRefIds.length === 0
+        ? 'Choose at least one photo.'
+        : 'Some photos you selected are no longer in this project. Choose the photos again.'],
       plan: null,
     };
   }
@@ -507,7 +520,7 @@ export function validateProjectAutomationPlan(
   if (sourceCounts.readySnapshots + sourceCounts.permissionCheck === 0) {
     return {
       errors: [
-        'This project has no available documents. Add a saved snapshot or re-grant an original file before queueing automation.',
+        'None of these photos can be opened on this device. Open one and save it to this project first.',
       ],
       plan: null,
     };
@@ -538,7 +551,7 @@ export function validateProjectAutomationPlan(
       errors: [
         error instanceof Error
           ? error.message
-          : 'The automation plan could not be validated.',
+          : 'These steps can’t run. Choose other steps.',
       ],
       plan: null,
     };

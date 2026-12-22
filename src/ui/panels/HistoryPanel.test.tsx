@@ -11,7 +11,6 @@ import {
   historyRowPropsAreEqual,
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
-  historySnapshotJumpedToast,
   historySnapshotRenamedToast,
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
@@ -673,7 +672,7 @@ describe('H9-3 — the timeline does not re-render on a revision bump', () => {
 });
 
 describe('h1 — the recipe refusal stays reachable', () => {
-  const RECIPE_NAME = /Save These Steps as a Recipe/;
+  const RECIPE_NAME = /Save These Steps/;
 
   function renderPanel() {
     return render(
@@ -713,11 +712,10 @@ describe('h1 — the recipe refusal stays reachable', () => {
 
     const item = await openMoreActions(user);
     expect(item.getAttribute('aria-disabled')).toBe('true');
-    // Radix's own `disabled` would mark it data-disabled and skip it in keyboard navigation.
-    expect(item.hasAttribute('data-disabled')).toBe(false);
-    expect(item.getAttribute('aria-label')).toContain('Make an edit before saving a recipe');
-    expect(within(item).getByText('Make an edit before saving a recipe')).toBeTruthy();
-    item.focus();
+    expect(item.getAttribute('aria-label')).toContain('Make an edit before saving steps');
+    expect(within(item).getByText('Make an edit before saving steps')).toBeTruthy();
+    // Radix's own `disabled` would skip the row in keyboard navigation.
+    await user.keyboard('{End}{Home}');
     expect(globalThis.document.activeElement).toBe(item);
   });
 
@@ -930,7 +928,6 @@ describe('HistoryPanel bookmark toast copy', () => {
     for (const sentence of [
       historySnapshotCreatedToast('Sky tone'),
       historySnapshotRenamedToast('Sky tone'),
-      historySnapshotJumpedToast('Sky tone'),
       historySnapshotDeletedToast('Sky tone'),
     ]) {
       expect(sentence).toContain('“Sky tone”');
@@ -939,7 +936,7 @@ describe('HistoryPanel bookmark toast copy', () => {
     }
   });
 
-  it('creates a bookmark through the panel and toasts with that exact helper', async () => {
+  it('creates a bookmark through the panel and lets its row confirm it', async () => {
     const user = userEvent.setup();
     const showToast = vi.fn();
     const actions = {
@@ -965,7 +962,41 @@ describe('HistoryPanel bookmark toast copy', () => {
     await user.type(nameField, 'Sky tone');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
 
-    // The render site must reach the helper, not a second copy of the sentence.
+    expect(screen.getByRole('button', { name: /bookmark: Sky tone/ })).toBeTruthy();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('says a bookmark was created when the search hides its row', async () => {
+    const user = userEvent.setup();
+    const showToast = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
+      previewHistorySnapshot: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+    const document = createBlankDocument(8, 8, 'Bookmark copy');
+    useEditorStore.getState().setDocument(document);
+    for (let step = 0; step < HISTORY_FIND_ENTRY_THRESHOLD; step += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    }
+    useEditorStore.getState().commitCompletedResourceCommand('Branch', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions}>
+          <TooltipProvider><HistoryPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+
+    await user.type(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL }), 'Paint');
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const nameField = screen.getByLabelText('History bookmark name');
+    await user.clear(nameField);
+    await user.type(nameField, 'Sky tone');
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
+
+    expect(screen.queryByRole('button', { name: /bookmark: Sky tone/ })).toBeNull();
     expect(showToast).toHaveBeenCalledWith(historySnapshotCreatedToast('Sky tone'), 'success');
   });
 });
@@ -992,7 +1023,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, Step 2 · Paint stroke' }));
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    expect(showToast).toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('does not report success when native History returns without moving to the bookmark', async () => {
@@ -1019,7 +1050,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, Step 2 · Paint stroke' }));
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
-    expect(showToast).not.toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
+    expect(showToast).not.toHaveBeenCalled();
     useEditorStore.setState({ jumpToHistory: nativeJump });
   });
 
@@ -1439,6 +1470,20 @@ describe('History bookmark count at the limit', () => {
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText('20 of 24')).toBeTruthy();
+
+    // Twenty bookmarks are one Tab stop, not forty: arrows move between them and Down does not open a menu.
+    const list = within(section).getByRole('list', { name: 'Named history bookmarks' });
+    const stops = () => [...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0);
+    expect(stops().map((button) => button.dataset.historySnapshotId)).toEqual(['bm-19']);
+    act(() => stops()[0]!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotRevealId).toBe('bm-18');
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(stops()).toEqual([document.activeElement]);
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotId).toBe('bm-0');
   });
 });
 
@@ -1553,9 +1598,8 @@ describe('the History header names why Record waits and titles its menu like the
     const record = screen.getByRole('button', { name: /^Record:/ });
     expect(record.getAttribute('aria-disabled')).toBe('true');
     expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
-    // The seat looks refused, the way HistoryActionButton's refused Undo and Redo do.
-    expect(record.className).toContain('aria-disabled:opacity-40');
-    expect(record.className).toContain('aria-disabled:cursor-not-allowed');
+    // The seat looks refused: `.btn` in src/index.css draws the one disabled look from `aria-disabled`.
+    expect(record.classList).toContain('btn');
 
     fireEvent.click(record);
     // A refused click starts no recording: Record stays in its seat with the same reason.

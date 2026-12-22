@@ -11,9 +11,6 @@
  * every word it ships with.
  */
 
-/** The labelled Lasso option that arms the ring. Title Case: it names a mode. */
-export const CIRCLE_IT_RING_OPTION_LABEL = 'Circle Region';
-
 /**
  * Busy state. "Instant" is never said about the model — cr7 § 3.5 reserves it
  * for the raw-ring outline the pointer path draws, and § 1.11 records that no
