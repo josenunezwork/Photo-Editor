@@ -1,4 +1,4 @@
-import { layerMovedToPosition, layerRotatedTo, layerTransformPosition } from '@/lib/layer/layerQuad';
+import { layerContentMovedTo, layerContentPosition, layerContentRotatedTo } from '@/lib/layer/layerContentGeometry';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from 'react';
 
@@ -87,7 +87,7 @@ export function shownGeometry(value: number): number {
 function currentValue(field: Field): number {
   const layer = activeLayerOf(useEditorStore.getState().document);
   if (field === 'angle') return shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)));
-  return layer ? shownGeometry(layerTransformPosition(layer)[field]) : 0;
+  return layer ? shownGeometry(layerContentPosition(layer)[field]) : 0;
 }
 
 function usableInput(input: HTMLInputElement): boolean {
@@ -110,14 +110,14 @@ function expectedGeometry(before: Document, after: Document, draft: GeometryDraf
       if (source !== target) return false;
       continue;
     }
-    const expected = draft.field === 'angle' ? layerRotatedTo(source, value) : layerMovedToPosition(source, draft.field, value);
+    const expected = draft.field === 'angle' ? layerContentRotatedTo(source, value) : layerContentMovedTo(source, draft.field, value);
     for (const key in source) {
       const property = key as keyof Layer;
       if (property !== 'offset' && property !== 'quad' && property !== 'maskProperties'
         && expected[property] !== target[property]) return false;
     }
     if (target.rotation !== expected.rotation
-      || (draft.field === 'angle' && target.offset !== source.offset)
+      || (expected.offset === source.offset && target.offset !== source.offset)
       || target.offset.x !== expected.offset.x || target.offset.y !== expected.offset.y
       || JSON.stringify(target.quad) !== JSON.stringify(expected.quad)) return false;
     if (expected.maskProperties === source.maskProperties
@@ -334,7 +334,7 @@ export function useToolGeometryDraft() {
       ? toolGeometryDraftCopy.angleSame(number, Math.round(degrees * 10) / 10) : null;
     const noChange = draft.field === 'angle'
       ? Math.round(degrees * 10) / 10 === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
-      : number === currentValue(draft.field) || layerMovedToPosition(layer, draft.field, value) === layer;
+      : number === currentValue(draft.field) || layerContentMovedTo(layer, draft.field, value) === layer;
     if (!Number.isFinite(value)) { finish(toolGeometryDraftCopy.invalid); return; }
     if (noChange) { finish(sameAngle); return; }
     // Consume before calling the human predicate: it is an external closure and can reenter.
