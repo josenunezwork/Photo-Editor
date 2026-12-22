@@ -1746,7 +1746,8 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
 - **Selection fills** (`src/lib/fill/`) power Content-Aware Fill (`textureFill.ts`) and Smooth Fill
   (`smoothFill.ts`). Both finish at full size in a worker of their own. `prepareSelectionFill` crops the
   layer and marks each pixel known, hole or ignored; `applySelectionFill` blends the answer in by selection
-  strength; `runSelectionFill` commits it as one tile-scoped history step.
+  strength; `runSelectionFill` commits it as one tile-scoped history step. The texture fill's long loops also exist
+  in Rust (`native/fill-wasm`, loaded by the worker): the TypeScript is the reference, and both give the same bytes.
 - **PatchMatch inpainting** (`src/lib/patchMatch.ts`) is the earlier fill at a bounded size: a seeded PRNG, an
   integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop. The engine's
   image programs and the agent's reviewed-mask fill still use it, so its results must stay as they are.
