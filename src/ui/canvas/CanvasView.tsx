@@ -436,6 +436,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
+import { drawCropFrame } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -5088,7 +5089,6 @@ export function CanvasView() {
 
         if (rectHasArea(cropRect)) {
           drawCropShield(cropRect);
-          drawRect(cropRect, '#5a98ff');
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
@@ -5104,6 +5104,7 @@ export function CanvasView() {
           context.moveTo(a.x, a.y + (h * 2) / 3);
           context.lineTo(a.x + w, a.y + (h * 2) / 3);
           context.stroke();
+          drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             context.strokeStyle = '#ffd60a';
