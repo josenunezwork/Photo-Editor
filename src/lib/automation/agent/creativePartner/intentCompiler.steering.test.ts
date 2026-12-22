@@ -141,7 +141,7 @@ describe('a stated fault is corrected', () => {
   });
 
   it('does not promise lost focus back', async () => {
-    expect((await conversation(TEXTURED).say("it's blurry")).reply?.text).toBe('Sharper, +90 %. Sharpening helps a little, but it cannot bring back lost focus.');
+    expect((await conversation(TEXTURED).say("it's blurry")).reply?.text).toBe('Sharper, +90%. Sharpening helps a little, but it cannot bring back lost focus.');
   });
 
   it('corrects two faults said together', async () => {

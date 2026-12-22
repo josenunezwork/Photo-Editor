@@ -47,7 +47,7 @@ function AspectBox({ width, height }: { width: number; height: number }) {
       {valid ? <Shape width={width} height={height} side={44} />
         : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
     </div>
-    <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
+    <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width} × ${height}` : '–'}</span>
   </div>;
 }
 /** What each selected file came to: the summary first, every file name behind a disclosure unless one needs a look. */
@@ -244,9 +244,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   // The owner's surface widens to the results layout once there is something to prepare; until then the empty
   // results column is not drawn.
   const expanded = files.length > 0 || state.outcomes.length > 0;
-  return <div data-image-size-pack-expanded={expanded || undefined} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-[12px] text-primary">
-    <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
-      <section className="min-w-0 space-y-4 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
+  return <div data-image-size-pack-expanded={expanded || undefined} className="-mx-4 -mb-4 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-[12px] text-primary">
+    <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto px-4 md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
+      <section className="min-w-0 space-y-4 md:-mr-2 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
         <fieldset disabled={locked} className="min-w-0 space-y-4">
           <input hidden disabled={locked} tabIndex={-1} aria-label={COPY.choose} ref={fileInput} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple onChange={event => {
             const next = Array.from(event.target.files ?? []); event.target.value = ''; choose(next);
@@ -270,7 +270,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
               <AspectBox width={Number(target.width)} height={Number(target.height)} />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-                {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
+                {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field !== 'name' ? '' : targets.length > 1 ? 'col-span-2 pr-8' : 'col-span-2'} block text-[11px] text-muted`} key={field}>{COPY[field]}
                   <input id={`size-${index}-${field}`} className={`${input} ${field === 'name' ? '' : 'text-right tabular-nums'}`} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
                     aria-invalid={!!error} aria-describedby={error ? `error-${index}-${field}` : undefined}
                     onChange={e => editTarget(index, { [field]: e.target.value })} />
@@ -324,7 +324,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </> : null}
       </section>
     </div>
-    <footer className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
+    <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-hairline bg-dialog-footer px-4 py-3 text-[12px]" aria-label={COPY.delivery}>
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
           {locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : state.running ? COPY.progress(done, state.outcomes.length)

@@ -15,7 +15,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
   const page = await browser.newPage();
   try {
     await page.goto(host.url);
-    const result = await page.evaluate(async () => {
+    const { errors: result, floored } = await page.evaluate(async () => {
       const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, rule] = await Promise.all([
         (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
         (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
@@ -57,6 +57,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
       gl.deleteFramebuffer(fb);
       const lightness = (i: number) => rule.linearLightness(base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!);
       const errors: Record<string, number> = {};
+      let floored = 0;
       const compare = (label: string, sigma: number, node: Parameters<typeof read>[0], expected: (i: number, blur: Float32Array, out: number[]) => void) => {
         const blur = read({ type: 'gaussian-blur', params: { stdDevX: sigma, stdDevY: sigma } });
         const actual = read(node);
@@ -132,13 +133,18 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
       compare('edge-safe sharpen at a sub-pixel radius', 0.024, { type: 'sharpen', params: { stdDev: 0.024, scale: 0.9, threshold: 0, edgeSafe: 1 } },
         (i, _blur, out) => { for (let c = 0; c < 3; c++) out[c] = base[i * 4 + c]!; });
       compare('old sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0 } }, (i, blur, out) => {
-        for (let c = 0; c < 3; c++) out[c] = base[i * 4 + c]! + 1.2 * (base[i * 4 + c]! - blur[i * 4 + c]!);
+        // The per-channel shader never writes light below zero (unsharpAlpha.browser.test.ts); the dark ink here reaches that floor.
+        for (let c = 0; c < 3; c++) {
+          const v = base[i * 4 + c]!, raw = v + 1.2 * (v - blur[i * 4 + c]!), floor = Math.min(v, 0);
+          if (raw < floor) floored += 1;
+          out[c] = Math.max(raw, floor);
+        }
       });
       compare('old clarity', 6, { type: 'clarity', params: { amount: 0.5, radius: 6 } }, (i, blur, out) => {
         const gain = clarityGainAt(0.5)(i);
         for (let c = 0; c < 3; c++) out[c] = Math.max(0, base[i * 4 + c]! + gain * (base[i * 4 + c]! - blur[i * 4 + c]!));
       });
-      return errors;
+      return { errors, floored };
     });
     console.info('edge-safe GPU vs CPU twin, worst relative error per case:', JSON.stringify(result));
     // RGBA16F stores about three decimal digits. Clarity's guided coefficients pass through two half-float targets; a
@@ -146,6 +152,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
     // colours, to under 0.6 % of a channel (well under 0.1 L*).
     for (const [label, error] of Object.entries(result)) expect(error).toBeLessThan(label.startsWith('edge-safe clarity') ? 6e-3 : 2e-3);
     expect(result['edge-safe sharpen at a sub-pixel radius']).toBe(0);
+    expect(floored).toBeGreaterThan(0);
   } finally {
     await page.close();
   }

@@ -8,6 +8,7 @@ import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/ca
 import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
+import type { TextInputSelection } from '@/lib/text/textInputSplice';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
@@ -24,6 +25,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -44,6 +46,8 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
   /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
@@ -266,6 +270,8 @@ export interface InlineTextEditState {
   draft: string;
   layerId: string;
   original: string;
+  /** The caret of the step Undo or Redo last landed on; a new object asks the input to apply it. */
+  restoreSelection?: TextInputSelection;
   splices: readonly TextSplice[];
 }
 

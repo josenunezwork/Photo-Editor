@@ -113,10 +113,11 @@ describe('Compositor checked Agent text installation', () => {
     const copy = source.slice(source.indexOf('private copyTextureChecked('), source.indexOf('private textureMatchesRgba8('));
     const regionalPaint = source.slice(source.indexOf('applyCoverageRegionToDrawable('), source.indexOf('applyImageToDrawable('));
 
-    expect(copy).toContain('const rollback = new Texture');
+    expect(copy).toContain('rollback ??= new Texture');
     expect(copy).toContain('this.copyTexture(destination, rollback);');
     expect(copy).toContain('if (!matches) this.copyTexture(rollback, destination);');
-    expect(copy).toContain('rollback.destroy();');
+    expect(copy).toContain('if (lease) this.pool.release(lease);');
+    expect(copy).toContain('else rollback?.destroy();');
     expect(regionalPaint).toContain('this.withGlState(() => {');
     expect(regionalPaint).toContain('} finally {\n        target.destroy();');
     expect(source).toContain('const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);');
