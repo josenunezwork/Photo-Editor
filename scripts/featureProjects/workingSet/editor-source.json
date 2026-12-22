@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "94f2317204d873335d28b1eaecd66954fe1cab80",
-  "editorRevision": "94f2317204d873335d28b1eaecd66954fe1cab80",
+  "qualifiedBase": "dc3ccb7be8e6d81b603751d7f607ef72ca4eca22",
+  "editorRevision": "dc3ccb7be8e6d81b603751d7f607ef72ca4eca22",
   "files": [
     {
       "path": "index.html",
@@ -2086,48 +2086,48 @@
     },
     {
       "path": "scripts/photoCrops/browser.ts",
-      "sha256": "f2125b74b1ddcdae2c11be47d248d536e87161b2d7d0a0a35a590195b9d02677",
-      "bytes": 27959
+      "sha256": "9cff093cdebec0930d6a48b992aacd49596526a870db04f6c3f6c73bac7736f4",
+      "bytes": 28181
     },
     {
       "path": "scripts/photoCrops/cli.ts",
-      "sha256": "1f2df4c128c90e182b5b0add2f906b07d6eed9796479aef016655a52f23ead0d",
-      "bytes": 2922
+      "sha256": "33c9e2370011148143064b364b23414a1207b4d0ec6fe7cffa936cf1ef5e7a33",
+      "bytes": 3735
     },
     {
       "path": "scripts/photoCrops/contract.ts",
-      "sha256": "81917f8f761dad304771ce1bd0fa95ba001c396564fca935f971b48096fc59e6",
-      "bytes": 5905
+      "sha256": "ec94eea5682755f3011fce89a01388a0c0ff7988078ae799f88ac7fcaf97c0c1",
+      "bytes": 6906
     },
     {
       "path": "scripts/photoCrops/copy.ts",
-      "sha256": "7b355d750d052a9043ae4fd145310d3071f57774a8b78c016e78b76dc55c5b43",
-      "bytes": 5179
+      "sha256": "1a47a9a1c27fee828097156e20e11c4c142662f0a8b459902723f53ed620f5ff",
+      "bytes": 5253
     },
     {
       "path": "scripts/photoCrops/draftReuse.ts",
-      "sha256": "242f10f439e0a9a615cb8aed09681967786fc2836766d9b6c099053361aa05d3",
-      "bytes": 9846
+      "sha256": "9ce817f456486bc3d15cea1c7f6a98a97b24071c438bf01fdb2be96d50756ed2",
+      "bytes": 9925
     },
     {
       "path": "scripts/photoCrops/geometry.ts",
-      "sha256": "fbeeed8b47d2a8fab8291a95945848b539e8d8e3cf70959aa23b351488694a46",
-      "bytes": 3120
+      "sha256": "afd2a432fb0640a47bc0ea019fc1bf12909351b4639bb8a2f1f55bd45eb1ca7a",
+      "bytes": 3122
     },
     {
       "path": "scripts/photoCrops/io.ts",
-      "sha256": "d993e145928f635f799fccb9455dd57d38047f9c963d735fa35052163e2ec767",
-      "bytes": 7331
+      "sha256": "b66cbfbbde7289eee32906aad1049ee5aee9f2ed6c5d009e6aa6fbd678856020",
+      "bytes": 8883
     },
     {
       "path": "scripts/photoCrops/pixels.ts",
-      "sha256": "dc6d67b1d6ff43e7c6d1785a29e0939da5d2436fac061fef043decbf26182698",
-      "bytes": 1728
+      "sha256": "5dbd4966ec650a7230c56211488d0a453bb362add7a790c63b60a77d8b190b8e",
+      "bytes": 4208
     },
     {
       "path": "scripts/photoCrops/presentation.ts",
-      "sha256": "aeeb1f6ee5439e1d58da820b0fdbff51ccd5d0c2c987b2961809c93f267d9ab5",
-      "bytes": 6558
+      "sha256": "f1bc54e7e1261d2686707a32f4d74130f3a9e7235f2370fea589fe445dde5017",
+      "bytes": 6700
     },
     {
       "path": "scripts/photoCrops/qualifyBank.ts",
@@ -2151,8 +2151,8 @@
     },
     {
       "path": "scripts/photoCrops/workflow.ts",
-      "sha256": "a02c35d8233c1b52e9879feb2c84426eb708134a790245117a04ca022c5ba6b3",
-      "bytes": 21560
+      "sha256": "0705a8ddb1119a664592a55b497545df8f4844b2586c6367773c49321f734a15",
+      "bytes": 25403
     },
     {
       "path": "scripts/productFeatures/cli.ts",
