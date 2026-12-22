@@ -43,6 +43,7 @@ export const PROJECT_DETAIL_COPY = {
   exportPhotos: 'Export Photos…',
   /** The region holding the saved line after an export or backup. */
   savedRegion: 'Saved files',
+  overview: 'Project overview',
   backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
