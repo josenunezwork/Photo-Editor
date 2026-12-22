@@ -5115,6 +5115,7 @@ export function MenuBar() {
               actions && ownsSaveAsDestination() ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
             open={saveAsVisitIsCurrent}
             projectCopy={projectLinked || !!detachedProjectName}
+            replacesOpenedFile={hasOpenedProjectFile}
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />

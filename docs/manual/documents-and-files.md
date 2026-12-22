@@ -363,7 +363,7 @@ For documents opened outside a Library project, use these file commands.
   **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
-  and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
+  and any editor follow-up. Check browser downloads, then choose **Done**;
   a new copy requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
