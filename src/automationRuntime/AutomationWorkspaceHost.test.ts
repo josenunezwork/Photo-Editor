@@ -278,7 +278,7 @@ describe('Hub Activity', () => {
     const look = job('running');
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([look])).toBe('Preparing 4 of 10 · White Catalogue');
+    expect(hubActivityLine([look])).toBe('Applying 4 of 10 · White Catalogue');
   });
 
   it('uses Review’s paused label for a Look and keeps any saved progress count', () => {
@@ -293,11 +293,20 @@ describe('Hub Activity', () => {
 
   it.each([
     ['queued', 'White Catalogue is waiting'],
-    ['failed', 'White Catalogue stopped'],
+    ['failed', 'White Catalogue failed'],
+    ['interrupted', 'White Catalogue interrupted'],
   ] as const)('keeps the %s Look status distinct from paused', (status, expected) => {
     const look = job(status);
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
     expect(hubActivityLine([look])).toBe(expected);
+  });
+
+  it.each([
+    ['failed', 'Failed · 3 of 12 · Look'],
+    ['interrupted', 'Interrupted · 3 of 12 · Look'],
+    ['cancelled', 'Stopped · 3 of 12 · Look'],
+  ] as const)('names a %s Look run by what happened to it', (status, expected) => {
+    expect(ACTIVITY_COPY.progress(status, 'Look', { completed: 3, total: 12 })).toBe(expected);
   });
 
   it('keeps a resumable recipe visible after its warning is acknowledged', () => {

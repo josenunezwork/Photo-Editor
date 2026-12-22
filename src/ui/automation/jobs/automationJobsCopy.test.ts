@@ -21,7 +21,7 @@ it.each(['running', 'paused', 'interrupted'] as const)('leads the %s Activity li
   const { ACTIVITY_COPY } = await import('./automationJobsCopy');
   const longName = 'White background with a seven and a half percent margin';
   const line = ACTIVITY_COPY.progress(status, longName, { completed: 110, total: 300 });
-  expect(line.startsWith(status === 'running' ? 'Preparing 110 of 300' : `${status === 'paused' ? 'Paused' : 'Stopped'} · 110 of 300`)).toBe(true);
+  expect(line.startsWith(status === 'running' ? 'Applying 110 of 300' : `${status === 'paused' ? 'Paused' : 'Interrupted'} · 110 of 300`)).toBe(true);
   expect(line.endsWith(longName)).toBe(true);
 });
 
