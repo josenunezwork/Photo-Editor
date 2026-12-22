@@ -268,8 +268,8 @@ The default build ships a web manifest and a service worker. In a supporting bro
 browser's **Install** action. The installed app opens in its own window. After one online visit,
 autosave, crash recovery, saving, export and the main tools work with no network connection; larger
 everyday parts, such as Ask, finish downloading in the background soon after. The on-device models
-for cut-outs, Point and enlarging download the first time you use them and are then kept, so use each
-once while online if you need it offline.
+for cut-outs, Point and enlarging download the first time you use them (Ask's Point and Brush ask first)
+and are then kept, so use each once while online if you need it offline.
 See [Offline and installing as an app](./docs/manual/performance-and-privacy.md#offline-and-installing-as-an-app).
 
 ### Feature stats
@@ -324,7 +324,8 @@ Read [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full map,
 
 The default build runs in the browser and works offline. It has no upload path, no analytics and
 no telemetry. Apart from the app's own files, its only downloads are pinned on-device segmentation
-models, one for cut-outs and one for Ask's Point marks, each fetched once on first use and cached.
+models, one for cut-outs and one for Ask's Point and Brush marks. Each is fetched once and cached; the
+one for Ask's marks only after you press Download.
 They carry no photo or project data. Undo history, recovery
 data, recents, local analytics and file handles never leave the device in any build.
 
