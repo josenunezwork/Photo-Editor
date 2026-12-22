@@ -44,6 +44,8 @@ export interface ComputeSubjectCutoutOptions {
    */
   readonly onPersonMatte?: (matte: Uint8Array | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
+  /** The model did not run, so a null face grid does not mean there is nobody. A plain-backdrop cut-out can still follow. */
+  readonly onFaceUnchecked?: () => void;
   readonly onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
 }
 
@@ -237,6 +239,7 @@ export async function computeSubjectCutout(
     if (product && faceGridIsProductMarkV1(faceGrid, pixels.width, pixels.height, product, alpha)) faceGrid = null;
   }
   options?.onFaceGrid?.(faceGrid);
+  if (unavailable) options?.onFaceUnchecked?.();
 
   const finish = (outcome: SubjectCutoutOutcome): SubjectCutoutOutcome => {
     const reported = outcome ? null : refusalReason;

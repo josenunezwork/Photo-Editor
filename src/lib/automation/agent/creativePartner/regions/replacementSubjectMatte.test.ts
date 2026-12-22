@@ -3,7 +3,7 @@ import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout
 import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createSubjectBackgroundPreparation } from './subjectBackgroundPreparation';
 import { fitBackdrop } from './replacementBackdropSurface';
-import { findBackdropInMatte } from './replacementSubjectMatte';
+import { findBackdropInMatte, releaseBackdropInMatte } from './replacementSubjectMatte';
 
 // The preparation Ask uses, over the cut-out step it uses, without the portrait model: none of these has a person.
 
@@ -460,5 +460,36 @@ describe('what Ask asks of the correction', () => {
     await preparation.getWorking(signal);
     drafted = true;
     expect(await preparation.getReplacementBackgroundDraft(signal)).toBeNull();
+  });
+});
+
+describe('releasing proven backdrop from a full-size matte in place', () => {
+  it('opens the handle and keeps the product, and leaves a matte without backdrop as it was', () => {
+    const { size, rgba, alpha } = correction(mug);
+    const before = alpha.slice();
+    expect(releaseBackdropInMatte(size, size, rgba, alpha)).toBe(true);
+    expect(meanOver(before, size, handleGap)).toBeGreaterThan(250);
+    expect(meanOver(alpha, size, handleGap)).toBeLessThan(5);
+    expect(meanOver(alpha, size, box(154, 169, 316, 376))).toBe(255);
+    for (let i = 0; i < alpha.length; i += 1) expect(alpha[i]).toBeLessThanOrEqual(before[i]!);
+
+    const tight = { ...unshadowedMug, seeThrough: undefined, product: body };
+    const plain = draw(tight), exact = heldMatte(tight), kept = exact.slice();
+    expect(releaseBackdropInMatte(plain.size, plain.size, plain.rgba, kept)).toBe(false);
+    expect(kept).toEqual(exact);
+  });
+
+  it('leaves no pale line of the matte\'s soft rim standing clear of the product, and keeps a faint part of another colour', () => {
+    const picture = { ...unshadowedMug, seeThrough: undefined, product: body };
+    const { size, rgba } = draw(picture);
+    // A matte three pixels too wide on the right, ending in a soft pixel; a faint coloured thread leaves the mug's top.
+    const alpha = heldMatte(picture), right = 320, top = 165;
+    for (let y = 185; y < 360; y += 1) { for (let x = right; x < right + 3; x += 1) alpha[y * size + x] = 255; alpha[y * size + right + 3] = 90; }
+    for (let y = top - 12; y < top; y += 1) { const i = y * size + 230; alpha[i] = 100; rgba.set([60, 90, 160, 255], i * 4); }
+    expect(findBackdropInMatte(size, size, rgba, alpha)!.most![270 * size + right + 3]).toBe(255);
+    expect(releaseBackdropInMatte(size, size, rgba, alpha)).toBe(true);
+    expect(meanOver(alpha, size, box(right + 1, 190, right + 4, 355))).toBe(0);
+    expect(alpha[(top - 6) * size + 230]).toBe(100);
+    expect(meanOver(alpha, size, box(170, 185, 300, 360))).toBe(255);
   });
 });

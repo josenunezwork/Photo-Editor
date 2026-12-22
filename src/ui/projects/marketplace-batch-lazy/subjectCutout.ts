@@ -23,5 +23,27 @@ export async function computeSubjectCutout(
   }
   const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   onInference();
-  return runSubjectCutoutWorker(pixels, signal, options?.onFaceGrid, options?.onRefusalReason, options?.onBusyScene, options?.onPersonMatte);
+  return runSubjectCutoutWorker(pixels, signal, options?.onFaceGrid, options?.onRefusalReason, options?.onBusyScene, options?.onPersonMatte, options?.onFaceUnchecked);
+}
+
+/**
+ * Whether the photo shows people, by the project run's people check on this device; null when it could not run. Null is
+ * not "nobody": a caller that must leave people alone treats it as a yes.
+ */
+export async function photoShowsPeople(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>, signal: AbortSignal,
+): Promise<boolean | null> {
+  signal.throwIfAborted();
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
+  try {
+    const [{ runPeopleCheckWorker }, { localMethodWorkingSource }] = await Promise.all([
+      import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient'),
+      import('@/lib/automation/generalImage/methodLocalSubject'),
+    ]);
+    const { width, height, data } = localMethodWorkingSource({ width: photo.width, height: photo.height, rgba: photo.data });
+    return await runPeopleCheckWorker({ width, height, rgba: new Uint8Array(data) }, signal) === 'detected';
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
 }

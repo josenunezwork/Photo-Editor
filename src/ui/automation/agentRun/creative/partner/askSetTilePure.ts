@@ -150,6 +150,7 @@ export async function cutTileSubject(
   let reportedFace = null as FaceConfidenceGridV1 | null;
   let personMatte = null as Uint8Array | null;
   let refusal: 'more-than-one-product' | null = null;
+  let faceUnchecked = false;
   const outcome = await segmentation.computeSubjectCutout(
     { width: working.width, height: working.height, rgba: working.data, documentId, ...(point ? { hint: { point } } : {}) },
     signal,
@@ -158,6 +159,7 @@ export async function cutTileSubject(
       retainRuntime: true,
       onFaceGrid: face => { reportedFace = face; },
       onRefusalReason: reason => { refusal = reason; },
+      onFaceUnchecked: () => { faceUnchecked = true; },
       ...(withPersonMatte ? { onPersonMatte: (matte: Uint8Array | null) => { personMatte = matte; } } : {}),
     },
   );
@@ -200,6 +202,7 @@ export async function cutTileSubject(
       seedGrid: grid,
       details: outcome.details ?? null,
       hasFace,
+      ...(faceUnchecked ? { faceUnchecked } : {}),
       matteConfidence: 'high',
       sourceBorderContact: 0,
     },
@@ -264,6 +267,7 @@ export function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetC
     cutoutHeight: internal.cutout?.workingHeight,
     sourceAlphaCutout: internal.cutout?.sourceAlphaCutout,
     hasFace: internal.cutout?.hasFace ?? false,
+    faceUnchecked: internal.cutout?.faceUnchecked,
     matteConfidence: internal.cutout?.matteConfidence ?? 'none',
     sourceBorderContact: internal.cutout?.sourceBorderContact ?? 0,
     backgroundFill: intent.backgroundFill,

@@ -37,6 +37,8 @@ export interface AskSetWorkingCutoutSeed {
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
   readonly hasFace: boolean;
+  /** The face check could not run: `hasFace` false does not mean there is nobody. */
+  readonly faceUnchecked?: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly sourceBorderContact: number;
 }
@@ -139,6 +141,14 @@ async function computeFullSizeBackgroundFillRgba(
     for (let i = 0; i < fullAlpha.length; i += 1) {
       if (tightenedFull[i] === 0 && fullAlpha[i]! <= 44) fullAlpha[i] = 0;
     }
+  }
+  // The working matte is smoothed and enlarged, and the refinement reaches only a few working pixels: the backdrop it
+  // carried (the wall inside a handle, a band along the outline) comes along. The colour-proven release the single-photo
+  // replacement uses takes it back here, at the photo's own size, so Keep and the full-size draft cut the same edge.
+  // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
+  if (!cutout.sourceAlphaCutout && !cutout.hasFace && !cutout.faceUnchecked) {
+    const { releaseBackdropInMatte } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+    releaseBackdropInMatte(width, height, fullRgba, fullAlpha);
   }
   if (shadowWorking) {
     const shadowFull = upsampleAlpha8Bilinear(
@@ -387,7 +397,7 @@ export async function renderAskSetInspectionPair(
       cutoutAlpha: request.cutout?.workingAlpha,
       cutoutWidth: request.cutout?.workingWidth, cutoutHeight: request.cutout?.workingHeight,
       sourceAlphaCutout: request.cutout?.sourceAlphaCutout,
-      hasFace: request.cutout?.hasFace, matteConfidence: request.cutout?.matteConfidence ?? 'none',
+      hasFace: request.cutout?.hasFace, faceUnchecked: request.cutout?.faceUnchecked, matteConfidence: request.cutout?.matteConfidence ?? 'none',
       sourceBorderContact: request.cutout?.sourceBorderContact ?? 0,
       backgroundFill: request.backgroundFill, toneAdjustment: request.toneAdjustment,
       operations: request.operations, previewMaxEdge: maxEdge,

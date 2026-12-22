@@ -52,13 +52,16 @@ describe('computeSubjectCutout reports the selfie model matte only when asked', 
 
   it('reports null when the model was unavailable or found no subject', async () => {
     runtime.fail = true;
-    const unavailable: (Uint8Array | null)[] = [];
-    await computeSubjectCutout(photo(), new AbortController().signal, undefined, { onPersonMatte: m => { unavailable.push(m); } }).catch(() => null);
+    const unavailable: (Uint8Array | null)[] = [], onFaceUnchecked = vi.fn();
+    await computeSubjectCutout(photo(), new AbortController().signal, undefined, { onPersonMatte: m => { unavailable.push(m); }, onFaceUnchecked }).catch(() => null);
     expect(unavailable).toEqual([null]);
+    expect(onFaceUnchecked).toHaveBeenCalledOnce();
     runtime.fail = false;
     const empty: (Uint8Array | null)[] = [];
-    await computeSubjectCutout(photo(), new AbortController().signal, undefined, { onPersonMatte: m => { empty.push(m); } }).catch(() => null);
+    await computeSubjectCutout(photo(), new AbortController().signal, undefined, { onPersonMatte: m => { empty.push(m); }, onFaceUnchecked }).catch(() => null);
     expect(empty).toEqual([null]);
+    // A model that ran and found nobody did check.
+    expect(onFaceUnchecked).toHaveBeenCalledOnce();
   });
 });
 

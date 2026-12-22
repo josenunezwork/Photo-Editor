@@ -289,3 +289,41 @@ export function findBackdropInMatte(width: number, height: number, rgba: Uint8Ar
   const shadow = floorTop === null ? null : readFloorShadow(width, height, rgba, lifted, backdrop, floorTop);
   return { most: found && whole(found.most, new Uint8Array(alpha.length).fill(255)), shadow };
 }
+
+/** Most steps out from a released pixel that the matte's soft rim is followed. */
+const RIM_STEPS = 6;
+
+/**
+ * What a cut-out gives back to the backdrop: {@link findBackdropInMatte}'s `most`, or null when the matte holds none. A
+ * replacement lays its new background over the matte's soft rim; a cut-out would show it as a pale line standing clear
+ * of the product, so the rim outside a released band goes too, where it has the released pixels' own colour.
+ */
+export function findCutoutRelease(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): Uint8Array | null {
+  const most = findBackdropInMatte(width, height, rgba, alpha)?.most;
+  if (!most) return null;
+  let front: number[] = [];
+  for (let i = 0; i < most.length; i += 1) if (most[i] === 0 && alpha[i]! > 0) front.push(i);
+  for (let step = 0; step < RIM_STEPS && front.length; step += 1) {
+    const next: number[] = [];
+    for (const i of front) {
+      const x = i % width;
+      for (const j of [x > 0 ? i - 1 : i, x < width - 1 ? i + 1 : i, i - width, i + width]) {
+        if (j < 0 || j >= most.length || most[j] === 0 || alpha[j] === 0 || alpha[j]! >= 128 || apart(rgba, i, j) > 14) continue;
+        most[j] = 0; next.push(j);
+      }
+    }
+    front = next;
+  }
+  return most;
+}
+
+/** Lowers a full-size `alpha` in place to its {@link findCutoutRelease}. Returns whether any pixel changed. */
+export function releaseBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): boolean {
+  const most = findCutoutRelease(width, height, rgba, alpha);
+  if (!most) return false;
+  let changed = false;
+  for (let i = 0; i < alpha.length; i += 1) {
+    if (most[i]! < alpha[i]!) { alpha[i] = most[i]!; changed = true; }
+  }
+  return changed;
+}

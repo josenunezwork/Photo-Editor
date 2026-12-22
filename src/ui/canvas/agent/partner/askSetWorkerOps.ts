@@ -67,6 +67,8 @@ export interface AskSetTileRenderInput {
   readonly cutoutHeight?: number;
   readonly sourceAlphaCutout?: boolean;
   readonly hasFace?: boolean;
+  /** The face check could not run: `hasFace` false does not mean there is nobody. */
+  readonly faceUnchecked?: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly sourceBorderContact: number;
   readonly backgroundFill?: AskSetBackgroundFillIntent | null;
@@ -469,6 +471,11 @@ export async function renderSetTilePreviewInWorker(
       ? Uint8Array.from({ length: pw * ph }, (_, i) => currentRgba[i * 4 + 3]!)
       : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, pw, ph);
     const tightened = input.sourceAlphaCutout ? thumbAlphaRaw : tightenSubjectEdgeSpill(pw, ph, currentRgba, thumbAlphaRaw);
+    // The backdrop the working matte carried, released as Keep releases it (askSetFullSizeKeep.ts).
+    if (!input.sourceAlphaCutout && !input.hasFace && !input.faceUnchecked) {
+      const { releaseBackdropInMatte } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+      releaseBackdropInMatte(pw, ph, currentRgba, tightened);
+    }
     const shadowMask = !input.sourceAlphaCutout && !bgFill.transparent && !input.hasFace
       ? extractGroundedContactShadowAlpha8(pw, ph, currentRgba, thumbAlphaRaw, { hasFace: Boolean(input.hasFace) })
       : null;

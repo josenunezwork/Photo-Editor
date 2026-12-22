@@ -149,8 +149,12 @@ export const LOCAL_FRAME_REFUSALS = Object.freeze({
 export type LocalFrameRefusalCode = keyof typeof LOCAL_FRAME_REFUSALS;
 export type LocalFrameRefusalListener = (code: LocalFrameRefusalCode, detail: string) => void;
 
+/** Given the photo and the main product's full-size matte: the most alpha each pixel may keep, or null to keep the matte. */
+export type LocalFrameBackdropRelease = (width: number, height: number, rgba: Uint8Array, matte: Uint8Array) => Uint8Array | null;
+
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts,
-  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean; onRefusal?: LocalFrameRefusalListener }>) {
+  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean; onRefusal?: LocalFrameRefusalListener;
+    releaseBackdrop?: LocalFrameBackdropRelease }>) {
   const refuse = (code: LocalFrameRefusalCode, detail = '') => { options?.onRefusal?.(code, detail); return null; };
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
@@ -160,7 +164,19 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     : { width: units * aspect.width, height: units * aspect.height });
   const output = options?.sourceGrid ? sourceSize : generalImageFramePreviewSize(requestedSize);
   if (!output) return refuse('output-size', `width ${requestedSize.width}, height ${requestedSize.height}`);
-  const { matte, renderedMatte, separated, primary, border, sweep, backdrop } = measureLocalFrameSubject(facts, sourceSize);
+  const measuredSubject = measureLocalFrameSubject(facts, sourceSize);
+  const { separated, primary, border, sweep, backdrop } = measuredSubject;
+  let { matte, renderedMatte } = measuredSubject;
+  // Only a person's new cut-out passes a release; stored frames, Looks and recipes keep their pixels.
+  const most = options?.releaseBackdrop && !sourceAlphaCutout && !refractiveTrimap
+    ? options.releaseBackdrop(sourceImage.width, sourceImage.height, sourceImage.data, matte) : null;
+  if (most && most.length === matte.length) {
+    // The release was read off the main product alone, so it says nothing about a detached part: those pixels stay.
+    const main = matte;
+    const lower = (alpha: Uint8Array) => Uint8Array.from(alpha, (value, i) => main[i] ? Math.min(value, most[i]!) : value);
+    matte = lower(main);
+    renderedMatte = renderedMatte === main ? matte : lower(renderedMatte);
+  }
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return refuse('empty-matte', `width ${sourceSize.width}, height ${sourceSize.height}`);
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;

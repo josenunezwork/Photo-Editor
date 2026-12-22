@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { applyLayerPhotoResize, applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
-import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
+import type { LocalFrameBackdropRelease, LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
@@ -196,7 +196,7 @@ export async function planLocalGeometry(
     const rendered = await executeLocalGeometry(program, source, bytes, async (image, reframe) => {
       if (reframe.kind !== 'frame') throw new Error('Expected a framing program.');
       const facts = readLocalPhotoFrameFacts(image);
-      const frame = facts && executeLocalPhotoFrame({
+      const cut = (release?: LocalFrameBackdropRelease) => facts && executeLocalPhotoFrame({
         frame: Boolean(reframe.subject),
         square: reframe.square,
         ratio: null,
@@ -207,7 +207,8 @@ export async function planLocalGeometry(
           : reframe.padding === 'transparent'
             ? { kind: 'transparent', rgb: [0, 0, 0], label: '', isWhiteStudio: false }
             : { kind: 'solid', rgb: reframe.padding, label: '', isWhiteStudio: false },
-      }, image, native, facts, { literalPixelMargins: true });
+      }, image, native, facts, { literalPixelMargins: true, releaseBackdrop: release });
+      const frame = await cutReleasingBackdrop(cut, request.background !== null, image, signal);
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
@@ -221,6 +222,27 @@ export async function planLocalGeometry(
   } catch {
     return null;
   }
+}
+
+/**
+ * A person's new cut-out gives back the backdrop its matte holds (the gap in a handle, the lit wall along the outline),
+ * as single-photo replace does. Arms and hair enclose background that colour cannot settle, so a photo with people, or
+ * one that could not be checked for them, keeps the cut-out without it. The check runs only when there is something to
+ * give back: it costs an inference.
+ */
+async function cutReleasingBackdrop<T>(cut: (release?: LocalFrameBackdropRelease) => T, newBackground: boolean,
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>, signal: AbortSignal): Promise<T> {
+  if (!newBackground) return cut();
+  const { findCutoutRelease } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+  let released = false;
+  const frame = cut((width, height, rgba, matte) => {
+    const most = findCutoutRelease(width, height, rgba, matte);
+    if (most) released = true;
+    return most;
+  });
+  if (!released) return frame;
+  const { photoShowsPeople } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+  return await photoShowsPeople(photo, signal) === false ? frame : cut();
 }
 
 export async function renderLocalUpscaleProgram(
