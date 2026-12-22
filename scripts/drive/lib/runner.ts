@@ -1,13 +1,23 @@
 // The step runner: plays a validated scenario against a `DrivePage`. The page is an interface so the
-// runner is tested without a browser (runner.test.ts); `browser.ts` provides the Playwright one.
+// runner does not depend on a browser; `browser.ts` provides the Playwright one.
 import { join } from 'node:path';
 
 import { EgressLog, type BlockedDetail } from './egress';
+import type { DriveFault, ProbeReport } from './faults';
 import { Pointer, realClock, type DriveClock, type DriveMouse } from './pointer';
+import type { StoredRunRequest, StoredRunResult } from '../page/storedRuns';
 import type { DriveScenario, DriveStep, DriveTarget } from './scenario';
 
 export const NO_DRIVER_MESSAGE = 'this build has no driver: use --serve dev or a VITE_GIMPSHOP_DRIVER=true build';
 export const RUN_SCHEMA = 'drive-run-v1';
+/** What a `views` step looks at: the two desktop sizes every screen is judged at, in both themes. */
+export const DRIVE_VIEWS = [
+  { name: '1440-dark', width: 1440, height: 900, scheme: 'dark' },
+  { name: '1440-light', width: 1440, height: 900, scheme: 'light' },
+  { name: '1280-light', width: 1280, height: 720, scheme: 'light' },
+  { name: '1280-dark', width: 1280, height: 720, scheme: 'dark' },
+] as const;
+const VIEW_SETTLE_MS = 400;
 const DEFAULT_WAIT_MS = 30_000;
 const TARGET_WAIT_MS = 10_000;
 const POLL_MS = 100;
@@ -63,6 +73,18 @@ export interface DrivePage {
   roleBox(role: string, name: string, timeoutMs: number, exact?: boolean): Promise<Box | null>;
   /** Scrolls the anchor's element into view inside its scroll container, as a person would before clicking it. */
   revealAnchor(anchor: string): Promise<void>;
+  /** Stores one automation run in the page (scripts/drive/page/storedRuns.ts); needs a dev server. */
+  seedStoredRun(request: StoredRunRequest, projectId: string | null): Promise<StoredRunResult>;
+  /** The next folder or file picker answers with these files. */
+  answerPickers(folder: string, files: readonly SeedFile[]): Promise<void>;
+  setFault(fault: DriveFault, on: boolean): Promise<void>;
+  /** Loads the page again and waits for its driver. */
+  reload(timeoutMs: number): Promise<void>;
+  probe(): Promise<ProbeReport>;
+  /** Changes the window size and color scheme under the open page; null puts both back as the run started. */
+  setView(view: { readonly width: number; readonly height: number; readonly scheme: 'dark' | 'light' } | null): Promise<void>;
+  /** True once this text is on screen (or gone); false after `timeoutMs`. */
+  waitForText(text: string, present: boolean, timeoutMs: number): Promise<boolean>;
   viewport(): { width: number; height: number };
   screenshot(file: string, clip: Box | null): Promise<void>;
   startScreencast(dir: string): Promise<void>;
@@ -104,6 +126,8 @@ export interface RunRecord {
   readonly steps: readonly StepRecord[];
   readonly idleWaits: readonly { readonly index: number; readonly waitedMs: number }[];
   readonly shots: readonly string[];
+  /** What each `probe` step read: the messages on screen, where focus was, and what was announced since the last one. */
+  readonly probes: readonly (ProbeReport & { readonly name: string })[];
   readonly marks: readonly FrameMark[];
   readonly frames: number;
   readonly allowHosts: readonly string[];
@@ -150,6 +174,7 @@ class Run {
   readonly pointer: Pointer;
   readonly clock: DriveClock;
   readonly shots: string[] = [];
+  readonly probes: (ProbeReport & { name: string })[] = [];
   readonly marks: FrameMark[] = [];
   readonly idleWaits: { index: number; waitedMs: number }[] = [];
   projectId = null as string | null;
@@ -211,6 +236,9 @@ class Run {
         } else if (step.seed === 'project') {
           const files = step.files === 'sample' ? 'sample' as const : await Promise.all(step.files.map((file) => this.ctx.readSample(file)));
           this.projectId = (await page.driver.seedProject({ name: step.name, files, ...(step.colorLabel ? { colorLabel: step.colorLabel } : {}) })).projectId;
+        } else if (step.seed === 'storedRun') {
+          const run = await page.seedStoredRun({ kind: step.kind, ending: step.ending }, this.projectId);
+          this.projectId = run.projectId ?? this.projectId;
         } else {
           await page.driver.seedOpenImage(await this.ctx.readSample(step.file), step.as ?? 'document');
         }
@@ -267,15 +295,43 @@ class Run {
         await this.pointer.drag(points, step.ms ?? 900);
         return;
       }
+      case 'folder':
+        await page.answerPickers(step.name, await Promise.all(step.files.map((file) => this.ctx.readSample(file))));
+        return;
+      case 'fault':
+        await page.setFault(step.fault, step.off !== true);
+        return;
+      case 'reload':
+        await page.reload(DEFAULT_WAIT_MS * 4);
+        return;
+      case 'probe':
+        this.probes.push({ name: step.name, ...await page.probe() });
+        return;
+      case 'views':
+        try {
+          for (const view of DRIVE_VIEWS) {
+            await page.setView(view);
+            await this.clock.sleep(VIEW_SETTLE_MS);
+            this.probes.push({ name: `${step.name}-${view.name}`, ...await page.probe() });
+            await this.shoot(`${step.name}-${view.name}`, null);
+          }
+        } finally {
+          await page.setView(null);
+        }
+        return;
       case 'wait':
-        await this.waitForAnchor(step.anchor, step.state !== 'absent', step.timeoutMs ?? DEFAULT_WAIT_MS);
+        if (step.text !== undefined) {
+          const timeoutMs = step.timeoutMs ?? DEFAULT_WAIT_MS;
+          if (!await page.waitForText(step.text, step.state !== 'absent', timeoutMs)) {
+            throw new Error(`the text "${step.text}" is still ${step.state === 'absent' ? 'on screen' : 'not on screen'} after ${timeoutMs.toString()} ms`);
+          }
+          return;
+        }
+        await this.waitForAnchor(step.anchor!, step.state !== 'absent', step.timeoutMs ?? DEFAULT_WAIT_MS);
         return;
       case 'shot': {
         const clip = step.anchor !== undefined ? await this.waitForAnchor(step.anchor, true, TARGET_WAIT_MS) : null;
-        this.shotCount += 1;
-        const file = `${String(this.shotCount).padStart(2, '0')}-${step.name}.png`;
-        await page.screenshot(join(this.ctx.outDir, file), clip);
-        this.shots.push(file);
+        await this.shoot(step.name, clip);
         return;
       }
       case 'record':
@@ -293,6 +349,13 @@ class Run {
         await this.clock.sleep(step.ms);
         return;
     }
+  }
+
+  async shoot(name: string, clip: Box | null): Promise<void> {
+    this.shotCount += 1;
+    const file = `${String(this.shotCount).padStart(2, '0')}-${name}.png`;
+    await this.ctx.page.screenshot(join(this.ctx.outDir, file), clip);
+    this.shots.push(file);
   }
 
   async stopRecording(): Promise<void> {
@@ -384,6 +447,7 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     steps,
     idleWaits: run.idleWaits,
     shots: run.shots,
+    probes: run.probes,
     marks: run.marks,
     frames: run.frames,
     allowHosts: events.egress.allowHosts,

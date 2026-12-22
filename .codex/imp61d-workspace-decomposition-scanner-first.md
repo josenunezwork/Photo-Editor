@@ -186,7 +186,7 @@ whose walker at `:33-35` is the same `.tsx`-only filter. Two assertions with two
 - **P2 — `scripts/check-docs.ts:478-483`:** `npm run docs:check` asserts AGENTS.md's documented
   source-directory list matches the tree. Creating a **new subdirectory** (e.g. `runWorkspace/hooks/`)
   fails that gate until AGENTS.md is edited. Flat files under the existing `runWorkspace/` avoid it.
-- **P3 — `src/ui/panels/AutomationPanel.test.ts:39-40`:**
+- **P3 — `AutomationPanel.test.ts:39-40`:**
   `expect(source).not.toContain("await import('@/ui/automation/AgentRunWorkspace')")` and
   `not.toContain('<AgentRunWorkspace')`. A name/path pin on the *panel*. Internal extraction does
   not touch it; renaming or relocating the component would. **Do not rename or relocate

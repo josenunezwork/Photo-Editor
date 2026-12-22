@@ -1076,7 +1076,7 @@ Seven sites keep local guards and carry an `eslint-disable` naming the precise d
 bag the shared tier accepts — folding them in would be a *weakening*), and `agentProtocolJson.ts`'s
 `ownRecord`, built from primordials captured at module load.
 
-**The rule is proven to fail closed.** `src/lib/automation/guards.lint.test.ts` runs ESLint's own API
+**The rule is proven to fail closed.** `guards.lint.test.ts` runs ESLint's own API
 over synthetic sources: 17 assertions covering every banned name in both declaration forms, the
 `scripts/` scope, both exempt modules, a legitimate import, a call site, and two names that must NOT
 trip it. Disabling the rule turns **16 of the 17 red** — the survivor is the negative test, correctly.
@@ -1454,7 +1454,7 @@ already carried by a browser canary that follows the code wherever it lives.
 > rather than by grep — `chmod 000` on `AgentRunWorkspace.tsx`, then every candidate test file run
 > individually, keeping those that failed with `EACCES` — and the real number is **eight**. The three
 > this file never named are `src/app/creativeStudioReviewFence.test.ts`,
-> `src/lib/automation/spatial/localSegmentationAcceptedStore.test.ts`, and
+> `localSegmentationAcceptedStore.test.ts`, and
 > `scripts/check-ui-contract.test.ts`; each was confirmed by introducing a deliberate violation,
 > watching it go red, and restoring byte-identically. The fail-open clause is stale: the scanner it
 > refers to is `providerRecipientCopy.test.ts` (named at PLAN.md:9556-9566, not the one IMP60B's spec

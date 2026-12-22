@@ -40,7 +40,7 @@ projection only. Falsify this design and record any justified deviation.
 
 ## Deferred acceptance
 
-`npm test -- src/ui/automation/jobs/automationJobsViewModel.test.ts src/ui/automation/jobs/AutomationCurrentRun.test.ts src/ui/automation/jobs/AutomationJobsDialog.test.ts`
+`npm test -- src/ui/automation/jobs/automationJobsViewModel.test.ts AutomationCurrentRun.test.ts src/ui/automation/jobs/AutomationJobsDialog.test.ts`
 is deferred. Witness partial/completed summaries for all three kinds, absent and
 other-kind fallback, processed/skipped/uncertain truth and zero Library exports.
 Confirm Jobs/Current Run progress, Running-only ordinals, narration milestones/

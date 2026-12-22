@@ -189,7 +189,7 @@ looks whose settings a rebuild would not keep exactly are also refused without w
 
 Use a folder of photos with repeated detached captions or graphics. The command reads
 PNG, JPEG (`.jpg`, `.jpeg`, `.jpe`), WebP, HEIC/HEIF (`.heic`, `.heif`, `.hif`) and
-DNG files, skips dotfiles, and writes `[i/N]` progress lines to stderr. If you
+camera RAW (`.dng`, `.nef`, `.arw`) files, skips dotfiles, and writes `[i/N]` progress lines to stderr. If you
 saved a shared corner-mark set for these photos, add `--brand-marks FILE` to
 both proposal and approval commands so the review follows the same cleaning
 order as the Look.

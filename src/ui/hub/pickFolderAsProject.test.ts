@@ -161,7 +161,7 @@ describe('pickFolderAsProject', () => {
     expect(picker).toHaveBeenCalledOnce();
     expect(getPendingDropProjectCount()).toBe(0);
     expect(concurrent.beforeRequest).not.toHaveBeenCalled();
-    // Each dropped pick says so (pickFolderAsProject.silent.test.ts covers the copy).
+    // Each dropped pick says so.
     expect(concurrent.showToast).toHaveBeenCalledTimes(2);
     expect(concurrent.openFileList).not.toHaveBeenCalled();
     read.resolve(entry.file);

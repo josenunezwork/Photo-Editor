@@ -185,7 +185,7 @@ Scoped checks:
 ```sh
 node node_modules/typescript/bin/tsc -p scripts/productFeatures/tsconfig.json
 node node_modules/eslint/bin/eslint.js scripts/productFeatures
-PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/io.test.ts scripts/productFeatures/keepClear.test.ts scripts/productFeatures/implementation.process.test.ts scripts/productFeatures/workflow.process.test.ts
+PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/implementation.process.test.ts scripts/productFeatures/workflow.process.test.ts
 ```
 
 Repository index, central plan and changelog integration remain owned by the coordinating root; this feature owns only `scripts/productFeatures/`, this document and the dedicated package script.

@@ -1,13 +1,30 @@
 import { exactKeys, dimensions, sha256 } from '../graphicsPack/contract';
-import { parseJson, json } from '../studioProof/contract';
+import { json } from '../studioProof/contract';
 import { validMarks, type Marks, type Box, type Point } from './geometry';
 import { descriptionIssue } from './authoring';
 import { COPY } from './copy';
 export { json, sha256, exactKeys };
-export const CAPS = { photos: 64, targets: 16, pairs: 512, bytes: 512 * 1024 ** 2, pixels: 240_000_000,
-  file: 32 * 1024 ** 2, json: 4 * 1024 ** 2, output: 4 * 1024 ** 3, work: 2_000_000_000, rss: 1.5 * 1024 ** 3, seconds: 900 } as const;
+/** Photos are processed one at a time, so `sourcePixels` and `side` bound memory; the job totals bound time and disk. */
+export const CAPS = { photos: 512, targets: 16, pairs: 2048, bytes: 4 * 1024 ** 3, sourcePixels: 64_000_000, side: 12_000,
+  file: 128 * 1024 ** 2, json: 8 * 1024 ** 2, output: 16 * 1024 ** 3, work: 400_000_000_000, rss: 3 * 1024 ** 3, seconds: 3600 } as const;
 export function demand(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-export function parse(bytes: Buffer): unknown { return parseJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+/** `parseJson` of studioProof with room for a full job: 512 photos and 2048 crops are far past its 30,000 tokens. */
+export function parse(bytes: Buffer): unknown {
+  demand(bytes.length <= CAPS.json, 'json-byte-limit');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), open: (Set<string> | null)[] = [];
+  let tokens = 0, key: string | null = null;
+  for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"|[{}[\]:,]|[^\s{}[\]:,]+/gu)) {
+    demand(++tokens <= 1_000_000, 'json-token-limit');
+    if (token === ':' && key !== null) {
+      const name = JSON.parse(key) as string, keys = open.at(-1);
+      demand(!keys?.has(name), 'duplicate-json-key: ' + key); keys?.add(name);
+    }
+    key = token.startsWith('"') ? token : null;
+    if (token === '{' || token === '[') { open.push(token === '{' ? new Set() : null); demand(open.length <= 8, 'json-depth-limit'); }
+    else if (token === '}' || token === ']') open.pop();
+  }
+  return JSON.parse(text) as unknown;
+}
 export const hash = (value: unknown): string => sha256(json(value));
 export interface Target { name: string; width: number; height: number }
 export function targets(values: unknown): Target[] {

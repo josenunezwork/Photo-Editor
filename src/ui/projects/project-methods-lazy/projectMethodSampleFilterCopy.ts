@@ -1,9 +1,9 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PROJECT_METHOD_SAMPLE_FILTER_COPY = {
   label: 'Find a sample',
   placeholder: 'Find a photo',
-  matches: (shown: number, total: number) => `${shown} of ${countNoun(total, 'photo')} match`,
+  matches: (shown: number, total: number) => `${countText(shown)} of ${countNoun(total, 'photo')} match`,
   noMatch: 'No photo matches that name.',
   clear: 'Clear',
 } as const;

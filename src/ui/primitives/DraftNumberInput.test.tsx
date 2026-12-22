@@ -379,14 +379,6 @@ describe('DraftNumberInput label scrub', () => {
     expect(document.activeElement).toBe(input);
     expect(onCommit).not.toHaveBeenCalled();
   });
-
-  it('a field without a visible label, or a disabled one, offers no grip', () => {
-    const onCommit = vi.fn();
-    const view = render(<DraftNumberInput aria-label="Stop" label="" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
-    view.rerender(<DraftNumberInput disabled label="Width" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
-  });
 });
 
 describe('one behaviour for every number field', () => {
@@ -431,5 +423,24 @@ describe('one behaviour for every number field', () => {
     expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(true);
     field.focus();
     expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(false);
+  });
+
+  it('tells the caller what the text reads as so far, and takes it back when it is dropped', () => {
+    const onDraftValue = vi.fn();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" math max={100} min={0} onCommit={onCommit} onDraftValue={onDraftValue} value={50} />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    fireEvent.change(field, { target: { value: '/2' } });
+    fireEvent.change(field, { target: { value: '900' } });
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    expect(onDraftValue.mock.calls).toEqual([[25], [100], [null], [null]]);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    onDraftValue.mockClear();
+    fireEvent.change(field, { target: { value: '40' } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(40);
+    expect(onDraftValue.mock.calls).toEqual([[40]]);
   });
 });

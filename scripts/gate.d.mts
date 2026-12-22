@@ -13,7 +13,7 @@ export function bundleBudgetArgs(env?: Record<string, string | undefined>): stri
 export function listFiles(root?: string, folder?: string): string[];
 export function assertClassified(files: string[]): void;
 export function excludedUnitTests(selected: string[], files: string[]): string[];
-export function importedFiles(seeds: string[], root?: string): Set<string>;
+export { importedFiles } from './gate/importedFiles.mjs';
 export function isInfrastructure(path: string): boolean;
 export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean; stopOnRed: boolean };
 export function stopsOnRed(options: { full?: boolean; only?: string; stopOnRed?: boolean }, env?: Record<string, string | undefined>): boolean;
@@ -24,10 +24,14 @@ export function competingJobs(output: string, pid: number): { pid: number; ppid:
 export function unitGroups(value?: string): string[];
 
 export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; deterministic?: boolean; unitChunks?: string[][]; }
-export function staticSteps(options?: { full: boolean; hosted?: boolean; parallel?: boolean }, scripts?: Record<string, string>): GateStep[];
+export const ARTIFACT_STEPS: string[];
+export function artifactReason(options: { full?: boolean }, changed: string[] | null, root?: string): string | null;
+export function staticSteps(options?: { full: boolean; hosted?: boolean; parallel?: boolean; artifact?: boolean }, scripts?: Record<string, string>): GateStep[];
 export const DESKTOP_TRIGGER_PATHS: string[];
 export const DESKTOP_INSTALL_HINT: string;
 export function desktopSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string, env?: Record<string, string | undefined>): { lines: string[]; steps: GateStep[] };
+export const AGENTIC_TRIGGER_PATHS: string[];
+export function agenticSteps(options: { full?: boolean; only?: string }, changed: string[] | null, root?: string): { lines: string[]; steps: GateStep[] };
 export function retriesAfterFailure(step: GateStep, code: number, output: string): boolean;
 export function failureReasons(output: string, code: number): string[];
 export function unitFailureReasons(report: string, expected: string[], root?: string): string[] | null;

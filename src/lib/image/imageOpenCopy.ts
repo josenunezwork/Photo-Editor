@@ -13,6 +13,7 @@ export const imageImportNoteCopy = {
     return `Only the first page of “${name}” was opened; its other ${others === 1 ? 'page was' : `${others.toString()} pages were`} left out.`;
   },
   firstFrameOnly: (name: string): string => `${imageSubject(name)} is animated. Only its first frame was opened.`,
+  rawDeveloped: 'This camera RAW was developed to 8 bits per channel with the camera’s own white balance.',
   cmykApproximated: 'This CMYK image has no color profile, so its colors were converted to RGB approximately.',
   reducedTo8Bit: (bits: number, float: boolean): string => `This ${bits.toString()}-bit${float ? ' HDR' : ''} image was reduced to 8 bits per channel for editing.`,
 };

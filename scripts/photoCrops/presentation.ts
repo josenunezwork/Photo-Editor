@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { readFile, moduleRoot } from './io';
 import { COPY } from './copy';
 import type { DraftSeed } from './draftReuse';
-import type { Photo, Target, Row, Framing } from './contract';
-export interface View { mode: 'prepare' | 'review'; binding: string; photos: Photo[]; targets: Target[]; rows?: Row[]; framing?: Framing; draft?: DraftSeed }
+import type { Photo, Target, Row, Frame, Framing } from './contract';
+export interface View { mode: 'prepare' | 'review'; binding: string; photos: Photo[]; targets: Target[]; rows?: Row[]; framing?: Framing; draft?: DraftSeed;
+  /** Marks supplied as files, one for each photo; they arrive granted. */
+  marks?: { frame: Frame | null; reason: string | null }[] }
 const safe = (v: unknown) => JSON.stringify(v).replace(/[<>&\u2028\u2029]/gu, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 export async function script(): Promise<string> {
   const geometry = await readFile(join(moduleRoot, 'geometry.ts'), 65536), authoring = await readFile(join(moduleRoot, 'authoring.ts'), 65536), browser = await readFile(join(moduleRoot, 'browser.ts'), 131072);

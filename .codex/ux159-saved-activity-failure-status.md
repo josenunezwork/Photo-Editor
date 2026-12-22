@@ -56,7 +56,7 @@ three statuses and unknown-first precedence. No mandatory reader migration.
 
 ## Deferred acceptance and report
 
-At authorized end: `npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts`,
+At authorized end: `npm test -- activityProjection.test.ts`,
 `npm run verify:quick`, and one shared frozen combined `npm run gate` plus repository
 boot acceptance. Witness refused Keep and Put Back, preparation failed records,
 reopen/exact inert review, mixed saved/failure/decision outcomes, unknown priority,

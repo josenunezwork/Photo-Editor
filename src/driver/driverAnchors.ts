@@ -5,8 +5,7 @@
  * A selector prefers an attribute the app already writes and that is not copy (`data-*`, an element id).
  * Where none existed, the owning component carries a `data-testid` named `drive-<area>-<thing>`; the
  * attribute changes nothing the person sees. An entry marked `fragile: true` can only be reached by its
- * accessible name, which is copy: it may break when the words change, and it is exempt from the source
- * check in `driverAnchors.test.ts`.
+ * accessible name, which is copy: it may break when the words change.
  *
  * Several elements can match one anchor (one grid per Review section, one card per photo). `locate`
  * returns the first in document order.
@@ -54,6 +53,9 @@ export const DRIVER_ANCHORS = {
 
   // Review
   'automation-job': { selector: '[data-automation-job]', note: 'A job row in the Automation jobs dialog; the first one in the document.' },
+  'automation-job-more': { selector: '[data-automation-job] details[data-automation-job-more] > summary', note: 'More on the first job row, which holds its report and files.' },
+  'automation-job-report': { selector: '[data-automation-artifact="report"]', note: 'The run report inside the files list.' },
+  'automation-job-files': { selector: '[data-automation-artifact-heading]', note: 'The report and files list inside More on a job row.' },
   'review': { selector: '[data-project-method-review]', note: 'The Review screen of a project run.' },
   'review-grid': { selector: '[data-testid="drive-review-grid"]', note: 'The first photo grid in Review (one per section); its tiles are cards.' },
   'review-card': { selector: '[data-project-method-result]', note: 'A result card; the first one in the document.' },

@@ -4,6 +4,7 @@
  */
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { imageImportNoteCopy, imageOpenProblemCopy } from './imageOpenCopy';
+import { sniffForeignImageFormat } from './foreignImageFormat';
 import { isTiffSignature, readFtypBrands } from './openableImageFile';
 
 const HEAD_BYTES = 512 * 1024;
@@ -80,10 +81,11 @@ function jpegIsUntaggedCmyk(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** One sentence each for what a browser-decoded image lost on opening. Never throws; unsure reads as nothing. */
+/** One sentence each for what an image lost on opening. Never throws; unsure reads as nothing. */
 export async function openedImageNotes(file: File): Promise<string[]> {
   try {
     const head = await readHead(file, HEAD_BYTES);
+    if (sniffForeignImageFormat(head) === 'raw') return [imageImportNoteCopy.rawDeveloped];
     const animated = ascii(head, 0, 4) === 'GIF8'
       ? gifHasSecondFrame(file.size > head.length ? await readHead(file, GIF_SCAN_BYTES) : head)
       : isPng(head) ? pngIsAnimated(head)

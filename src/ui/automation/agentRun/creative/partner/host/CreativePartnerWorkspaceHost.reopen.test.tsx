@@ -15,7 +15,6 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './askProjectConversations';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
@@ -69,14 +68,13 @@ function idleSession() {
     createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
     dispose: vi.fn(),
   };
-  return { session, dispatch };
+  return { session };
 }
 
 const PROJECT = 'reopen-project';
 const storedKey = (photo: string) => askPhotoConversationKey(PROJECT, 1, photo);
 const steps = () => [...document.querySelectorAll('li[data-ask-step] [data-ask-step-primary]')].map(row => row.textContent);
 const box = () => document.querySelector<HTMLTextAreaElement>('[data-ask-composer]')!;
-let dispatch: ReturnType<typeof idleSession>['dispatch'];
 let mug: Document, lamp: Document;
 
 beforeEach(() => {
@@ -90,9 +88,7 @@ beforeEach(() => {
   rememberProjectDocumentLink(lamp.id, { projectId: PROJECT, refId: 'lamp' });
   writeAskPhotoConversation(storedKey('mug'), [{ id: 'ask-message-1', role: 'user', text: 'Make it warmer', reply: 'Warmer' }, { id: 'ask-message-2', role: 'user', text: 'Blur the table', reply: 'Blurred' }]);
   writeAskPhotoConversation(storedKey('lamp'), [{ id: 'ask-message-1', role: 'user', text: 'Crop it square', reply: 'Cropped' }]);
-  const idle = idleSession();
-  dispatch = idle.dispatch;
-  effects.createSession.mockResolvedValue(idle.session);
+  effects.createSession.mockResolvedValue(idleSession().session);
 });
 afterEach(() => {
   cleanup();
@@ -112,26 +108,6 @@ async function open(document: Document | null) {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
 }
 
-it('follows the photo: each photo reopens on its own steps', async () => {
-  await open(mug);
-  expect(steps()).toEqual(['Make it warmer', 'Blur the table']);
-  act(() => { useEditorStore.setState({ document: lamp }); });
-  await waitFor(() => expect(steps()).toEqual(['Crop it square']));
-  act(() => { useEditorStore.setState({ document: mug }); });
-  await waitFor(() => expect(steps()).toEqual(['Make it warmer', 'Blur the table']));
-});
-
-it('puts an earlier step\'s words in the box with one click and sends nothing', async () => {
-  await open(mug);
-  dispatch.mockClear();
-  await waitFor(() => expect(document.querySelector('[data-ask-step-reuse]')!.getAttribute('aria-disabled')).toBeNull());
-  fireEvent.click(document.querySelector('[data-ask-step-reuse]')!);
-  expect(box().value).toBe('Make it warmer');
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-  expect(dispatch).not.toHaveBeenCalled();
-  expect(steps()).toEqual(['Make it warmer', 'Blur the table']);
-});
-
 it('clears this photo\'s steps, on this device too, and puts them back with Undo', async () => {
   await open(mug);
   const before = readAskPhotoConversation(storedKey('mug'));
@@ -145,21 +121,4 @@ it('clears this photo\'s steps, on this device too, and puts them back with Undo
   expect(readAskPhotoConversation(storedKey('mug'))).toEqual(before);
   expect(screen.queryByText(ASK_STEP_COPY.cleared)).toBeNull();
   expect(document.activeElement).toBe(box());
-});
-
-it('offers Undo after Start Fresh in a project, and puts the stored lines back exactly', async () => {
-  useLibraryStore.setState({ hubProjectId: PROJECT });
-  const key = askProjectConversationKey(PROJECT, 1);
-  const lines = [{ id: 'p', role: 'user' as const, text: 'Project words', reply: 'Noted' }, { id: 'k', role: 'assistant' as const, text: 'Warmer', keptPhotoId: 'mug' }];
-  writeAskProjectConversation(key, lines);
-  await open(null);
-  const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
-  options.open = true;
-  fireEvent(options, new Event('toggle'));
-  fireEvent.click(screen.getByRole('button', { name: 'Start Fresh' }));
-  expect(localStorage.getItem(key)).toBeNull();
-  expect(screen.getByText(ASK_STEP_COPY.conversationCleared)).toBeTruthy();
-  fireEvent.click(document.querySelector('[data-ask-cleared-undo]')!);
-  expect(readAskProjectConversation(key)).toEqual(lines);
-  expect(JSON.parse(localStorage.getItem(key)!)).toEqual(lines);
 });

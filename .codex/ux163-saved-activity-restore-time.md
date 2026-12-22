@@ -83,8 +83,8 @@ seriesView.test.ts:63–82 exact correlation/refused/uncertain facts. The curren
 restore projection case gives journal and restore equal outer timestamps, so it
 does not witness the distinct-time defect. Preserve its meaning unchanged.
 
-At owner-authorized end: npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts
-src/ui/automation/agentRun/creative/partner/series/seriesView.test.ts;
+At owner-authorized end: npm test -- activityProjection.test.ts
+seriesView.test.ts;
 npm run verify:quick, one frozen combined npm run gate and repository boot
 acceptance. Witness distinct Keep/restore times, multi-target maximums, later
 identity mismatches, duplicate first-match/order/ties, refused/uncertain recovery,

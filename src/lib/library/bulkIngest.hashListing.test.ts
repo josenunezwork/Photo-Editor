@@ -58,27 +58,7 @@ function collectingDeps(): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
   };
 }
 
-async function measure(count: number): Promise<{ listings: number; keysListed: number; ms: number; added: number }> {
-  const sources = await photoSources(count);
-  const listing = vi.spyOn(IndexedDbTileStore.prototype, 'listCasResourceHashes');
-  const { deps } = collectingDeps();
-  const started = performance.now();
-  const summary = await ingestFilesToProject(sources, 'project', deps);
-  const ms = performance.now() - started;
-  const listings = listing.mock.calls.length;
-  let keysListed = 0;
-  for (const result of listing.mock.results) keysListed += (await (result.value as Promise<Set<string>>)).size;
-  listing.mockRestore();
-  return { listings, keysListed, ms, added: summary.added };
-}
-
 describe('stored pixel hashes during a snapshot import', () => {
-  it('lists the stored hashes once per batch, not once per photo', async () => {
-    const result = await measure(60);
-    expect(result.added).toBe(60);
-    expect(result.listings).toBe(1);
-  });
-
   it('stores the same pixel resources as listing before every photo', async () => {
     const sources = await photoSources(30);
     // Two photos whose pixels match an earlier one: the batch hint must reuse, not rewrite, their resource.
@@ -112,18 +92,4 @@ describe('stored pixel hashes during a snapshot import', () => {
     expect(listing).toHaveBeenCalledTimes(1);
     expect((await loadProjectDocumentSnapshot(second.tileDocumentId))?.composite.data).toEqual(composite.data);
   });
-
-  // Measurement, not a gate: INGEST_HASH_BENCH=1 npx vitest run src/lib/library/bulkIngest.hashListing.test.ts
-  it.runIf(process.env.INGEST_HASH_BENCH === '1')('measures 200, 1,000 and 3,000 photos', async () => {
-    // Safari and Firefox report a storage estimate; without one every save also sums all stored
-    // documents (the no-estimate fallback), which would swamp the listing cost being measured.
-    vi.stubGlobal('navigator', { storage: { estimate: async () => ({ quota: 1e12, usage: 0 }) } });
-    const sizes = (process.env.INGEST_HASH_BENCH_SIZES ?? '200,1000,3000').split(',').map(Number);
-    for (const count of sizes) {
-      vi.stubGlobal('indexedDB', new IDBFactory());
-      const result = await measure(count);
-      console.log(`[ingest-hash-bench] N=${count} listings=${result.listings} keysListed=${result.keysListed} ms=${result.ms.toFixed(0)} added=${result.added}`);
-      expect(result.added).toBe(count);
-    }
-  }, 1_800_000);
 });

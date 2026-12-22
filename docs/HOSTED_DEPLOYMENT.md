@@ -703,8 +703,8 @@ Official reference: [Stripe webhooks and signature verification](https://docs.st
 
 Create a **Direct Upload** Cloudflare Pages project named for the product. The
 checked-in `.github/workflows/deploy.yml` is the only canonical production
-publisher. It is triggered only after the complete `CI` workflow succeeds for a
-push to `main`, checks out the exact verified commit, builds and inspects the
+publisher. It is triggered only after a scheduled run of the complete `CI`
+workflow (twice a day) succeeds for `main`, checks out the exact verified commit, builds and inspects the
 fail-closed hosted bundle, and only then calls Wrangler. Do not enable Cloudflare
 Git integration or a second publisher for the same project.
 
@@ -719,9 +719,9 @@ Branch protection rules** (or a ruleset) for the `main` branch:
 1. **Require status checks to pass before merging**, and mark these two CI jobs
    as required by name:
    - `build-and-test` — the verdict job of `.github/workflows/ci.yml`: it
-     needs the static checks, the eight unit shards and `hosted-database`, and
-     fails when any of them did.
-   - `hosted-database` — the local-Supabase pgTAP suite and the 20-client
+     needs the static checks, the twelve unit shards and `hosted-database`, and
+     fails when any of them did not succeed, a skipped one included.
+   - `hosted-database / database` — the local-Supabase pgTAP suite and the 20-client
      ten-seat concurrency race.
 
    `build-and-test` is the display name of the `verdict` job. Both required
@@ -821,12 +821,13 @@ test-mode Stripe configuration. Do not give untrusted pull requests production
 build variables. If that isolation is not ready, disable Cloudflare preview
 builds for untrusted branches.
 
-Push a reviewed commit to `main`. The entire CI workflow must finish first,
-including dependency audit, documentation validation, hosted wiring, Edge
+Push a reviewed commit to `main`. A push runs only `Push checks` (static checks
+and the related unit tests), which is not release proof. The next scheduled run
+of the entire CI workflow must finish first, including dependency audit, documentation validation, hosted wiring, Edge
 Function verification, the sharded unit corpus, and the local-Supabase pgTAP
 and 20-client capacity-race jobs. Full coverage and production artifact checks
 run nightly. `deploy.yml` builds, budgets and inspects the release bytes.
-Only a successful `push` run can trigger production;
+Only a successful `schedule` run can trigger production;
 there is no `workflow_dispatch` or direct push deploy path. The release job then:
 
 1. validates all production release inputs, then builds and inspects the exact

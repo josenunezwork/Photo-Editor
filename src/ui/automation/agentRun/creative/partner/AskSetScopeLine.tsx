@@ -64,11 +64,11 @@ function useProductGroups(project: LibraryProject | null, open: boolean): readon
       .then(([{ groupProductFamilies }, { cachedProductShape }]) => {
         if (!current) return;
         const photos = documents.filter(ref => ref.source.kind !== 'placeholder');
-        const shapes = new Map(photos.flatMap(photo => {
+        const shapes = new Map(documents.flatMap(photo => {
           const shape = cachedProductShape(photo.thumbnail);
           return shape === undefined ? [] : [[photo.id, shape] as const];
         }));
-        const { families } = groupProductFamilies(photos, shapes);
+        const { families } = groupProductFamilies(documents, shapes, photos);
         setGroups({ documents, choices: families.filter(family => family.photos.length > 1 && family.photos.length < photos.length)
           .map(family => ({ value: `group:${family.id}`, label: COPY.group(family.label, family.photos.length), ids: family.photos.map(photo => photo.id) })) });
       })

@@ -290,7 +290,7 @@ merge:
 - `scripts/chunk-policy.ts` *(new)* + `scripts/chunk-policy.test.ts` *(new)*
 - `scripts/check-bundle-budget.ts` — additive rules per §F5; **constants read-only**.
 - `scripts/check-bundle-budget.test.ts` — new-rule tests + mechanical fixture updates.
-- `src/ui/layout/MenuBar.lazyDialogs.test.tsx` *(new)* — see Tests.
+- `MenuBar.lazyDialogs.test.tsx` *(new)* — see Tests.
 - Existing MenuBar/dialog tests **only** for sync→async query adjustments forced by F2.
 - This spec file's DEVIATIONS section.
 
@@ -328,7 +328,7 @@ change), `src/lib/export/tiff.ts` / `bmp.ts` (Lane B's surface), `EditorChrome.t
    source appears in a preloaded chunk's map (not just entry's); the entry-list-against-boot rule
    fires; the `radix-lazy`-preloaded rule fires; missing boot-chunk sourcemap fails loudly; clean
    fixture passes all three.
-3. `src/ui/layout/MenuBar.lazyDialogs.test.tsx` — before any open gesture, none of the twelve
+3. `MenuBar.lazyDialogs.test.tsx` — before any open gesture, none of the twelve
    dialogs is in the DOM; triggering an open (e.g. the Color Range command path used by
    `MenuBar.colorRange.test.tsx`) mounts and shows the dialog (async queries); after close, the
    group stays mounted (the ExportDialog behavior contract); the store-driven

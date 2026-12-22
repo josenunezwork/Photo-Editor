@@ -14,6 +14,7 @@
   "addEffectToActiveLayer",
   "addGroup",
   "addGuide",
+  "addGuides",
   "addLayer",
   "addLayerMask",
   "addLayerStyle",

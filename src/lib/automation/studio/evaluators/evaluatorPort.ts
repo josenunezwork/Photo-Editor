@@ -177,12 +177,8 @@ export const DESIGN_METRIC_UNIT_LEGEND_V1: Readonly<Record<DesignMetricUnitV1, s
  *     COMPILER, because `DesignPendingEvaluatorIdV1` no longer covers the
  *     record's keys.
  *   - Registering an evaluator while leaving its excuse on the page compiles
- *     cleanly. Nothing types the registry against this table. It is caught at
- *     RUN TIME by the parity assertion in `designEvaluation.test.ts`, which
- *     requires `registry.pending` to equal this table's keys exactly.
- *
- * Both directions are covered; only one of them is covered by the type system.
- * Saying otherwise would leave a reader trusting a guarantee that is not there.
+ *     cleanly. Nothing types the registry against this table: `registry.pending`
+ *     must equal this table's keys exactly.
  */
 export type DesignPendingEvaluatorIdV1 = 'typography' | 'copy-fit';
 

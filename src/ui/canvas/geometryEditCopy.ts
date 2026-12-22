@@ -28,11 +28,11 @@ export function geometryEditSuccessMessage(operation: DocumentGeometryOperation)
 }
 
 export function geometryEditCanvasLimitMessage(limit: number): string {
-  return `The canvas is too large for this device. Your photo is unchanged. Choose up to ${limit} px per side.`;
+  return `The canvas is too large for this device. Your photo is unchanged. Choose up to ${limit.toLocaleString('en-US')} px per side.`;
 }
 
 export function geometryEditLayerLimitMessage(limit: number): string {
-  return `The layer is too large for this device. Your photo is unchanged. Choose up to ${limit} px per side.`;
+  return `The layer is too large for this device. Your photo is unchanged. Choose up to ${limit.toLocaleString('en-US')} px per side.`;
 }
 
 export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): string {

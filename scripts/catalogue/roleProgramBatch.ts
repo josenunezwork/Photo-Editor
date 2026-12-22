@@ -19,10 +19,11 @@ import type { CataloguePhotoRunResult, CatalogueSetSummary, LayerProgramCatalogu
 import { detectOverlayText } from '@/lib/marketplace/brandMarks';
 import { decodeSource, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import {
-  batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal,
+  batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal,
   type BatchRow,
 } from './batchJournal';
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { firstLine, PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
+import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { writeBatchTriage } from './batchTriage';
 import { hash } from './identity';
 import {
@@ -31,11 +32,13 @@ import {
 } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';
 import { encodeRoleProgramPng, resolveRoleProgramInput, roleBatchWorkerCount } from './roleProgramCatalogue';
-import { environmentError, message } from './storage';
+import { CatalogueUsageError } from './spec';
+import { environmentError, json, message } from './storage';
 
 const ROLE_HEADER_PROBE_BYTES = 512 * 1024;
 const CATALOGUE_WORKING_ATLAS_EDGE = 1024;
 const HASH_IO_CONCURRENCY = 16;
+const ROLE_SETTINGS_FILE = 'batch-settings.json';
 
 type PhotoEvidence = Pick<CataloguePhotoRunResult, 'photoId' | 'sourceSha256' | 'outputSha256' | 'measurement' | 'program' | 'verdict' | 'outlier' | 'degradations' | 'tokensUsed' | 'providerCalls'>;
 type Receipt = { evidence: PhotoEvidence; output: string } | { context: string };
@@ -43,6 +46,7 @@ type Receipt = { evidence: PhotoEvidence; output: string } | { context: string }
 export interface RoleBatchResult extends RunRoleProgramCatalogueResult {
   readonly writtenFiles: readonly string[];
   readonly failedInputs: readonly { photo: string; reason: string }[];
+  readonly tally?: BatchTally;
 }
 
 interface Source { path: string; name: string; digest: string | null }
@@ -217,6 +221,10 @@ export function roleBatchWorker() {
 export async function runRoleProgramBatch(input: {
   program: unknown; assets: string; destination: string; names: readonly string[];
   dryRun: boolean; resume: boolean; log: (message: string) => void;
+  /** Render every photo again, whatever the folder already holds. */
+  fresh?: boolean;
+  /** Without `resume`, continue a folder that this same program made and refuse one made with another. */
+  continueSame?: boolean;
   concurrency?: number; jobs?: number;
 }): Promise<RoleBatchResult | null> {
   const template = resolveRoleProgramInput(input.program);
@@ -239,7 +247,20 @@ export async function runRoleProgramBatch(input: {
     return null;
   }
 
-  return withBatchJournal<Receipt, RoleBatchResult>(out, { stage: 'role-program-v1', input: root }, input.resume, async journal => {
+  return withBatchJournal<Receipt, RoleBatchResult>(out, { stage: 'role-program-v1', input: root }, input.resume || !!input.fresh || !!input.continueSame, async journal => {
+    const settings = json({ settingsSha256: batchDigest(template) });
+    const savedSettings = await batchRead(join(out, ROLE_SETTINGS_FILE)).catch(error => { if (!missing(error)) throw error; });
+    if (savedSettings?.toString() !== settings) {
+      if (!input.resume && !input.fresh && !journal.rows().next().done) {
+        if (!savedSettings) {
+          throw new CatalogueUsageError('--out was made before runs recorded their program; add --resume once to keep its finished photos, '
+            + 'or --fresh to render every photo again');
+        }
+        throw new CatalogueUsageError('--out holds a run of a different program; use --resume to continue it with this one, '
+          + '--fresh to render every photo again, or a new directory');
+      }
+      await batchWrite(out, ROLE_SETTINGS_FILE, settings);
+    }
     const sources: Source[] = new Array<Source>(paths.length);
     let largestPixels = 0;
     let unknownPixels = false;
@@ -274,7 +295,21 @@ export async function runRoleProgramBatch(input: {
     const needsSet = shouldLearnMarks || needsToneSync;
     const contextConfig = batchDigest({ template, sources: needsSet ? sources : [] });
 
-    const workers = Array.from({ length: workerCount }, () => new PersistentPhotoWorker<RoleBatchWork, RoleBatchReply>('role'));
+    // Stdout carries the result JSON, so progress about lost workers goes to stderr.
+    const losses = new WorkerLosses(), tally = emptyTally();
+    const workers = Array.from({ length: workerCount }, () => new PersistentPhotoWorker<RoleBatchWork, RoleBatchReply>('role', undefined, undefined, losses));
+    const photoRetries = new Map<string, number>();
+    /** Photos whose worker died on every try while the set was planned, with the reason; they are not sent again to render. */
+    const setAside = new Map<string, string>();
+    const send = async (worker: PersistentPhotoWorker<RoleBatchWork, RoleBatchReply>, work: RoleBatchWork) => {
+      const before = worker.retryCount, { name } = work.source;
+      try { return await worker.request(work, name); }
+      finally {
+        const used = worker.retryCount - before;
+        if (used) photoRetries.set(name, (photoRetries.get(name) ?? 0) + used);
+      }
+    };
+    const retriesOf = (name: string) => { const retries = photoRetries.get(name); return retries ? { retries } : {}; };
     const photos: PhotoEvidence[] = [];
     const failedInputs: { photo: string; reason: string }[] = [];
     let context: RoleProgramCatalogueContext;
@@ -293,12 +328,16 @@ export async function runRoleProgramBatch(input: {
             workers,
             async (source, worker): Promise<RoleBatchPrepareReply> => {
               if (!source.digest) return { kind: 'prepared', ok: false };
-              const reply = await worker.request({
+              const reply = await send(worker, {
                 kind: 'prepare',
                 source,
                 learnBrandMarks: shouldLearnMarks,
                 needToneExposure: needsToneSync,
                 ...(decodedCacheDir ? { decodedCacheDir } : {}),
+              }).catch((error: unknown): RoleBatchPrepareReply => {
+                if (!(error instanceof WorkerLostError)) throw error;
+                setAside.set(source.name, error.message);
+                return { kind: 'prepared', ok: false };
               });
               if (!('kind' in reply) || reply.kind !== 'prepared') throw new Error('Unexpected role batch prepare reply');
               return reply;
@@ -321,8 +360,12 @@ export async function runRoleProgramBatch(input: {
         const encoded = serialize(preparedContext);
         const path = '.role-set.bin';
         await batchWrite(out, path, encoded);
-        return { result: { context: path }, outputs: [{ path, sha256: hash(encoded) }], status: 'completed', reason: null };
-      });
+        const outputs = [{ path, sha256: hash(encoded) }], result = { context: path };
+        // A set planned without some photos (their marks and tone are missing) serves this run only. The next run plans
+        // again; if the plan then differs, every photo is rendered with the new one.
+        if (setAside.size) return { result, outputs, status: 'failed', reason: 'Planned without: ' + [...setAside.keys()].join(', ') };
+        return { result, outputs, status: 'completed', reason: null };
+      }, !input.fresh);
       if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalogue set');
       const contextBytes = await batchRead(join(out, contextReceipt.result.context));
       context = deserialize(contextBytes) as RoleProgramCatalogueContext;
@@ -339,12 +382,14 @@ export async function runRoleProgramBatch(input: {
           | { readonly kind: 'reused'; readonly receipt: BatchRow<Receipt> }
           | { readonly kind: 'rendered'; readonly row: BatchRow<Receipt> }
         > => {
-          const retained = await journal.reuse(source.name, source.digest, config);
+          const retained = input.fresh ? undefined : await journal.reuse(source.name, source.digest, config);
           if (retained) return { kind: 'reused', receipt: retained };
           const output = outputs[index]!;
           const start = performance.now();
           try {
-            const reply = await worker.request({
+            const lost = setAside.get(source.name);
+            if (lost) throw new Error(lost);
+            const reply = await send(worker, {
               kind: 'render',
               source,
               template,
@@ -366,6 +411,7 @@ export async function runRoleProgramBatch(input: {
                 reason: evidence.verdict.doubts.map(doubt => doubt.note).join('; ') || null,
                 result: { evidence, output },
                 durationMs: performance.now() - start,
+                ...retriesOf(source.name),
               },
             };
           } catch (error) {
@@ -382,6 +428,7 @@ export async function runRoleProgramBatch(input: {
                 reason: message(error),
                 result: null,
                 durationMs: performance.now() - start,
+                ...retriesOf(source.name),
               },
             };
           }
@@ -392,9 +439,13 @@ export async function runRoleProgramBatch(input: {
             : (await journal.append(outcome.row), outcome.row);
           if (receipt.result && 'evidence' in receipt.result) photos.push(receipt.result.evidence);
           else failedInputs.push({ photo: source.name, reason: receipt.reason ?? 'No candidate' });
+          if (outcome.kind === 'reused') tallyAlreadyDone(tally, receipt.status === 'abstained');
+          else if (receipt.status === 'failed') tallyFailed(tally, source.name, firstLine(receipt.reason ?? ''));
+          else tallyFinished(tally, source.name, receipt.retries ?? 0, receipt.status === 'abstained');
         },
       );
     } finally {
+      if (input.continueSame) console.error(tallyText(tally));
       await Promise.allSettled(workers.map(worker => worker.close()));
     }
 
@@ -441,6 +492,6 @@ export async function runRoleProgramBatch(input: {
       };
     });
     const writtenFiles = result.photos.flatMap(photo => receipts.get(photo.photoId)?.outputs.map(output => join(out, output.path)) ?? []);
-    return { ...result, photos: rendered, failedInputs, writtenFiles: [...writtenFiles, join(out, 'set-summary.json')] };
+    return { ...result, photos: rendered, failedInputs, tally, writtenFiles: [...writtenFiles, join(out, 'set-summary.json')] };
   });
 }

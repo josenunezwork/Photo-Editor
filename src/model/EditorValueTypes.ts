@@ -108,6 +108,8 @@ export interface DuplicateLayerOptions {
   name?: string;
   /** Layer via Copy: with a selection on one raster layer, copy only the selected pixels. */
   fromSelection?: boolean;
+  /** Put the copies here, as a drop would, instead of above their sources. */
+  dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
 }
 
 export interface PickedColorReadout {
@@ -142,6 +144,10 @@ export interface ToolOptionsState {
   wandAntialias: boolean;
   wandFeather: number;
   wandPreview: boolean;
+  /** Diameter in document pixels; its own, so painting never resizes the selection brush. */
+  quickSelectSize: number;
+  quickSelectMode: 'add' | 'subtract';
+  quickSelectSampleMerged: boolean;
   brushSize: number;
   brushHardness: number;
   /** Heal keeps its own hardness so moving one slider never changes the other tool. */
