@@ -100,7 +100,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",
       "row": "2941c68ce183afdd5bfaf928011b57ea9295bb7e89d6b8b349b2017ce9f89dc8",
-      "accepted": "6a98caac82b548bd5381ff4d456a94110fcf3acfe1143699fc7814355e8a34b4"
+      "accepted": "f7ef2084b34395dfad7a6a73c422f1188c5757a9ef2ed25d9c96ef4e74fa7d12"
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrarySidecar.ts",
@@ -575,7 +575,7 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
       "row": "f6ca062171a3d5c126dc6210e47b1c4003c36fdb1d67d739907461b39f901b17",
-      "accepted": "5f26c94c7be1fa984c610fe110a13565ae22f8c957b56465e4e64626f998a971"
+      "accepted": "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",

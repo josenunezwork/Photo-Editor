@@ -1,4 +1,4 @@
-# Show stored data this version cannot read, and let a person remove a look or collection of it
+# ADR 0346 — Show stored data this version cannot read, and let a person remove a look or collection of it
 
 - Status: draft
 - Date: 2026-12-22
