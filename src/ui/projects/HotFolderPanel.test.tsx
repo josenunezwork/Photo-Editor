@@ -120,7 +120,7 @@ const runningConfig = { grantId: 'g1', grantName: 'Old', projectId: 'p1', method
 function runAs(status: unknown, config: Record<string, string> = runningConfig) {
   fake.running = { config, status: () => status, start: async () => undefined, pause: async () => undefined, recheck: fake.recheck };
 }
-const counts = { queued: 0, done: 0, failed: 0 };
+const counts = { queued: 0, done: 0, failed: 0, notStarted: 0, removed: 0 };
 
 /** Opens the panel from its header button; a caller naming the plain launch label opens whatever state the button shows. */
 async function openRunningPanel(label: string) {
@@ -357,7 +357,7 @@ describe('HotFolderPanel', () => {
   });
 
   it('renders the Photos stat row and warn header tile when paused', async () => {
-    runAs({ kind: 'paused', reason: 'too-many', queued: 3, done: 12, failed: 1 });
+    runAs({ kind: 'paused', reason: 'too-many', ...counts, queued: 3, done: 12, failed: 1 });
     await openRunningPanel(COPY.launch);
     expect(document.querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
     const activity = screen.getByRole('region', { name: 'Photos' });
@@ -366,6 +366,24 @@ describe('HotFolderPanel', () => {
     for (const label of ['Not saved yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
     expect(activity.textContent).toContain('3 not saved yet · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
+  });
+
+  it('says a photo that was added but whose look did not start apart from one that could not be added', async () => {
+    runAs({ kind: 'watching', ...counts, queued: 3, notStarted: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    const activity = screen.getByRole('region', { name: 'Photos' });
+    expect(within(activity).getByText('Added, look did not start').parentElement?.textContent).toContain('2');
+    expect(activity.textContent).toContain('3 not saved yet · 0 kept and saved · 2 added, look did not start');
+    expect(activity.textContent).not.toMatch(/could not add|could not be added/iu);
+  });
+
+  it('claims neither a problem nor an empty folder when the person removed every photo', async () => {
+    runAs({ kind: 'watching', ...counts, removed: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    const activity = screen.getByRole('region', { name: 'Photos' });
+    expect(activity.textContent).toContain('0 not saved yet · 0 kept and saved');
+    expect(activity.textContent).not.toMatch(/could not|did not start/iu);
+    expect(screen.queryByText(COPY.noPhotosYet)).toBeNull();
   });
 
   it('shows one quiet line instead of a row of zeros before the first photo', async () => {
@@ -402,7 +420,7 @@ describe('HotFolderPanel', () => {
   it('keeps useSyncExternalStore stable when status() allocates a fresh object per call', async () => {
     fake.running = {
       config: runningConfig,
-      status: () => ({ kind: 'watching', queued: 2, done: 5, failed: 0 }),
+      status: () => ({ kind: 'watching', ...counts, queued: 2, done: 5 }),
       start: async () => undefined,
       pause: async () => undefined,
     };

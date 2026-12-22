@@ -76,7 +76,15 @@ export type HotFolderStatus =
     readonly reason?: HotFolderPauseReason;
     readonly queued: number;
     readonly done: number;
+    /** Could not be read or added: not in the project. */
     readonly failed: number;
+    /** In the project, but the Look failed to start on it. */
+    readonly notStarted: number;
+    /**
+     * Photos no other number counts: they left the project before their result was saved. One brought back later stays
+     * here, because its entry has ended.
+     */
+    readonly removed: number;
     /** Added to the project, Look not started yet (for example a look not allowed to start by itself). */
     readonly waiting: number;
     /** Changed files waiting for the person's answer before they are read. */
@@ -137,7 +145,7 @@ export interface HotFolderDeps {
    * ready takes a while: `watching` turns false on a pause, and nothing may be submitted after that.
    */
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
-  /** The photo's current head; `null` when it is no longer in the project. */
+  /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
@@ -253,12 +261,19 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
   const isWaiting = (entry: HotFolderLedgerEntry) => entry.state === 'queued' && !entry.submitted && !!entry.documentId;
   const counts = () => {
-    let queued = 0; let done = 0; let failed = 0; let waiting = 0;
+    let queued = 0; let done = 0; let failed = 0; let notStarted = 0; let removed = 0; let waiting = 0;
     for (const entry of Object.values(ledger.entries)) {
-      if (entry.state === 'queued') queued += 1; else if (entry.state === 'done') done += 1; else failed += 1;
-      if (isWaiting(entry)) waiting += 1;
+      if (entry.state === 'done') done += 1;
+      // `failed` in the ledger covers three ends: never added (no photo), the Look never started, and removed by the person.
+      else if (!entry.documentId) { if (entry.state === 'failed') failed += 1; else queued += 1; }
+      else if (deps.photoHead(entry.documentId) === null || (entry.state === 'failed' && entry.submitted)) removed += 1;
+      else if (entry.state === 'failed') notStarted += 1;
+      else {
+        queued += 1;
+        if (isWaiting(entry)) waiting += 1;
+      }
     }
-    return { queued, done, failed, waiting, asking: asking.size };
+    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };

@@ -815,3 +815,47 @@ describe('project page panel', () => {
     expect(renderToStaticMarkup(createElement(HotFolderPanel, { project }))).toBe('');
   });
 });
+
+describe('hot folder counts say only what happened', () => {
+  const drop = async (h: ReturnType<typeof harness>, ...names: string[]) => {
+    for (const name of names) h.folder.put(name, name);
+    await h.hot.start();
+    await h.tick();
+  };
+
+  it('tells a photo that could not be added from one whose look failed to start', async () => {
+    let id = 0;
+    const h = harness(undefined, {
+      run: () => 'failed',
+      add: file => (file.name === 'bad.jpg' ? { kind: 'failed' } : { kind: 'added', documentId: `doc${++id}`, head: 'h0' }),
+      extra: { photoHead: () => 'h0' },
+    });
+    await drop(h, 'a.jpg', 'b.jpg', 'bad.jpg');
+    expect(h.hot.status()).toMatchObject({ queued: 0, failed: 1, notStarted: 2, removed: 0, waiting: 0 });
+  });
+
+  it('counts a photo the person removed as no failure, whatever its look did', async () => {
+    const h = harness();
+    await drop(h, 'a.jpg', 'b.jpg');
+    h.heads.delete('doc1');
+    expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
+    // Brought back: its look did start, so it is not said to have failed to.
+    h.heads.set('doc1', 'h0');
+    expect(h.hot.status()).toMatchObject({ failed: 0, notStarted: 0, removed: 1 });
+
+    const failing = harness(undefined, { run: () => 'failed' });
+    await drop(failing, 'a.jpg', 'b.jpg');
+    failing.heads.delete('doc1');
+    expect(failing.hot.status()).toMatchObject({ failed: 0, notStarted: 1, removed: 1 });
+  });
+
+  it('does not say a removed photo still waits for its look', async () => {
+    const h = harness(undefined, { run: () => 'not-turned-on' });
+    await drop(h, 'a.jpg', 'b.jpg');
+    expect(h.hot.status()).toMatchObject({ queued: 2, waiting: 2 });
+    h.heads.delete('doc1');
+    expect(h.hot.status()).toMatchObject({ queued: 1, waiting: 1, removed: 1 });
+  });
+});

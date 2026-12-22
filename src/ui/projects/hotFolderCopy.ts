@@ -44,8 +44,10 @@ export const HOT_FOLDER_COPY = {
    * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
    * kept already (while paused, or when a write failed), so it is not called "not kept" either.
    */
-  counts: (queued: number, done: number, failed: number) => [
-    `${queued} not saved yet`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
+  counts: (queued: number, done: number, failed: number, notStarted: number) => [
+    `${queued} not saved yet`, `${done} kept and saved`,
+    ...(failed > 0 ? [`${failed} could not be added`] : []),
+    ...(notStarted > 0 ? [`${notStarted} added, look did not start`] : []),
   ].join(' · '),
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'

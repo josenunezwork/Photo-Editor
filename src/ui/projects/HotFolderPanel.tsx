@@ -69,6 +69,7 @@ const UI = {
   folderHeading: 'Folder',
   statusHeading: 'Status',
   activityHeading: 'Photos',
+  problemsLabel: 'Photos with a problem',
   stateWatching: 'Watching',
   statePaused: 'Paused',
   stateStopped: 'Stopped',
@@ -76,6 +77,7 @@ const UI = {
   statQueued: 'Not saved yet',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
+  statNotStarted: 'Added, look did not start',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
   subtitleActive: (projectName: string, outputSubfolder: string) =>
@@ -138,6 +140,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
     return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
   };
+  // The library replaces the list on every change, so its identity says when to index it again.
+  let indexed = null as { readonly documents: readonly LibraryDocumentRef[]; readonly byId: ReadonlyMap<string, LibraryDocumentRef> } | null;
   return {
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
@@ -222,7 +226,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
     },
     photoHead(documentId) {
-      const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
+      const documents = currentProject(projectId)?.documents;
+      if (!documents) return null;
+      if (indexed?.documents !== documents) indexed = { documents, byId: new Map(documents.map(ref => [ref.id, ref])) };
+      const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
     async exportPhoto(documentId) {
@@ -264,7 +271,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -466,7 +473,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
   const headerShown = !opener || status.kind !== 'off' || saved !== null;
 
   // A folder that could not be opened, or whose record could not be read, says nothing about its photos.
-  const countsUnknown = status.kind === 'paused' && status.queued + status.done + status.failed === 0
+  const noPhotos = status.kind !== 'off' && status.queued + status.done + status.failed + status.notStarted + status.removed === 0;
+  const countsUnknown = status.kind === 'paused' && noPhotos
     && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
 
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
@@ -582,18 +590,26 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
                 {countsUnknown ? null : <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
                   <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.activityHeading}</h3>
-                  {status.queued + status.done + status.failed === 0 ? (
+                  {noPhotos ? (
                     <p className="text-[12px] leading-5 text-muted">{COPY.noPhotosYet}</p>
                   ) : <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
                       { label: UI.statQueued, value: String(status.queued) },
                       { label: UI.statSaved, value: String(status.done) },
-                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
                   />}
+                  {/* Their own row: four across would cut the labels off. */}
+                  {status.failed + status.notStarted > 0 ? <DialogStatRow
+                    label={UI.problemsLabel}
+                    stats={[
+                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
+                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: String(status.notStarted) }] : []),
+                    ]}
+                  /> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
-                  <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
+                  <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}`}
+                    text={COPY.counts(status.queued, status.done, status.failed, status.notStarted)} />
                 </section>}
 
                 {activeAlert ? (
