@@ -60,7 +60,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { drawBrushRing } from './overlay/brushRing';
+import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
@@ -1134,6 +1134,8 @@ export interface OverlayLiveSignature {
   readonly pressBlocked: boolean;
   /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
   readonly brushRingHidden: boolean;
+  /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushHud: BrushHud | null;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
   readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1226,7 +1228,8 @@ export function overlayRepaintIsRedundant(
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
     && painted.pressBlocked === live.pressBlocked
-    && painted.brushRingHidden === live.brushRingHidden;
+    && painted.brushRingHidden === live.brushRingHidden
+    && painted.brushHud === live.brushHud;
 }
 
 /**
@@ -1873,6 +1876,7 @@ export function CanvasView() {
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
+    brushHudRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -5001,6 +5005,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
+        brushHud: brushHudRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
           : 'none',
@@ -5415,11 +5420,15 @@ export function CanvasView() {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
-        if (metrics && !liveSignature.brushRingHidden) {
+        const { adjusting = null, trail = null } = liveSignature.brushHud ?? {};
+        if (metrics && (adjusting || !liveSignature.brushRingHidden)) {
           const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
           const light = (alpha: number) => inkAlpha(ringInk, alpha);
+          if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
+          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
           drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
+          if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
         }
       }
 

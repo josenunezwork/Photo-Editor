@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { altKeyName } from './shortcutLabels';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { createTextContent } from '@/model/Layer';
@@ -169,7 +170,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush size',
       defaultValue: 48,
       label: 'Size',
-      tooltip: 'Brush width in pixels ([ and ])',
+      tooltip: 'Brush width in pixels ([ and ], or Ctrl+' + altKeyName() + '-drag on the photo)',
     });
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',

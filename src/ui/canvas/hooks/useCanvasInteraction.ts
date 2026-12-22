@@ -76,7 +76,8 @@ import {
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
-import { toolsInFamily } from '@/model/toolRegistry';
+import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
+import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
@@ -284,6 +285,7 @@ import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
+import { useBrushAdjustGesture } from './useBrushAdjustGesture';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -2414,6 +2416,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
+    brushHudRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -2456,6 +2459,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchGesturePointerIdsRef,
     touchPointersRef,
   } = state;
+  const brushAdjust = useBrushAdjustGesture(brushHudRef);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
   const wheelRunRef = useRef<WheelRun | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
@@ -3837,7 +3841,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
-  pressBlockedRef.current = pressBlock !== null;
+  // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
+  pressBlockedRef.current = pressBlock !== null && !brushHudRef.current?.adjusting;
   altHeldRef.current = modifierKeys.altKey;
   const pressBlockReadoutRef = useRef<HTMLDivElement | null>(null);
   /** Moves the readout with the pointer by transform only; null hides it. */
@@ -6117,13 +6122,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   brushRingHiddenRef.current = isPanning || spacePanning || (altEyedropperActive && strokeRef.current === null);
   useEffect(() => {
     if (activeTool === 'picker') return;
-    if (!altEyedropperActive || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
+    if (!altEyedropperActive || brushHudRef.current?.adjusting || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
       hidePickerLoupe();
       return;
     }
     const point = brushCursorRef.current;
     if (point && document) trackPickerLoupe(point, screenToDocument(point));
-  }, [activeTool, altEyedropperActive, brushCursorRef, document, hidePickerLoupe, interactionRef, pressBlock, screenToDocument, spacePanning, strokeRef, trackPickerLoupe]);
+  }, [activeTool, altEyedropperActive, brushCursorRef, brushHudRef, document, hidePickerLoupe, interactionRef, pressBlock, screenToDocument, spacePanning, strokeRef, trackPickerLoupe]);
   useEffect(() => hidePickerLoupe, [hidePickerLoupe]);
 
   const commitGradient = useCallback(
@@ -6702,6 +6707,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    if (brushAdjust.takeContextMenu()) {
+      event.preventDefault();
+      return;
+    }
     if (!document) {
       return;
     }
@@ -6864,7 +6873,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    if (event.button === 2) {
+    if (!spacePressedRef.current && liveStrokePointerId() === null) {
+      const point = getLocalPoint(event.clientX, event.clientY);
+      if (brushAdjust.begin(event, point)) {
+        setLayerPicker(null);
+        hidePickerLoupe();
+        updateCursor(point);
+        event.preventDefault();
+        return;
+      }
+    }
+
+    // On a Mac, Ctrl-click is the right click: it opens the menu and must not also leave a dab.
+    if (event.button === 2 || (event.button === 0 && event.ctrlKey && toolHasFamily(activeTool, 'brush-cursor') && shortcutPlatform() === 'mac')) {
       return;
     }
 
@@ -7726,6 +7747,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);
+    if (brushAdjust.move(event, point, viewport.zoom)) {
+      event.preventDefault();
+      return;
+    }
     const spotPress = askSpotPressRef.current;
     if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
       spotPress.dragged = true;
@@ -8274,6 +8299,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    if (brushAdjust.end(event)) {
+      syncModifierKeys(event.shiftKey, event.altKey);
+      updateCursor(getLocalPoint(event.clientX, event.clientY));
+      event.preventDefault();
+      return;
+    }
     const pickerDrag = pickerDragRef.current?.pointerId === event.pointerId ? pickerDragRef.current : null;
     if (pickerDrag) {
       pickerDragRef.current = null;
@@ -9064,7 +9095,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (cancelPaintGesture() || cancelLiveStroke() || straightPaintGesture?.retire()) {
+        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || straightPaintGesture?.retire()) {
           event.preventDefault();
           return;
         }
@@ -9317,7 +9348,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {
@@ -9420,7 +9451,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? activeHandleCursorClass
             : activeSelectionCursorClass
               ? activeSelectionCursorClass
-              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive, tinyBrush: (brushCursorMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? Infinity) < TINY_BRUSH_RADIUS });
+              : brushHudRef.current?.adjusting ? 'cursor-crosshair' : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive, tinyBrush: (brushCursorMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? Infinity) < TINY_BRUSH_RADIUS });
   const clearPointerCursor = useCallback(() => {
     clearHealEdgeReadout();
     straightPaintGesture?.leave();

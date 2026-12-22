@@ -615,11 +615,17 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Brush size up | ] |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
+| Resize the brush on the photo; drag up or down for hardness | Ctrl+Alt+drag |
 | Swap colors | X |
 | Reset colors | D |
 
-Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px at 96 and above,
-clamped to 1–512. Hardness moves in 5% steps, clamped to 0–100.
+Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px from 96, 20 px from 200 and 50 px from 500,
+clamped to 1–1000. Hardness moves in 5% steps, clamped to 0–100.
+
+**Ctrl+Alt+drag** (Control+Option on a Mac; Alt with the right button also works) changes the brush on
+the photo. Drag sideways for size, up for a harder edge or down for a softer one. The ring stays put and
+shows the new brush as you drag; **Esc** puts the old one back. It works with every tool that shows a
+brush ring, changes no pixels and adds no Undo step.
 
 ### One more global key
 

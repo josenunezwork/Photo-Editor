@@ -223,7 +223,7 @@ one History step — **Brush stroke** or **Pencil stroke**.
 
 **The controls, and what each one actually does:**
 
-- **Size** — dab diameter in pixels. Tooltip: *Brush width in pixels ([ and ]).*
+- **Size** — dab diameter in pixels. Tooltip: *Brush width in pixels ([ and ], or Ctrl+Alt-drag on the photo).*
 - **Hardness** — edge falloff for the procedural round tip. Tooltip: *How crisp the edge is (Shift+[ and
   Shift+]).* At 100% the dab is a near-step edge; lower values widen the
   falloff bell. Pencil ignores this entirely and binarizes its dab mask, which is why the Pencil shows
@@ -662,7 +662,7 @@ is active temporarily previews the Eyedropper cursor and colour loupe; clicking 
 foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their sample source.)
 
-`[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
+`[` and `]` step by 1 px below 32 px, by 5 px from 32 px, by 10 px from 96 px, by 20 px from 200 px and by 50 px from 500 px,
 clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
