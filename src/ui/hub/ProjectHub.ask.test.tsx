@@ -41,6 +41,8 @@ afterEach(() => {
 
 describe('Project Hub Ask entry', () => {
   it('opens Ask with no photo without creating, picking or submitting anything', () => {
+    // A library with a project but no open photo: the header Ask shows and opens without a photo.
+    useLibraryStore.setState({ projects: [activeProject('catalogue')] });
     const input = props();
     render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
@@ -92,8 +94,37 @@ describe('Project Hub Ask entry', () => {
   });
 });
 
+describe('Project Hub Ask entry on a brand-new library', () => {
+  const headerAsk = () => document.querySelector('[data-hub-open-ask]');
+
+  it('is not drawn beside the drop zone while there is no project, recent or open photo', () => {
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    expect(headerAsk()).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_ENTRY_COPY.open })).toBeNull();
+    // The rail is untouched.
+    expect(document.querySelector('nav[aria-label="Project Hub sections"] [data-hub-nav]')).not.toBeNull();
+  });
+
+  it('returns with the first photo, recent or project', () => {
+    const { rerender } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    expect(headerAsk()).toBeNull();
+    rerender(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
+    expect(headerAsk()).not.toBeNull();
+
+    const recent: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };
+    rerender(<TooltipProvider><ProjectHub {...props()} recentPreview={[recent]} /></TooltipProvider>);
+    expect(headerAsk()).not.toBeNull();
+
+    rerender(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    expect(headerAsk()).toBeNull();
+    act(() => useLibraryStore.setState({ projects: [activeProject('catalogue')] }));
+    expect(headerAsk()).not.toBeNull();
+  });
+});
+
 describe('Project Hub Ask entry explanation', () => {
   it('explains the live Ask button through the Tooltip primitive, distinguishing empty Hub from an open photo', async () => {
+    useLibraryStore.setState({ projects: [activeProject('catalogue')] });
     const { rerender } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
 
