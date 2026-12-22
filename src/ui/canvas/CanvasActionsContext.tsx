@@ -326,6 +326,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
   openDocumentInTab: (document: Document, title: string) => Promise<void>;
+  /** Open an unsaved copy of a tab's document in a new tab, bringing that tab forward first. */
+  duplicateDocumentTab?: (tabId: string) => Promise<void>;
   /** Capture the active document's exact GPU resources into a durable Library snapshot. */
   captureLibrarySnapshot: (
     fidelity: SnapshotFidelity,

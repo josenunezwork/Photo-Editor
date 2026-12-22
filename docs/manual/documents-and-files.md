@@ -256,9 +256,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.** **New Canvas…**, **Open…** and **Open Folder in Tabs…** say so before they open
-  anything, and other open paths report the same: `Up to 24 documents can stay open at
-  once. Save and close a tab before opening another.`
+  `Up to 24 documents can stay open at once. Save and close a tab before opening another.` **New Canvas…**, **Open…** and
+  **Open Folder in Tabs…** say so before they open anything, and other open paths report the same sentence.
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.
 
@@ -296,6 +295,12 @@ opened from, and where it is saved. A document opened from a project photo also 
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
+
+Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close Others**, **Close to the
+Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
+close several tabs close them one at a time, each with its own question when it has unsaved changes;
+**Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
+with its own History and no link to the original's file or project.
 
 A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
