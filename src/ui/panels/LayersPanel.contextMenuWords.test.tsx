@@ -213,7 +213,7 @@ describe('Layers row context menu words', () => {
 
     const expectShortcut = (name: string, shortcut: string) => {
       const item = screen.getByRole('menuitem', { name });
-      const hint = item.querySelector('[data-layer-menu-shortcut]');
+      const hint = item.querySelector('[data-menu-keys]');
       expect(hint?.textContent, name).toBe(shortcutGlyphLabel(shortcut));
       expect(hint?.getAttribute('aria-hidden'), name).toBe('true');
     };

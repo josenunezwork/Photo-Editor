@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import {
   askRefineRow,
   askRefineRowSplit,
@@ -25,8 +26,7 @@ const QUIET_CHIP_CLASS = `focus-ring floating-material inline-flex h-6 max-w-ful
 const ASK_EDGE_CHIP_CLASS = `focus-ring ask-focus-ring floating-material inline-flex h-6 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask px-2.5 text-[12px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
 
 /** The "More…" list: one quiet row per chip it holds, opening above the row toward the photo. */
-const MORE_MENU_CLASS = 'floating-material z-50 flex min-w-40 flex-col gap-0.5 rounded-lg border border-border p-1 shadow-md';
-const MORE_ITEM_CLASS = 'flex h-7 cursor-default select-none items-center justify-between gap-2 rounded px-2 text-[12px] font-medium leading-4 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
+const MORE_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full bg-button-fill px-1.5 text-[11px] leading-4 text-primary';
 
@@ -224,8 +224,8 @@ export function AskRefineRow({
               </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content side="top" align="center" sideOffset={4} collisionPadding={8}
-                aria-label={COPY.moreMenuName} data-ask-refine-more-menu="true" className={`${MORE_MENU_CLASS} max-w-80`}
+              <DropdownMenu.Content side="top" align="center" sideOffset={4} {...MENU_PLACEMENT}
+                aria-label={COPY.moreMenuName} data-ask-refine-more-menu="true" className={'min-w-40 ' + MENU_SURFACE_CLASS}
                 // The list is portaled outside Ask's surface, whose keys would read Escape as Discard and K as Keep. Its
                 // keys are its own: Radix still handles arrows, typeahead and Escape (which closes the list only).
                 onKeyDown={event => { event.stopPropagation(); }}>
@@ -238,7 +238,7 @@ export function AskRefineRow({
                       data-ask-refine-kind={chip.kind}
                       data-ask-refine-emphasis={chip.emphasis}
                       aria-label={chip.ariaLabel}
-                      aria-disabled={refused ? 'true' : undefined}
+                      {...(refused ? REFUSED_ROW_PROPS : {})}
                       aria-describedby={[describedBy, blockedReason ? blockedId : null].filter(Boolean).join(' ') || undefined}
                       title={chipTitle(chip, blockedReason) ?? chip.label}
                       className={MORE_ITEM_CLASS}

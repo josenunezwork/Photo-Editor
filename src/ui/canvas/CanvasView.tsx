@@ -233,6 +233,7 @@ import {
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
+import { MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
@@ -1535,9 +1536,6 @@ const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
 const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded-floating border border-border bg-elevated p-1 [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
-const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[12px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-
 export interface LayerPickerMenuProps {
   /** The open picker — its document point and the stack of layer ids under it — or `null` when closed. */
   readonly picker: LayerPickerState | null;
@@ -1607,8 +1605,8 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           // Radix labels its content from the trigger; the trigger here is the
           // invisible anchor, so the visible heading below names the menu.
           aria-labelledby={labelId}
-          className={LAYER_PICKER_CONTENT_CLASS}
-          collisionPadding={8}
+          {...MENU_PLACEMENT}
+          className={'w-56 ' + MENU_SURFACE_CLASS}
           data-gimpshop-focus-layer="true"
           data-layer-picker="true"
           onCloseAutoFocus={(event) => {
@@ -1626,13 +1624,13 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted" id={labelId}>
+          <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS} id={labelId}>
             Layers under pointer
           </DropdownMenu.Label>
           {entries.map((layer) => (
             <DropdownMenu.Item
               aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
-              className={LAYER_PICKER_ITEM_CLASS}
+              className={MENU_ROW_CLASS}
               key={layer.id}
               title={layer.name}
               onSelect={() => {

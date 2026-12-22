@@ -714,11 +714,10 @@ describe('h1 — the recipe refusal stays reachable', () => {
 
     const item = await openMoreActions(user);
     expect(item.getAttribute('aria-disabled')).toBe('true');
-    // Radix's own `disabled` would mark it data-disabled and skip it in keyboard navigation.
-    expect(item.hasAttribute('data-disabled')).toBe(false);
     expect(item.getAttribute('aria-label')).toContain('Make an edit before saving a recipe');
     expect(within(item).getByText('Make an edit before saving a recipe')).toBeTruthy();
-    item.focus();
+    // Radix's own `disabled` would skip the row in keyboard navigation.
+    await user.keyboard('{End}{Home}');
     expect(globalThis.document.activeElement).toBe(item);
   });
 
@@ -1587,8 +1586,8 @@ describe('the History header names why Record waits and titles its menu like the
     expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
     // The one item that destroys something stands apart and reads red, like a bookmark's Delete.
     expect(clear.previousElementSibling?.getAttribute('role')).toBe('separator');
-    expect(clear.className).toContain('text-danger');
-    expect(copy.className).not.toContain('text-danger');
+    expect(clear.className).toContain('text-[var(--ai-error-raised)]');
+    expect(copy.className).not.toContain('ai-error-raised');
   });
 });
 
