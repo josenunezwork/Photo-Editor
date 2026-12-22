@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampSizedRectWithinBounds, constrainedRectFromPoints, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from './rect';
+import { clampSizedRectWithinBounds, constrainedRectFromPoints, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle, snapRectToPixels } from './rect';
 
 describe('constrainedRectFromPoints', () => {
   it('creates a freeform normalized rectangle from two points', () => {
@@ -124,6 +124,26 @@ describe('fixedSizeRect', () => {
       w: 200,
       h: 150,
     });
+  });
+});
+
+describe('whole-pixel marquee boxes', () => {
+  const bounds = { width: 400, height: 300 };
+
+  it('places a fixed size on whole pixels when the click is between them', () => {
+    expect(fixedSizeRect({ x: 12.6, y: 18.4 }, 200, 200, bounds)).toEqual({ x: 13, y: 18, w: 200, h: 200 });
+    expect(fixedSizeRect({ x: 399.7, y: -3.2 }, 200, 200, bounds)).toEqual({ x: 200, y: 0, w: 200, h: 200 });
+  });
+
+  it('rounds position and size, so a square stays square and matches the size shown while dragging', () => {
+    expect(snapRectToPixels({ x: 10.4, y: 10.6, w: 20.3, h: 20.3 }, bounds)).toEqual({ x: 10, y: 11, w: 20, h: 20 });
+    expect(snapRectToPixels({ x: 10, y: 8, w: 12, h: 6 }, bounds)).toEqual({ x: 10, y: 8, w: 12, h: 6 });
+  });
+
+  it('keeps the box on the photo and flush with an edge it was dragged to', () => {
+    expect(snapRectToPixels({ x: 3.5, y: 2.5, w: 396.5, h: 297.5 }, bounds)).toEqual({ x: 3, y: 2, w: 397, h: 298 });
+    expect(snapRectToPixels({ x: 0, y: 0, w: 400, h: 300 }, bounds)).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+    expect(snapRectToPixels({ x: 5.2, y: 5.2, w: 0.3, h: 40 }, bounds).w).toBe(0);
   });
 });
 
