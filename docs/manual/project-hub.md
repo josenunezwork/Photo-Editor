@@ -116,27 +116,23 @@ a **Recovery Copies…** button appears at the bottom of the left rail. It is hi
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
-**Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
-two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
-up to 5,000 supported files from six folder levels to one project, without opening each photo in a
-tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
-you can try the project flow without your own photos. Below them is one row: **Open File**,
-**Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
-Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
-and **Try a Sample Project** joins that row after **New Project**.
+**Start.** Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
+on browsers with a directory picker. Import Folder adds up to 5,000 supported files from six folder
+levels to one project, without opening each photo in a tab.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
-Start offers two more samples, and neither makes a project. **Or Try a Sample** shows two illustrated
-scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
-**Open Sample Document** opens a layered demo document in the editor.
+**Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
+draws six product photos on this device and makes them into a project, so you can try the project
+flow without your own photos.
 
-**More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
-directory picker), the **Quick Canvas** card, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
-**Open Sample Document** and the canvas presets. The disclosure is closed by default in both workspaces and
-remembers whether you left it open on this device. The projects line below is one quiet row.
+**More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
+Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
+picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
+Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
+whether you left it open on this device.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon
@@ -202,8 +198,8 @@ the RAW itself was decoded.
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
 informational toast: *"N files skipped — document tab limit."*
 
-**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
-under Start's **More starting options**, and the hub header's **Import** button all open
+**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs…**
+under Start's **More ways to start**, and the hub header's **Import** button all open
 images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
 and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.
 On Safari and Firefox, which lack a directory picker, these actions open the multi-file picker

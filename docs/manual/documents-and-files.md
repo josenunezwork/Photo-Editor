@@ -65,7 +65,7 @@ disclosure. Each tile's tooltip spells out the full setup, for example
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section, the first card under **More starting options**
+- **Quick Canvas** in the Project Hub's Start section, the first card under **More ways to start**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip (named and tooltipped **New Document**).
 
@@ -73,16 +73,15 @@ immediately:
 
 The Project Hub is the front door. Its **Start** section is the same in both workspaces:
 
-- The **drop area** comes first. Drop an image or a `.gimpshop`, `.ora` or `.psd` document on it, or
-  press its one button, **Open File**, to open the file picker.
-- One row of three below it: **New Canvas** (opens the New Document dialog), **Paste Image**, and
-  **Open Sample Document**.
-- **Import Folder as Project…** is visible on browsers with a directory picker. It adds up to
-  5,000 supported files from six folder levels to one project, without opening photo tabs.
-- **More starting options** — one disclosure, closed by default and remembered on this device —
-  holds **Open Folder in Tabs**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
-  Sizes…**, **Open Sample Document** and the canvas presets. On browsers without a directory picker
-  **Open Folder in Tabs** becomes **Select Multiple Images**.
+- The **drop area** comes first. Drop photos on it, or anywhere in the window, or press **Choose
+  Photos…**. Several photos or a folder become one project; one photo opens in the editor.
+- **Import Folder…** sits beside it on browsers with a directory picker. It adds up to 5,000
+  supported files from six folder levels to one project, without opening photo tabs.
+- **Try a sample** offers one sample photo and one sample project of six photos.
+- **More ways to start** — one disclosure, closed by default and remembered on this device — holds
+  **New Project…**, **New Canvas…**, **Paste Image**, **Open Folder in Tabs…**, **Quick Canvas**, the
+  canvas presets, **Make Marketplace-Ready Images…**, **Prepare Image Sizes…** and **Open Sample
+  Document**. Without a directory picker, **Open Folder in Tabs…** becomes **Select Multiple Images…**.
 
 ### Sample documents
 
