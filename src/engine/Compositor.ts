@@ -2018,9 +2018,12 @@ export class Compositor {
     sourceRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   ): void {
     const framebuffer = new Framebuffer(this.gl, target, false);
+    // Texel for texel, read exactly: software GL's LINEAR mixes a trace of the neighbours in even at a texel centre.
+    const exact = Number.isInteger(sourceRect.x) && Number.isInteger(sourceRect.y)
+      && sourceRect.width === target.width && sourceRect.height === target.height;
     try {
       framebuffer.bind();
-      source.setFilter(this.gl.LINEAR);
+      source.setFilter(exact ? this.gl.NEAREST : this.gl.LINEAR);
       this.resampleProgram.use();
       source.bind(0);
       this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
@@ -2035,9 +2038,10 @@ export class Compositor {
 
   private copyDraftTexture(source: Texture, target: Texture): void {
     const framebuffer = new Framebuffer(this.gl, target, false);
+    const exact = source.width === target.width && source.height === target.height;
     try {
       framebuffer.bind();
-      source.setFilter(this.gl.LINEAR);
+      source.setFilter(exact ? this.gl.NEAREST : this.gl.LINEAR);
       this.copyProgram.use();
       source.bind(0);
       this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
@@ -6413,7 +6417,8 @@ export class Compositor {
       internalFormat: kind === 'mask' ? this.gl.RGBA8 : this.formats.internalFormat,
       format: this.gl.RGBA,
       type: kind === 'mask' ? this.gl.UNSIGNED_BYTE : this.formats.type,
-      filter: this.gl.LINEAR,
+      // Only copied 1:1 into the installed texture below, so it must not be filtered.
+      filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     try {
