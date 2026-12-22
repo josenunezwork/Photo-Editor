@@ -73,13 +73,13 @@ import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } fro
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
-import { localValueGesture } from '@/ui/primitives/energyEdge';
-import { FillBar } from '@/ui/panels/properties/custom/FillBar';
+import { Slider } from '@/ui/primitives/Slider';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
@@ -114,8 +114,7 @@ import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyle
 // ── 1. Classes and Preview Strip ─────────────────────────────────────────────────────────────────
 
 // dialog-language.md: filled fields (no border, no black well), 11 px section labels, tinted notes.
-const FIELD_CLASS =
-  'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 /** Radix items cannot carry an empty value, so a prompt row has its own; choosing it does nothing. */
 const INSERT_PROMPT = '__insert__';
 /** A value no stored preset id can equal: the row is chosen by this, never by a stored id. */
@@ -905,6 +904,7 @@ export function ProjectBatchExportReviewDialog({
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
   const [sizeNotice, setSizeNotice] = useState<HeldClampNotice | null>(null);
+  const [qualityNotice, setQualityNotice] = useState<HeldClampNotice | null>(null);
   const sizeFieldName = (square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel).split(' (')[0]!;
   // A long edge can be longer than the largest square, and the export clamps it: show the number it will use.
   const shownSizePx = clampBatchExportLongEdgePx(draft.customLongEdgePx, square);
@@ -913,6 +913,7 @@ export function ProjectBatchExportReviewDialog({
   const lossyWebp = draft.format === 'webp' && !losslessWebp;
   const offerExactWhite = draft.format === 'jpeg' && draft.background !== 'black'
     || lossyWebp && draft.background === 'white';
+  const setQuality = (next: number) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) }));
   const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
   const templateField = useRef<HTMLInputElement>(null);
@@ -1371,21 +1372,39 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-          {supportsQuality ? <div className="grid gap-1">
-            {losslessWebp ? <span className="numeric text-right text-[12px] font-medium tabular-nums text-primary">{qualityValue}</span> : null}
-            <FillBar
-              createGesture={localValueGesture(
-                () => draft.quality,
-                (next) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) })),
+          {supportsQuality ? <div className="grid gap-1" data-batch-export-quality="true">
+            <div className="flex h-[1.35em] items-center justify-between gap-2 text-[12px]">
+              <span className={FIELD_LABEL_CLASS}>{COPY.qualityLabel}</span>
+              {losslessWebp ? <span className="font-medium text-primary">{qualityValue}</span> : (
+                <DraftNumberInput
+                  aria-label={`${COPY.qualityLabel} value`}
+                  flush
+                  label=""
+                  max={MAX_BATCH_EXPORT_QUALITY}
+                  min={MIN_BATCH_EXPORT_QUALITY}
+                  onClamp={(typed, committed) => setQualityNotice(heldClampNotice(COPY.qualityLabel, typed, committed, '%'))}
+                  onCommit={next => { setQualityNotice(null); setQuality(next); }}
+                  step={1}
+                  unit="%"
+                  value={draft.quality}
+                  variant="inline"
+                />
               )}
-              defaultValue={DEFAULT_BATCH_EXPORT_SETTINGS.quality}
-              label={COPY.qualityLabel}
-              max={MAX_BATCH_EXPORT_QUALITY}
-              min={MIN_BATCH_EXPORT_QUALITY}
-              step={1}
-              suffix="%"
-              value={draft.quality}
-            />
+            </div>
+            {/* As tall as the Select beside it, so the track runs through the middle of that row. */}
+            <div className="flex h-8 items-center">
+              <Slider
+                label={COPY.qualityLabel}
+                max={MAX_BATCH_EXPORT_QUALITY}
+                min={MIN_BATCH_EXPORT_QUALITY}
+                onChange={setQuality}
+                onThumbDoubleClick={() => setQuality(DEFAULT_BATCH_EXPORT_SETTINGS.quality)}
+                step={1}
+                value={draft.quality}
+                valueText={qualityValue}
+              />
+            </div>
+            <ClampNotice text={heldClampText(qualityNotice, { [COPY.qualityLabel]: draft.quality })} />
           </div> : null}
           <div className="grid gap-1">
             <span className={FIELD_LABEL_CLASS}>{COPY.backgroundLabel}</span>
@@ -1455,7 +1474,7 @@ export function ProjectBatchExportReviewDialog({
           {previewExample && !usesTemplate ? (
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
-              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2.5 text-[13px] font-medium text-primary" data-batch-export-preview="true">
+              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2 text-[13px] font-medium text-primary" data-batch-export-preview="true">
                 {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
               </p>
             </div>

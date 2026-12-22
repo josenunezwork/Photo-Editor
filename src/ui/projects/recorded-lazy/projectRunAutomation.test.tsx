@@ -61,6 +61,10 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
     cleanup();
+    // The project screen draws the same line in the shared empty state.
+    render(<ProjectRunAutomationPicker emptyView={(message) => <div data-testid="empty-view">{message}</div>} onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
+    expect((await screen.findByTestId('empty-view')).textContent).toBe(PROJECT_RUN_AUTOMATION_COPY.empty);
+    cleanup();
     // A stored value that is not a list at all is the only "cannot be read" case now.
     const notAList = { getItem: (key: string) => (key === RECORDED_AUTOMATIONS_STORAGE_KEY ? '{"bad":true}' : null), setItem: vi.fn(), removeItem: vi.fn() };
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={notAList} />);

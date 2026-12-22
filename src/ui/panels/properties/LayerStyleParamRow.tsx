@@ -93,11 +93,11 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
 
   return (
     <div className="space-y-1" data-layer-style-param={spec.name}>
-      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel accessibleLabel={accessibleLabel} createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
           scrub={{ min, max, step }} value={value} />
-        <span className="flex min-w-0 items-center gap-0.5">
-          <EffectNumberInput createGesture={createGesture} inline label={accessibleLabel} max={max} min={min}
+        <span className="flex min-w-0 items-baseline gap-0.5">
+          <EffectNumberInput createGesture={createGesture} flush={!suffix} inline label={accessibleLabel} max={max} min={min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
             onSet={(next) => { setClampNotice(null); if (admitEdit()) setStored(toStored(next)); }} step={step} value={value} />
           {suffix ? <span aria-hidden="true">{suffix}</span> : null}

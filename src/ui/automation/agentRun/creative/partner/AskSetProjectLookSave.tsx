@@ -8,6 +8,8 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
@@ -176,13 +178,13 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={saving || undefined} onClick={close}>{COPY.cancel}</button>
       <button ref={saveButtonRef} type="button" className={ASK_PRIMARY_CLASS} aria-disabled={saveOff}
         aria-describedby={nameBlank && !saving ? nameRequiredId : undefined} onClick={() => void save()}>
-        {saving ? COPY.saving : COPY.acceptAndSave}
+        <SteadyLabel busy={saving} rest={COPY.acceptAndSave} working={COPY.saving} />
       </button>
     </>}>
     <div className="grid gap-3">
       <label htmlFor={nameId} className="grid w-full max-w-sm gap-1 text-[12px]">
         {COPY.name}
-        <input id={nameId} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" maxLength={80}
+        <input id={nameId} className={FIELD_CLASS.panel} maxLength={80}
           value={name} onChange={event => setName(event.currentTarget.value)} disabled={saving} />
       </label>
       {nameBlank && !saving ? <p id={nameRequiredId} className="text-[12px] text-secondary">{COPY.nameRequired}</p> : null}

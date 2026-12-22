@@ -1,7 +1,8 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Info, Keyboard, Pin, Star, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Info, Pin, Star, X } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -16,7 +17,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
@@ -76,6 +77,7 @@ import {
   cullPersistenceSaving,
   cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
+import { Spot } from '@/ui/primitives/Spot';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1549,7 +1551,7 @@ export function CullMode() {
                   aria-disabled={headerControlsBlocked}
                   aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                   aria-pressed={filled}
-                  className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
@@ -1574,7 +1576,7 @@ export function CullMode() {
               aria-label="Flag as pick"
               aria-pressed={flag === 'pick'}
               className={
-                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
                   ? 'bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1594,7 +1596,7 @@ export function CullMode() {
               aria-label="Flag as reject"
               aria-pressed={flag === 'reject'}
               className={
-                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
                   ? 'bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1637,7 +1639,7 @@ export function CullMode() {
                   aria-keyshortcuts="L"
                   aria-pressed={zoomLocked}
                   className={
-                    'btn btn-ghost focus-ring inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 '
+                    'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 '
                     + (zoomLocked
                       ? 'bg-accent-surface-strong text-primary'
                       : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1690,7 +1692,7 @@ export function CullMode() {
               align="end"
               aria-label={CULL_SHORTCUTS_LABEL}
               collisionPadding={8}
-              className="z-50 w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating bg-elevated p-3.5 text-primary [box-shadow:var(--shadow-dialog)] focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-50 w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-cull-key-legend="true"
               onPointerDown={(event) => event.stopPropagation()}
               sideOffset={8}
@@ -1822,7 +1824,7 @@ export function CullMode() {
       {isComplete ? (
         <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
           <div className="flex min-w-0 items-center gap-3">
-            {tally.unflagged === 0 ? <DialogIconTile icon={Check} tone="success" /> : null}
+            {tally.unflagged === 0 ? <Spot name="setDone" size={64} /> : null}
             <div className="min-w-0">
               <h2 className="text-[15px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, tally)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}

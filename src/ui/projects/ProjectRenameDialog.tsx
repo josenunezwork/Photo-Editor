@@ -1,5 +1,5 @@
 import { useId, useRef, type RefObject } from 'react';
-import { Pencil } from 'lucide-react';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
 import { TextField } from '@/ui/primitives/TextField';

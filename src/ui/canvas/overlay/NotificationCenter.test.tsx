@@ -62,7 +62,7 @@ describe('NotificationCenter phone-peek inset', () => {
     // The panel is positioned relative to the offset trigger, so it inherits
     // the inset instead of needing a second copy of it.
     // `bottom-11` clears the 36px floating bell with 8px of air (E2-1).
-    expect(source).toContain('className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)]');
+    expect(source).toContain('className="absolute bottom-11 right-0 flex origin-bottom-right animate-pop-in max-h-[min(360px,55vh)]');
     expect(source).not.toContain('bottom-14');
   });
 

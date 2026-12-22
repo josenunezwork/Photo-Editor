@@ -252,9 +252,11 @@ export function sliderOrigin(spec: { min: number; max: number }): number | undef
 }
 
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, exact = false, inline = false, label, max, min, onClamp, onSet, step, value }: {
+export function EffectNumberInput({ createGesture, exact = false, flush = false, inline = false, label, max, min, onClamp, onSet, step, value }: {
   createGesture: EffectGestureFactory<number>;
   exact?: boolean;
+  /** The figure ends where the track under it ends (see `NumberInput` `flush`). */
+  flush?: boolean;
   /** The label-row figure: no fill at rest (see `NumberInput` `variant`). */
   inline?: boolean;
   label: string;
@@ -292,7 +294,7 @@ export function EffectNumberInput({ createGesture, exact = false, inline = false
       if (!finish()) { event.preventDefault(); event.stopPropagation(); }
     }
   }}>
-    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step} variant={inline ? 'inline' : 'field'}
+    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step} variant={inline ? 'inline' : 'field'} flush={flush}
       className={scrubbing ? 'cursor-ew-resize select-none' : inline ? 'cursor-ew-resize' : undefined}
       value={exact ? value : Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
       onPointerDown={event => {
@@ -329,11 +331,11 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
   // spans the soft range; the field keeps the legal one.
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
           scrub={{ min: spec.min, max: spec.max, step: spec.step }} value={value} />
-        <span className="flex min-w-0 items-center gap-0.5">
-          <EffectNumberInput createGesture={createGesture} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
+        <span className="flex min-w-0 items-baseline gap-0.5">
+          <EffectNumberInput createGesture={createGesture} flush={!suffix} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
             onSet={(next) => { setClampNotice(null); onSet(next); }} step={spec.step} value={value} />
           {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}

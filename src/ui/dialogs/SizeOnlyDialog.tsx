@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
-import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Crop, Link2, Scaling, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
@@ -364,8 +365,6 @@ export function SizeOnlyDialog({
           onSubmit();
         }}
       >
-        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
@@ -427,10 +426,10 @@ export function SizeOnlyDialog({
                         // One tab stop for the pad; the arrow keys move the choice.
                         tabIndex={selected ? 0 : -1}
                         className={[
-                          'focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
+                          'btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                           selected
-                            ? 'bg-action text-on-action [&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.25)]'
-                            : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary',
+                            ? 'btn-solid bg-action text-on-action'
+                            : 'btn-ghost bg-transparent text-muted hover:bg-button-fill hover:text-primary',
                         ].join(' ')}
                         onClick={() => onAnchorChange(option.value)}
                         type="button"
@@ -496,6 +495,8 @@ export function SizeOnlyDialog({
           </DialogDetails>
         ) : null}
         {note ? <p className="text-[12px] leading-4 text-secondary">{note}</p> : null}
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

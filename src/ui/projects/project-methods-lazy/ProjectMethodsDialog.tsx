@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -31,7 +32,9 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ChevronLeft, SwatchBook, Trash2, UserCog, X } from 'lucide-react';
+import { ChevronLeft, SwatchBook, X } from 'lucide-react';
+import { UserCog } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -43,6 +46,7 @@ import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
 import { handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   removeApprovedMarginMarkFromLook,
   removeCapabilityFromLook,
@@ -249,8 +253,7 @@ function SavedLookPreview({ src }: { readonly src: string | undefined }) {
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
     className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
-    <div className="h-full rounded-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
-      style={{ width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%` }} />
+    <ProgressFill percent={(done / Math.max(1, total)) * 100} />
   </div>;
 }
 
@@ -1408,7 +1411,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const renameForm = (lookExists: boolean) => renaming ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void startRename(); }}>
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
-      <input className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={80} ref={focusAndSelect}
+      <input className={FIELD_CLASS.dialog} maxLength={80} ref={focusAndSelect}
         {...{ [DRAFT_ACTIVE_ATTRIBUTE]: 'true' }}
         onKeyDown={event => {
           // Esc leaves the name, not the dialog: the attribute above keeps the dialog from closing on it.
@@ -1510,7 +1513,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className="control-field focus-ring h-8 w-52 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" disabled={saving} readOnly={Boolean(reproof)}
+        <input className={FIELD_CLASS.dialog + ' w-52'} disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -1884,7 +1887,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               </span> : null}
               {/* Clear sits inside the field, so typing never moves the toolbar. */}
               <div className="relative w-[280px] max-w-full">
-              <input aria-label={FIND_COPY.label} autoComplete="off" className="control-field focus-ring h-8 w-full rounded bg-control-fill pl-2 pr-8 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+              <input aria-label={FIND_COPY.label} autoComplete="off" className={TEXT_FIELD_CLASS.dialog + ' pl-2 pr-8'}
                 id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
                 {...(sampleQuery ? { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } : {})}
                 onKeyDown={event => {

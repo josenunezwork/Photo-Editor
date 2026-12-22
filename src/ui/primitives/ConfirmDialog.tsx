@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react';
 
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Dialog } from './Dialog';
 import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
 import {
@@ -21,7 +22,7 @@ export const CONFIRM_CANCEL_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS;
 
 /** A destructive primary is a plain filled danger button: no border, no inset ring. */
 export const CONFIRM_DANGER_BUTTON_CLASS =
-  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
+  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3.5 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
 
 /** A non-destructive primary: the one form primary, hover ring included. */
 export const CONFIRM_ACTION_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS;
@@ -167,7 +168,7 @@ export function ConfirmDialog({
             ref={confirmButtonRef}
             type="button"
           >
-            {confirming ? CONFIRM_DIALOG_BUSY_LABEL : confirmLabel}
+            <SteadyLabel busy={confirming} rest={confirmLabel} working={CONFIRM_DIALOG_BUSY_LABEL} />
           </button>
         </div>
       }

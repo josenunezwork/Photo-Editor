@@ -1116,6 +1116,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - `src/ui/panels/`: layers, properties, history, color, scopes, and navigator panels.
 - `src/ui/primitives/`: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+- `src/ui/icons/`: the hand-drawn icons that replace a library drawing, one module per loading tier (`startupIcons.ts` is the only one start-up may import).
 
 Appearance has three persisted preferences: Dark, Light, and System. `watchSystemAppearance` re-applies semantic
 tokens and the WebGL backdrop when the OS color-scheme media query changes. Essentials and Pro remain presentation

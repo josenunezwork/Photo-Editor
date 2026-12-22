@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CreativeSeriesAcceptanceV1, CreativeSeriesIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { digestCreativeSeriesManifestV1, parseCreativeSeriesAcceptanceV1 } from '@/lib/automation/agent/creative/creativeSeriesManifest';
 import type { ProjectSeriesPreparedViewV1 } from '@/lib/automation/agent/project/projectSeriesAdaptation';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { PROJECT_SERIES_MANIFEST_COPY as COPY, PROJECT_SERIES_EXCEPTION_COPY } from './projectSeriesManifestCopy';
 
 export interface ProjectSeriesManifestProps {
@@ -77,7 +78,7 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
     <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.caveat}</p>
     <p className="mt-2 text-[11px] text-secondary">{COPY.keepOpen}</p>
     {candidateIds.length === 0 ? <p className="mt-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
-    <button className="btn btn-solid focus-ring mo-press mt-3 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
+    <button className="btn btn-solid focus-ring mo-press mt-3 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button"><SteadyLabel busy={status === 'pending'} rest={COPY.accept(chosen.length)} working={COPY.pending} /></button>
     {status !== 'ready' && status !== 'pending' ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY[status]}</p> : null}
   </section>;
 }

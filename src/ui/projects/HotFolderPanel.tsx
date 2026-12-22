@@ -1,7 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { FolderOpen, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { FolderOpen, Pause, Play, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   HOT_FOLDER_DEFAULT_OUTPUT,
@@ -23,6 +23,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
 import { IconButton, Select, Tooltip } from '@/ui/primitives';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -38,6 +39,7 @@ import {
   DialogIconTile,
   DialogStatRow,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
@@ -54,8 +56,7 @@ import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
-const INLINE_CONTROL_BUTTON_CLASS =
-  'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] [@media(pointer:coarse)]:min-h-11';
+const INLINE_CONTROL_BUTTON_CLASS = BUTTON_SECONDARY;
 const SECONDARY_FOOTER_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 const DANGER_FOOTER_BUTTON_CLASS = `${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`;
@@ -627,13 +628,13 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                 </div>
               ) : (
-                <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                <DialogEmptyState spot="looks" message={COPY.noLooks} />
               )
             ) : (
               <>
                 {saved && grant?.id === saved.grantId ? (
                   <p className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
-                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" />
                     <span>{COPY.notWatched(saved.grantName)}</span>
                   </p>
                 ) : (
@@ -673,7 +674,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
-                    className="h-8 w-full px-2.5 text-[13px]"
+                    className="h-8 w-full text-[13px]"
                     label={COPY.look}
                     onChange={(next) => { setMethodId(next); setMessage(null); }}
                     options={[...looks]}
@@ -701,7 +702,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <input
                     aria-describedby={outputName ? undefined : outputReasonId}
                     aria-invalid={outputName ? undefined : true}
-                    className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)]"
+                    className={TEXT_FIELD_CLASS.dialog}
                     onChange={event => setOutput(event.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {

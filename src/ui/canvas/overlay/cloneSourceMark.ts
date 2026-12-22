@@ -2,7 +2,8 @@ import type { BrushCursorMetrics } from '@/lib/shell/brushCursor';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 import { drawBrushRing } from './brushRing';
-import { inkAlpha, inkCasing, type CanvasInk } from './canvasInk';
+import { inkAlpha, type CanvasInk } from './canvasInk';
+import { strokeCased } from './markPainters';
 
 const ARM = 8;
 const GAP = 2;
@@ -25,37 +26,24 @@ export function sourceMarkPlacement(source: LocalPoint, surface: SurfaceSize): {
   return { at, towards: Math.atan2(source.y - at.y, source.x - at.x) };
 }
 
-/** A wide casing under a thin ink line, so the mark reads on a white backdrop and on a dark product. */
-function strokeCased(context: CanvasRenderingContext2D, ink: CanvasInk, alpha: number, trace: () => void): void {
-  context.beginPath();
-  trace();
-  context.lineWidth = 3;
-  context.strokeStyle = inkCasing(ink, 0.75 * alpha);
-  context.stroke();
-  context.lineWidth = 1;
-  context.strokeStyle = inkAlpha(ink.ink, alpha);
-  context.stroke();
-}
-
 /** The Clone and Healing source: an open cross on the point being copied, or an arrow at the edge towards it. */
 export function drawSourceMark(context: CanvasRenderingContext2D, source: LocalPoint, surface: SurfaceSize, ink: CanvasInk): void {
   const { at, towards } = sourceMarkPlacement(source, surface);
-  context.setLineDash([]);
+  context.beginPath();
   if (towards === null) {
-    strokeCased(context, ink, 1, () => {
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        context.moveTo(at.x + dx * GAP, at.y + dy * GAP);
-        context.lineTo(at.x + dx * ARM, at.y + dy * ARM);
-      }
-    });
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      context.moveTo(at.x + dx * GAP, at.y + dy * GAP);
+      context.lineTo(at.x + dx * ARM, at.y + dy * ARM);
+    }
+    // One pixel in both appearances: two would close the open middle.
+    strokeCased(context, ink, { width: 1 });
     return;
   }
   const point = (angle: number, length: number) => [at.x + Math.cos(towards + angle) * length, at.y + Math.sin(towards + angle) * length] as const;
-  strokeCased(context, ink, 1, () => {
-    context.moveTo(...point(2.5, ARM));
-    context.lineTo(...point(0, ARM));
-    context.lineTo(...point(-2.5, ARM));
-  });
+  context.moveTo(...point(2.5, ARM));
+  context.lineTo(...point(0, ARM));
+  context.lineTo(...point(-2.5, ARM));
+  strokeCased(context, ink, { width: 1 });
 }
 
 /** The brush's own ring drawn where it copies from, with a dashed leader back to the pointer. */
@@ -67,11 +55,10 @@ export function drawSourceRing(
   ink: CanvasInk,
 ): void {
   if (Math.hypot(source.x - pointer.x, source.y - pointer.y) > LEADER_MIN) {
-    context.setLineDash([4, 4]);
-    strokeCased(context, ink, 0.6, () => {
-      context.moveTo(pointer.x, pointer.y);
-      context.lineTo(source.x, source.y);
-    });
+    context.beginPath();
+    context.moveTo(pointer.x, pointer.y);
+    context.lineTo(source.x, source.y);
+    strokeCased(context, ink, { alpha: 0.85, dash: [4, 4], width: 1 });
   }
   drawBrushRing(context, source, metrics, (alpha) => inkAlpha(ink.ink, alpha));
 }

@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
+import { FolderOpen, PackageCheck, PackageX } from 'lucide-react';
 
 import {
   projectExportReceiptStatus,
@@ -163,7 +163,7 @@ export function RecentsSection({
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={RECENTS_SECTION_COPY.emptyDescription}
-            icon={History}
+            spot="recents"
             primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: RECENTS_SECTION_COPY.startAction, onClick: onOpenFilePicker }}
             title={RECENTS_SECTION_COPY.emptyTitle}
             wrapperProps={{ 'data-recents-empty': 'true' }}
@@ -213,7 +213,7 @@ export function RecentsSection({
                 <button
                   aria-describedby={`${descriptionId}-${index.toString()}-when${note ? ` ${descriptionId}-${index.toString()}-note` : ''}`}
                   aria-label={action}
-                  className="focus-ring flex w-full flex-col rounded-floating text-left"
+                  className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
                   data-recent-card={entry.id}
                   onClick={() => onOpenRecent(entry)}
                   onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}

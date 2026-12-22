@@ -1,4 +1,5 @@
-import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
+import { CircleHelp, RotateCcw } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
@@ -15,6 +16,8 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_ICON_SMALL, BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
@@ -416,7 +419,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
         options={toneChannelOptions(CHANNEL_LABELS.value, entry => levelsChannelEdited(levels[entry]))} value={channel} />
       <Tooltip content={displayHistogram ? LEVELS_INLINE_COPY.autoHelp : LEVELS_INLINE_COPY.autoUnavailable}>
-        <button aria-disabled={!displayHistogram} className={CURVE_GHOST_BUTTON_CLASS + (displayHistogram ? '' : ' cursor-not-allowed opacity-40')}
+        <button aria-disabled={!displayHistogram} className={CURVE_GHOST_BUTTON_CLASS}
           data-levels-auto="true" onClick={applyAuto} type="button">{LEVELS_INLINE_COPY.auto}</button>
       </Tooltip>
     </div>
@@ -683,8 +686,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="top">
           <button ref={pickerButton} type="button" aria-pressed={picking && pickerAvailable} aria-disabled={!pickerAvailable}
             aria-label={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel}
-            className={'focus-ring grid h-7 w-7 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
-              + (!pickerAvailable ? 'cursor-not-allowed text-secondary opacity-40' : picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
+            className={BUTTON_ICON_TOGGLE}
             data-curve-picker-toggle="true"
             onClick={() => { if (pickerAvailable) setPicking(value => !value); }}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </Tooltip>
@@ -788,14 +790,14 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             a disabled button takes no focus, so its reason would be unreachable. The limit tooltip opens only at the limit. */}
         <Tooltip content={CURVE_EDIT_COPY.addLimit} open={atPointLimit ? undefined : false} side="top">
           <button aria-disabled={atPointLimit} aria-label={atPointLimit ? `${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}` : undefined}
-            className={CURVE_GHOST_BUTTON_CLASS + (atPointLimit ? ' cursor-not-allowed opacity-40' : '')} data-curve-add-point="true"
+            className={CURVE_GHOST_BUTTON_CLASS} data-curve-add-point="true"
             onClick={() => { if (!atPointLimit) addKeyboardPoint(); }} type="button">
             {CURVE_EDIT_COPY.add}
           </button>
         </Tooltip>
         <button
           aria-disabled={atIdentity}
-          className={CURVE_GHOST_BUTTON_CLASS + (atIdentity ? ' cursor-not-allowed opacity-40' : '')}
+          className={CURVE_GHOST_BUTTON_CLASS}
           onClick={() => { if (!atIdentity) editing.updatePoints(identityPoints, null); }}
           type="button"
         >
@@ -804,7 +806,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         <CurveReadout points={points} selected={selectedPoint} svgRef={svgRef} />
         <Tooltip content={CURVE_EDIT_COPY.help} side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
-            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            className={BUTTON_ICON_SMALL}
             data-curve-help="true" type="button"><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </Tooltip>
       </div>
@@ -822,7 +824,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               aria-describedby={feedbackId}
               // An end point's input is fixed at 0 or 255.
               readOnly={selectedIndex === 0 || selectedIndex === points.length - 1}
-              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary read-only:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' read-only:text-muted'}
               inputMode="decimal"
               maxLength={64}
               type="text"
@@ -834,7 +836,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('y', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.outputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
               inputMode="decimal"
               maxLength={64}
               type="text"

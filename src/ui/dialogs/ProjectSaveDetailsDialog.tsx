@@ -9,6 +9,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { formatBytes } from '@/lib/document/documentStats';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogChecklist, DialogDetails, type DialogFact, type DialogFactTone } from '@/ui/primitives/dialogParts';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -140,7 +141,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
               void actions.saveCurrentDocument();
               close();
             }}>
-            {savingProject ? COPY.saving : PROJECT_LINKED_COPY.saveTo(projectName)}
+            <SteadyLabel busy={savingProject} rest={PROJECT_LINKED_COPY.saveTo(projectName)} working={COPY.saving} />
           </button> : null}
         </div>
       </div>
@@ -230,7 +231,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
         <button type="button" className={linkButtonClass} aria-disabled={pending} onClick={() => { void openSaveAs(); }}>{COPY.saveAs}</button>
         <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}
           aria-describedby={!pending && !canSave ? reviewBoxId : undefined} title={!pending && !canSave ? COPY.saveAgainGated : undefined}>
-          {pending ? COPY.saving : attempt ? COPY.saveAgain : COPY.save}
+          <SteadyLabel busy={pending} rest={attempt ? COPY.saveAgain : COPY.save} working={COPY.saving} />
         </button>
       </div>
     </div>

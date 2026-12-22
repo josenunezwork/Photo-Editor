@@ -16,7 +16,7 @@ it('sets menu group headings in one 11 px semibold label, in Select and in Dropd
 
 it('keeps the menu footnote and the number-field unit at 11 px, the smallest size on the scale', () => {
   expect(source('Select.tsx')).toContain('border-t border-border px-2 py-1.5 text-[11px] text-secondary');
-  expect(source('NumberInput.tsx')).toContain('select-none text-[11px] text-muted" data-number-unit');
+  expect(source('NumberInput.tsx')).toMatch(/select-none text-\[11px\]'.*'text-muted'\)\} data-number-unit/);
   for (const name of ['Select.tsx', 'Dropdown.tsx', 'menuStyles.ts', 'NumberInput.tsx']) expect(source(name), name).not.toContain('text-[10px]');
 });
 

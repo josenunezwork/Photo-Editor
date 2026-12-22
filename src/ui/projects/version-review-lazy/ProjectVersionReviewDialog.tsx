@@ -8,6 +8,7 @@ import { Select } from '@/ui/primitives/Select';
 import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
 import { useVersionReviewViewport, type DetailPatchRect } from './useVersionReviewViewport';
@@ -30,14 +31,8 @@ const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundSize: '16px 16px',
 };
 
-const SEGMENT_TRACK_CLASS = 'inline-flex flex-wrap items-center gap-0.5 rounded bg-control-fill-hover p-0.5';
-const SEGMENT_BTN_BASE =
-  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11';
-const SEGMENT_BTN_TEXT = `${SEGMENT_BTN_BASE} px-2.5`;
-const SEGMENT_BTN_ICON = `${SEGMENT_BTN_BASE} w-7 [@media(pointer:coarse)]:w-11`;
-const SEGMENT_BTN_ACTIVE =
-  'bg-elevated font-medium text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
-const SEGMENT_BTN_IDLE = 'text-secondary hover:bg-button-fill hover:text-primary';
+const SEGMENT_TRACK_CLASS = `${SEGMENT_TRACK} flex-wrap`;
+const SEGMENT_BTN_ICON = `${BUTTON_SEGMENT} w-7 !px-0`;
 const SECONDARY_ACTION_CLASS =
   `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`;
 
@@ -244,7 +239,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <button
             aria-pressed={viewport.mode === 'side-by-side'}
-            className={`${SEGMENT_BTN_TEXT} ${viewport.mode === 'side-by-side' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={BUTTON_SEGMENT}
             onClick={() => viewport.setMode('side-by-side')}
             type="button"
           >
@@ -253,7 +248,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.mode === 'split'}
-            className={`${SEGMENT_BTN_TEXT} ${viewport.mode === 'split' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={BUTTON_SEGMENT}
             onClick={() => viewport.setMode('split')}
             type="button"
           >
@@ -271,7 +266,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           <Tooltip content={COPY.zoomOut} side="bottom">
             <button
               aria-label={COPY.zoomOut}
-              className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
+              className={SEGMENT_BTN_ICON}
               onClick={() => viewport.stepZoom(-1)}
               type="button"
             >
@@ -287,7 +282,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           <Tooltip content={COPY.zoomIn} side="bottom">
             <button
               aria-label={COPY.zoomIn}
-              className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
+              className={SEGMENT_BTN_ICON}
               onClick={() => viewport.stepZoom(1)}
               type="button"
             >
@@ -296,7 +291,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </Tooltip>
           <button
             aria-pressed={viewport.zoomMode === 'fit'}
-            className={`${SEGMENT_BTN_TEXT} ${viewport.zoomMode === 'fit' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={BUTTON_SEGMENT}
             onClick={viewport.setZoomToFit}
             type="button"
           >
@@ -304,7 +299,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01}
-            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${BUTTON_SEGMENT} numeric tabular-nums`}
             onClick={() => viewport.setZoomScale(0.5)}
             type="button"
           >
@@ -312,7 +307,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01}
-            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${BUTTON_SEGMENT} numeric tabular-nums`}
             data-version-review-zoom-100="true"
             onClick={() => viewport.setZoomScale(1)}
             type="button"
@@ -321,14 +316,14 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01}
-            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${BUTTON_SEGMENT} numeric tabular-nums`}
             onClick={() => viewport.setZoomScale(2)}
             type="button"
           >
             {COPY.doubleSize}
           </button>
           {viewport.isPanned ? (
-            <button className={`${SEGMENT_BTN_TEXT} ${SEGMENT_BTN_IDLE}`} onClick={viewport.resetPan} type="button">
+            <button className={BUTTON_SEGMENT} onClick={viewport.resetPan} type="button">
               {COPY.centerView}
             </button>
           ) : null}

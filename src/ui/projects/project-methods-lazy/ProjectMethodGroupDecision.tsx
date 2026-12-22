@@ -10,6 +10,7 @@ import {
   DIALOG_TITLE_CLASS,
   DIALOG_OVERLAY_CLASS,
 } from '@/ui/primitives/dialogLayout';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import type { GroupDecisionSnapshot } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as COPY } from './projectMethodGroupDecisionCopy';
 
@@ -80,7 +81,7 @@ export function ProjectMethodGroupDecision({ snapshot, busy, onConfirm, onClose,
             {COPY.cancel}
           </button>
           <button aria-describedby={busy && !working && !error ? waitingId : undefined} aria-disabled={working || busy || error === 'stale' || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { if (!working && !busy && error !== 'stale') void confirm(); }} style={{ minWidth: `${label.length + 2}ch` }} type="button">
-            {working ? COPY.saving : label}
+            <SteadyLabel busy={working} rest={label} working={COPY.saving} />
           </button>
         </div>
       </Dialog.Content>

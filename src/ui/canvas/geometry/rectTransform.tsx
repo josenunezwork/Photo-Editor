@@ -4,6 +4,7 @@ import type { RectShape } from '@/model/Selection';
 import type { VectorShapeKind } from '@/model/VectorContent';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
+import { resizeCursorClass, rotateCursorClass } from '@/ui/canvas/cursors/cursorDirection';
 
 export interface LocalPoint {
   x: number;
@@ -339,37 +340,52 @@ export function cornersRotated(corners: TransformCorners, center: LocalPoint, an
   return mapCorners(corners, (corner) => rotateAround(corner, center, angle));
 }
 
-const RESIZE_CURSOR_BY_OCTANT = ['cursor-crop-ew', 'cursor-crop-nwse', 'cursor-crop-ns', 'cursor-crop-nesw'] as const;
+function unit(from: LocalPoint, to: LocalPoint): LocalPoint {
+  const length = Math.max(1e-6, Math.hypot(to.x - from.x, to.y - from.y));
+  return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+}
+
+/**
+ * The way a handle faces, in radians: a side's own normal, or the line that halves a corner. Measured from the
+ * edges, not from the box's middle, so a long thin photo still gets a diagonal arrow on its corners.
+ */
+function handleDirection(corners: TransformCorners, kind: 'corner' | 'edge', index: number): number {
+  const at = corners[index % 4]!;
+  const next = corners[(index + 1) % 4]!;
+  if (kind === 'edge') {
+    const along = unit(at, next);
+    return Math.atan2(-along.x, along.y);
+  }
+  const a = unit(corners[(index + 3) % 4]!, at);
+  const b = unit(next, at);
+  return Math.atan2(a.y + b.y, a.x + b.x);
+}
+
+const UPRIGHT: TransformCorners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
 
 /**
  * The cursor that names what a press on `handle` would do. With `corners` the
- * resize arrow follows the handle's real direction from the centre, so a
- * rotated or flipped photo does not show an arrow pointing across its side.
+ * arrows follow the handle's real direction, so a rotated photo does not show
+ * an arrow pointing across its side.
  */
 export function cursorClassForTransformHandle(handle: TransformHandle | null, corners?: TransformCorners): string | null {
   switch (handle?.kind) {
     case 'corner':
-    case 'edge': {
-      if (corners) {
-        const center = quadCentroid(corners);
-        const at = handle.kind === 'corner' ? corners[handle.index % 4]! : transformEdgeMidpoints(corners)[handle.index % 4]!;
-        const dx = at.x - center.x;
-        const dy = at.y - center.y;
-        if (Math.hypot(dx, dy) > 1e-6) {
-          const octant = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
-          return RESIZE_CURSOR_BY_OCTANT[((octant % 4) + 4) % 4]!;
-        }
-      }
-      if (handle.kind === 'corner') return handle.index === 0 || handle.index === 2 ? 'cursor-crop-nwse' : 'cursor-crop-nesw';
-      return handle.index === 0 || handle.index === 2 ? 'cursor-crop-ns' : 'cursor-crop-ew';
-    }
+    case 'edge':
+      return resizeCursorClass(handleDirection(corners ?? UPRIGHT, handle.kind, handle.index));
     case 'rotate':
-      return 'cursor-transform-rotate';
+      return corners ? turningCursorClass(corners, corners[handle.index % 4]!) : 'cursor-transform-rotate';
     case 'body':
       return 'cursor-crop-move';
     default:
       return null;
   }
+}
+
+/** The turning arrow wrapped round the box where the pointer is, so it keeps facing the middle through a drag. */
+export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): string {
+  const center = quadCentroid(corners);
+  return rotateCursorClass(Math.atan2(pointer.y - center.y, pointer.x - center.x));
 }
 
 export function snappedRotation(angle: number, shiftKey: boolean): number {

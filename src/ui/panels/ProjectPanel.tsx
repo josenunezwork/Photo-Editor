@@ -4,7 +4,8 @@ import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
-import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, Trash2, X } from 'lucide-react';
+import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
@@ -62,6 +63,7 @@ import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFall
 import { ProjectVersionEvictionDialog } from '@/ui/projects/ProjectVersionEvictionDialog';
 import { editableSnapshotDecision } from '@/ui/projects/projectSnapshotModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useProjectVersionSaveWorkflow } from '@/ui/projects/useProjectVersionSaveWorkflow';
 import { ProjectVersionSaveNotice } from '@/ui/projects/ProjectVersionSaveNotice';
 import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from '@/ui/projects/projectVersionWorkLease';
@@ -519,7 +521,7 @@ export function ProjectPanel() {
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECT_CREATE_COPY.title}
+            <SteadyLabel busy={creation.pending} rest={PROJECT_CREATE_COPY.title} working={PROJECT_CREATE_COPY.creating} />
           </button>
         </Tooltip>
       </div>
@@ -534,7 +536,8 @@ export function ProjectPanel() {
       {!hydrated && projects.length === 0 ? <WaitRows local className="" name="projects" rowClassName="h-10" /> : projects.length === 0 ? (
         <div data-project-empty="true">
           <DialogEmptyState
-            icon={FolderKanban}
+            spot="projectFolder"
+            spotSize={72}
             message="No projects yet. Create one to group related documents."
           />
         </div>
@@ -621,7 +624,8 @@ export function ProjectPanel() {
               {project.documents.length === 0 ? (
                 <div data-project-documents-empty={project.id}>
                   <DialogEmptyState
-                    icon={ImagePlus}
+                    spot="photoDrop"
+                    spotSize={72}
                     message="No documents yet. Open a document, then use “Add current document”."
                   />
                 </div>

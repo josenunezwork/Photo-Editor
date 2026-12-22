@@ -87,6 +87,7 @@ import type { AskBodyView, AskExperienceHostProps, AskInputMeta, AskRequestDraft
 import type { AskStarter } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Lazy Parts — Shared classes, running phases, and the parts loaded on first use.
@@ -729,7 +730,7 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary [transition:color_150ms_var(--ease-out),background-color_150ms_var(--ease-out),border-color_150ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="btn focus-ring ask-focus-ring mo-press group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
@@ -1135,7 +1136,7 @@ export function AskExperience(props: AskExperienceProps) {
         while it has keyboard focus. */}
     <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 sr-only focus-visible:not-sr-only`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
       disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
-      {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
+      <SteadyLabel busy={keepControl.pending} rest={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep} working={ASK_COPY.keeping} /></button>
     {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
@@ -1313,7 +1314,7 @@ export function AskExperience(props: AskExperienceProps) {
         focusAnswer();
       }}>{explicitQuestion ? ASK_COPY.discardQuestionedDraft : ASK_COPY.setRequestAside}</button> : null}
   </div>
-  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-xs text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
+  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-[12px] leading-4 text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
   </> : null;
   // The adapter shows the draft from the same answer: no frame means the draft is already cropped.
   const draftCrop = draftOnPhoto && view.currentDraft ? creativeAssignmentDraftCropFrameV1(view.currentDraft.graph) : null;
@@ -1702,7 +1703,7 @@ export function AskExperience(props: AskExperienceProps) {
       band, so opening it cannot move the composer. Both data attributes name this one element: it is what the
       header's options and Advanced Details became. Closed, everything in it stays mounted, so an open review keeps
       its state. */}
-  <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
+  <details ref={optionsRef} data-fold="none" data-ask-advanced="true" data-ask-header-options="true"
     onKeyDown={optionsDismissal.onKeyDown} onKeyDownCapture={optionsDismissal.onKeyDownCapture} onPointerDownCapture={optionsDismissal.onPointerDownCapture}
     onToggle={event => { setOptionsOpen(event.currentTarget.open); playAskOptionsEntry(event.currentTarget); }}>
     <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>

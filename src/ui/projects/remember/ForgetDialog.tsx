@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';

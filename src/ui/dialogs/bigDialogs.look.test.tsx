@@ -32,8 +32,8 @@ it('Brand Kits: header tile, icon empty state, filled fields and a live swatch p
   const dialog = screen.getByRole('dialog', { name: COPY.title });
   expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
   const empty = screen.getByText(COPY.empty);
-  // The shared empty state's shape (dialogParts.test.tsx): a plain muted icon, no accent circle behind it.
-  expect(empty.parentElement?.querySelector('svg[aria-hidden="true"]')?.getAttribute('class')).toContain('text-muted');
+  // The shared empty state's shape: a quiet spot drawing, hidden from assistive tech, no accent circle behind it.
+  expect(empty.parentElement?.querySelector('[data-spot="looks"][aria-hidden="true"]')?.className).toContain('text-secondary');
   expect(empty.parentElement?.querySelector('.rounded-full')).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
@@ -68,7 +68,7 @@ it('Activity, Looks and Accounts keep the redesigned header and controls', () =>
   expect(looks).toMatch(/return 'mx-auto w-full max-w-\[624px\] grid-cols-3';/u);
 
   const accounts = source('src/ui/dialogs/accounts/DesktopAccountsDialog.tsx');
-  expect(accounts).toContain('icon={UserRoundCog} tone="ask"');
+  expect(accounts).toContain('icon={UserCog} tone="ask"');
   expect(accounts).not.toContain('bg-input');
 });
 

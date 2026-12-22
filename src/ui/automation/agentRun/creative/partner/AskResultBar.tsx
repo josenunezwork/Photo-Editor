@@ -77,7 +77,7 @@ export function askResultBarReply(name: string, overflow: boolean): string {
  * `aria-disabled`, never natively disabled: a disabled button drops focus to the page, so its reason is read by nobody.
  */
 const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
-export const ASK_RESULT_BAR_GHOST_CLASS = `btn btn-ghost ${BAR_BUTTON_BASE} text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
+export const ASK_RESULT_BAR_GHOST_CLASS = `btn btn-ghost ${BAR_BUTTON_BASE} text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary`;
 /** Keep also lifts 1 px under the pointer, as Send does, and clips the ready sheen that crosses it. */
 export const ASK_RESULT_BAR_KEEP_CLASS = `btn btn-solid ${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px`;
 
@@ -367,7 +367,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         // The × that took focus leaves with the part; the request box gets it, as removing a reference photo does.
         document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
       }}
-      className="btn btn-ghost focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
+      className="btn btn-ghost btn-hit focus-ring mo-press inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
       <svg aria-hidden="true" focusable="false" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
         <path d={ASK_BARE_CROSS_PATH} />
       </svg>
@@ -410,7 +410,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
                 setMorePartsOpen(false);
                 morePartsToggleRef.current?.focus();
               }}
-              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded border border-border floating-material p-1 shadow-xl shadow-black/30 ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
+              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded-floating border border-hairline floating-material p-1 shadow-floating ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
               <ul className="grid gap-0.5 text-[12px] leading-4 text-primary">
                 {collapsedMiddle.map(part => <li key={part.key} data-ask-result-hidden-part={part.key} className="truncate px-2 py-1">{part.name}</li>)}
               </ul>

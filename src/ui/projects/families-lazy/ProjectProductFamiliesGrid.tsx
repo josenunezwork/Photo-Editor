@@ -41,7 +41,7 @@ import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { nearestShownPhoto, type ProductFamilyFocusPort } from '@/ui/projects/projectTileSpot';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
-import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
+import { Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, newProductForPhotos, type ProductFamiliesProjection, type ProductFamilyGroup } from './productFamilies';
@@ -969,11 +969,11 @@ export function ProjectProductFamiliesGrid({
             <Checkbox
               aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title)}
               checked={selected}
-              className="absolute left-1.5 top-1.5 z-10"
+              className="on-photo-check absolute left-1.5 top-1.5 z-10"
               disabled={working}
               label=""
               onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.shownPhotos)}
-              rowClassName={CHECKBOX_ON_PHOTO_CLASS}
+              rowClassName="min-h-4"
               tabIndex={accessoryTabIndex}
             />
           ) : null}
@@ -999,7 +999,7 @@ export function ProjectProductFamiliesGrid({
                 <button
                   aria-disabled={(saving && !working) || undefined}
                   aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                  className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+                  className="btn btn-hit btn-ghost focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
                   data-product-family-menu={photo.id}
                   disabled={working}
                   tabIndex={accessoryTabIndex}

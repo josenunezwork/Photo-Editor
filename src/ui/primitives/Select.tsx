@@ -25,6 +25,7 @@ import {
   selectPreviewAnnouncement,
   selectPreviewDescription,
   selectPreviewFooterLabel,
+  selectWidestLabel,
   type SelectMetaOption,
   type SelectMetaOptionGroup,
 } from './selectMeta';
@@ -78,6 +79,16 @@ interface SelectProps {
   /** Marks the trigger `aria-invalid`, for a field a form refuses. */
   invalid?: boolean;
 }
+
+/** Read by `VALUE_CLASS` below; Radix's Value drops `className` and `style` but passes attributes through. */
+const WIDEST_ATTRIBUTE = 'data-widest';
+/**
+ * The shown value truncates instead of pushing the chevron out, and an unseen line under it holds the widest option, so
+ * choosing another one never changes the trigger's width and never moves the controls beside it.
+ */
+const VALUE_CLASS =
+  '[&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left '
+  + '[&>span:first-child]:after:invisible [&>span:first-child]:after:block [&>span:first-child]:after:h-0 [&>span:first-child]:after:overflow-hidden [&>span:first-child]:after:content-[attr(data-widest)]';
 
 export function Select({
   value,
@@ -256,8 +267,12 @@ export function Select({
   const triggerClassName = clsx(
     // The select-trigger of the button system (docs/DESIGN_SYSTEM.md, Buttons): the quiet button fill with no border, so
     // it lines up with the buttons beside it; hover lifts the fill, focus draws the accent ring.
-    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-button-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100 disabled:hover:bg-[var(--button-disabled-fill)] data-[placeholder]:text-secondary',
-    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100 hover:bg-[var(--button-disabled-fill)]',
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
+    VALUE_CLASS,
+    // One or the other, never both: Tailwind orders classes by name, and the enabled fill used to win over the disabled one.
+    disabled
+      ? 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]'
+      : 'bg-button-fill text-primary hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover data-[placeholder]:text-secondary aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -304,9 +319,9 @@ export function Select({
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
       title={triggerTitle}
     >
-      <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
+      <SelectPrimitive.Value {...{ [WIDEST_ATTRIBUTE]: selectWidestLabel(options, groups) }}>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180" />
+        <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -357,7 +372,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised py-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined
@@ -374,7 +389,7 @@ export function Select({
             <SelectPrimitive.ScrollUpButton className="flex h-6 shrink-0 items-center justify-center border-b border-border bg-panel-raised text-muted">
               <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
             </SelectPrimitive.ScrollUpButton>
-            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto">
+            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-1">
               {hasGroups
                 ? groups.map((group, groupIndex) => (
                     <SelectPrimitive.Group key={group.label}>
@@ -442,12 +457,12 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner pl-6 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}
     >
-      <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
+      <SelectPrimitive.ItemIndicator className="absolute left-1.5 inline-flex items-center">
         <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
       </SelectPrimitive.ItemIndicator>
       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>

@@ -186,6 +186,7 @@ import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasAction
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, horizonAngle, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
+import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
   cornersRotated,
@@ -194,6 +195,7 @@ import {
   cornersScaledFromHandle,
   cropCursorClass,
   cursorClassForTransformHandle,
+  turningCursorClass,
   hitCropTarget,
   hitTransformHandle,
   isCropResizeHandle,
@@ -350,8 +352,6 @@ function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
   if (point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH) return 'horizontal';
   return point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT ? 'vertical' : null;
 }
-/** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
-const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /** Tools whose drag may start beside the photo and work from where it enters. */
 const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
@@ -9658,7 +9658,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'
-    ? 'cursor-transform-rotate'
+    ? interaction.corners ? turningCursorClass(interaction.corners, interaction.current) : 'cursor-transform-rotate'
     : interaction?.type === 'transform' && interaction.startCorners
       ? cursorClassForTransformHandle(
           interaction.mode === 'corner' || interaction.mode === 'edge'

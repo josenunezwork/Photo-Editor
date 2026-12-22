@@ -2,6 +2,7 @@ import { Check, CircleCheck, TriangleAlert } from 'lucide-react';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import type { ExtractedPaletteReviewModel } from './extractedPaletteModel';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { EXTRACTED_PALETTE_REVIEW_COPY as COPY } from './extractedPaletteCopy';
 
 export { allExtractedColorsMask, buildExtractedPaletteReview, detachedImagePalette } from './extractedPaletteModel';
@@ -49,8 +50,7 @@ export function ExtractedPaletteReview({ review, editable, onSelection }: {
       <div className="grid min-w-0 grid-cols-4 gap-2">
         {review.capture.colors.map((color, index) => {
           const checked = (review.selectedMask & (1 << index)) !== 0;
-          return <label className={'focus-ring-within relative flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-floating p-1.5 transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] '
-            + (checked ? 'bg-accent-surface' : 'bg-control-fill hover:bg-control-fill-hover')}
+          return <label className={'relative flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-floating p-1.5 active:scale-[.98] ' + choiceCardLabel(checked)}
             data-extracted-color={checked ? 'kept' : 'skipped'} key={index}>
             <input aria-label={COPY.select(color, index)} checked={checked} className="sr-only"
               onChange={() => { if (editable) onSelection(review.selectedMask ^ (1 << index)); }} type="checkbox" />

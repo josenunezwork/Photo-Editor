@@ -1,8 +1,11 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, type LucideIcon } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -12,11 +15,13 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
 } from '@/ui/primitives/menuStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
@@ -254,10 +259,7 @@ export const CARD_RENAME_COPY = {
   unchangedRefusal: 'Type a different name to rename this project.',
 } as const;
 
-const CARD_RENAME_INPUT_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+const CARD_RENAME_INPUT_CLASS = TEXT_FIELD_CLASS.dialog;
 
 const CARD_RENAME_SUBMIT_DISABLED_CLASS =
   'aria-disabled:cursor-default aria-disabled:border-transparent aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
@@ -311,7 +313,7 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
         form={formId}
         type="submit"
       >
-        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+        <SteadyLabel busy={saving} rest={PROJECT_RENAME_COPY.rename} working={PROJECT_RENAME_COPY.pending} />
       </button>
     </>
   );
@@ -570,7 +572,7 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring flex w-full flex-col rounded-floating text-left"
+        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}
@@ -661,10 +663,7 @@ export function ProjectCard({
                 role="progressbar"
               >
                 <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                    style={{ width: `${progressPercent}%` }}
-                  />
+                  <ProgressFill percent={progressPercent} />
                 </div>
               </div>
               <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>

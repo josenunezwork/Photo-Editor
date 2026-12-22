@@ -2,8 +2,10 @@ import { useRef } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
-import { Copy, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
+import { Copy, MoreHorizontal, Star } from 'lucide-react';
 
+import { Pencil } from '@/ui/icons/toolIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { LOOK_CELL_ACTION_CLASS, LOOK_CELL_ACTION_HIDDEN_CLASS } from './LookCell';
 import { LOOK_LIST_COPY, lookFavoriteMenuLabel, lookMoreLabel } from './lookListCopy';

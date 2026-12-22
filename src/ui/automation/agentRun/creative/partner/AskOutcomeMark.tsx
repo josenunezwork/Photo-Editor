@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type R
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_REFUSAL_COPY, ASK_STOPPED_LINE } from './askCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE, motionStill } from '@/ui/primitives/motion';
+import { ASK_AGAIN_ARC_PATH, ASK_CORNER_SPARK, ASK_REFUSED_BAR_PATH, ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 const EASE_OUT = MOTION_EASE.out;
 
@@ -36,17 +37,13 @@ export function askOutcomeKind(line: string | null | undefined): AskOutcomeKind 
 const SIZE = 14;
 /** 1.5 screen px at 14 px on the 16-unit grid. */
 const STROKE = 1.5 * 16 / SIZE;
-const SPARK_FULL = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
-const SPARK_CORNER = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
-const AGAIN_ARC = 'M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41';
-const TICK = 'M5.2 8.3l2 2 3.6-4';
-const RING = <circle cx="8" cy="8" r="5.75" />;
+const RING = <circle cx="8" cy="8" r={ASK_RING_RADIUS} />;
 
 function glyph(kind: AskOutcomeKind): ReactNode {
   switch (kind) {
     case 'stopped': return <>{RING}<rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1.25" fill="currentColor" stroke="none" /></>;
-    case 'retry': return <><path d={AGAIN_ARC} /><path d={SPARK_CORNER} fill="currentColor" strokeWidth={0.75} /></>;
-    case 'cannot': return <path d={SPARK_FULL} strokeDasharray="1.6 2.2" />;
+    case 'retry': return <><path d={ASK_AGAIN_ARC_PATH} /><path d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth={0.75} /></>;
+    case 'cannot': return <>{RING}<path d={ASK_REFUSED_BAR_PATH} /></>;
     case 'needs-you': return <>{RING}<path d="M8 4.9V8.4" /><circle cx="8" cy="10.9" r="0.9" fill="currentColor" stroke="none" /></>;
     case 'note': return RING;
   }
@@ -68,7 +65,7 @@ export function AskAvailableMark({ draw = false }: Readonly<{ draw?: boolean }>)
       { strokeDasharray: '1', strokeDashoffset: 0, opacity: 1 }], { duration: MOTION_MS.tick, easing: EASE_OUT });
   }, [draw]);
   return <svg data-ask-available-mark="true" viewBox="0 0 16 16" width={SIZE} height={SIZE} aria-hidden="true" focusable="false" className="block overflow-visible"
-    fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round">{RING}<path ref={tick} d={TICK} pathLength={1} /></svg>;
+    fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round">{RING}<path ref={tick} d={ASK_TICK_PATH} pathLength={1} /></svg>;
 }
 
 /** One swell to 1.06 and back: the host of a confirm tick. */

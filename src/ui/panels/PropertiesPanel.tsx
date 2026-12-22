@@ -44,14 +44,12 @@ import {
   Ruler,
   Scan,
   Search,
-  SlidersHorizontal,
-  Sparkles,
   SquareDashed,
   Strikethrough,
-  Trash2,
   Underline,
   X,
 } from 'lucide-react';
+import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   getOpDefinition,
@@ -154,6 +152,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
@@ -236,6 +235,9 @@ import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY, CHIP_REMOVABLE, CHIP_REMOVABLE_ACTION, CHIP_REMOVABLE_REMOVE } from '@/ui/primitives/buttonStyles';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -287,10 +289,12 @@ const LAYER_ANCHOR_OPTIONS: Array<{ anchor: LayerAnchor; label: string }> = [
 
 function InspectorDisclosure({ children, id, onOpenChange, open, summary, title }: InspectorDisclosureProps) {
   const contentId = 'inspector-disclosure-' + id;
+  const wrapper = useRef<HTMLElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
-    <section className="border-t border-border" data-inspector-section={id}>
+    <section className="border-t border-border" data-inspector-section={id} ref={wrapper}>
+      <FoldMotion of={wrapper} open={open} />
       <button
         aria-controls={open ? contentId : undefined}
         aria-expanded={open}
@@ -422,6 +426,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const effectAddButtonRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
+  const effectListRef = useRef<HTMLDivElement>(null);
   const effectBrowser = useEffectStackBrowser({
     active,
     documentId: document?.id ?? null,
@@ -909,26 +914,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       <div className="space-y-3 p-3">
         <EffectDraftRecovery />
         {layoutFramesLead ? layoutFrames : null}
-        <div className="rounded bg-inset px-3 py-5 text-center">
-          <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
-          {state.actions.length > 0 ? <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {state.actions.map((action, index) => (
-              <button
-                className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
-                title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
-                disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
-                key={action.kind}
-                onClick={() => runEmptyStateAction(action.kind)}
-                type="button"
-              >
-                <PropertiesEmptyActionIcon kind={action.kind} />
-                {action.label}
-              </button>
-            ))}
-          </div> : null}
-        </div>
+        <DockPanelEmpty
+          action={state.actions.length > 0 ? state.actions.map((action, index) => (
+            <button
+              className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
+              title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
+              disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
+              key={action.kind}
+              onClick={() => runEmptyStateAction(action.kind)}
+              type="button"
+            >
+              <PropertiesEmptyActionIcon kind={action.kind} />
+              {action.label}
+            </button>
+          )) : undefined}
+          body={state.body}
+          spot={state.kind === 'open-document' ? 'adjust' : 'layers'}
+          title={state.title}
+        />
         {layoutFramesLead ? null : layoutFrames}
       </div>
     );
@@ -1292,12 +1295,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 aria-label={effectSoloMeta.ariaLabel}
                 aria-pressed={effectSoloActive}
                 className={clsx(
-                  'focus-ring inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
+                  'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                   effectSoloDisabled
                     ? 'cursor-not-allowed text-muted opacity-40'
                     : effectSoloActive
-                      ? 'bg-accent-surface text-primary'
-                      : 'text-secondary hover:bg-hover hover:text-primary',
+                      ? 'bg-accent-surface-strong text-primary'
+                      : 'text-secondary hover:bg-button-fill hover:text-primary',
                 )}
                 data-effect-solo-control="true"
                 data-effect-soloing={effectSoloActive ? 'true' : 'false'}
@@ -1313,7 +1316,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               </button>
             </Tooltip>
             <AddPopover
-              contentClassName="z-50 w-[292px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+              contentClassName="z-50 w-[292px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName="h-3.5 w-3.5"
               label="Add adjustment"
               open={addPopoverOpen}
@@ -1363,18 +1366,20 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="adjustments">
                   <div className="space-y-3 pb-2 pr-1">
                     {opEmptyState ? (
-                      <div className="rounded bg-inset px-3 py-5 text-center">
-                        <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-                        <div className="text-[12px] font-medium text-secondary">{opEmptyState.title}</div>
-                        <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{opEmptyState.body}</div>
-                        <button
-                          className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
-                          type="button"
-                        >
-                          {opEmptyState.actionLabel}
-                        </button>
-                      </div>
+                      <DockPanelEmpty
+                        action={(
+                          <button
+                            className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                            onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
+                            type="button"
+                          >
+                            {opEmptyState.actionLabel}
+                          </button>
+                        )}
+                        body={opEmptyState.body}
+                        spot="searchMiss"
+                        title={opEmptyState.title}
+                      />
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
@@ -1574,7 +1579,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <div className="mt-1 flex gap-1">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
-                  className="focus-ring inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                  className={BUTTON_CHIP}
                   key={option.type}
                   onClick={() => {
                     if (canAddToLayer) {
@@ -1591,7 +1596,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </div>
           </div>
         ) : (
-          <div>
+          <div ref={effectListRef}>
+            <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
               <EffectRow
@@ -1697,7 +1703,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               </div>
             ))}
             <TooltipButton
-              className="focus-ring inline-flex h-7 items-center gap-1 justify-self-start rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className={`${BUTTON_CHIP_GHOST} justify-self-start`}
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -2172,7 +2178,7 @@ function LayerPositionSection({
             {handoffPayload.text}
           </pre>
           <button
-            className="focus-ring mt-1.5 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
             onClick={() => void copyLayerHandoff()}
             type="button"
           >
@@ -2185,7 +2191,7 @@ function LayerPositionSection({
   );
 }
 
-const LAYOUT_FRAME_GHOST_CLASS = 'focus-ring h-6 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+const LAYOUT_FRAME_GHOST_CLASS = 'btn btn-ghost focus-ring mo-press h-6 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 const LAYOUT_FRAME_DEFAULTS = { columns: 12, gutter: 24, margin: 64 };
 
@@ -2210,6 +2216,7 @@ function LayoutFrameNumber({ label, max, min, onCommit, resetTo, unit, value }: 
         step={1}
         unit={unit}
         value={value}
+        flush
         variant="inline"
       />
       <ClampNotice text={clampNotice} />
@@ -2233,7 +2240,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{frame ? frame.name : 'None'}</span>
         {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface-strong aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
         <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
         <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
@@ -2492,7 +2499,7 @@ function TextEditorSection({
           <Tooltip content="Copy this text layer's content" side="bottom">
             <button
               aria-label="Copy text layer content"
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className={BUTTON_ICON_SMALL}
               onClick={() => void copyTextFormat('text')}
               type="button"
             >
@@ -2502,7 +2509,7 @@ function TextEditorSection({
         </div>
       <textarea
         aria-label={textPlacementCopy.layerContent}
-        className="focus-ring h-16 w-full resize-none rounded bg-control-fill px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10"
+        className={TEXT_AREA_CLASS.panel + ' h-16 resize-none [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10'}
         disabled={locked}
         id={contentId}
         readOnly={locked}
@@ -2912,7 +2919,7 @@ function TextEditorSection({
 
             return (
               <TooltipButton
-                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                className={BUTTON_CHIP}
                 disabled={locked}
                 key={preset.id}
                 label={presetMeta.ariaLabel}
@@ -2928,12 +2935,12 @@ function TextEditorSection({
 
             return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className={CHIP_REMOVABLE}
               key={preset.id}
               data-type-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className={CHIP_REMOVABLE_ACTION}
                 disabled={locked}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
@@ -2944,11 +2951,11 @@ function TextEditorSection({
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className={CHIP_REMOVABLE_REMOVE}
                   onClick={() => textPreset.openDelete(preset.id)}
                   type="button"
                 >
-                  ×
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </Tooltip>
             </span>
@@ -2956,7 +2963,7 @@ function TextEditorSection({
           })}
           <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
             <button
-              className="btn btn-quiet focus-ring mo-press h-6 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className={BUTTON_CHIP_GHOST}
               onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
               onClick={textPreset.open}
               type="button"
@@ -2995,7 +3002,7 @@ function TextEditorSection({
             {handoffPayload.text}
           </pre>
           <button
-            className="focus-ring mt-1.5 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
             onClick={() => void copyTextFormat(handoffFormat)}
             type="button"
           >
@@ -3122,7 +3129,7 @@ function LookPresetButton({
   const controlClassName = clsx(
     LOOK_CELL_BUTTON_CLASS,
     'leading-7 [@media(pointer:coarse)]:leading-[44px]',
-    refusal !== null && 'cursor-not-allowed opacity-40',
+    refusal !== null && 'cursor-default !text-[color:var(--button-disabled-text)]',
   );
 
   if (refusal !== null) {
@@ -3190,9 +3197,9 @@ function TextStyleToggleButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring grid h-7 flex-1 place-items-center rounded text-[12px] transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary',
-          disabled ? 'cursor-not-allowed opacity-40' : !active && 'hover:bg-control-fill-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press grid h-7 flex-1 place-items-center rounded text-[12px] font-medium transition-colors duration-150 ease-pro',
+          active ? 'bg-accent-muted text-primary' : 'bg-button-fill text-secondary',
+          !disabled && !active && 'hover:bg-button-fill-hover hover:text-primary',
         )}
         onClick={disabled ? (event) => event.preventDefault() : onClick}
         type="button"
@@ -3537,7 +3544,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
           </TooltipIconButton>
           <AddPopover
-            contentClassName="z-50 w-[278px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+            contentClassName="z-50 w-[278px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
             iconClassName="h-3 w-3"
             label="Add layer style"
             open={styleAddPopoverOpen}
@@ -3586,7 +3593,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <Tooltip content="Clear layer style search" side="bottom">
                       <button
                         aria-label="Clear layer style search"
-                        className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        className={BUTTON_ICON_MINI}
                         onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
                         type="button"
                       >
@@ -3601,18 +3608,20 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="layer-styles">
                 <div className="space-y-1 pb-2 pr-1">
                   {styleEmptyState ? (
-                    <div className="rounded bg-inset px-3 py-5 text-center">
-                      <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-                      <div className="text-[12px] font-medium text-secondary">{styleEmptyState.title}</div>
-                      <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{styleEmptyState.body}</div>
-                      <button
-                        className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                        onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
-                        type="button"
-                      >
-                        {styleEmptyState.actionLabel}
-                      </button>
-                    </div>
+                    <DockPanelEmpty
+                      action={(
+                        <button
+                          className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                          onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
+                          type="button"
+                        >
+                          {styleEmptyState.actionLabel}
+                        </button>
+                      )}
+                      body={styleEmptyState.body}
+                      spot="searchMiss"
+                      title={styleEmptyState.title}
+                    />
                   ) : null}
                   {filteredStyleOptions.map((option) => {
                     const active = option.type === activeStyleType;
@@ -3649,25 +3658,21 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       </div>
 
       {styles.length === 0 ? (
-        <div className="rounded bg-inset px-3 py-4 text-center">
-          <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">No layer styles yet</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-            Add a common finish, or use presets for full style stacks.
-          </div>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
-              <button
-                className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                key={option.type}
-                onClick={() => runEdit(() => addLayerStyle(option.type))}
-                type="button"
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <DockPanelEmpty
+          action={EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
+            <button
+              className={BUTTON_CHIP}
+              key={option.type}
+              onClick={() => runEdit(() => addLayerStyle(option.type))}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+          body="Add a common finish, or use presets for full style stacks."
+          spot="layers"
+          title="No layer styles yet"
+        />
       ) : (
         styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];
@@ -3764,7 +3769,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       onClick={() => runEdit(() => toggleLayerStyle(style.id))}
                       type="button"
                     >
@@ -3774,7 +3779,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={deleteStyleLabel} side="left">
                     <button
                       aria-label={deleteStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className="btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro hover:bg-button-fill"
                       onClick={() => runEdit(() => deleteLayerStyle(style.id))}
                       type="button"
                     >
@@ -3846,7 +3851,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={moveStyleUpLabel} side="left">
                     <button
                       aria-label={moveStyleUpLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={!moveStyleUp}
                       onClick={() => {
                         if (moveStyleUp) {
@@ -3861,7 +3866,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={moveStyleDownLabel} side="left">
                     <button
                       aria-label={moveStyleDownLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={!moveStyleDown}
                       onClick={() => {
                         if (moveStyleDown) {
@@ -3876,7 +3881,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={resetStyleLabel} side="left">
                     <button
                       aria-label={resetStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       disabled={styleAtDefault}
                       onClick={() => runEdit(() => resetLayerStyleParams(layer.id, style.id))}
                       type="button"
@@ -3887,7 +3892,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   <Tooltip content={duplicateStyleLabel} side="left">
                     <button
                       aria-label={duplicateStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      className={BUTTON_ICON_MINI}
                       onClick={() => runEdit(() => duplicateLayerStyle(style.id))}
                       type="button"
                     >
@@ -3940,7 +3945,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <TooltipButton
-              className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_CHIP}
               key={preset.id}
               label={presetMeta.ariaLabel}
               onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
@@ -3955,12 +3960,12 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className={CHIP_REMOVABLE}
               key={preset.id}
               data-fx-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className={CHIP_REMOVABLE_ACTION}
                 label={presetMeta.ariaLabel}
                 onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
@@ -3970,18 +3975,18 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className={CHIP_REMOVABLE_REMOVE}
                   onClick={() => stylePreset.openDelete(preset.id)}
                   type="button"
                 >
-                  ×
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </Tooltip>
             </span>
           );
         })}
         <TooltipButton
-          className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+          className={BUTTON_CHIP_GHOST}
           disabled={saveStyleMeta.disabled}
           label={saveStyleMeta.ariaLabel}
           onClick={stylePreset.open}
@@ -4049,7 +4054,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
     <div
       className={clsx(
         'relative grid min-h-10 grid-cols-[28px_minmax(0,1fr)_22px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[44px_minmax(0,1fr)_22px]',
-        'transition-colors duration-150 ease-pro hover:bg-hover',
+        'transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover',
         active && 'bg-accent-surface',
         browsing && 'ring-1 ring-inset ring-control',
         soloing && 'bg-accent-muted ring-1 ring-inset ring-accent',

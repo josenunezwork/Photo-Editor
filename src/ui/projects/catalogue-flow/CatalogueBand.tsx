@@ -25,6 +25,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -312,8 +313,9 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           </defs>
           <g mask={`url(#${mask})`}>
             <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
-            <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
-              style={{ width: (done / total) * TRACK_WIDTH, fill: tone, transition: 'width var(--motion-base) var(--ease-out)' }} />
+            {/* Full width, slid left by what remains, as `ProgressFill` is; the frame clips it. */}
+            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
+              style={{ transform: `translateX(${String((done / total - 1) * TRACK_WIDTH)}px)`, fill: tone, transition: 'transform var(--motion-base) var(--ease-out)' }} />
             {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
           </g>
         </>}
@@ -672,7 +674,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       disabled={primary.disabled || primary.pausing === true}
       onClick={event => handlers.onPauseRun?.(primary.jobId, event.currentTarget)}
     >
-      {primary.pausing ? COPY.pausingRun : COPY.pauseRun}
+      <SteadyLabel busy={primary.pausing} rest={COPY.pauseRun} working={COPY.pausingRun} />
     </button>
   ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
@@ -747,7 +749,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating bg-elevated py-1 text-[12px] text-primary floating-material [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
                 {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}

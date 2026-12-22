@@ -16,7 +16,7 @@ const COPY_ALL = 'all';
 
 const ROW_COPY_CLASS =
   'btn btn-ghost focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-secondary opacity-0 transition-[opacity,background-color,color] '
-  + 'duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary focus-visible:opacity-100 group-hover/row:opacity-100 '
+  + 'duration-[var(--motion-fast)] ease-pro hover:bg-button-fill hover:text-primary focus-visible:opacity-100 group-hover/row:opacity-100 '
   + 'data-[copied=true]:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100';
 
 /**

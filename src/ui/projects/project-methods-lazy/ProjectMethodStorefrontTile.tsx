@@ -6,7 +6,7 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { GHOST } from './projectMethodsStyles';
 
-const TILE_TOGGLE = `${GHOST} aria-pressed:bg-accent-surface aria-pressed:text-primary`;
+const TILE_TOGGLE = `${GHOST} aria-pressed:bg-accent-surface-strong aria-pressed:text-primary`;
 
 /**
  * One finished photo as it would sit in a shop grid: the After only, on the Look's backdrop, at the output's shape.

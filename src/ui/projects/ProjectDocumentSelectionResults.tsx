@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { batchExportBaseName } from '@/lib/library/batchExport';
 import { Dialog, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { TriangleAlert } from 'lucide-react';
@@ -235,7 +236,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
             }}
             type="button"
           >
-            {stopping ? 'Stopping…' : 'Stop'}
+            <SteadyLabel busy={stopping} rest="Stop" working="Stopping…" />
           </button>
         ) : (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>

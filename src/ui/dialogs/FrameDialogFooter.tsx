@@ -21,7 +21,7 @@ export function FrameDialogFooter({ actionLabel, atStart, disabledReason, formId
       <button
         aria-describedby={disabledReason ? reasonId : undefined}
         aria-disabled={disabledReason ? 'true' : undefined}
-        className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`}
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
         form={formId}
         onClick={disabledReason ? (event) => event.preventDefault() : undefined}
         title={disabledReason ?? undefined}

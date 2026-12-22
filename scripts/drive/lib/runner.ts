@@ -2,7 +2,7 @@
 // runner is tested without a browser (runner.test.ts); `browser.ts` provides the Playwright one.
 import { join } from 'node:path';
 
-import { EgressLog } from './egress';
+import { EgressLog, type BlockedDetail } from './egress';
 import { Pointer, realClock, type DriveClock, type DriveMouse } from './pointer';
 import type { DriveScenario, DriveStep, DriveTarget } from './scenario';
 
@@ -112,8 +112,10 @@ export interface RunRecord {
   readonly driverErrors: readonly unknown[];
   /** Host + path of each blocked address, never a query string. Any entry fails the run. */
   readonly blockedRequests: readonly string[];
+  /** The same addresses with the kind of request and who made it (host + path, or an origin). */
+  readonly blockedDetails: readonly BlockedDetail[];
   readonly allowedRequests: readonly string[];
-  /** Hosts Chrome itself tried and was refused; these do not fail the run. */
+  /** Addresses Chrome itself tried and was refused; these do not fail the run. */
   readonly browserOwnBlocked: readonly string[];
   readonly nativeDialogs: readonly string[];
 }
@@ -122,6 +124,8 @@ export interface RunContext {
   readonly page: DrivePage;
   readonly events: RunEvents;
   readonly outDir: string;
+  /** Runs after the last step and before blocked addresses are judged; `DriveBrowser.close` completes the log here. */
+  readonly settle?: () => Promise<void>;
   /** Reads a committed sample (`samples/<name>`) as base64. */
   readSample(file: string): Promise<SeedFile>;
   readonly clock?: DriveClock;
@@ -362,6 +366,9 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     failure = `the page threw ${events.pageErrors.length.toString()} error(s): ${events.pageErrors[0]!}`;
     exitCode = 1;
   }
+  // Copied first: closing the page can add errors that are not the take's.
+  const seen = { pageErrors: [...events.pageErrors], consoleErrors: [...events.consoleErrors], nativeDialogs: [...events.nativeDialogs] };
+  await ctx.settle?.();
   const blockedRequests = events.egress.blocked();
   if (exitCode === 0 && blockedRequests.length > 0) {
     failure = `blocked ${blockedRequests.length.toString()} address(es) outside this machine (first: ${blockedRequests[0]!}); a host the take needs goes in the scenario's "allowHosts" or --allow-host`;
@@ -380,12 +387,13 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     marks: run.marks,
     frames: run.frames,
     allowHosts: events.egress.allowHosts,
-    pageErrors: [...events.pageErrors],
-    consoleErrors: [...events.consoleErrors],
+    pageErrors: seen.pageErrors,
+    consoleErrors: seen.consoleErrors,
     driverErrors,
     blockedRequests,
+    blockedDetails: events.egress.blockedDetails(),
     allowedRequests: events.egress.allowed(),
     browserOwnBlocked: events.egress.browserOwn(),
-    nativeDialogs: [...events.nativeDialogs],
+    nativeDialogs: seen.nativeDialogs,
   };
 }

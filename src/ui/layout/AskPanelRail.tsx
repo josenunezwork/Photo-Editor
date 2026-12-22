@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { History, Layers, Palette, SlidersHorizontal } from 'lucide-react';
+import { History, Layers, Palette } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -27,7 +28,7 @@ function AskLaunch() {
   </span>}>
     <button type="button" aria-label={ASK_ENTRY_COPY.backToAsk} aria-description={stateLine ?? undefined}
       data-ask-panel-rail-ask="true" data-ask-launch-working={working ? 'true' : undefined}
-      className="focus-ring ask-focus-ring grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
+      className="btn btn-ghost focus-ring ask-focus-ring mo-press grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
       onPointerEnter={() => setEngaged(true)} onPointerLeave={() => setEngaged(false)}
       onFocus={() => setEngaged(true)} onBlur={() => setEngaged(false)}
       onClick={() => {
@@ -89,7 +90,7 @@ export function AskPanelRail() {
       return <Tooltip key={panel} content={label} side="left">
         <button type="button" aria-label={isNew ? label + ASK_ENTRY_COPY.historyNew : label} data-ask-panel-rail-button={panel}
           data-ask-panel-rail-new={isNew ? 'true' : undefined}
-          className="focus-ring relative grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
+          className="btn btn-ghost focus-ring mo-press relative grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
           onClick={() => {
             if (panel === 'history') clearKeptLanded();
             useAgentWorkspaceStore.setState({ askDockExpanded: true });

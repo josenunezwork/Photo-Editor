@@ -41,6 +41,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { StepGlyph, type StepKind } from './ProjectMethodCapabilitySteps';
@@ -74,6 +75,7 @@ import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -756,7 +758,7 @@ function ProjectMethodTeachStepBody({
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="control-field focus-ring mb-1.5 h-8 w-full max-w-72 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mb-1.5 max-w-72'}
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -778,7 +780,7 @@ function ProjectMethodTeachStepBody({
                   ref={index === 0 ? firstReplacementChoice : undefined}
                   type="radio"
                 />
-                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary choice-card transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"
@@ -851,7 +853,7 @@ function ProjectMethodTeachStepBody({
         >
           <button
             aria-pressed={example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -874,7 +876,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -1088,16 +1090,12 @@ function ProjectMethodTeachStepBody({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 aria-label={COPY.provenPreviewViewLabel}
-                className="control-segmented inline-flex gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <button
                   aria-pressed={provenPreviewMode === 'original'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'original'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setProvenPreviewMode('original')}
                   type="button"
                 >
@@ -1105,11 +1103,7 @@ function ProjectMethodTeachStepBody({
                 </button>
                 <button
                   aria-pressed={provenPreviewMode === 'mask'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'mask'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setProvenPreviewMode('mask')}
                   type="button"
                 >
@@ -1222,7 +1216,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1233,7 +1227,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}

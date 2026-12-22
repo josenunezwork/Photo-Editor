@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select, Tooltip } from '@/ui/primitives';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -44,6 +44,7 @@ import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { PRIMARY as KIT_PRIMARY } from './projectMethodsStyles';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 /**
  * The project run's people check on one photo's working frame, delegated to the subject-cutout worker
@@ -255,9 +256,6 @@ const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" focusabl
   strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
   <rect x="2.25" y="4.25" width="3.25" height="7.5" rx="1" fill="currentColor" /><rect x="6.375" y="4.25" width="3.25" height="7.5" rx="1" /><rect x="10.5" y="4.25" width="3.25" height="7.5" rx="1" />
 </svg>;
-/** The open photo frame with the Ask spark, drawn once, for the empty state. */
-const EmptyGlyph = () => <span data-glyph="empty" className="inline-flex shrink-0 text-secondary"><AskGlyph name="photoSpark" size={32} motion="draw" /></span>;
-
 /** The rail's stock icons at a true 1.5 px; `StepRailV1` renders them with its own size only. */
 const railIcon = (Icon: LucideIcon): LucideIcon => forwardRef<SVGSVGElement, LucideProps>(function RailIcon(props, ref) {
   return <Icon {...props} ref={ref} strokeWidth={1.5} absoluteStrokeWidth />;
@@ -286,9 +284,8 @@ function RunResult({ summary }: { summary: string }) {
 /** A run in progress: a slim bar under the counted line (which is what assistive tech reads) and what closing does. */
 function RunProgress({ done, total }: { done: number; total: number }) {
   return <div className="grid gap-1.5">
-    <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-control-fill" data-run-progress="">
-      <span className="block h-full origin-left bg-accent transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
-        style={{ transform: `scaleX(${total > 0 ? Math.min(1, done / total) : 0})` }} />
+    <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-control-track" data-run-progress="">
+      <ProgressFill percent={total > 0 ? (done / total) * 100 : 0} />
     </span>
     <p className="text-[12px] text-secondary">{RUN_COPY.whileRunning}</p>
   </div>;
@@ -896,7 +893,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.noMatch}</p>
-        : <div className="flex flex-col items-center justify-center gap-2 p-6 text-center"><EmptyGlyph /><p className="text-[12px] text-secondary">{COPY.empty}</p></div> : null}
+        : <DialogEmptyState message={COPY.empty} spot="looks" /> : null}
     {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>

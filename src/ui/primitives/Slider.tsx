@@ -53,18 +53,20 @@ interface SliderProps {
 // panels were laid out at). On a coarse pointer both are 24, so touch renders byte-identically
 // to what shipped — the coarse band (`h-10` on the root) is still the finger's real target.
 const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center rounded-full';
-// The dot is white on both themes with the thumb shadow (dialog-language.md "Controls"). It rests at 16px; a fine pointer
-// hovering or pressing the band grows it by 1.15 (the `scale` property, so the shift transform below is untouched) inside a
-// 6px accent-veil halo, over 120ms and not at all under reduced motion. The grow is fine-pointer only so a sticky touch hover
-// cannot change the 24px coarse dot. A keyboard-focused thumb gets a two-ring halo (panel gap, then accent) around the dot.
-const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-150 ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.15] [@media(pointer:fine)]:group-active:[scale:1.15] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// The dot is white on both themes with the thumb shadow. It rests at 16px; on a fine pointer, hovering the band takes it to
+// 18px (a whole pixel count, so its edge stays crisp at 1x; the `scale` property leaves the shift transform below alone)
+// with a thin accent-veil halo, and a press widens the halo, so a grabbed thumb looks held. 120ms, and not at all under
+// reduced motion. Fine pointer only, so a sticky touch hover cannot change the 24px coarse dot. A keyboard-focused thumb
+// gets a two-ring halo (panel gap, then accent) around the dot.
+const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-150 ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.125] [@media(pointer:fine)]:group-active:[scale:1.125] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_3px_var(--accent-veil),var(--thumb-shadow)] [@media(pointer:fine)]:group-active:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // The value bubble: the kit tooltip's surface (raised panel, border, 11px text) sitting above the dot while a drag or a key
 // step is in progress, and mounted only then (at rest it would duplicate the readout's text). It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
-const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
-// 4px track, no border, the new translucent track token; the fill is the accent.
+const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-center text-[11px] tabular-nums leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// 4px track, no border. The fill has square ends: the track clips the outer one round, the thumb covers the moving one, and
+// a +/- fill meets its zero tick flush instead of leaving a notch beside it.
 const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
-const FILL_CLASS = 'absolute h-full rounded-full bg-accent';
-const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary opacity-70';
+const FILL_CLASS = 'absolute h-full bg-accent';
+const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary';
 
 // `pointer-events-none` on the dot is load-bearing: Radix's Root ignores a pointer-down whose
 // target is a thumb (that starts a drag) and JUMPS the value for any other target, so a dot that

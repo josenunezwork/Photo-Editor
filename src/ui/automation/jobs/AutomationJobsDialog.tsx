@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -23,7 +24,7 @@ import {
   AlertTriangle,
   ChevronRight,
   CircleAlert,
-  Clock3,
+  Clock,
   Copy,
   Download,
   FileOutput,
@@ -147,6 +148,8 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 /**
@@ -1232,7 +1235,7 @@ function JobRow({
           type="button"
         >
           <Square aria-hidden="true" className="h-3.5 w-3.5" />
-          {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
+          <SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
         </button>
       ) : null}
     </CompactJobRowMore>
@@ -1291,12 +1294,7 @@ function JobRow({
           className="mt-1 h-1.5 overflow-hidden rounded-full bg-control-track"
           role="progressbar"
         >
-          <div
-            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
-            style={{
-              width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
-            }}
-          />
+          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
         </div>}
       </div>
 
@@ -1394,9 +1392,7 @@ function JobRow({
             type="button"
           >
             <Square aria-hidden="true" className="h-3.5 w-3.5" />
-            {job.status === 'running' && job.control.kind === 'cancel'
-              ? 'Stopping…'
-              : 'Stop'}
+            <SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
           </button>
         ) : null}
       </div>
@@ -1494,12 +1490,7 @@ function JobRow({
           className="mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"
           role="progressbar"
         >
-          <div
-            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
-            style={{
-              width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
-            }}
-          />
+          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
         </div>
       ) : null}
       {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" />{failureDetails}</div> : null}
@@ -1640,7 +1631,7 @@ function JobRowMoreDetails({
           onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
           type="button"
         >
-          <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
+          <Clock aria-hidden="true" className="h-3.5 w-3.5" />
           {job.notBeforeAt === undefined ? JOB_START_REVIEW_COPY.set : JOB_START_REVIEW_COPY.change}
         </button>
       ) : null}
@@ -1733,9 +1724,7 @@ function JobRowMoreDetails({
           ) : (
             <Download className="h-3.5 w-3.5" />
           )}
-          {pending === 'target-results'
-            ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
-            : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
+          <SteadyLabel busy={pending === 'target-results'} rest={AUTOMATION_JOB_TARGET_RESULTS_COPY.download} working={AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing} />
         </button>
       ) : null}
       <button
@@ -1759,7 +1748,7 @@ function JobRowMoreDetails({
       >
         {controlPending === 'check' ? <BusyMark />
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
-        {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
+        <SteadyLabel busy={controlPending === 'check'} rest={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check} working={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking} />
       </button>
     </>
   );
@@ -3284,7 +3273,7 @@ export function AutomationJobsDialog({
                 <Dialog.Close asChild>
                   <button
                     aria-label={ACTIVITY_COPY.close}
-                    className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                    className={BUTTON_ICON}
                     type="button"
                   >
                     {/*
@@ -3420,7 +3409,7 @@ export function AutomationJobsDialog({
                       {AUTOMATION_JOBS_EMPTY_ACTION_LABEL}
                     </button>
                   ) : undefined}
-                  icon={Clock3}
+                  {...(corruptCount === 0 && refreshError === null ? { spot: 'looks' as const } : { icon: Clock })}
                   message={emptyPresentation.body}
                   title={emptyPresentation.heading}
                   titleProps={{ id: 'automation-jobs-empty-heading', tabIndex: -1 }}

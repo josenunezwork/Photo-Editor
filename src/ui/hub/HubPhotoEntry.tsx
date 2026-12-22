@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ClipboardPaste, FilePlus2, FolderInput, FolderPlus, Images, Layers3 } from 'lucide-react';
+import { ChevronDown, ClipboardPaste, FilePlus2, FolderInput, FolderPlus, Images, Layers } from 'lucide-react';
 
 import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
@@ -12,6 +12,7 @@ import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { Spot } from '@/ui/primitives/Spot';
 
 /** Extra content for the More groups: loose buttons join a group's row; `presets` and `samples` sit under their group's row. */
 export interface HubMoreGroups {
@@ -159,8 +160,8 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     <div className="py-8 [@media(max-height:760px)]:py-5" data-hub-photo-entry="welcome">
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
-      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
-        <Images aria-hidden="true" className="h-6 w-6 text-muted" />
+      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-control px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
+        <Spot name="photoDrop" size={96} />
         <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -198,7 +199,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       </section>
 
       <div className="mx-auto max-w-[480px]" data-start-more-seat="true"><button aria-controls={HUB_ENTRY_MORE_ID} aria-expanded={more}
-        className="focus-ring mt-5 inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        className="btn btn-ghost focus-ring mo-press mt-5 inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-1.5 text-[12px] text-secondary [@media(pointer:coarse)]:min-h-11 font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
         data-start-more="true" onClick={toggleMore} type="button">
         <span>{FIRST_RUN_COPY.more}</span>
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${more ? 'rotate-180' : ''}`} />
@@ -249,7 +250,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
               {more && onCreateSample ? (
                 <Tooltip content={sampleDocument.tooltip} side="bottom">
                   <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
-                    <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+                    <Layers aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
                   </button>
                 </Tooltip>
               ) : null}
