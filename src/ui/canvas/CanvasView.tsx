@@ -3578,7 +3578,7 @@ export function CanvasView() {
           compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
-        flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
+        flipLayer: (layerId, horizontal, vertical, within) => compositor.flipLayerResources(layerId, horizontal, vertical, within),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
@@ -4522,12 +4522,17 @@ export function CanvasView() {
     };
     /** Set by the frame painters each repaint; null when nothing on screen has a handle to keep clear. */
     let handleClaim: HandleClaim | null = null;
+    /** The floating controls' boxes as of the last claim. */
+    let floatingSeats: ReturnType<typeof handleChromeYield.sync> = [];
     /** Clears the floating controls off a frame's handles; returns what its readouts must stay off. */
     const claimHandles = (claim: HandleClaim) => {
       handleClaim = claim;
-      const seats = handleChromeYield.sync(overlay, claim, performance.now());
-      return claim.drag ? [...claim.zones, ...seats, pointerZone(claim.drag)] : [...claim.zones, ...seats];
+      floatingSeats = handleChromeYield.sync(overlay, claim, performance.now());
+      return claim.drag ? [...claim.zones, ...floatingSeats, pointerZone(claim.drag)] : [...claim.zones, ...floatingSeats];
     };
+    /** The angle beside the pointer during a turn, clear of the frame's handles and the floating controls. */
+    const drawAnglePill = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
+      drawHudPill(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
       drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
@@ -5156,9 +5161,9 @@ export function CanvasView() {
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, cropHandleZones(box)));
+            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, cropHandleZones(box)));
           }
-          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), cropHandleZones(box)));
+          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), cropHandleZones(box)));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -5178,7 +5183,7 @@ export function CanvasView() {
         const avoid = claimHandles({ zones, drag: pointer });
 
         if (interaction.mode === 'rotate') {
-          avoid.push(drawHudPill(rotationAngleText(interaction.rotation), pointer, zones));
+          avoid.push(drawAnglePill(interaction.rotation, pointer, zones));
         }
         drawFrameSize(shown, corners ? transformMeasurement(corners) : interaction.rect, avoid);
       } else if (activeTool === 'transform' && document) {
