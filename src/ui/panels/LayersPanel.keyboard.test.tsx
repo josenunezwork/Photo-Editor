@@ -142,4 +142,25 @@ describe('focus stays in the list', () => {
       await waitFor(() => expect(document.activeElement).toBe(landed()));
     }
   });
+
+  it('follows a new group, and returns to the layer when Undo removes that group', () => {
+    openStack([raster('Base'), raster('Hero')], 'Hero');
+    focusRow('Hero');
+    act(() => store().groupActiveLayer());
+    const made = store().document!.layers.find((layer) => layer.type === 'group')!;
+    expect(document.activeElement).toBe(row(made.name));
+    act(() => store().undo());
+    expect(document.activeElement).toBe(row('Hero'));
+  });
+
+  it('never takes focus from the canvas', () => {
+    openStack([raster('Base'), raster('Hero')], 'Hero');
+    act(() => store().groupActiveLayer());
+    expect(document.activeElement).toBe(document.body);
+    focusRow('Hero');
+    fireEvent.pointerDown(document.body);
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => store().undo());
+    expect(document.activeElement).toBe(document.body);
+  });
 });
