@@ -1,12 +1,7 @@
 {
   "version": 2,
-<<<<<<< HEAD
-  "qualifiedBase": "c79adf10bc97638d9488c7dc97927b2b140114ea",
-  "editorRevision": "c79adf10bc97638d9488c7dc97927b2b140114ea",
-=======
   "qualifiedBase": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
   "editorRevision": "0051d82ff1b09c6430cb50b789fda4e1748fbd03",
->>>>>>> origin/main
   "files": [
     {
       "path": "index.html",
