@@ -3186,7 +3186,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onTrySample={actions?.openFileByMode ? () => { void openAskSamplePhoto(() => actionsRef.current); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         onReviewSavedPhoto={photo => {
-          if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
+          // From the project itself nothing is left behind: Ask and any drafts still on the grid stay as they are.
+          const fromProject = useEditorStore.getState().hubOpen;
+          if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { if (!fromProject) { askSet.close(); onClose?.(); } }
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
         messages={shownMessages} composerRef={composerRef} onMarkArea={markArea}
