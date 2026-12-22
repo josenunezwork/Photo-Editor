@@ -182,3 +182,16 @@ it('says which project a card reopens from, and stays silent when the card has i
   expect(container.querySelector('[data-recent-card-note]')).toBeNull();
   expect(container.querySelector('[data-recent-card-cover-frame] img')).toBeNull();
 });
+
+it('answers a hover with the whole file name and the exact time, not the action again', async () => {
+  const entry = { id: 'photo', name: 'a-very-long-photo-name.jpg', kind: 'image', timestamp: Date.UTC(2026, 5, 4, 12) } as const;
+  const { container } = render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()}
+    recentAssets={{}} recentPreview={[entry]} /></TooltipProvider>);
+  const card = container.querySelector<HTMLButtonElement>('[data-recent-card="photo"]')!;
+  expect(card.querySelector('[title]')).toBeNull();
+  fireEvent.focus(card);
+  const tooltip = await screen.findByRole('tooltip');
+  expect(tooltip.textContent).toContain(entry.name);
+  expect(tooltip.textContent).toContain('2026');
+  expect(tooltip.textContent).not.toMatch(/Choose|Reopen/);
+});

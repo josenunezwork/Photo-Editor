@@ -185,6 +185,7 @@ export function RecentsSection({
           const { canReopen: hasHandle, projectName, thumbnail } = cardSources.get(entry.id)!;
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
           const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
+          const exactTime = formatRecentExactTime(entry.timestamp);
           const isRovingActive = entry.id === rovingRecentId;
           const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
           const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
@@ -196,7 +197,15 @@ export function RecentsSection({
               key={entry.id}
               onFocusCapture={() => setActiveRecentId(entry.id)}
             >
-              <Tooltip content={action} side="top">
+              <Tooltip
+                content={(
+                  <span className="block max-w-[320px]">
+                    <span className="block break-words">{entry.name}</span>
+                    {exactTime ? <span className="numeric block text-secondary">{exactTime}</span> : null}
+                  </span>
+                )}
+                side="top"
+              >
                 <button
                   aria-label={action}
                   className="focus-ring flex w-full flex-col rounded-floating text-left"
@@ -226,7 +235,7 @@ export function RecentsSection({
                     )}
                   </span>
                   <span className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-                    <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
+                    <span className="min-w-0 truncate text-[13px] font-medium text-primary">
                       {entry.name}
                     </span>
                     <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
