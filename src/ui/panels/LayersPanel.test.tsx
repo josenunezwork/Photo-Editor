@@ -1147,7 +1147,7 @@ describe('LayersPanel selection and direct row actions', () => {
     });
     renderPanel();
     const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Layer mask selected for Hero Glow\./ });
-    expect(maskButton.className).toContain('ring-accent');
+    expect(maskButton.className).toContain('0_0_0_3px_var(--accent)');
     expect(maskButton.className).not.toContain('ring-danger');
     expect(maskButton.querySelector('.text-danger')).not.toBeNull();
     expect(maskButton.querySelector('[data-mask-viewed]')).toBeNull();

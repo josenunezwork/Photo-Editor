@@ -1046,6 +1046,12 @@ const NO_LAYER_SELECTED_REASON = 'Select a layer first';
 
 /** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
 const ROW_NAME_START_PX = 80;
+/** Where a group's name and gray line start, past the chevron that hangs in the gutter: level with its children's names. */
+const GROUP_META_INSET_PX = 14;
+/** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
+const ROW_TILE_CLASS = 'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded transition-shadow duration-150 ease-pro after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\'] hover:after:shadow-[inset_0_0_0_1px_var(--accent)] motion-reduce:transition-none';
+/** Which of a masked layer's two pictures strokes land on. Outside the picture with a gap, so a white mask shows it too. */
+const ROW_TILE_TARGET_CLASS = 'shadow-[0_0_0_1.5px_var(--bg-panel),0_0_0_3px_var(--accent)]';
 
 /** A footer button's registry shortcut, shown as the tooltip's key chip; a refusal reason stays bare. */
 function tooltipShortcut(shortcut: string, available: boolean): string | undefined {
@@ -3535,7 +3541,7 @@ function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; lay
       // before and during the rename is the same.
       aria-label={'Rename ' + layer.name}
       autoFocus
-      className="focus-ring h-6 w-full rounded bg-control-fill ring-1 ring-inset ring-accent px-1.5 text-[12px] text-primary"
+      className="focus-ring h-5 w-full rounded bg-control-fill ring-1 ring-inset ring-accent px-1.5 text-[12px] text-primary"
       onBlur={() => handlers.onRenameCommit(layer.id)}
       onChange={(event) => {
         const next = event.currentTarget.value;
@@ -3726,9 +3732,10 @@ const LayerRow = memo(function LayerRow({
                 aria-label={targetMeta.ariaLabel}
                 data-layer-cell={'pixels' satisfies LayerRowCell}
                 className={clsx(
-                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
-                  layer.text ? 'bg-control-fill' : 'checkerboard',
-                  pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
+                  ROW_TILE_CLASS,
+                  // The checkerboard means transparent pixels, so a tile that holds only a glyph has none.
+                  layer.type !== 'group' && !layer.text && thumbnailLayer ? 'checkerboard' : 'bg-control-fill',
+                  pixelActive && layer.hasMask && ROW_TILE_TARGET_CLASS,
                   // Hidden layers read as off: the eye alone was too quiet a signal.
                   !layer.visible && 'opacity-50',
                 )}
@@ -3753,7 +3760,7 @@ const LayerRow = memo(function LayerRow({
                   <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailLayer} />
                 ) : (
                   // A neutral kind glyph, not ImagePlus: an "add image" glyph on a row read as an action.
-                  <LayerKindGlyph aria-hidden="true" className="h-4 w-4 text-muted" />
+                  <LayerKindGlyph aria-hidden="true" className="h-4 w-4 text-secondary" />
                 )}
               </button>
             </Tooltip>
@@ -3794,6 +3801,9 @@ const LayerRow = memo(function LayerRow({
                   layer, and the chevron only toggles the group's disclosure.
                 */}
                 {layer.type === 'group' && groupHasChildren && !forceExpanded ? (
+                  // Hangs in the gutter: in the flow it pushed a group's name further right than its children's names,
+                  // and its 24px made group rows taller than the rest.
+                  <span className="relative z-10 -my-0.5 -ml-2 -mr-2.5 shrink-0">
                   <Tooltip content={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
@@ -3809,6 +3819,7 @@ const LayerRow = memo(function LayerRow({
                       <Chevron aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   </Tooltip>
+                  </span>
                 ) : null}
                 <Tooltip content={layer.name} side="left">
                   <button
@@ -3876,7 +3887,8 @@ const LayerRow = memo(function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div className={clsx('-mr-2 truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
+              <div style={layer.type === 'group' && groupHasChildren && !forceExpanded ? { paddingLeft: GROUP_META_INSET_PX } : undefined}
+                className={clsx('-mr-2 truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
                   <><span className="font-medium">{editTargetLabel}</span>{rowMeta ? <span aria-hidden="true">{' · '}</span> : null}</>
                 ) : null}
@@ -3891,8 +3903,9 @@ const LayerRow = memo(function LayerRow({
                   aria-label={maskMeta.ariaLabel}
                   data-layer-cell={'mask' satisfies LayerRowCell}
                   className={clsx(
-                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent motion-reduce:transition-none',
-                    maskActive ? 'ring-accent shadow-[0_0_0_1px_var(--accent)]' : 'ring-border',
+                    ROW_TILE_CLASS,
+                    'checkerboard',
+                    maskActive && ROW_TILE_TARGET_CLASS,
                   )}
                   aria-pressed={maskActive}
                   draggable
