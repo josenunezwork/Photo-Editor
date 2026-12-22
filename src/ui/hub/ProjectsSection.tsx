@@ -489,6 +489,7 @@ export function ProjectsSection() {
   const [persistOutcome, setPersistOutcome] = useState('');
   const persistRequestInFlightRef = useRef(false);
   const focusAfterPersistGrantRef = useRef(false);
+  const focusAfterFailedLandingRef = useRef(false);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -898,6 +899,10 @@ export function ProjectsSection() {
     let publishedId: string | null = null;
     let switchedToTabs = false;
     const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
+    const landingFailed = () => {
+      focusAfterFailedLandingRef.current = true;
+      clearLanding();
+    };
     const openInTabs = () => {
       if (switchedToTabs) return;
       switchedToTabs = true;
@@ -974,7 +979,7 @@ export function ProjectsSection() {
     } catch {
       await abandon();
       if (switchedToTabs) return;
-      clearLanding();
+      landingFailed();
       projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
@@ -987,7 +992,7 @@ export function ProjectsSection() {
     summary = mergePreSkippedSummary(summary, dropPreSkipped);
     if (staged.length === 0) {
       await abandon();
-      clearLanding();
+      landingFailed();
       if (controller.signal.aborted && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
@@ -1005,7 +1010,7 @@ export function ProjectsSection() {
     } catch (error) {
       const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
-      clearLanding();
+      landingFailed();
       projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailedLead} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
@@ -1387,6 +1392,15 @@ export function ProjectsSection() {
     if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
     sectionRoot.querySelector<HTMLButtonElement>('[data-project-create]:not(:disabled)')?.focus();
   }, [persisted]);
+  // The photos landing take the page over, so the button that chose them is gone; a failure gives focus to its successor.
+  useLayoutEffect(() => {
+    if (dropLanding !== null || !focusAfterFailedLandingRef.current) return;
+    focusAfterFailedLandingRef.current = false;
+    const sectionRoot = sectionRootRef.current;
+    const active = sectionRoot?.ownerDocument.activeElement;
+    if (!sectionRoot || active && active !== sectionRoot.ownerDocument.body) return;
+    sectionRoot.querySelector<HTMLButtonElement>('[data-project-import-folder-first], [data-project-import-folder], [data-project-create]:not(:disabled)')?.focus();
+  }, [dropLanding]);
   const keepOnDevice = () => {
     if (persistRequestInFlightRef.current) return;
     persistRequestInFlightRef.current = true;
