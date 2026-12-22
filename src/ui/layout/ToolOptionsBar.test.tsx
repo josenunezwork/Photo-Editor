@@ -278,11 +278,11 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByText(/^Click to zoom in, .*-click to zoom out, drag to frame an area; Esc cancels\.$/u),
+    present: () => screen.getByText(/^Click to zoom in, .*-click out, drag to frame; double-click the Zoom tool for 100%\.$/u),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
   hand: {
-    present: () => screen.getByText('Drag to pan the canvas; Space temporarily pans from most tools.'),
+    present: () => screen.getByText('Drag to pan; Space pans from most tools; double-click the Hand tool to fit.'),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
 } satisfies Record<ToolId, BranchExpectation>;
@@ -1106,13 +1106,33 @@ describe('paint controls', () => {
     expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('96');
   });
 
+  it('prints the unit in each slider readout: px for sizes, % for strengths, ° for the tip angle', () => {
+    renderReadyBar('brush');
+    setOptions({ brushSize: 48, brushHardness: 80, brushOpacity: 100, brushFlow: 35 });
+    const readout = (name: string) => document.querySelector('[data-scrub-readout="' + name + '"]')?.textContent;
+    expect(readout('Brush size')).toBe('48 px');
+    expect(readout('Brush hardness')).toBe('80%');
+    expect(readout('Brush opacity')).toBe('100%');
+    expect(readout('Brush flow')).toBe('35%');
+    cleanup();
+
+    renderReadyBar('liquify');
+    expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
+    expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
+    cleanup();
+
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'polygon', shapeSides: 7 });
+    expect(readout('Polygon sides')).toBe('7');
+  });
+
   it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {
     renderReadyBar('heal');
     setOptions({ brushSize: 512, healAutomatic: false });
     const slider = screen.getByRole('slider', { name: 'Brush size' });
     expect(slider.getAttribute('aria-valuenow')).toBe('192');
     expect(slider.getAttribute('aria-valuemax')).toBe('192');
-    expect(document.querySelector('[data-scrub-readout="Brush size"]')?.textContent).toBe('192');
+    expect(document.querySelector('[data-scrub-readout="Brush size"]')?.textContent).toBe('192 px');
     fireEvent.keyDown(slider, { key: 'ArrowDown' });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(191);
   });
@@ -1146,7 +1166,7 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
     setOptions({ brushSize: 73 });
     expect(slider.getAttribute('aria-valuenow')).toBe('73');
-    expect(readout?.textContent).toBe('73');
+    expect(readout?.textContent).toBe('73 px');
   });
 
   // The keyboard walked brush size to 512 while this control was built to 256,

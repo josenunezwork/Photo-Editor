@@ -654,7 +654,7 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
                 value={options.dodgeBurnRange}
               />
-              <SliderField ariaLabel="Dodge and burn exposure" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="Strength of the dodge or burn transform" value={options.dodgeBurnExposure} />
+              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="Strength of the dodge or burn transform" value={options.dodgeBurnExposure} />
             </>
           ) : null}
           {activeTool === 'sponge' ? (
@@ -665,7 +665,7 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
                 value={options.spongeMode}
               />
-              <SliderField ariaLabel="Sponge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="Strength of the saturation change" value={options.spongeRate} />
+              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="Strength of the saturation change" value={options.spongeRate} />
             </>
           ) : null}
           {activeTool === 'blurSharpen' ? (
@@ -676,12 +676,12 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
                 value={options.blurSharpenMode}
               />
-              <SliderField ariaLabel="Blur and sharpen rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} />
+              <SliderField ariaLabel="Blur and sharpen rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} />
             </>
           ) : null}
           {activeTool === 'smudge' ? (
             <>
-              <SliderField ariaLabel="Smudge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
+              <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
               {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
             </>
           ) : null}
@@ -766,17 +766,17 @@ export function ToolOptionsBar() {
             readout printed values this control could not represent and one
             ArrowDown on it halved the brush.
           */}
-          <SliderField {...toolSliderMeta('brush-size')} value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          <SliderField {...toolSliderMeta('brush-size')} unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
             <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
           ) : group('paint-hardness',
-            <SliderField {...toolSliderMeta('brush-hardness')} value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: options.healAutomatic === true ? HEAL_HARDNESS_MIN_AUTOMATIC : 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
+            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: options.healAutomatic === true ? HEAL_HARDNESS_MIN_AUTOMATIC : 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
           )}
-          {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
-          {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
+          {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
+          {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
           {activeTool === 'brush' ? group('paint-pressure', (
             <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-muted [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
@@ -796,6 +796,7 @@ export function ToolOptionsBar() {
           />) : null}
           {activeTool !== 'heal' ? group('paint-smoothing', <SliderField
             {...toolSliderMeta('brush-smoothing')}
+            unit="%"
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           />) : null}
@@ -817,6 +818,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify brush size"
+            unit="px"
             defaultValue={120}
             label="Size"
             max={LIQUIFY_SIZE_MAX}
@@ -827,6 +829,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify strength"
+            unit="%"
             defaultValue={50}
             label="Force"
             max={100}
@@ -847,7 +850,7 @@ export function ToolOptionsBar() {
             onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
             value={options.bucketThreshold}
           />
-          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="w-[124px]">
             <Select
               label="Fill by"
@@ -919,7 +922,7 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
-          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('gradient-blend-space', <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Space</span>
             <ToggleGroup
@@ -1156,6 +1159,7 @@ export function ToolOptionsBar() {
           {activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel="Rectangle corner radius"
+              unit="px"
               defaultValue={0}
               label="Radius"
               max={VECTOR_SHAPE_MAX_CORNER_RADIUS}
@@ -1178,6 +1182,7 @@ export function ToolOptionsBar() {
           {options.vectorStrokeEnabled ? (
             <SliderField
               ariaLabel="Vector stroke width"
+              unit="px"
               defaultValue={4}
               label="Width"
               max={128}
@@ -2089,7 +2094,7 @@ function BrushTipPicker({
       </Popover.Root>
       {activeId ? (
         <>
-          <SliderField ariaLabel="Brush tip angle" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
+          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
           <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
         </>
       ) : null}
@@ -2417,6 +2422,7 @@ function SliderField({
   step = 1,
   defaultValue,
   onChange,
+  unit,
 }: {
   ariaLabel: string;
   label: string;
@@ -2427,7 +2433,10 @@ function SliderField({
   step?: number;
   defaultValue?: number;
   onChange: (value: number) => void;
+  /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
+  unit?: 'px' | '%' | '°';
 }) {
+  const unitText = unit === 'px' ? ' px' : unit ?? '';
   return (
     <div className="flex min-w-[140px] items-center gap-2">
       <Tooltip content={tooltip} side="bottom">
@@ -2444,10 +2453,10 @@ function SliderField({
       */}
       <ScrubValue
         begin={noopTransaction}
-        className="w-7 shrink-0 text-right text-[11px]"
+        className="w-11 shrink-0 text-right text-[11px]"
         commit={noopTransaction}
         defaultValue={defaultValue}
-        format={(next) => Math.round(next).toString()}
+        format={(next) => Math.round(next).toString() + unitText}
         label={ariaLabel}
         max={max}
         min={min}
