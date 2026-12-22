@@ -1,7 +1,7 @@
 export const ASK_AREA_COPY = Object.freeze({
   thisArea: 'This Area',
-  removeArea: 'Clear mark',
-  removeAreaTooltip: 'Clear the mark from the photo',
+  removeArea: 'Clear area',
+  removeAreaTooltip: 'Clear this area from the photo',
   pointTool: 'Click Object on Photo',
   pointToolShort: 'Point',
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
@@ -19,7 +19,7 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc cancels',
   brushHint: 'Drag across the photo to brush an area · [ ] size · Alt takes away · Esc cancels',
-  clearedBySize: 'The marked area was cleared because the photo changed size.',
+  clearedBySize: 'This area was cleared because the photo changed size.',
   composerQuestion: 'What should change here?',
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
   cancelPendingDrag: 'Cancel',
@@ -52,8 +52,8 @@ export const ASK_AREA_COPY = Object.freeze({
   menuPickLayer: 'Pick Layer…',
   menuPaid: 'Paid',
   menuPaidTooltip: 'May use paid images',
-  menuBrushAdd: 'Brush to add to the mark',
-  menuBrushTakeAway: 'Brush to take away from the mark',
+  menuBrushAdd: 'Brush to add to this area',
+  menuBrushTakeAway: 'Brush to take away from this area',
   /** The one line inside the tag while its brush is on. */
   menuBrushHint: '[ ] size · Esc done',
 });
