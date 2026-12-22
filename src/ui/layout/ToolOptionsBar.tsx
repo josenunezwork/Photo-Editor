@@ -81,6 +81,8 @@ import {
   wandEdgeSwitchMeta,
   wandPreviewSwitchMeta,
   wandSampleSourceToggleItems,
+  quickSelectModeToggleItems,
+  quickSelectSampleSourceToggleItems,
   wandScopeToggleItems,
 } from '@/lib/shell/toolStatus';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
@@ -192,7 +194,7 @@ export function ToolOptionsBar() {
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   // A lock stops edits, not reading: the pick works on a locked layer.
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
-  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
+  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'quickSelect';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
   const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
@@ -458,12 +460,41 @@ export function ToolOptionsBar() {
 
       {isSelectionTool ? (
         <>
-          <ToggleGroup
-            items={selectionModeToggleItems()}
-            label="Selection mode"
-            onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
-            value={heldCombineMode ?? options.selectionMode}
-          />
+          {activeTool === 'quickSelect' ? (
+            <>
+              <ToggleGroup
+                items={quickSelectModeToggleItems()}
+                label="Selection mode"
+                onValueChange={(value) => updateToolOptions({ quickSelectMode: value === 'subtract' ? 'subtract' : 'add' })}
+                value={heldCombineMode ?? options.quickSelectMode}
+              />
+              <SliderField
+                ariaLabel="Quick selection brush size"
+                eased
+                unit="px"
+                defaultValue={60}
+                label="Size"
+                max={QUICK_SELECT_SIZE_MAX}
+                min={QUICK_SELECT_SIZE_MIN}
+                onChange={(quickSelectSize) => updateToolOptions({ quickSelectSize })}
+                tooltip={toolOptionsBarCopy.quickSelectSizeTooltip}
+                value={options.quickSelectSize}
+              />
+              {group('quick-select-sample-source', <ToggleGroup
+                items={quickSelectSampleSourceToggleItems()}
+                label="Quick selection edge source"
+                onValueChange={(value) => updateToolOptions({ quickSelectSampleMerged: value === 'on' })}
+                value={options.quickSelectSampleMerged ? 'on' : 'off'}
+              />)}
+            </>
+          ) : (
+            <ToggleGroup
+              items={selectionModeToggleItems()}
+              label="Selection mode"
+              onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
+              value={heldCombineMode ?? options.selectionMode}
+            />
+          )}
           {activeTool === 'marquee' ? (
             <ToggleGroup
               items={marqueeShapeToggleItems()}
@@ -605,7 +636,7 @@ export function ToolOptionsBar() {
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
               <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, activeTool === 'quickSelect' ? options.quickSelectMode : options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
               </Tooltip>
@@ -2651,6 +2682,7 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
       >
         {toolOptionsBarCopy.exitQuickMask}
       </button>
+      <MaskTintSwatches />
     </div>
   );
 }
@@ -2682,7 +2714,6 @@ function VectorColorPill({
     strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
   ].filter((part): part is string => part !== null).join(' · ');
   const spoken = 'New vector layer colors: ' + detail;
-      <MaskTintSwatches />
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">

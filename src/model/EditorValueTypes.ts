@@ -142,6 +142,10 @@ export interface ToolOptionsState {
   wandAntialias: boolean;
   wandFeather: number;
   wandPreview: boolean;
+  /** Diameter in document pixels; its own, so painting never resizes the selection brush. */
+  quickSelectSize: number;
+  quickSelectMode: 'add' | 'subtract';
+  quickSelectSampleMerged: boolean;
   brushSize: number;
   brushHardness: number;
   /** Heal keeps its own hardness so moving one slider never changes the other tool. */

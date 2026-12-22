@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { brushAdjustAxis, brushAdjustPatch, startsBrushAdjust, type BrushAdjustOptions } from './brushAdjustDrag';
 
 const options: BrushAdjustOptions = {
-  brushHardness: 80, brushSize: 48, brushTipId: null, eraserTipId: null, healAutomatic: true, healHardness: 80, liquifySize: 120,
+  brushHardness: 80, brushSize: 48, brushTipId: null, eraserTipId: null, healAutomatic: true, healHardness: 80, liquifySize: 120, quickSelectSize: 60,
 };
 const press = { altKey: true, button: 0, ctrlKey: true, metaKey: false, pointerType: 'mouse' };
 
@@ -51,6 +51,7 @@ describe('brushAdjustPatch', () => {
     expect(brushAdjustPatch('brush', options, 'size', 5000, 0, 1)).toEqual({ brushSize: 1000 });
     expect(brushAdjustPatch('brush', options, 'size', -5000, 0, 1)).toEqual({ brushSize: 1 });
     expect(brushAdjustPatch('liquify', options, 'size', 5000, 0, 1)).toEqual({ liquifySize: 512 });
+    expect(brushAdjustPatch('quickSelect', options, 'size', 5000, 0, 1)).toEqual({ quickSelectSize: 1000 });
     expect(brushAdjustPatch('heal', options, 'hardness', 0, 400, 1)).toEqual({ healHardness: 80 });
     expect(brushAdjustPatch('heal', options, 'hardness', 0, -400, 1)).toEqual({ healHardness: 95 });
     expect(brushAdjustPatch('heal', options, 'size', 5000, 0, 1).brushSize).toBeLessThan(1000);

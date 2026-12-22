@@ -251,6 +251,13 @@ function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt:
     return context.hasSelection ? 'Click to select similar pixels; ' + combine : WAND_TOOL_HINT;
   }
 
+  if (tool === 'quickSelect') {
+    const sizes = SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    return context.hasSelection
+      ? 'Paint to add up to the edges, ' + alt + ' subtracts; ' + sizes + selectionClearHint(context)
+      : 'Paint over something to select it up to its edges, Esc cancels; ' + sizes;
+  }
+
   if (tool === 'magneticLasso') {
     return context.hasSelection
       ? 'Click along an edge, Enter closes; ' + startWith
@@ -303,6 +310,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     return askAreaHintText(context.askAreaToolMode, { finder: context.askAreaFinder, hasMark: context.askAreaHasMark });
   }
 
+  if (context.transformingSelection) {
+    return 'Drag inside to move the outline, a handle to scale, outside to turn; Enter applies, Esc cancels.';
+  }
+
   // Quick mask changes what a stroke means, so it outranks every per-tool
   // branch below — including the unlocked-raster-layer guards, because a
   // rerouted stroke writes the selection mask and needs no layer at all.
@@ -310,10 +321,6 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     if (toolHasFamily(activeTool, 'basic-paint')) {
       return QUICK_MASK_PAINT_HINT;
     }
-  if (context.transformingSelection) {
-    return 'Drag inside to move the outline, a handle to scale, outside to turn; Enter applies, Esc cancels.';
-  }
-
 
     if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
       return QUICK_MASK_REFUSAL_HINT;

@@ -37,16 +37,16 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | Surface | What it gives you |
 | --- | --- |
 | **Select** menu | All, None, Reselect, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Transform Selection, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
-| Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
+| Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**), Quick Selection (**Q**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
 | On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
-In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, and Magic
-Wand live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
-still work). In **Pro**, all four are on the toolbar. The selection HUD is drawn at the top-left of
+In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, Magic
+Wand, and Quick Selection live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
+still work). In **Pro**, all five are on the toolbar. The selection HUD is drawn at the top-left of
 the canvas in Essentials and at the bottom-left in Pro.
 
 ## Local Subject, Background, and Sky selection
@@ -168,6 +168,21 @@ switching tools.
 
 History records `Fuzzy select`.
 
+### Quick Selection — paint over something to select it (Q)
+
+Paint over the thing you want. The outline grows out from the brush to the edges of what is under it, live while
+you drag, and settles on those edges at full size when you let go. It all runs on this device, with nothing to download.
+
+- With a selection already there, a stroke adds to it. Hold **Alt/Option**, or choose **Subtract** in the options bar,
+  to paint something out. Hold **Shift** to add while **Subtract** is chosen.
+- **[** and **]** change the brush size, and so does **Size** in the options bar (5–1000 px, 60 to start). The size is
+  this tool's own, so your paint brush keeps its size.
+- **All layers / This layer** (All layers to start) chooses whose edges it follows.
+- A larger brush reaches further past its ring. Over an even area it stops a little way beyond the ring, so paint
+  on to take more.
+- A crisp edge gets a crisp outline. A soft one, such as hair or a blurred background, keeps some of its softness.
+- **Esc** drops the stroke. Each stroke is one History step, `Quick selection`.
+
 ## Selection algebra: New, Add, Subtract, Intersect
 
 The **Selection mode** toggle in the tool options bar decides how a new shape combines with what is
@@ -243,6 +258,7 @@ Puts a box around the outline so you can place it by hand. Only the selection ch
 - While scaling, **Shift** keeps the proportions and **Alt/Option** scales from the center. While turning, **Shift**
   holds to steps of 15°. While moving, **Shift** keeps to one axis.
 - The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** puts it back where it started.
+- **W**, **H** and **Angle** in the bar take typed numbers, in pixels and degrees. The box keeps its center.
 - **Enter**, a double-click inside or **Apply** commits one History step, `Transform selection`. **Esc** or
   **Cancel** leaves the selection as it was, and so does changing tools.
 
@@ -258,7 +274,6 @@ the radius does not change the selection. **View** shows the expected result on 
 its bounds. For example, Grow 8 px on a 240 × 180 px selection at
 x 100, y 60 reads:
 
-- **W**, **H** and **Angle** in the bar take typed numbers, in pixels and degrees. The box keeps its center.
 ```
 256 × 196 px at x 92, y 52
 ```
@@ -366,6 +381,8 @@ While Quick Mask is on:
 - The **unselected** area is tinted red at 50% opacity. Alpha per pixel is `0.5 × (1 − coverage)`, so
   a feathered edge reads as a soft red ramp and a fully selected area is untinted. The pasteboard
   outside the canvas is never tinted.
+- With Brush, Pencil or Eraser in hand, the color swatches in the options bar change the tint to yellow, green or blue, for a red subject. The choice is
+  remembered, and a layer mask's Overlay view uses it too.
 - Marching ants for the committed selection are not drawn — the tint replaces them. Wand and Color
   Range *previews* still draw their outlines.
 - **Brush**, **Pencil**, and **Eraser** paint the selection mask instead of any layer:
@@ -382,8 +399,6 @@ While Quick Mask is on:
   **Select ▸ None**.
 - The other pixel tools — Bucket, Gradient, Clone, Healing Brush, Dodge/Burn, Sponge, Blur/Sharpen,
   Smudge, and Liquify — refuse to act. The first refusal in each Quick Mask session shows the toast:
-- With Brush, Pencil or Eraser in hand, the color swatches in the options bar change the tint to yellow, green or blue, for a red subject. The choice is
-  remembered, and a layer mask's Overlay view uses it too.
   "Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q)
   to use this tool."
 - The Status Bar hint and the tool-rail tooltip say where the stroke lands for as long as the mode
@@ -689,6 +704,8 @@ canvas. **Esc** also cancels a drag in progress.
 | Lasso | **L** |
 | Magnetic Lasso | **Shift+W** |
 | Magic Wand | **W** |
+| Quick Selection | **Q** |
+| Quick Selection brush size | **[** / **]** |
 | Select all | **Cmd/Ctrl+A** |
 | Deselect | **Cmd/Ctrl+D** |
 | Bring back the last selection | **Shift+Cmd/Ctrl+D** |

@@ -452,6 +452,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Tools', id: 'editor.tool.pen', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Pen' },
   { group: 'Tools', id: 'editor.tool.pencil', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Pencil' },
   { group: 'Tools', id: 'editor.tool.picker', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker' },
+  { group: 'Tools', id: 'editor.tool.quickselect', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Quick Selection' },
   { group: 'Tools', id: 'editor.tool.shape', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Shape' },
   { group: 'Tools', id: 'editor.tool.smudge', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Smudge' },
   { group: 'Tools', id: 'editor.tool.sponge', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Sponge' },

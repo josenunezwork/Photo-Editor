@@ -19,7 +19,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { Contrast } from '@/ui/icons/moreIcons';
-import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
+import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, QuickSelect, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -66,6 +66,7 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   magneticLasso: Magnet,
   directSelect: MousePointer2,
   wand: WandSparkles,
+  quickSelect: QuickSelect,
   crop: Crop,
   brush: Brush,
   pencil: Pencil,
@@ -267,7 +268,7 @@ export function Toolbar() {
     setFocusedStopKey(focusedToolbarStopKey(toolViewportRef.current, stopRefs.current));
   }, [activeStopKey, activeTool, experienceMode]);
 
-  // In Pro the rail lists all 26 tools — 1,036px as one column in a box the
+  // In Pro the rail lists all 27 tools — 1,076px as one column in a box the
   // window bounds to 516px at 1280x720 — so when one column does not fit, the
   // rail becomes two (column-major, so DOM, roving and visual order still run
   // top to bottom) and publishes its wider `--toolbar-w` on the root, which
@@ -604,7 +605,6 @@ export function Toolbar() {
               <ToolRailButton
                 active={document !== null && activeTool === tool.id}
                 ariaLabel={meta.ariaLabel}
-                compact={experienceMode === 'essentials'}
                 hasDocument={document !== null}
                 hint={meta.hint}
                 icon={tool.icon}
@@ -753,7 +753,6 @@ export function Toolbar() {
 const ToolRailButton = memo(function ToolRailButton({
   active,
   ariaLabel,
-  compact,
   hasDocument,
   hint,
   icon: Icon,
@@ -768,8 +767,6 @@ const ToolRailButton = memo(function ToolRailButton({
 }: {
   active: boolean;
   ariaLabel: string;
-  /** Essentials in a window 760 px tall or less: 32 px buttons so the 12 tools fit without chevrons. */
-  compact: boolean;
   hasDocument: boolean;
   hint: string;
   icon: LucideIcon;
@@ -799,7 +796,8 @@ const ToolRailButton = memo(function ToolRailButton({
         activeMarkOutside
         aria-disabled={!hasDocument}
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
-        className={clsx('relative', compact && '[@media(max-height:760px)]:h-8', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        // In a window 760 px tall or less, 32 px buttons keep every tool on the rail without chevrons.
+        className={clsx('relative [@media(max-height:760px)]:h-8', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
         label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}
