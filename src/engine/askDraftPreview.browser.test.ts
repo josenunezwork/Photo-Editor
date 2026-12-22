@@ -388,4 +388,54 @@ describe('Ask preview compositor', () => {
       await page.close();
     }
   }, 120_000);
+
+  it('draws a drag deep in a stack close to full size, and the release exactly as if no draft had been drawn', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const { Compositor } = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
+        const { createDocument } = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const { createRasterLayer } = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const width = 1500, height = 1000, viewport = { zoom: 0.25, panX: 0, panY: 0 }, size = { width: 375, height: 250, dpr: 1 };
+        const open = () => {
+          const canvas = document.createElement('canvas'); canvas.width = size.width; canvas.height = size.height;
+          const renderer = new Compositor(canvas);
+          const layers = (['normal', 'normal', 'multiply', 'screen', 'normal'] as const).map((blendMode, index) => {
+            const image = document.createElement('canvas'); image.width = width; image.height = height;
+            const context = image.getContext('2d')!;
+            const ramp = context.createLinearGradient(0, 0, width, height);
+            ramp.addColorStop(0, `hsl(${index * 70} 55% 65%)`); ramp.addColorStop(1, `hsl(${index * 70 + 90} 55% 30%)`);
+            context.fillStyle = ramp; context.fillRect(0, 0, width, height);
+            const layer = createRasterLayer({ id: `layer-${index}`, name: 'Layer', width, height, blendMode, opacity: index === 0 ? 1 : 0.6 });
+            renderer.uploadImageToLayer(layer.id, image);
+            return layer;
+          });
+          return { renderer, gl: canvas.getContext('webgl2')!, base: createDocument({ id: 'stack', name: 'Stack', width, height, layers }) };
+        };
+        const moved = (base: ReturnType<typeof open>['base'], step: number) => ({
+          ...base, revision: base.revision + step, layers: base.layers.map((layer, index) => (index === 1 ? { ...layer, offset: { x: step * 40, y: step * 24 } } : layer)),
+        });
+        const read = (gl: WebGL2RenderingContext) => { const data = new Uint8Array(size.width * size.height * 4); gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, data); return data; };
+        const dragged = open(), plain = open();
+        try {
+          dragged.renderer.render(dragged.base, viewport, size);
+          let draft = new Uint8Array();
+          for (let step = 1; step <= 5; step += 1) { dragged.renderer.renderDraftPreview(moved(dragged.base, step), viewport, size); draft = read(dragged.gl); }
+          dragged.renderer.render(moved(dragged.base, 5), viewport, size);
+          const released = read(dragged.gl);
+          plain.renderer.render(moved(plain.base, 5), viewport, size);
+          const expected = read(plain.gl);
+          plain.renderer.render(plain.base, viewport, size);
+          const start = read(plain.gl);
+          const mean = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / a.length;
+          return { releasedDiffers: released.filter((value, index) => value !== expected[index]).length, draftMean: mean(draft, expected), movedMean: mean(start, expected) };
+        } finally { dragged.renderer.dispose(); plain.renderer.dispose(); }
+      });
+      expect(result.releasedDiffers).toBe(0);
+      // The drag moves the picture far more than the draft's softer sampling does.
+      expect(result.movedMean).toBeGreaterThan(1);
+      expect(result.draftMean * 5).toBeLessThan(result.movedMean);
+    } finally { await page.close(); }
+  }, 120_000);
 });

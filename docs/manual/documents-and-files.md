@@ -170,6 +170,9 @@ document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
 
+A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **File ▸ Brand Kits…**, then
+**Place Logo**.
+
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
@@ -256,9 +259,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.** **New Canvas…**, **Open…** and **Open Folder in Tabs…** say so before they open
-  anything, and other open paths report the same: `Up to 24 documents can stay open at
-  once. Save and close a tab before opening another.`
+  `Up to 24 documents can stay open at once. Save and close a tab before opening another.` **New Canvas…**, **Open…** and
+  **Open Folder in Tabs…** say so before they open anything, and other open paths report the same sentence.
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.
 
@@ -296,6 +298,13 @@ opened from, and where it is saved. A document opened from a project photo also 
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
+
+Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close Others**, **Close to the
+Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
+close several tabs close them one at a time, each with its own question when it has unsaved changes;
+**Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
+with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
+the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
 
 A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
@@ -437,6 +446,15 @@ two copies colliding.
 Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a
 **16 MB** manifest.
+
+A file over one of the three size limits is not lost. **This File Is Too Large to Open** lists what a copy
+would hold, and **Open a Copy** opens it as a new, unsaved document. Layers that fit open unchanged. When
+they do not all fit, the largest are reduced to between a half and an eighth of their width and height, in
+the same place on the canvas; one that still does not fit becomes an empty layer with “(left empty)” after
+its name. Effects on a reduced layer are scaled with it; live text and shapes on one change size if edited.
+The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
+file at a time. Damaged files, files with too many entries, and small files that unpack to more than the
+limits are still refused.
 
 Structural problems fail the load with a named error:
 
@@ -862,6 +880,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
+- `duplicate document` → Duplicate Document
 - `revert`, `restore original` → Revert to Saved
 - `document info` → Document Info…
 - `sample` → Try Sample and the three guided tours
@@ -882,6 +901,12 @@ contents are something else. A saved web page and a video are named as such.
 
 **"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
 but it could not be decoded.
+
+**"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
+a limit that a copy cannot get around.
+
+**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again."** — The
+copy was stopped rather than opened with blank layers.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 

@@ -182,7 +182,7 @@ A row says *Measured at full size* when either of these is true:
    reach. Blur-family and edge-family operations (**Gaussian Blur**, **Box Blur**, **Motion Blur**,
    **Unsharp Mask**, **Sharpen**, **Emboss**, **Edge Detect**, **Glow**, **High Pass**, **Clarity**,
    **Pixelize**, **Oil Paint**, **Tilt-Shift**, **Ripple**, **Waves**, **Chromatic Aberration**,
-   **Scanlines (CRT)**, **Spread**, **Comic**, **Sketch**) and warp-domain operations (**Radial
+   **CRT Scanlines**, **Spread**, **Comic**, **Sketch**) and warp-domain operations (**Radial
    Blur**, **Twirl**, **Pinch / Bulge**, **Lens Distortion**, **Lens Correction**, **Polar
    Coordinates**, **Kaleidoscope**, **Glitch**) all qualify. An operation the classifier does not recognize is
    treated conservatively as non-local rather than being reported as a local sample.

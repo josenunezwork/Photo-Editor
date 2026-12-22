@@ -37,7 +37,7 @@ export function DeletedLooks({ children, offered, onRestored, onUndoDone, projec
     const mine = ++reads.current;
     const next = await readDeletedLooks(projectId);
     // An unreadable library keeps the rows on screen; the list above already says it could not be read.
-    if (next && live.current && mine === reads.current) setLooks(next);
+    if (next && live.current && mine === reads.current) setLooks(next.map(look => look.name ? look : { ...look, name: COPY.unnamed }));
   }, [projectId]);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
@@ -60,7 +60,7 @@ export function DeletedLooks({ children, offered, onRestored, onUndoDone, projec
     setBusy(false);
     if (result !== 'restored') {
       const refused = COPY.refused[result];
-      setSaid({ refused: true, text: typeof refused === 'string' ? refused : result === 'conflict' ? COPY.refused.conflict(look.name) : COPY.refused.full(MAX_DELETED_LOOKS) });
+      setSaid({ refused: true, text: typeof refused === 'string' ? refused : result === 'conflict' ? look.unreadable ? COPY.refused.unreadableConflict : COPY.refused.conflict(look.name) : COPY.refused.full(MAX_DELETED_LOOKS) });
       return;
     }
     setSaid({ refused: false, text: COPY.restored(look.name) });
@@ -99,8 +99,8 @@ export function DeletedLooks({ children, offered, onRestored, onUndoDone, projec
         </li>)}</ul>
       </> : null}
     </div> : null}
-    <ConfirmDialog body={target ? COPY.permanentBody(target.name, target.versions) : ''} confirmLabel={COPY.permanentConfirm}
-      facts={COPY.permanentFacts(target?.versions ?? 1)} failureMessage={COPY.permanentFailed} icon={Trash2}
+    <ConfirmDialog body={!target ? '' : target.unreadable ? COPY.unreadablePermanentBody(target.name) : COPY.permanentBody(target.name, target.versions)} confirmLabel={COPY.permanentConfirm}
+      facts={target?.unreadable ? COPY.unreadablePermanentFacts : COPY.permanentFacts(target?.versions ?? 1)} failureMessage={COPY.permanentFailed} icon={Trash2}
       onConfirm={async () => {
         if (!target) return;
         if (!await deleteLookPermanently(projectId, target)) throw new Error('The deleted look could not be removed.');

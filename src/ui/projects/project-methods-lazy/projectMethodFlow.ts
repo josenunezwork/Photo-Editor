@@ -2,6 +2,7 @@ import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation }
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -308,6 +309,7 @@ export type ProjectMethodSaveOptions = GeneralImageRecipeSaveOptions & {
 export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: ProjectMethodSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
+  if (existing.status === 'ready' && lookHasUnreadableVersion(existing, current.version.methodId)) return 'failed';
   const existingMethods = existing.status === 'ready' ? existing.methods : [];
   let protectedContentDigests = options?.protectedContentDigests;
   const sameMethodExisting = existingMethods.filter(v => v.methodId === current.version.methodId);

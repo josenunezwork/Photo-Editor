@@ -1,7 +1,7 @@
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
-import { ASK_SHORTCUT_HINTS } from './askKeys';
-import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { ASK_SHORTCUT_HINTS } from './askShortcutHints';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
   CHECK_STRIP_SHORTCUT_HINTS,
@@ -137,6 +137,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
       { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
+      { action: 'Open the focused document tab’s menu', shortcut: 'Shift+F10' },
     ],
   },
   {
@@ -272,6 +273,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+      { action: 'Two Up: another open document beside this one', shortcut: SHORTCUTS.twoUp },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },

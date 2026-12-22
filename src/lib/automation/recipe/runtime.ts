@@ -21,7 +21,6 @@ import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
 import type {
-  ProjectLookExecutableRecipeV1,
   ProjectLookTargetBindingV1,
   ProjectLookVersionCommitV1,
   ProjectLookVersionPreparationV1,
@@ -38,7 +37,6 @@ import {
   materializeLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface AutomationEditorAdapter {
   addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;
@@ -811,90 +809,6 @@ export interface ProjectLookExecutionResultV1 {
   readonly libraryVersion: ProjectLookVersionCommitV1;
 }
 
-/**
- * Runs one target's closed look and installs its edited head.
- *
- * Every guard here is ordered around one claim: a head is replaced only after
- * this exact document actually changed, under the exact reservation minted for
- * it, inside the exact lease it was edited in.
- */
-export async function runProjectLookExecutableRecipeV1(
-  executable: ProjectLookExecutableRecipeV1,
-  runtime: AutomationRuntime,
-  lease: AutomationTransientDocumentLease,
-  preparation: ProjectLookVersionPreparationV1,
-  capability: LibraryVersionOutputCapabilityV1,
-  guard?: AutomationRunGuard,
-  stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
-): Promise<ProjectLookExecutionResultV1> {
-  // 1. The sink, the reservation and the lease must all name one document.
-  //    Three separate stores agreeing is the only thing that makes the commit
-  //    below attributable to this run. (The recipe's own digest is proved by
-  //    the caller, before the transient document opens, so the closed compiler
-  //    stays out of this precached module's graph.)
-  if (
-    capability.target.projectId !== preparation.projectId
-    || capability.target.documentRefId !== preparation.documentRefId
-    || preparation.state !== 'prepared'
-  ) {
-    throw new Error('This rollout target does not match its prepared Library version.');
-  }
-  guard?.assertActive();
-  lease.mutationAuthority.assertActive();
-
-  // 3. The mutations, through the ordinary loop, with the ordinary
-  //    fail-closed-on-witnessed-no-op rule.
-  const run = await runAutomationRecipeWhileExclusive(
-    executable.recipe,
-    runtime,
-    {},
-    guard,
-    undefined,
-    stepObserver,
-    lease.mutationAuthority,
-  );
-
-  // 4. The sink's own checkpoint, in the same position the export arm's is:
-  //    before the external side effect, so a Stop observed while the recipe
-  //    was running cannot be overtaken by a durable write.
-  await guard?.checkpoint?.();
-  guard?.assertActive();
-  lease.mutationAuthority.assertActive();
-
-  // 5. A head replacement must correspond to a real change. Without this, a
-  //    recipe whose every step no-opped would still install a "new" head and
-  //    spend the person's version slot on nothing.
-  const changed = run.steps.some((step) => step.outcome?.sideEffect === 'document'
-    && step.outcome.status === 'applied'
-    && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
-  if (!changed) {
-    throw new Error('This rollout target produced no changed document revision, so no Library version was installed.');
-  }
-
-  const witness = runtime.editor.getDocumentWitness?.();
-  if (!witness || witness.documentId !== lease.documentId) {
-    throw new Error('This rollout lost its leased document before the Library version was installed.');
-  }
-
-  const libraryVersion = await capability.commitPreparedHead({ document: witness, lease, preparation });
-
-  // 6. The Library write may already be durable, so renew the fence the way
-  //    the export arm does after a committed download: a cancellation observed
-  //    now must not be reported as "nothing happened".
-  await guard?.checkpoint?.({ afterExternalSideEffect: true });
-
-  if (
-    libraryVersion.state !== 'committed'
-    || libraryVersion.versionId !== preparation.versionId
-    || libraryVersion.priorTileId !== preparation.priorTileId
-    || libraryVersion.documentRefId !== preparation.documentRefId
-    || libraryVersion.projectId !== preparation.projectId
-  ) {
-    throw new Error('The Library commit receipt does not match this target’s prepared version.');
-  }
-  return { run, libraryVersion };
-}
-
 export async function runAutomationBatch(
   recipe: AutomationRecipe,
   files: readonly File[],
@@ -1293,115 +1207,3 @@ async function runAutomationVariantQueueUnlocked(
   };
 }
 
-export function automationRunReportMarkdown(result: AutomationRunResult): string {
-  const parameters = Object.entries(result.parameters);
-  const lines = [
-    '# Automation Run: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Document: ' + (result.documentName ?? 'Untitled'),
-    ...(result.needsCheck ? ['- Result: ' + result.needsCheck] : []),
-    '- Steps: ' + result.steps.length.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Steps',
-    '',
-  ];
-
-  result.steps.forEach((step) => {
-    lines.push((step.index + 1).toString() + '. ' + step.label);
-  });
-
-  if (parameters.length > 0) {
-    lines.push('', '## Parameters', '');
-    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-  }
-
-  if (result.exportFiles.length > 0) {
-    lines.push('', '## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.notes.forEach((note) => lines.push('- ' + note));
-  }
-
-  return lines.join('\n');
-}
-
-export function automationBatchReportMarkdown(result: AutomationBatchRunResult): string {
-  const parameters = result.files[0] ? Object.entries(result.files[0].result.parameters) : [];
-  const lines = [
-    '# Automation Batch: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Source files: ' + result.processedFileCount.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Files',
-    '',
-  ];
-
-  result.files.forEach((file) => {
-    lines.push('- ' + file.name + ': ' + (file.result.needsCheck ? file.result.needsCheck + ' · ' : '') + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
-  });
-
-  if (parameters.length > 0) {
-    lines.push('', '## Parameters', '');
-    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-  }
-
-  if (result.exportFiles.length > 0) {
-    lines.push('', '## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.notes.forEach((note) => lines.push('- ' + note));
-  }
-
-  return lines.join('\n');
-}
-
-export function automationVariantReportMarkdown(result: AutomationVariantRunResult): string {
-  const lines = [
-    '# Automation Variants: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Variants: ' + result.processedVariantCount.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Variants',
-    '',
-  ];
-
-  result.variants.forEach((variant) => {
-    lines.push('- ' + variant.name + ': ' + countNoun(variant.result.steps.length, 'step') + ', ' + countNoun(variant.result.exportFiles.length, 'export'));
-  });
-
-  lines.push('', '## Parameters', '');
-  result.variants.forEach((variant) => {
-    lines.push('### ' + variant.name);
-    Object.entries(variant.variables).forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-    lines.push('');
-  });
-
-  if (result.exportFiles.length > 0) {
-    lines.push('## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.variants.forEach((variant) => {
-      variant.result.notes.forEach((note) => lines.push('- ' + variant.name + ': ' + note));
-    });
-  }
-
-  return lines.join('\n').trimEnd();
-}

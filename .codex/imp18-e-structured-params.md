@@ -89,7 +89,7 @@ and report it**. A half-landed authority widening is worse than a gap.
    inferred id and the pin row at `editorCommandCatalogPin.ts:364` must not move. Do not hand-edit
    pin rows; if `MenuBar.commandCatalogPin.test.tsx` would fail, you changed something you did not
    intend.
-3. **Respect IMP17-B's MenuBar memoization contract.** `src/ui/layout/MenuBar.memoDeps.test.ts`
+3. **Respect IMP17-B's MenuBar memoization contract.** `MenuBar.memoDeps.test.ts`
    re-derives, from the source text, every component-scope binding the `menus` memo body can capture
    and requires each to appear in the dependency array (`MenuBar.tsx:3180-3220`). Adding a literal
    `commandId` string captures no new binding. If you introduce any new callback or state that the

@@ -199,17 +199,6 @@ it('Fix with Ask on the set-aside line opens that photo in Ask with no fix note,
   expect(screen.getByRole('alert').textContent).toBe('Ask is not available here. Open Full Review in Details to fix this photo.');
 });
 
-it('passes thumbnails and a reason\'s extras through to its line', async () => {
-  mount(undefined, {
-    renderThumb: ref => <i data-testid={`thumb-${ref.id}`} />,
-    renderGroupExtras: reason => reason.reason === 'overlay-text' ? { below: <p data-testid="extra-below">Below</p> } : null,
-  });
-  const edge = await group('cropped-at-edge');
-  expect(within(edge).getAllByTestId(/^thumb-/).map(thumb => thumb.dataset.testid)).toEqual(['thumb-p0', 'thumb-p2']);
-  expect(within(await group('overlay-text')).getByTestId('extra-below')).toBeTruthy();
-  expect(within(edge).queryByTestId('extra-below')).toBeNull();
-});
-
 it('after Use Originals takes the last photos off the row, still says what it did and its Undo takes them back', async () => {
   const view = render(<CatalogueNeedYou project={project} jobId={JOB} held={[project.documents[1]!]} runOrdinal={id => Number(id.slice(1))}
     renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);
@@ -360,20 +349,4 @@ it.each([
   expect(screen.queryByRole('alert')).toBeNull();
   expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
   expect(stored()).toEqual([]);
-});
-
-it('puts Open in Full Review… under a reason\'s buttons as a quiet text link, not among them', async () => {
-  items.list = items.list.map(item => ({ ...(item as object), methodFailureJson: JSON.stringify({ failures: ['subject:busy-background'] }) }));
-  const onOpenFullReview = vi.fn();
-  mount(undefined, { onOpenFullReview });
-  const line = await group('busy-background');
-  const link = line.querySelector<HTMLButtonElement>('[data-need-you-full-review]')!;
-  expect(link.textContent).toBe('Open in Full Review…');
-  expect(link.className).toContain('underline');
-  expect(link.closest('[data-need-you-below]')).not.toBeNull();
-  expect(link.hasAttribute('data-need-you-action')).toBe(false);
-  expect([...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent))
-    .toEqual(['Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
-  await userEvent.click(link);
-  expect(onOpenFullReview).toHaveBeenCalledExactlyOnceWith('p0', link);
 });

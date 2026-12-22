@@ -143,7 +143,7 @@ export function ProductGroupMenu({ family, others, refusal, offerAutomatic, onRe
   family: ProductFamilyGroup;
   others: readonly ProductFamilyGroup[];
   refusal: string | null;
-  /** Some photos were placed by hand and the header has no Group Automatically button of its own. */
+  /** Some photos were placed by hand. Here and not in the header, where one stray press would undo a person's arrangement. */
   offerAutomatic: boolean;
   onRename: () => void;
   onMerge: (target: ProductFamilyGroup) => void;

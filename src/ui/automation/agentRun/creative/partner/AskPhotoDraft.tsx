@@ -21,7 +21,7 @@ import {
 import type { AskVersion } from './AskVersionsStrip';
 import { ASK_VERSION_ORIGINAL_ID } from './askVersionsSelection';
 import type { AskKeepControl } from './useAskKeep';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS, usePresence } from '@/ui/primitives/motion';

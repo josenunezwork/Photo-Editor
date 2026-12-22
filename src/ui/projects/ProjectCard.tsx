@@ -3,7 +3,7 @@ import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, type LucideIcon } from 'lucide-react';
+import { Archive, Check, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pin, type LucideIcon } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
 
@@ -32,9 +32,12 @@ import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
+import { ProjectStageBar } from './overview/ProjectStageBar';
+import { PROJECT_OVERVIEW_COPY } from './overview/projectOverviewCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
+import { unreadablePhotosRefusal } from './unreadable-photos/unreadablePhotosCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -143,6 +146,21 @@ interface ProjectCardProps {
   rovingActive?: boolean;
   onCardFocus?: () => void;
   onCardKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  pinned?: boolean;
+  /** Rows the hub adds above Archive. `opensDialog` leaves focus to the dialog it opens. */
+  menuExtras?: readonly ProjectCardMenuExtra[];
+  /** Draws the card as one list row: what its button holds, given the card's own color dot and pin. */
+  row?: (marks: ReactNode) => ReactNode;
+  /** While projects are being chosen the card is a checkbox: it neither opens nor offers its menu. */
+  selection?: { readonly on: boolean; readonly onToggle: (range: boolean) => void };
+}
+
+export interface ProjectCardMenuExtra {
+  readonly key: string;
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly opensDialog?: boolean;
+  readonly onSelect: (opener: HTMLButtonElement | null) => void;
 }
 
 function CardWaitingButton({ projectId, status, onOpen, compact = false, tabIndex }: {
@@ -172,7 +190,7 @@ function CardHubWaiting({ project, cull, onOpen, tabIndex }: {
   project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const status = useHubProjectStatus(project);
-  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} tabIndex={tabIndex} />;
+  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} nextStep={status?.standing?.nextStep} onOpen={onOpen} tabIndex={tabIndex} />;
 }
 
 /** A Keep All Ready still running for this project replaces the (now stale) ready count; opens the project like the strip. */
@@ -184,12 +202,15 @@ function CardKeepingButton({ projectId, label, onOpen, tabIndex }: { projectId: 
   </button>;
 }
 
-function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen, tabIndex }: {
-  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
+function CardWaitingStrip({ projectId, status, secondaryWaiting, nextStep = null, onOpen, tabIndex }: {
+  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; nextStep?: string | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const keeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(projectId));
   if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} tabIndex={tabIndex} />;
-  if (!status) return null;
+  if (!status) return nextStep ? <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center rounded px-1 text-left text-[12px] text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+    data-project-card-next-step={projectId} onClick={() => onOpen(projectId)} tabIndex={tabIndex} type="button">
+    <span className="numeric truncate" title={nextStep}>{nextStep}</span>
+  </button> : null;
   const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} tabIndex={tabIndex} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
     {primary}
@@ -415,6 +436,10 @@ export function ProjectCard({
   rovingActive = true,
   onCardFocus,
   onCardKeyDown,
+  pinned = false,
+  menuExtras,
+  row,
+  selection,
 }: ProjectCardProps) {
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const [renaming, setRenaming] = useState(false);
@@ -438,7 +463,9 @@ export function ProjectCard({
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
-  const exportedMark = useHubProjectStatus(project)?.kind === 'exported';
+  const reported = useHubProjectStatus(project);
+  const exportedMark = reported?.kind === 'exported';
+  const standing = hubStatus ? reported?.standing ?? null : null;
   const documentCount = project.documents.length;
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
@@ -463,7 +490,7 @@ export function ProjectCard({
     const previous = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.colorTag ?? null;
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
-    const colorFailed = () => actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
+    const colorFailed = () => actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
     void setProjectColor(projectId, colorTag).then(() => {
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, projectId, neighbourId));
       const key = `project-color:${projectId}`;
@@ -488,13 +515,14 @@ export function ProjectCard({
     };
     return useLibraryStore.getState().renameProject(project.id, name).then(
       (result) => result.status === 'missing' ? failed(`${PROJECT_RENAME_COPY.missing} ${PROJECT_RENAME_COPY.missingNotice}`) : null,
-      () => failed(PROJECT_CARD_COPY.renameFailed(project.name)),
+      () => failed(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.renameFailed(project.name)),
     );
   };
 
   // Right-click opens the same menu (one item list) instead of the browser's.
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
+    if (selection) return;
     menuProjectCreatedAt.current = project.createdAt;
     // The keyboard context-menu key reports no pointer button; it keeps the ⋯ anchor.
     const fromPointer = event.button === 2 || event.ctrlKey;
@@ -542,7 +570,7 @@ export function ProjectCard({
       // After the grid has dropped the card.
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
     }, () => {
-      actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
+      actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_LIFECYCLE_COPY.failure, 'error');
     }).finally(() => { archiving.current = false; });
   };
 
@@ -556,6 +584,8 @@ export function ProjectCard({
     }
     // Photos began arriving after the dialog opened; closing here would read as deleted.
     if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    const unreadable = unreadablePhotosRefusal(current);
+    if (unreadable) throw new ConfirmDialogRefusal(unreadable);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);
@@ -563,9 +593,28 @@ export function ProjectCard({
     if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
   };
 
+  const marks = <>
+    {project.colorTag ? (
+      <span
+        aria-label={`Color label ${project.colorTag}`}
+        className="h-2.5 w-2.5 shrink-0 rounded-full"
+        data-project-card-color={project.colorTag}
+        role="img"
+        style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+      />
+    ) : null}
+    {pinned ? <Pin aria-label={PROJECT_CARD_COPY.pinned} className="h-3 w-3 shrink-0 text-muted" data-project-card-pinned={project.id} role="img" /> : null}
+  </>;
+  const mark = selection ? (
+    <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${selection.on ? 'border-accent bg-accent text-on-accent' : 'border-control bg-panel'}`}
+      data-project-card-select={selection.on ? 'on' : 'off'}>
+      {selection.on ? <Check className="h-3.5 w-3.5" /> : null}
+    </span>
+  ) : null;
+
   return (
     <div
-      className="group relative overflow-visible rounded"
+      className={row ? 'group relative flex min-h-12 items-center gap-x-4 rounded px-2 hover:bg-hover' : 'group relative overflow-visible rounded'}
       data-project-card-drop={dropActive ? 'true' : undefined}
       data-ingest-progress={addingProgress ? `${addingProgress.done}/${addingProgress.total}` : undefined}
       data-ingest-phase={shownIngestPhase ?? undefined}
@@ -580,9 +629,10 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
+        aria-pressed={selection?.on}
+        className={row ? 'focus-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded text-left' : 'focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left'}
         data-project-card={project.id}
-        onClick={() => onOpen(project.id)}
+        onClick={(event) => { if (selection) selection.onToggle(event.shiftKey); else onOpen(project.id); }}
         onFocus={onOpenIntent}
         onKeyDown={(event) => {
           if (
@@ -592,7 +642,7 @@ export function ProjectCard({
             !event.metaKey &&
             !event.shiftKey &&
             !event.nativeEvent.isComposing &&
-            event.key === 'F2'
+            event.key === 'F2' && !selection
           ) {
             event.preventDefault();
             renameReturnTarget.current = () => cardButton.current;
@@ -608,7 +658,7 @@ export function ProjectCard({
         tabIndex={cardTabIndex}
         type="button"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
+        {row ? <>{mark}{row(marks)}</> : <><div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
           {cover.length > 0 ? (
             <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
@@ -617,18 +667,11 @@ export function ProjectCard({
               {documentCount === 0 ? <span className="text-[12px] text-secondary" data-project-card-empty-drop>{PROJECT_CARD_COPY.dropHere}</span> : null}
             </div>
           )}
+          {mark ? <span className="absolute left-2 top-2">{mark}</span> : null}
         </div>
         <div className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
           <div className="flex items-center gap-1.5">
-            {project.colorTag ? (
-              <span
-                aria-label={`Color label ${project.colorTag}`}
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                data-project-card-color={project.colorTag}
-                role="img"
-                style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
-              />
-            ) : null}
+            {marks}
             <span
               className="min-w-0 truncate text-[13px] font-medium text-primary"
               data-project-card-name={project.id}
@@ -644,14 +687,21 @@ export function ProjectCard({
             title={PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt)}>
             {meta}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
-        </div>
+          {/* The seat is held before the counts are read, so the card never grows. */}
+          {hubStatus && documentCount > 0 ? <span className="mt-0.5 block h-1" data-project-card-stages={project.id}
+            {...(standing ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
+            {standing ? <ProjectStageBar parts={standing.parts} /> : null}
+          </span> : null}
+        </div></>}
       </button>
 
-      {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
-        ? hubStatus
-          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
-          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
-        : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
+      <div className={row ? 'min-w-0 w-[200px] shrink-0' : 'contents'}>
+      {row && hubStatus && exportedMark && !shownIngestPhase ? <span className="px-1.5 text-[12px] text-secondary">{PROJECT_CARD_COPY.exported}</span> : null}
+      {!shownIngestPhase ? hubStatus
+        ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+        : (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
+          ? <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+          : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
         : null}
 
       {/* Before the total is known, preparation is a status. Once adding starts,
@@ -701,8 +751,9 @@ export function ProjectCard({
           ) : null}
         </div>
       ) : null}
+      </div>
 
-      <DropdownMenu.Root onOpenChange={(open) => {
+      {selection ? (row ? <span aria-hidden="true" className="w-7 shrink-0" /> : null) : <DropdownMenu.Root onOpenChange={(open) => {
         if (open) { menuProjectCreatedAt.current = project.createdAt; contextOpener.current = null; setPointerAt(null); }
         setMenuOpen(open);
       }} open={menuOpen}>
@@ -710,7 +761,7 @@ export function ProjectCard({
           <button
             aria-label={`Project actions for ${project.name}`}
             className={
-              'focus-ring absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded bg-panel-raised text-primary transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
+              (row ? 'shrink-0 ' : 'absolute right-1.5 top-1.5 ') + 'focus-ring grid h-7 w-7 place-items-center rounded bg-panel-raised text-primary transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
@@ -784,6 +835,13 @@ export function ProjectCard({
               </>}
               triggerClassName={MENU_ITEM}
             />
+            {menuExtras?.map(({ icon: Icon, key, label, onSelect, opensDialog }) => (
+              <DropdownMenu.Item className={MENU_ITEM} data-project-card-extra={key} key={key}
+                onSelect={() => { if (opensDialog) duplicateHandoff.current = true; onSelect(menuTrigger.current); }}>
+                <MenuIcon icon={Icon} />
+                {label}
+              </DropdownMenu.Item>
+            ))}
             {/* Refused only while this card is adding photos; like the project's own menu, the row stays focusable and says why. */}
             <RefusableMenuItem
               className={MENU_ITEM}
@@ -808,7 +866,7 @@ export function ProjectCard({
             </RefusableMenuItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      </DropdownMenu.Root>}
 
       <ConfirmDialog body={deleting ? projectDeleteConfirmationBody(project) : ''} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm}
         facts={PROJECT_DELETE_FACTS(documentCount)} failureMessage={PROJECT_LIFECYCLE_COPY.failure} icon={Trash2} onConfirm={confirmDelete}

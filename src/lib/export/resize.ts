@@ -165,17 +165,33 @@ export function padExportPixelsToSquare(
 ): PixelBuffer {
   assertSquareEdge(edge);
   if (source.width > edge || source.height > edge) throw new Error('The image does not fit the square export size.');
-  if (source.width === edge && source.height === edge) return source;
-  const data = new Uint8Array(checkedRgba8BufferByteLength(edge, edge, 'Export image'));
+  return padExportPixels(source, edge, edge, matte);
+}
+
+/** Centers the pixels on a canvas of exactly this size without resampling them; no matte leaves the bars transparent. */
+export function padExportPixelsToCanvas(
+  source: PixelBuffer, canvas: { readonly width: number; readonly height: number }, matte?: readonly [number, number, number],
+): PixelBuffer {
+  assertSquareEdge(canvas.width);
+  assertSquareEdge(canvas.height);
+  if (source.width > canvas.width || source.height > canvas.height) throw new Error('The image does not fit the export size.');
+  return padExportPixels(source, canvas.width, canvas.height, matte);
+}
+
+function padExportPixels(
+  source: PixelBuffer, width: number, height: number, matte: readonly [number, number, number] | undefined,
+): PixelBuffer {
+  if (source.width === width && source.height === height) return source;
+  const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Export image'));
   if (matte) {
     for (let p = 0; p < data.length; p += 4) {
       data[p] = matte[0]; data[p + 1] = matte[1]; data[p + 2] = matte[2]; data[p + 3] = 255;
     }
   }
-  const left = Math.floor((edge - source.width) / 2), top = Math.floor((edge - source.height) / 2);
+  const left = Math.floor((width - source.width) / 2), top = Math.floor((height - source.height) / 2);
   const stride = source.width * 4;
   for (let y = 0; y < source.height; y++) {
-    data.set(source.data.subarray(y * stride, (y + 1) * stride), ((top + y) * edge + left) * 4);
+    data.set(source.data.subarray(y * stride, (y + 1) * stride), ((top + y) * width + left) * 4);
   }
-  return { width: edge, height: edge, data };
+  return { width, height, data };
 }

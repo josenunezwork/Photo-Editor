@@ -25,7 +25,7 @@ Two things it is not:
 - It is not a cloud service. See the next section.
 
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
-app as a "A photo editor that runs in your browser".
+app as "A photo editor that runs in your browser", open source under the MIT License.
 
 ## Everything happens on your device
 

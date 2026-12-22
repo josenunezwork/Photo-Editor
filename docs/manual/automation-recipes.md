@@ -741,7 +741,7 @@ The bottom of the dialog says *Activity is saved on this device.* **Learn more**
 > exported photo files and provider credentials stay outside this history. Keep secrets out of recipe
 > names, notes, and variables.
 
-With no runs yet, the dialog says **No activity yet** and *Looks you run on a project appear here.* **Open Projects** takes you back to the Hub.
+With no runs yet, the dialog says **No activity yet** and *Looks you run and photos you export appear here.* **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 

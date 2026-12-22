@@ -6,7 +6,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { EngineStateMark } from './EngineStateMark';

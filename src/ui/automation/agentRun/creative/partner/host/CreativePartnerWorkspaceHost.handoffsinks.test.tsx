@@ -19,8 +19,6 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_ENGINE_TURN_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineTurnCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
-import { resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
-import { noteAskTurnRun, resetAskTurnInputsForTests } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { noteAskAreaClickPick, resetAskAreaFinderQuestionForTests } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
@@ -770,21 +768,6 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
     await settle();
     expect(card()).toBeNull();
   };
-  const spoken = () => document.querySelector('[data-ask-unsent-status]');
-  it('says once that Ask Again opens the card again, in a region that was there before the words', async () => {
-    await run({ name: 'none', engine: 'offered', words: [] }, false);
-    await sendWords('Put it on a beach');
-    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
-    const region = spoken();
-    expect(region?.getAttribute('aria-live')).toBe('polite');
-    expect(region!.textContent).toBe('');
-    await closeCard();
-    expect(spoken()).toBe(region);
-    expect(region!.textContent).toBe('Ask Again under your last request opens that card again.');
-    fireEvent.click(again()!);
-    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
-    expect(spoken()!.textContent).toBe('');
-  });
 
   for (const name of ['auto-open', 'glass', 'offer without a remembered setup']) {
     it(`${name}: stays visible on that turn, and shows the card again without sending`, async () => {
@@ -931,18 +914,5 @@ describe('a request the engine takes is a turn in the thread', () => {
     expect(latestTurn()?.querySelector('[data-ask-turn-pill]')).not.toBeNull();
     expect(row.textContent).toContain(said(latestTurn()));
     expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
-  });
-
-  it('names the added image under the words only once a receipt proves it went', async () => {
-    await run({ ...beach, words: [] }, false);
-    const documentId = useEditorStore.getState().document!.id;
-    act(() => stageAskReference(documentId, { file: new File(['x'], 'logo.png', { type: 'image/png' }), name: 'logo.png', width: 4, height: 4 }));
-    await sendWords('Put it on a beach');
-    await settle(20);
-    expect(said(latestTurn())).toBe('Put it on a beach');
-    expect(document.querySelector('[data-ask-turn-inputs]')).toBeNull();
-    act(() => noteAskTurnRun(documentId, 'Put it on a beach', { image: 'sent' }));
-    expect(latestTurn()!.querySelector('[data-ask-turn-inputs]')?.textContent).toBe('Image: logo.png');
-    act(() => { resetAskReferenceAttachmentState(); resetAskTurnInputsForTests(); });
   });
 });

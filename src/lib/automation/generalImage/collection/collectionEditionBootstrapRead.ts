@@ -1,5 +1,5 @@
 /** Reads exact collection origins for an inert initial edition, without issuing delivery or task authority. */
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { collectionForgetKey, IMAGE_COLLECTION_ERASE_ID } from '@/lib/library/imageCollectionSchema';
 import { checkCollectionResultPng } from './collectionPixelCodec';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionResultIdentity,

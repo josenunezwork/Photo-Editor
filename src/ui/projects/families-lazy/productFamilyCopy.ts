@@ -2,16 +2,21 @@ import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PRODUCT_FAMILY_COPY = {
   regionLabel: 'Photos grouped by product',
-  summary: (familyCount: number, photoCount: number, looseCount: number) => (
+  /** `filtered` says a filter hides photos, so products this cannot see may exist. */
+  summary: (familyCount: number, photoCount: number, looseCount: number, filtered = false) => (
     familyCount === 0
-      ? `${countNoun(looseCount, 'photo')} not grouped · No shared products found yet`
+      ? filtered ? `${countNoun(looseCount, 'photo')} not grouped` : `${countNoun(looseCount, 'photo')} not grouped · No shared products found yet`
       : looseCount === 0
         ? `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')})`
         : `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')}) · ${countNoun(looseCount, 'photo')} not grouped`
   ),
+  /** Beside a product's name; a filter can hide some of its photos. */
+  productPhotos: (shown: number, all: number) => shown === all ? countNoun(all, 'photo') : `${countText(shown)} of ${countNoun(all, 'photo')}`,
   scanning: (done: number, total: number) => `Checking product shapes (${countText(done)} of ${countText(total)})…`,
   findingTitle: 'Same product, framed differently',
   findingSummary: (count: number) => `${countNoun(count, 'product')} with different size or position`,
+  allFindings: (count: number) => `Show All ${count.toString()}`,
+  fewerFindings: 'Show Fewer',
   makeConsistent: 'Make These Consistent…',
   makeFamilyConsistentLabel: (familyLabel: string) => `Make These Consistent: ${familyLabel}`,
   selectAll: 'Select All',
@@ -25,7 +30,6 @@ export const PRODUCT_FAMILY_COPY = {
   moveToLoose: 'Not grouped',
   newFamilyWith: (otherTitle: string) => `Group with ${otherTitle}`,
   groupAutomatically: 'Group Automatically',
-  groupFamilyAutomaticallyLabel: (familyLabel: string) => `Group Automatically: ${familyLabel}`,
   photosIn: (groupLabel: string) => `Photos in ${groupLabel}`,
   collapse: 'Collapse',
   expand: 'Expand',
@@ -45,10 +49,14 @@ export const PRODUCT_FAMILY_COPY = {
   newProductNeedsTwo: 'Select two or more photos to make a product.',
   movedTo: (count: number, familyLabel: string) => `${countNoun(count, 'photo')} moved to ${familyLabel}.`,
   ungrouped: (count: number) => `${countNoun(count, 'photo')} no longer grouped.`,
+  /** Follows the line about a move that left a product with one photo. */
+  lastPhotoLeft: (familyLabel: string) => `${familyLabel} had one photo left, which is now not grouped.`,
   renamed: (familyLabel: string) => `Product renamed to ${familyLabel}.`,
-  merged: (familyLabel: string, targetLabel: string) => `${familyLabel} merged into ${targetLabel}.`,
+  /** The count is every photo the merge moved, those a filter hides included. */
+  merged: (familyLabel: string, count: number, targetLabel: string) => `${familyLabel} (${countNoun(count, 'photo')}) merged into ${targetLabel}.`,
+  automaticAgain: (count: number) => `Automatic grouping is back for ${countNoun(count, 'photo')}.`,
   looseTitle: 'Not grouped',
-  looseHint: 'Drag a photo onto a product above, or a variant here to set it apart.',
+  looseHint: 'Drag a photo onto a product to add it, or here to set it apart.',
   looseEmptyHint: 'Drag a photo onto another to start a product, or use its menu.',
   dropOnFamilyHint: 'Drop here to include in this product',
   /** Over the group the dragged photos came from, where a drop changes nothing. */
@@ -59,7 +67,6 @@ export const PRODUCT_FAMILY_COPY = {
   framingSize: 'Product size varies',
   framingPosition: 'Product position shifts',
   framingProportions: 'Photo proportions differ',
-  savedCorrection: 'Product grouping updated.',
   failedCorrection: 'Couldn’t save the grouping. Try again.',
   undo: 'Undo',
 } as const;

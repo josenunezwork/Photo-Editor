@@ -48,6 +48,18 @@ export function openProjectHub(options?: OpenProjectHubOptions): void {
   applyOpenProjectHub(options);
 }
 
+/** Long enough for the project page to load and scroll there; it is also how long the photo keeps its ring. */
+const SHOWN_PHOTO_MS = 4_000;
+
+/** Scrolls the open project page to one photo and rings it, as a search result does. */
+export function showPhotoInProject(photoId: string): void {
+  useLibraryStore.getState().setHubSearchHit(photoId);
+  setTimeout(() => {
+    const library = useLibraryStore.getState();
+    if (library.hubSearchHitRefId === photoId) library.setHubSearchHit(null);
+  }, SHOWN_PHOTO_MS);
+}
+
 function applyOpenProjectHub(options?: OpenProjectHubOptions): void {
   const { section, projectId, onApplied } = options ?? {};
   useEditorStore.getState().setHubOpen(true);

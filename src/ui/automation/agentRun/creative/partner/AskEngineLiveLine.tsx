@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, ty
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';

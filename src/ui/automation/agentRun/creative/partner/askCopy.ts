@@ -78,6 +78,8 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
+  brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
@@ -150,6 +152,13 @@ export const ASK_COPY = Object.freeze({
   engineIdleComposer: 'Start this request in the card above.',
   /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
   engineOpenComposer: 'Choose Back to Ask to send this.',
+  /** The box's reasons while a discarded result still offers Undo, for words that would start nothing. */
+  discardedResult: 'That result was discarded. Choose Undo to bring it back.',
+  discardedEngineLost: 'The image engine is not connected, so this can’t be sent. Undo still brings the result back.',
+  discardedOtherUndo: 'To undo another edit, use Edit → Undo. To bring the discarded result back, choose Undo above.',
+  discardedEnginePaused: 'The image engine has failed three times, so Ask paused it. Undo still brings the result back.',
+  discardedExtension: 'Ask can’t add new photo content past the edges. Undo still brings the result back.',
+  discardedWait: 'Choose Undo to bring the result back, or ask this in a few seconds.',
   noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',

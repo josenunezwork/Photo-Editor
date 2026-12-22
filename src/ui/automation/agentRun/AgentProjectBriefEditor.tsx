@@ -1,7 +1,7 @@
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { Select } from '@/ui/primitives/Select';
-import { ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
@@ -28,16 +28,18 @@ const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
 import {
-  discardProjectBriefDraft,
-  markProjectBriefDraft,
-  readProjectBriefDraft,
   readProjectBriefDraftStatus,
-  readProjectDecisionNote,
-  retainProjectBriefDraft,
-  retainProjectDecisionNote,
   subscribeProjectBriefDrafts,
   type ProjectBriefDraft as ProjectBriefDraftV1,
 } from '@/ui/projects/projectBriefDrafts';
+import {
+  readProjectBriefDraft,
+  discardProjectBriefDraft,
+  markProjectBriefDraft,
+  readProjectDecisionNote,
+  retainProjectBriefDraft,
+  retainProjectDecisionNote,
+} from '@/ui/projects/projectBriefDraftWrites';
 import { projectBriefProtection } from './projectBriefProtection';
 
 type EditorNotice = Readonly<{
@@ -146,6 +148,25 @@ function LimitCount({ count, limit }: { readonly count: number; readonly limit: 
   );
 }
 
+function EditorNoticeLine({ notice }: { readonly notice: EditorNotice }) {
+  return (
+    <p
+      className={
+        'mt-3 rounded border px-2.5 py-2 text-[11px] leading-4 text-primary ' +
+        (notice.tone === 'error'
+          ? 'border-danger bg-danger-surface'
+          : notice.tone === 'success'
+            ? 'border-success-border bg-success-surface'
+            : 'border-border bg-panel')
+      }
+      data-project-brief-notice={notice.tone}
+      role={notice.tone === 'error' ? 'alert' : 'status'}
+    >
+      {notice.text}
+    </p>
+  );
+}
+
 /**
  * Project-owned, local editor for standing context and settled decisions.
  * Its capital-A path is load-bearing: Vite routes it to Agent on-demand.
@@ -173,8 +194,11 @@ export function AgentProjectBriefEditor({
   const [clearedDraft, setClearedDraft] = useState<ProjectBriefDraftV1 | null>(null);
   const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
+  /** Kept apart from `notice`, so what Record Decision did is read beside it and not up under the lists. */
+  const [decisionNotice, setDecisionNotice] = useState<EditorNotice | null>(null);
   const [clearError, setClearError] = useState<string | null>(null);
   const goalRef = useRef<HTMLTextAreaElement>(null);
+  const keepRef = useRef<HTMLTextAreaElement>(null);
 
   const mounted = useRef(true);
   const draftRevision = useRef(0);
@@ -396,7 +420,7 @@ export function AgentProjectBriefEditor({
     const note = decisionNote.trim();
     if (!note || decisionBusy) return;
     if (decisionVerdict === 'kept' && !decisionCanEnterGoal(note)) {
-      setNotice({
+      setDecisionNotice({
         tone: 'error',
         text: 'Rephrase a kept decision as the result you want, using plain local text.',
       });
@@ -407,15 +431,25 @@ export function AgentProjectBriefEditor({
       await appendProjectDecision(projectId, { note, verdict: decisionVerdict });
       setDecisionNote('');
       retainProjectDecisionNote(projectId, '');
-      setNotice({ tone: 'success', text: 'Decision recorded on this device.' });
+      setDecisionNotice({ tone: 'success', text: 'Decision recorded on this device.' });
     } catch {
-      setNotice({ tone: 'error', text: 'The decision could not be recorded on this device.' });
+      setDecisionNotice({ tone: 'error', text: 'The decision could not be recorded on this device.' });
     } finally {
       setDecisionBusy(false);
     }
   };
 
   const protection = projectBriefProtection(evaluation.nextBrief);
+  /** The two lines Ask acts on, each on offer until some line already protects the same thing. */
+  const offers = ([['white', PROJECT_BRIEF_EDITOR_COPY.whiteExample], ['labels', PROJECT_BRIEF_EDITOR_COPY.labelsExample]] as const)
+    .filter(([rule]) => protection[rule].length === 0).map(([rule, line]) => ({ rule, line }));
+  const keepFull = logicalLines(draft.keep).length >= MAX_PROJECT_BRIEF_LINES;
+  const addKeepLine = (line: string) => {
+    if (draftBusy || closeRequest.current || keepFull) return;
+    editDraft({ ...draft, keep: draft.keep.trim() ? `${draft.keep.trimEnd()}\n${line}` : line });
+    // The button leaves with its offer, so focus moves to the list that now holds the line.
+    keepRef.current?.focus();
+  };
   // Nothing while a line below already says the words are not stored.
   const saveState = clearBusy || clearError ? null
     : draftStatus === 'queued' || draftStatus === 'saving' ? PROJECT_BRIEF_EDITOR_COPY.saving
@@ -490,6 +524,7 @@ export function AgentProjectBriefEditor({
           onBlur={() => void flushBrief()}
           onChange={(event) => editDraft({ ...draft, [key]: event.currentTarget.value })}
           placeholder="One item per line"
+          ref={key === 'keep' ? keepRef : undefined}
           value={draft[key]}
         />
         <span className="mt-1 block text-[11px] leading-4 text-muted">{hint}</span>
@@ -498,7 +533,7 @@ export function AgentProjectBriefEditor({
   };
 
   return (
-    <div className="border-t border-border p-3" data-project-brief-editor="true" id="project-brief-editor">
+    <div className="border-t border-border p-3 [container-type:inline-size]" data-project-brief-editor="true" id="project-brief-editor">
       <p className="text-[11px] leading-4 text-primary">
         {PROJECT_BRIEF_EDITOR_COPY.intro}
       </p>
@@ -524,7 +559,7 @@ export function AgentProjectBriefEditor({
         />
       </label>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+      <div className="mt-3 grid gap-3 [@container(min-width:560px)]:grid-cols-3">
         {listField('keep', 'Keep', PROJECT_BRIEF_EDITOR_COPY.keepHelp)}
         {listField('avoid', 'Avoid', PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)}
         {listField('successChecks', 'Final Checks', PROJECT_BRIEF_EDITOR_COPY.checksHelp)}
@@ -549,22 +584,7 @@ export function AgentProjectBriefEditor({
           )}
         </div>
       ) : null}
-      {notice ? (
-        <p
-          className={
-            'mt-3 rounded border px-2.5 py-2 text-[11px] leading-4 text-primary ' +
-            (notice.tone === 'error'
-              ? 'border-danger bg-danger-surface'
-              : notice.tone === 'success'
-                ? 'border-success-border bg-success-surface'
-                : 'border-border bg-panel')
-          }
-          data-project-brief-notice={notice.tone}
-          role={notice.tone === 'error' ? 'alert' : 'status'}
-        >
-          {notice.text}
-        </p>
-      ) : null}
+      {notice ? <EditorNoticeLine notice={notice} /> : null}
 
       {/* One button, so focus stays put as Clear turns into its own undo. The second click of a double click does nothing. */}
       {draftHasContent(draft) || clearBusy || clearedDraft || saveState ? <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2">
@@ -599,15 +619,27 @@ export function AgentProjectBriefEditor({
               </li>
             ) : null)}
           </ul>
-        ) : (
-          <div className="mt-1 text-[11px] leading-4 text-secondary" data-project-brief-unprotected="true">
-            <p>{PROJECT_BRIEF_EDITOR_COPY.nothingProtected}</p>
-            <ul className="mt-0.5 list-disc pl-4">
-              <li>{PROJECT_BRIEF_EDITOR_COPY.whiteExample}</li>
-              <li>{PROJECT_BRIEF_EDITOR_COPY.labelsExample}</li>
-            </ul>
+        ) : <p className="mt-1 text-[11px] leading-4 text-secondary">{PROJECT_BRIEF_EDITOR_COPY.nothingProtected}</p>}
+        {offers.length > 0 ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary" data-project-brief-unprotected="true">
+            <span id="project-brief-offers">{PROJECT_BRIEF_EDITOR_COPY.offer}</span>
+            {offers.map(({ rule, line }) => (
+              <button
+                aria-describedby="project-brief-offers"
+                aria-disabled={draftBusy || closePending || keepFull || undefined}
+                className={BUTTON_SECONDARY}
+                data-project-brief-offer={rule}
+                key={rule}
+                onClick={() => addKeepLine(line)}
+                type="button"
+              >
+                <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                {line}
+              </button>
+            ))}
+            {keepFull ? <span>{PROJECT_BRIEF_EDITOR_COPY.offerFull}</span> : null}
           </div>
-        )}
+        ) : null}
         {protection.noted > 0 ? <p className="mt-1.5 text-[11px] leading-4 text-secondary">{PROJECT_BRIEF_EDITOR_COPY.noted(protection.noted)}</p> : null}
         <p className="mt-1.5 text-[11px] leading-4 text-muted">{PROJECT_BRIEF_EDITOR_COPY.scope}</p>
       </section>
@@ -650,7 +682,7 @@ export function AgentProjectBriefEditor({
           </ol>
         ) : null}
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
+        <div className="mt-3 grid gap-2 [@container(min-width:560px)]:grid-cols-[8rem_minmax(0,1fr)_auto] [@container(min-width:560px)]:items-end">
           <label className="text-[11px] text-secondary">
             <span className="font-medium text-primary">Outcome</span>
             <Select
@@ -678,6 +710,7 @@ export function AgentProjectBriefEditor({
               onChange={(event) => {
                 if (closeRequest.current) return;
                 setDecisionNote(event.currentTarget.value);
+                setDecisionNotice(null);
                 retainProjectDecisionNote(projectId, event.currentTarget.value);
               }}
               onKeyDown={(event) => {
@@ -699,6 +732,7 @@ export function AgentProjectBriefEditor({
             <SteadyLabel busy={decisionBusy} rest="Record Decision" working="Recording…" />
           </button>
         </div>
+        {decisionNotice ? <EditorNoticeLine notice={decisionNotice} /> : null}
       </section>
       {close ? (
         <div className="mt-3">

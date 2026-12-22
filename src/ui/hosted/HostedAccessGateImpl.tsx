@@ -60,14 +60,8 @@ import {
   DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogChoiceCards,
-  DialogDetails,
-  DialogIconTile,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards } from '@/ui/primitives/dialogChoiceParts';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
@@ -955,7 +949,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </div>
         <DialogDetails summary="What gets erased">
           <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
-            Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency results, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
+            Erase removes the in-memory editor, recovery snapshots, automation history, Check Consistency results, presets, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
           </p>
         </DialogDetails>
       </div>

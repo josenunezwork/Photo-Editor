@@ -1,10 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   addLayer,
   bumpRevision,
   createBlankDocument,
   createDocument,
-  filterLayerTreeTopDown,
   flattenLayerTreeTopDown,
   getLayerAndDescendantIds,
   getLayerChildren,
@@ -14,9 +13,23 @@ import {
   setDocumentActiveLayer,
   setDocumentSelection,
   updateLayer,
+  pruneUnreferencedLutAssets,
+  withLutAsset,
 } from './Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { createGroupLayer, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import {
+  cropLayoutFrames,
+  flipLayoutFrames,
+  layoutFrameColumns,
+  normalizeLayoutFrames,
+  rotateLayoutFrames90,
+  shiftLayoutFramesForCanvas,
+} from './LayoutFrame';
+import { createLutAsset, cloneLutAssets, isLutAssetId, normalizeStoredLutDocument } from './LutAsset';
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createRasterLayer as createRasterLayer2 } from './Layer';
 
 const raster = (name: string, parentId: string | null = null): Layer =>
   createRasterLayer({ name, width: 10, height: 10, parentId });
@@ -685,4 +698,185 @@ describe('setDocumentSelection', () => {
     setDocumentSelection(doc, null);
     expect(doc.revision).toBe(beforeRev);
   });
+});
+
+describe('LayoutFrame', () => {
+  describe('layout frames', () => {
+    it('normalizes frames independently without changing document pixels or dimensions', () => {
+      const document = createDocument({
+        name: 'Campaign', width: 1200, height: 628,
+        layoutFrames: [{ id: 'hero', name: 'Hero', x: -10, y: 30, width: 4000, height: 700, columns: 40, gutter: -3, margin: { top: 90, right: 90, bottom: 90, left: 90 }, safeArea: { top: 80, right: 80, bottom: 80, left: 80 }, visible: true }],
+      });
+      expect(document.width).toBe(1200);
+      expect(document.layoutFrames[0]).toMatchObject({ x: 0, y: 30, width: 1200, height: 598, columns: 24, gutter: 0 });
+    });
+
+    it('drops duplicate ids and clamps insets to half the frame', () => {
+      const frames = normalizeLayoutFrames([
+        { id: 'one', name: 'One', x: 0, y: 0, width: 100, height: 60, columns: 2, gutter: 8, margin: { top: 999, right: 999, bottom: 999, left: 999 }, safeArea: { top: 999, right: 999, bottom: 999, left: 999 }, visible: true },
+        { id: 'one', name: 'Duplicate', x: 0, y: 0, width: 100, height: 60, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+      ], { w: 100, h: 60 });
+      expect(frames).toHaveLength(1);
+      expect(frames[0]?.margin).toEqual({ top: 30, right: 50, bottom: 30, left: 50 });
+    });
+
+    it('maps frame origins and insets through crop, resize, flips, and quarter turns', () => {
+      const frame = { id: 'social', name: 'Social', x: 10, y: 20, width: 80, height: 40, columns: 2, gutter: 10, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 5, right: 6, bottom: 7, left: 8 }, visible: true };
+      expect(shiftLayoutFramesForCanvas([frame], { x: 5, y: 7 }, { w: 120, h: 100 })[0]).toMatchObject({ x: 15, y: 27 });
+      expect(cropLayoutFrames([frame], { x: 5, y: 10, w: 100, h: 80 })[0]).toMatchObject({ x: 5, y: 10 });
+      expect(flipLayoutFrames([frame], 'horizontal', { w: 100, h: 80 })[0]).toMatchObject({ x: 10, margin: { left: 2, right: 4 }, safeArea: { left: 6, right: 8 } });
+      expect(rotateLayoutFrames90([frame], true, { w: 100, h: 80 })[0]).toMatchObject({ x: 20, y: 10, width: 40, height: 80, margin: { top: 4, right: 1, bottom: 2, left: 3 } });
+    });
+
+    it('intersects crop frames, drops outside frames, and exposes positive grid rectangles', () => {
+      const frame = { id: 'crop', name: 'Crop', x: 10, y: 10, width: 80, height: 40, columns: 2, gutter: 12, margin: { top: 4, right: 8, bottom: 4, left: 8 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true };
+      expect(cropLayoutFrames([frame, { ...frame, id: 'outside', x: 200 }], { x: 20, y: 0, w: 50, h: 50 })).toEqual([expect.objectContaining({ x: 0, y: 10, width: 50, height: 40 })]);
+      expect(layoutFrameColumns(normalizeLayoutFrames([frame], { w: 100, h: 100 })[0]!)).toEqual([
+        expect.objectContaining({ x: 18, y: 14, width: 26, height: 32 }),
+        expect.objectContaining({ x: 56, y: 14, width: 26, height: 32 }),
+      ]);
+      expect(shiftLayoutFramesForCanvas([{ ...frame, x: 110 }], { x: 0, y: 0 }, { w: 100, h: 50 })).toEqual([]);
+    });
+
+    it('keeps every grid rectangle within the exact content rect, including fractional columns', () => {
+      const frame = normalizeLayoutFrames([{
+        id: 'content', name: 'Content', x: 10, y: 8, width: 31, height: 20, columns: 4, gutter: 7,
+        margin: { top: 3, right: 5, bottom: 4, left: 6 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true,
+      }], { w: 100, h: 100 })[0]!;
+      const columns = layoutFrameColumns(frame);
+      const contentLeft = frame.x + frame.margin.left;
+      const contentRight = frame.x + frame.width - frame.margin.right;
+      const contentTop = frame.y + frame.margin.top;
+      const contentBottom = frame.y + frame.height - frame.margin.bottom;
+      expect(columns).toHaveLength(frame.columns);
+      expect(columns.every((column) => column.x >= contentLeft && column.x + column.width <= contentRight && column.y >= contentTop && column.y + column.height <= contentBottom)).toBe(true);
+    });
+
+    it('preserves the exact intersected frame data for crop-history callers', () => {
+      const frame = { id: 'history', name: 'History', x: 40, y: 10, width: 30, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true };
+      expect(cropLayoutFrames([frame], { x: 50, y: 0, w: 20, h: 30 })).toEqual([expect.objectContaining({ x: 0, y: 10, width: 20, height: 20, margin: frame.margin })]);
+    });
+
+    it('keeps a 1px content box with 24 columns finite and contained without inventing pixels', () => {
+      const frame = normalizeLayoutFrames([{ id: 'narrow', name: 'Narrow', x: 0, y: 0, width: 1, height: 1, columns: 24, gutter: 999, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true }], { w: 1, h: 1 })[0]!;
+      const columns = layoutFrameColumns(frame);
+      expect(columns).toHaveLength(24);
+      expect(columns.every((column) => Number.isFinite(column.x) && column.width > 0 && column.x >= 0 && column.x + column.width <= 1 + 1e-9)).toBe(true);
+    });
+  });
+});
+
+describe('LutAsset', () => {
+  const createRasterLayer = createRasterLayer2;
+describe('document LUT assets', () => {
+  it('uses a stable content digest and clones the binary payload', async () => {
+    const cube = {
+      title: 'Identity', size: 2,
+      domainMin: [0, 0, 0] as const,
+      domainMax: [1, 1, 1] as const,
+      data: new Float32Array(24).fill(0.5),
+    };
+    const first = await createLutAsset('lut-a', cube);
+    const second = await createLutAsset('lut-b', cube);
+    expect(first.digest).toBe(second.digest);
+    const copy = cloneLutAssets({ [first.id]: first });
+    expect(copy[first.id]!.data).not.toBe(first.data);
+    expect(copy[first.id]!.data).toEqual(first.data);
+    const leaked = first.data;
+    leaked[0] = 0;
+    expect(first.data[0]).toBe(0.5);
+    expect(await createLutAsset('lut-c', { ...cube, data: first.data })).toMatchObject({ digest: first.digest });
+  });
+
+  it('refuses a cube the document store would drop, instead of admitting an empty slot', async () => {
+    // cloneLutAssets silently skips shapes it cannot hold. Before this guard createLutAsset
+    // accepted them, and withLutAsset then stored `undefined` under the id, so the next
+    // lutAssetForDigest / documentLutAssetBytes call threw on `asset.digest`.
+    const flat = { title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [0, 1, 1] as const, data: new Float32Array(24) };
+    await expect(createLutAsset('lut-flat', flat)).rejects.toThrow('LUT asset shape is invalid.');
+    await expect(createLutAsset('lut-one', { ...flat, size: 1, domainMax: [1, 1, 1] as const, data: new Float32Array(3) })).rejects.toThrow('LUT asset shape is invalid.');
+
+    const document = createDocument({ name: 'LUT', width: 1, height: 1 });
+    const handBuilt = { id: 'lut-hand', digest: 'sha256:' + '0'.repeat(64), title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [0, 1, 1] as const, data: new Float32Array(24) };
+    expect(() => withLutAsset(document, handBuilt)).toThrow('LUT asset shape is invalid.');
+  });
+
+  it('reuses a content-addressed LUT instead of retaining a second local id', async () => {
+    const cube = { title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [1, 1, 1] as const, data: new Float32Array(24).fill(0.25) };
+    const first = await createLutAsset('lut-first', cube);
+    const second = await createLutAsset('lut-second', cube);
+    const document = withLutAsset(createDocument({ name: 'LUT', width: 1, height: 1 }), first);
+    const repeated = withLutAsset(document, second);
+    expect(repeated).toBe(document);
+    expect(Object.keys(repeated.lutAssets)).toEqual(['lut-first']);
+  });
+
+  it('binds the input domain into the content digest and snapshots source bytes before awaiting', async () => {
+    const data = new Float32Array(24).fill(0.25);
+    const first = await createLutAsset('lut-domain-a', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data });
+    const second = await createLutAsset('lut-domain-b', { title: null, size: 2, domainMin: [-1, 0, 0], domainMax: [1, 1, 1], data });
+    expect(first.digest).not.toBe(second.digest);
+
+    const originalDigest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+    const source = new Float32Array(24).fill(0.6);
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (algorithm, bytes) => {
+      source[0] = 0;
+      return originalDigest(algorithm, bytes);
+    });
+    try {
+      const captured = await createLutAsset('lut-snapshot', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: source });
+      expect(captured.data[0]).toBeCloseTo(0.6, 6);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(['__proto__', 'constructor', 'prototype', '', '../lut'])('rejects prototype or path-like asset ids', (id) => {
+    expect(isLutAssetId(id)).toBe(false);
+  });
+
+  it('collects assets after the final 3D LUT reference is removed, so repeated import/delete stays bounded', async () => {
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 1, height: 1 });
+    let document = createDocument({ name: 'Cycles', width: 1, height: 1, layers: [layer], activeLayerId: layer.id });
+    for (let index = 0; index < 16; index += 1) {
+      const asset = await createLutAsset('lut-' + index, { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(index / 32) });
+      const withAsset = withLutAsset(document, asset);
+      const node = createAdjustmentNode('3d-lut'); node.params.assetId = asset.id; node.params.digest = asset.digest;
+      document = { ...withAsset, layers: [{ ...layer, effects: [node] }] };
+      document = pruneUnreferencedLutAssets({ ...document, layers: [{ ...layer, effects: [] }] });
+      expect(Object.keys(document.lutAssets)).toHaveLength(0);
+    }
+  });
+
+  it('quarantines forged, non-finite, and missing stored LUT references during async recovery admission', async () => {
+    const layer = createRasterLayer({ id: 'stored-layer', name: 'Stored', width: 1, height: 1 });
+    const asset = await createLutAsset('stored-lut', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.4) });
+    const node = createAdjustmentNode('3d-lut'); node.params.assetId = asset.id; node.params.digest = asset.digest;
+    const forged = { ...asset, data: asset.data }; forged.data[0] = 0.9;
+    const finite = await normalizeStoredLutDocument({ ...createDocument({ name: 'Stored', width: 1, height: 1, layers: [{ ...layer, effects: [node] }] }), lutAssets: { [asset.id]: forged } });
+    expect(finite.layers[0]!.effects[0]!).toMatchObject({ enabled: false, disabledReason: 'missing-lut-asset' });
+    const bad = { ...asset, data: asset.data }; bad.data[0] = Number.NaN;
+    const nonfinite = await normalizeStoredLutDocument({ ...finite, lutAssets: { [asset.id]: bad } });
+    expect(Object.keys(nonfinite.lutAssets)).toEqual([]);
+    const missing = await normalizeStoredLutDocument({ ...finite, lutAssets: undefined });
+    expect(missing.layers[0]!.effects[0]!).toMatchObject({ enabled: false, disabledReason: 'missing-lut-asset' });
+  });
+
+  it('admits exactly the stored-LUT snapshot that was hashed when the source mutates at the digest await boundary', async () => {
+    const asset = await createLutAsset('stored-race', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.45) });
+    const mutable = { ...asset, data: asset.data };
+    const originalDigest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (algorithm, bytes) => {
+      mutable.data[0] = 0;
+      await Promise.resolve();
+      return originalDigest(algorithm, bytes);
+    });
+    try {
+      const admitted = await normalizeStoredLutDocument({ ...createDocument({ name: 'Race', width: 1, height: 1 }), lutAssets: { [asset.id]: mutable } });
+      expect(admitted.lutAssets[asset.id]!.digest).toBe(asset.digest);
+      expect(admitted.lutAssets[asset.id]!.data[0]).toBeCloseTo(0.45, 6);
+      expect(mutable.data[0]).toBe(0);
+    } finally { spy.mockRestore(); }
+  });
+});
 });

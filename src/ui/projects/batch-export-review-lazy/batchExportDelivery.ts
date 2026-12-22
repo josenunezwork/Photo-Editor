@@ -19,19 +19,19 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { setExportWrittenNameResolver } from '@/lib/library/exportRecord/exportTee';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { projectExportFailureMessage } from '@/ui/projects/projectDocumentBatch';
 import {
-  createProjectExportRecordHold,
-  recordAggregatePresetExport,
-  recordDroppedArchiveReceipt,
   type ProjectBatchExportOutcome,
   type ProjectExportRecordHold,
   type ProjectExportReservation,
+  type SettledProjectExport,
 } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold, recordAggregatePresetExport, recordDroppedArchiveReceipt } from '@/ui/projects/projectBatchExportRecords';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
-import { MIN_PRESET_BATCH, mergePresetOutcomes, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
+import { MIN_PRESET_BATCH, mergePresetOutcomes, presetRunPhotoIds, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
 import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
@@ -387,6 +387,25 @@ export async function createZipDelivery(
   return zipSectionWriter(await openStagedZipArchive(projectName), '', options, true);
 }
 
+export interface DeliveredExportPart {
+  /** The part's place in `presetRuns`; 0 for a one-preset export. */
+  readonly index: number;
+  readonly receiptId: string;
+  readonly via: BatchExportDestination['kind'];
+  readonly photoIds: readonly string[];
+}
+
+/** One part of an export after it ended. A photo in none of the lists was not reached. */
+export interface SettledExportPart {
+  readonly index: number;
+  readonly delivered: readonly string[];
+  /** The file name each photo was written under. */
+  readonly names: ReadonlyMap<string, string>;
+  readonly problems: ReadonlyMap<string, string>;
+  /** Photos exported although no quality brought them under the file-size limit. */
+  readonly overCap: ReadonlySet<string>;
+}
+
 export interface ConfiguredBatchExportInput {
   readonly project: LibraryProject;
   readonly scope: string;
@@ -410,6 +429,14 @@ export interface ConfiguredBatchExportInput {
    * presets' lines to the `onPresetsSettled` summary instead.
    */
   readonly onOverFileSizeCap?: (summary: string) => void;
+  /**
+   * Called each time files are known to be delivered: once for a one-preset export and a ZIP, and after each preset of
+   * a folder export, so a preset that finished stays counted when a later one is stopped. It is called even when the
+   * page was left, and never for a ZIP that was not saved or a download run that did not finish.
+   */
+  readonly onPartDelivered?: (part: DeliveredExportPart) => void;
+  /** Called once when the export is over, however it ended, with what became of each photo in each part. */
+  readonly onPartsSettled?: (parts: readonly SettledExportPart[]) => void;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -419,6 +446,7 @@ export interface ConfiguredBatchExportInput {
     reservation: ProjectExportReservation,
     onProgress?: (done: number) => void,
     recordHold?: ProjectExportRecordHold,
+    onSettled?: (settled: SettledProjectExport) => void,
   ) => Promise<ProjectBatchExportOutcome | null>;
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
@@ -429,7 +457,14 @@ export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput
   if (runs && runs.length >= MIN_PRESET_BATCH && input.destination.kind !== 'downloads') {
     return runPresetBatchExport(input, runs);
   }
-  const single = await runSingleConfiguredBatchExport(input);
+  const single = await runSingleConfiguredBatchExport(input, input.onPartDelivered || input.onPartsSettled ? { settled: true } : undefined);
+  if (single.settled) {
+    const { settled } = single;
+    if (settled.delivered.length > 0) {
+      input.onPartDelivered?.({ index: 0, receiptId: settled.receiptId, via: input.destination.kind, photoIds: settled.delivered });
+    }
+    input.onPartsSettled?.([{ ...settled, index: 0 }]);
+  }
   if (single.overCapSummary) input.onOverFileSizeCap?.(single.overCapSummary);
   return single.outcome;
 }
@@ -452,10 +487,24 @@ async function runPresetBatchExport(
   runs: readonly PresetExportRun[],
 ): Promise<ProjectBatchExportOutcome | null> {
   const { destination, project, request } = input;
+  const askedIds = presetRunPhotoIds(runs);
+  const settledParts: (SettledExportPart & { readonly receiptId: string })[] = [];
+  /** The id the batch's one receipt will have: that of the first preset that settled. */
+  const batchReceiptId = (settled: { readonly receiptId: string }) => recordHold.settlements?.()[0]?.receipt.id ?? settled.receiptId;
+  const notePart = (index: number, single: SingleExportResult) => {
+    if (!single.settled) return;
+    settledParts.push({ ...single.settled, index });
+    // A ZIP holds nothing until the whole archive is saved.
+    if (destination.kind === 'folder' && single.settled.delivered.length > 0) {
+      input.onPartDelivered?.({ index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered });
+    }
+  };
+  const settled = input.onPartDelivered || input.onPartsSettled ? { settled: true } : {};
   let archive = null as Promise<StagedZipArchive> | null;
   const sharedArchive = () => archive ??= openStagedZipArchive(project.name);
   // Each preset has its own limit, so each names its own photos on its own line.
-  const keepOverCap = (presetName: string, single: SingleExportResult) => {
+  const keepOverCap = (index: number, presetName: string, single: SingleExportResult) => {
+    notePart(index, single);
     if (single.overCapSummary) overCapLines.push(COPY.presets.several.overCap(presetName, single.overCapSummary));
     return single.outcome;
   };
@@ -471,10 +520,10 @@ async function runPresetBatchExport(
   try {
     const sequence = await runPresetSequence(runs, async (run, index) => {
       if (!request.current()) return null;
-      const scope = COPY.presets.several.progress(index + 1, runs.length, run.presetName);
-      const single = { ...input, scope, settings: run.settings, names: run.names };
+      const scope = run.progress ?? COPY.presets.several.progress(index + 1, runs.length, run.presetName);
+      const single = { ...input, scope, settings: run.settings, names: run.names, ...(run.refs ? { refs: run.refs } : {}) };
       if (destination.kind === 'folder') {
-        return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
+        return keepOverCap(index, run.presetName, await runSingleConfiguredBatchExport(single, {
           openFolder: async options => {
             const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true }).catch((error: unknown) => {
               if (error instanceof DOMException && error.name === 'TypeMismatchError') {
@@ -486,12 +535,14 @@ async function runPresetBatchExport(
           },
           recordHold,
           recordPathPrefix: `${run.folderName}/`,
+          ...settled,
         }));
       }
-      return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
+      return keepOverCap(index, run.presetName, await runSingleConfiguredBatchExport(single, {
         openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
         recordHold,
         recordPathPrefix: `${run.folderName}/`,
+        ...settled,
       }));
     });
     const stopped = sequence.results.some(result => result.status !== 'completed');
@@ -508,7 +559,12 @@ async function runPresetBatchExport(
           if (!await (await archive).publish(fence)) {
             zipIssue = 'stopped';
             droppedOutcome = 'stopped';
-          } else archiveSaved = true;
+          } else {
+            archiveSaved = true;
+            for (const part of settledParts) {
+              if (part.delivered.length > 0) input.onPartDelivered?.({ index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered });
+            }
+          }
         } catch {
           zipIssue = 'failed';
         }
@@ -529,6 +585,7 @@ async function runPresetBatchExport(
     const merged = mergePresetOutcomes(sequence.outcomes, {
       stopped,
       ...(discardDelivered !== undefined ? { discardDelivered } : {}),
+      ...(askedIds ? { asked: { all: askedIds, byOutcome: runs.map(run => new Set((run.refs ?? input.refs).map(ref => ref.id))) } } : {}),
     });
     // Only photos written by every preset (when every preset ran, and the archive saved for ZIP) are marked delivered.
     const delivered = allPresetsRan && (destination.kind === 'folder' || archiveSaved)
@@ -536,12 +593,12 @@ async function runPresetBatchExport(
       : [];
     if (destination.kind === 'zip') {
       if (archiveSaved) {
-        recordAggregatePresetExport(recordHold, { outcome: 'completed', merged, delivered, filesSaved: true });
+        recordAggregatePresetExport(recordHold, { outcome: 'completed', merged, delivered, filesSaved: true, ...(askedIds ? { askedIds } : {}) });
       } else if (droppedOutcome) {
         recordDroppedArchiveReceipt(recordHold, droppedOutcome);
       }
     } else if (folderOutcome) {
-      recordAggregatePresetExport(recordHold, { outcome: folderOutcome, merged, delivered, filesSaved: true });
+      recordAggregatePresetExport(recordHold, { outcome: folderOutcome, merged, delivered, filesSaved: true, ...(askedIds ? { askedIds } : {}) });
     }
     const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
     // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
@@ -551,6 +608,8 @@ async function runPresetBatchExport(
   } finally {
     // Anything not released by a saved archive (stopped, failed, thrown) is never recorded.
     recordHold.drop();
+    input.onPartsSettled?.(destination.kind === 'zip' && !archiveSaved
+      ? settledParts.map(part => ({ ...part, delivered: [], names: new Map<string, string>(), overCap: new Set<string>() })) : settledParts);
     if (archive) await archive.then(opened => opened.dispose(), () => {});
   }
 }
@@ -572,6 +631,8 @@ interface SingleExportResult {
   readonly outcome: ProjectBatchExportOutcome | null;
   /** The end line naming written photos still over the file-size limit; null when there are none. */
   readonly overCapSummary: string | null;
+  /** Only when asked for with `settled`; null when the export never started. */
+  readonly settled?: (Omit<SettledExportPart, 'index'> & { readonly receiptId: string }) | null;
 }
 
 async function runSingleConfiguredBatchExport(
@@ -583,6 +644,8 @@ async function runSingleConfiguredBatchExport(
     readonly recordHold?: ProjectExportRecordHold;
     /** Preset folder prefix (`Large/`) prepended to real written filenames in the export record. */
     readonly recordPathPrefix?: string;
+    /** Report what became of each photo, even when the page was left. */
+    readonly settled?: boolean;
   },
 ): Promise<SingleExportResult> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
@@ -727,6 +790,7 @@ async function runSingleConfiguredBatchExport(
     ...delivery,
   };
   setExportWrittenNameResolver(batchDeps, file => recordPathByFile.get(file));
+  let settledExport = null as SettledProjectExport | null;
   const outcome = await runBatch(
     project,
     scope,
@@ -734,9 +798,11 @@ async function runSingleConfiguredBatchExport(
     batchDeps,
     request,
     progress,
-    // Passed only when held, so a one-preset export calls the workflow exactly as before.
-    ...(part?.recordHold ? [part.recordHold] as const : [] as const),
+    // Passed only when held or reported, so an ordinary one-preset export calls the workflow exactly as before.
+    ...((part?.settled ? [part.recordHold, (value: SettledProjectExport) => { settledExport = value; }]
+      : part?.recordHold ? [part.recordHold] : []) as [ProjectExportRecordHold?, ((settled: SettledProjectExport) => void)?]),
   );
+  const settled = part?.settled ? settledPart(settledExport, writtenNameById, new Set(overCapById.keys()), destination.kind) : undefined;
   let overCapSummary = null as string | null;
   if (outcome && overCapById.size > 0) {
     const writtenIds = writtenPhotoIds(refs, outcome);
@@ -747,15 +813,34 @@ async function runSingleConfiguredBatchExport(
     if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
   }
   if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
-    return { outcome, overCapSummary };
+    return { outcome, overCapSummary, ...(settled === undefined ? {} : { settled }) };
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
-    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary };
+    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary, ...(settled === undefined ? {} : { settled }) };
   }
   try {
     downloadsDeliverer.finish();
   } catch {
-    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary };
+    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary, ...(settled === undefined ? {} : { settled }) };
   }
-  return { outcome, overCapSummary };
+  return { outcome, overCapSummary, ...(settled === undefined ? {} : { settled }) };
+}
+
+function settledPart(
+  settled: SettledProjectExport | null, writtenNames: ReadonlyMap<string, string>, overCap: ReadonlySet<string>,
+  kind: BatchExportDestination['kind'],
+): SingleExportResult['settled'] {
+  if (!settled) return null;
+  const delivered = new Set(settled.delivered);
+  const problems = new Map<string, string>();
+  for (const failure of [...settled.result?.summary.failed ?? [], ...settled.result?.delivery?.skipped ?? []]) {
+    if (!delivered.has(failure.id) && !problems.has(failure.id)) {
+      problems.set(failure.id, projectExportFailureMessage(failure, kind === 'downloads' ? undefined : kind));
+    }
+  }
+  return {
+    receiptId: settled.receiptId, delivered: settled.delivered, problems,
+    names: new Map([...writtenNames].filter(([id]) => delivered.has(id))),
+    overCap: new Set([...overCap].filter(id => delivered.has(id))),
+  };
 }

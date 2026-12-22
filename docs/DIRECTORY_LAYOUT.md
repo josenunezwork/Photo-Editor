@@ -59,7 +59,6 @@ src/
             activity/ # factual assignment and durable job outcomes
             demonstration/ # explicit manual-edit interpretation review
             host/     # stable Ask subscription and private canvas-session entry
-      agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
       projectMission/ # project recipe runner and batch model
@@ -74,8 +73,12 @@ src/
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
       catalogue-check-lazy/ # on-device photo measurements and the Check Consistency dialog
       duplicates-lazy/ # on-device duplicate matching and removal review
+      deliverables-lazy/ # project destinations: strip, export window, report
+      home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
+      overview-lazy/ # the project page's stage row, what happened while away, and delivery problems
+      products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
@@ -107,7 +110,6 @@ src/
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
-      benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning, treatment handoff, and durable jobs/
@@ -162,8 +164,6 @@ so moving an eager module under the prefix would make the Merge pixel-op chunk b
 `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
-`vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
-belonging to one production module.
 
 **Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
 hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.

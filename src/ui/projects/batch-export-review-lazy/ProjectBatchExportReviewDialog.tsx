@@ -1,3 +1,4 @@
+import type { ConfiguredBatchExportInput } from './batchExportDelivery';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
@@ -37,6 +38,7 @@ import {
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
+  unreadableBatchExportPresets,
   removeBatchExportPreset,
   readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
@@ -78,7 +80,8 @@ import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -264,6 +267,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
 }) {
   const id = useId();
   const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
+  const [unreadablePresets] = useState(() => unreadableBatchExportPresets());
   const [canSave] = useState(() => batchExportPresetsCanSave());
   const [chosenId, setChosenId] = useState('');
   const [naming, setNaming] = useState(false);
@@ -337,6 +341,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             </button>
           ) : null}
         </div>
+        {unreadablePresets > 0 ? <p className={`${META_CLASS} col-span-2`} role="status">{COPY.presets.unreadable(unreadablePresets)}</p> : null}
         {chosen && ((canSave && changed) || !confirmingDelete) ? <div className="col-start-2 flex items-center gap-2" data-batch-export-preset-actions="true">
           {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
           {canSave && changed ? (
@@ -494,6 +499,8 @@ export interface ConfirmedBatchExportReview {
   readonly presetRuns?: readonly PresetExportRun[];
   /** What the sheet said stays behind ("4 left out: still need you"), repeated on the export's receipt. */
   readonly leftOut?: string;
+  /** A destinations export's own record of its parts; it tells the outcome itself, so no summary message is shown. */
+  readonly parts?: Pick<ConfiguredBatchExportInput, 'onPartDelivered' | 'onPartsSettled'>;
 }
 
 export interface BatchExportReviewRequest {

@@ -125,6 +125,8 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-generated-references',
       'gimpshop-batch-result-previews',
       'gimpshop-project-consistency',
+      'gimpshop-brand-kits',
+      'gimpshop-project-deliveries',
     ]);
   });
 

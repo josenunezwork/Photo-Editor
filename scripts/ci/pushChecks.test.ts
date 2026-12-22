@@ -54,7 +54,7 @@ describe('the related tests of a push', () => {
     expect(planRelatedTests({ changed: ['src/lib/automation/generalImage/colorRegionQuery.ts'], files }).selected)
       .toContain('src/lib/automation/generalImage/colorRegionQuery.test.ts');
     expect(planRelatedTests({ changed: ['scripts/catalogue/batchSupervisor.ts'], files }).selected)
-      .toContain('scripts/catalogue/batchSupervisor.disconnect.test.ts');
+      .toContain('scripts/catalogue/batchSupervisor.test.ts');
   });
 
   it('says so when only a full run covers the change', () => {

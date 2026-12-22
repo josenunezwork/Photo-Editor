@@ -21,7 +21,7 @@ import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { estimateBrowserStorage, storageMeterMeta, type StorageMeterMeta } from '@/lib/library/storageUsage';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
@@ -207,6 +207,12 @@ export function PreferencesDialog({
                 value={appearance.theme}
               />
             </PreferenceRow>
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
             <PreferenceRow
               description={canResetWorkspace ? COPY.resetWorkspaceHelp : COPY.resetWorkspaceReason}
               descriptionId="preferences-reset-workspace-help"
@@ -256,17 +262,7 @@ export function PreferencesDialog({
             ) : null}
           </div>
         </section>
-        <DialogDetails summary={COPY.advanced}>
-          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
-            <StorageRow />
-          </div>
-        </DialogDetails>
+        <StorageSection />
       </div>
     </Dialog>
     {accountsOpen ? (
@@ -307,24 +303,38 @@ function PreferenceRow({
   );
 }
 
-/** A readout, read once each time Preferences opens; left out where the browser cannot say. */
-function StorageRow() {
-  const [meter, setMeter] = useState<StorageMeterMeta | null>(null);
+/**
+ * A readout, read once each time Preferences opens. Its row is there from the first frame, so the answer never makes the
+ * dialog grow; the section goes only where the browser cannot say.
+ */
+function StorageSection() {
+  const [meter, setMeter] = useState<StorageMeterMeta | 'reading' | null>('reading');
   useEffect(() => {
     let live = true;
     void estimateBrowserStorage().then((estimate) => {
-      if (live && estimate && estimate.quotaBytes > 0) setMeter(storageMeterMeta(estimate.usageBytes, estimate.quotaBytes));
+      if (live) setMeter(estimate && estimate.quotaBytes > 0 ? storageMeterMeta(estimate.usageBytes, estimate.quotaBytes) : null);
     });
     return () => { live = false; };
   }, []);
   if (!meter) return null;
   return (
-    <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
-      <span className="shrink-0 text-[12px] tabular-nums text-secondary">{COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</span>
-    </PreferenceRow>
+    <section aria-labelledby="preferences-storage-heading" className="space-y-2">
+      <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-storage-heading">{COPY.storageHeading}</div>
+      <div className="rounded-floating bg-control-fill">
+        <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
+          <span className="shrink-0 text-[12px] tabular-nums text-secondary">
+            {meter === 'reading' ? null : COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}
+          </span>
+        </PreferenceRow>
+      </div>
+    </section>
   );
 }
 
+/**
+ * A row like `PreferenceRow`, with a switch at its right edge. The switch keeps its own `<label>`, so its name is still
+ * the click target; the words below are not, because one of them describes paid images.
+ */
 function PreferenceCheck({
   checked,
   description,
@@ -337,14 +347,14 @@ function PreferenceCheck({
   onChange: () => void;
 }) {
   return (
-    <div className="px-3 py-2">
+    <div className="flex min-h-12 items-center px-3 py-1.5">
       <Switch
         checked={checked}
-        className="w-full [&>span]:-mt-0.5 [&>span]:pb-0 [&>span]:text-muted"
+        className="relative w-full [&>span]:-mt-[3px] [&>span]:pb-0 [&>span]:pl-0 [&>span]:pr-14 [&>span]:text-muted [&_input]:absolute [&_input]:right-0 [&_input]:top-1/2 [&_input]:-translate-y-1/2"
         description={description}
         label={label}
         onChange={onChange}
-        rowClassName="min-h-7 w-full"
+        rowClassName="-mt-[3px] min-h-6 w-full pr-14 hover:!bg-transparent"
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
-import { HOT_FOLDER_DEFAULT_OUTPUT, switchOffHotFolder, switchOnHotFolder, type HotFolderDeps, type HotFolderRunResult } from '@/lib/automation/project/hotFolder/hotFolder';
+import { type HotFolderDeps, type HotFolderRunResult } from '@/lib/automation/project/hotFolder/hotFolder';
+import { HOT_FOLDER_DEFAULT_OUTPUT, switchOffHotFolder, switchOnHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import { useLibraryStore } from '@/state/libraryStore';
 import { startWatchRuntime, stopWatchRuntimeForTests, watchedFolder } from './watchRuntime';
 

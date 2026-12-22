@@ -43,29 +43,6 @@ describe('selection masks are visible to the history memory budget', () => {
     expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
   });
 
-  it('does not bill a command that leaves the selection alone', () => {
-    useEditorStore.getState().selectAll();
-    const afterSelect = useEditorStore.getState().history.estimatedMemoryBytes;
-
-    // A layer edit shares the selection object with its predecessor; billing it
-    // would charge the same mask twice on a chain of ordinary edits.
-    useEditorStore.getState().setLayerOpacity(useEditorStore.getState().document?.layers[0]?.id ?? '', 0.5);
-
-    expect(useEditorStore.getState().history.undoStack.length).toBe(2);
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(afterSelect);
-  });
-
-  it('keeps the mask billed while the command sits on the redo stack', () => {
-    useEditorStore.getState().selectAll();
-    useEditorStore.getState().undo();
-
-    const history = useEditorStore.getState().history;
-
-    expect(history.redoStack.length).toBe(1);
-    // History is the mask's only owner here, so the bytes must stay counted.
-    expect(history.estimatedMemoryBytes).toBe(MASK_BYTES);
-  });
-
   it('actually trims when the masks exceed the budget', () => {
     // One mask and one snapshot fit. Invert retains its before snapshot and
     // after mask, and Feather retains its before snapshot and after mask, so

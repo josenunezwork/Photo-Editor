@@ -44,7 +44,7 @@ export const ENGINE_CONTEXT_LOST_BODY = 'The photo display was interrupted. Your
 
 export const ENGINE_CONTEXT_VALIDATING_BODY = 'The display is back. Checking whether the editor can resume with all your edits…';
 
-const RECOVERY_AFTER_RELOAD = 'Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo history.';
+const RECOVERY_AFTER_RELOAD = 'Reload to check for a recovery copy. Restored tabs start with no Undo history.';
 export const ENGINE_UNSUPPORTED_BODY = 'This browser could not start the photo display. Your files are unchanged.';
 export const ENGINE_DEGRADED_BODY = `The photo display returned, but the editor could not resume this session. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
 export const ENGINE_FAILURE_BODY = `The editor could not display the photo. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;

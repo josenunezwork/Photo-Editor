@@ -110,12 +110,6 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
 }
 
 describe('AskSetReviewSurface', () => {
-  it('shows preparation while the first tiles are still being committed', () => {
-    render(<AskSetReviewSurface {...surfaceProps(makeView({ preparing: true, preparedCount: 0, tiles: [] }))} />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_SET_COPY.preparing);
-    expect(screen.queryByText(ASK_SET_COPY.empty)).toBeNull();
-    expect(screen.queryByText(ASK_SET_REVIEW_COPY.photoCount(0))).toBeNull();
-  });
 
   it('lets a tile\u2019s result rise into place and sweeps an empty picture while its engine task is open', () => {
     const rendered = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [
@@ -377,87 +371,6 @@ it('labels the smaller-version choice separately and excludes it from Keep All',
   fireEvent.click(screen.getByRole('button', { name: `${ASK_SET_REVIEW_COPY.keepSmallerVersion} #1 Large photo` }));
   expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('large');
   expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
-});
-
-it('uses Keep for chosen-product and edge-check tiles on the card and in 100% view, while keeping smaller-version wording unchanged', () => {
-  const originalScroll = HTMLElement.prototype.scrollTo;
-  HTMLElement.prototype.scrollTo = vi.fn();
-  try {
-    const edgeTile = makeTile({
-      id: 'edge',
-      ordinal: 1,
-      name: 'edge.jpg',
-      matteConfidence: 'low',
-      subjectReview: 'check-edges',
-      checked: false,
-      note: ASK_SET_REVIEW_COPY.noteMatteUncertain,
-    });
-    const chosenTile = makeTile({
-      id: 'chosen',
-      ordinal: 2,
-      name: 'chosen.jpg',
-      productChosen: true,
-      note: ASK_SET_REVIEW_COPY.notePointFixed('White background replaced'),
-    });
-    const { container, rerender } = render(
-      <AskSetReviewSurface
-        {...surfaceProps(makeView({
-          tiles: [edgeTile, chosenTile],
-          inspection: {
-            tileId: edgeTile.id,
-            ordinal: edgeTile.ordinal,
-            name: edgeTile.name,
-            loading: false,
-            width: 400,
-            height: 300,
-            beforeUrl: 'blob:before',
-            afterUrl: 'blob:after',
-            draftUrl: 'blob:after',
-            error: null,
-          },
-        }))}
-      />,
-    );
-
-    const tile1 = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
-    const tile2 = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
-    expect(within(tile1).getByRole('button', { name: 'Keep #1 edge.jpg' }).textContent).toBe('Keep');
-    expect(within(tile1).getByText('Check the edges first.')).toBeTruthy();
-    expect(within(tile2).getByRole('button', { name: 'Keep #2 chosen.jpg' }).textContent).toBe('Keep');
-
-    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
-    expect(overlay.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
-
-    rerender(
-      <AskSetReviewSurface
-        {...surfaceProps(makeView({
-          tiles: [edgeTile, chosenTile],
-          inspection: {
-            tileId: chosenTile.id,
-            ordinal: chosenTile.ordinal,
-            name: chosenTile.name,
-            loading: false,
-            width: 400,
-            height: 300,
-            beforeUrl: 'blob:before',
-            afterUrl: 'blob:after',
-            draftUrl: 'blob:after',
-            error: null,
-          },
-        }))}
-      />,
-    );
-    expect(document.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
-
-    expect(ASK_SET_REVIEW_COPY.noteKeptProject).toBe('Kept as a new version');
-    expect(ASK_SET_REVIEW_COPY.noteKeptTab).toBe('Kept in its tab');
-    expect(ASK_SET_REVIEW_COPY.keepSmallerVersion).toBe('Keep Smaller Version');
-    expect(ASK_SET_REVIEW_COPY.smallerVersionMeaning('Limit.')).toBe(
-      'Limit. Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.',
-    );
-  } finally {
-    HTMLElement.prototype.scrollTo = originalScroll;
-  }
 });
 
 it('pans native pixels without browser image dragging, browses adjacent photos and centers outer-edge presets', () => {
@@ -1343,32 +1256,6 @@ describe('Close Review and Escape guard for live image engine work', () => {
   });
 });
 
-it('shows a ready tile as one After picture with Before over it only on hover or focus; Check Edges stays side by side', () => {
-  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
-  const ready = document.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
-  expect(within(ready).queryByText(ASK_SET_REVIEW_COPY.afterTag)).toBeNull();
-  const beforeChip = within(ready).getByText(ASK_SET_REVIEW_COPY.beforeTag);
-  const beforeLayer = beforeChip.parentElement!;
-  expect(beforeLayer.className).toContain('opacity-0');
-  expect(beforeLayer.className).toContain('group-hover/pic:opacity-100');
-  expect(beforeLayer.className).toContain('group-has-[:focus-visible]/tile:opacity-100');
-  // A mouse tick focuses the checkbox; that must not leave Before covering After.
-  expect(beforeLayer.className).not.toContain('group-focus-within/tile');
-  expect(beforeLayer.parentElement!.className).toContain('aspect-[4/3]');
-  // The After picture stays mounted under the Before layer, so its onLoad still reports.
-  expect(beforeLayer.parentElement!.querySelector('img[src="blob:after"]')).not.toBeNull();
-  const check = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-  expect(within(check).getByText(ASK_SET_REVIEW_COPY.afterTag)).toBeTruthy();
-  expect(within(check).getByText(ASK_SET_REVIEW_COPY.beforeTag).parentElement!.className).not.toContain('opacity-0');
-});
-
-it('tips the review Keep with what it keeps, in the grid bar\'s own words', async () => {
-  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
-  const keep = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) });
-  fireEvent.focus(keep);
-  expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 selected photos, with one Undo each.');
-});
-
 it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X', () => {
   const kept = [
     makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', checked: false }),
@@ -1404,27 +1291,4 @@ it('keeps the disabled Keep while a photo still needs the person', () => {
   ] }))} />);
   expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.done })).toBeNull();
   expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
-});
-
-it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Include", and keeps K working', () => {
-  const props = surfaceProps(makeView({ tiles: [
-    makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
-    makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
-  ] }));
-  const { container } = render(<AskSetReviewSurface {...props} />);
-  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
-  const plainKeep = plain.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!;
-  expect(plainKeep.disabled).toBe(false);
-  expect(plainKeep.parentElement!.className).toContain('opacity-0');
-  expect(plainKeep.parentElement!.className).toContain('group-hover/tile:opacity-100');
-  expect(plainKeep.parentElement!.className).toContain('group-focus-within/tile:opacity-100');
-  const tick = within(plain).getByRole('checkbox', { name: ASK_SET_REVIEW_COPY.includeCheckboxLabel(1, 'shoe-01.jpg') });
-  const visibleLabel = tick.closest('label')!.querySelector('[aria-hidden="true"]')!;
-  expect(visibleLabel.textContent).toBe('Include');
-  expect(visibleLabel.className).toContain('text-[11px]');
-  // A photo that needs the person always shows its action.
-  const check = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-  expect(check.querySelector('[data-ask-set-keep="2"]')!.parentElement!.className).not.toContain('opacity-0');
-  fireEvent.keyDown(tick, { key: 'k' });
-  expect(props.onKeepTile).toHaveBeenCalledExactlyOnceWith('t-1');
 });

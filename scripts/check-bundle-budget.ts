@@ -13,6 +13,8 @@ import {
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
+import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
+import { decodeVlqSegment } from './source-map-segments';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -32,7 +34,7 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   7. Sourcemap Attribution, Baselines and Allowances — VLQ span attribution, baseline schemas, allowance validation, and growth alarms evaluate per-change deltas.
 //   8. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
 //   9. Distribution Readers and CLI            — Dist scanners, git merge-base comparison, structured reports, and process exit share filesystem context.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────
@@ -359,12 +361,11 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
 // actually evicted.
 // ── 3. Source Pins and Forbidden Graphs ───────────────────────────────────────
 
-export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES = [
-  // Frontier M7 stage A: the task-success benchmark is test-and-harness-only.
-  // Scan every emitted Rollup chunk so an accidental lazy import cannot ship
-  // the benchmark while still satisfying the narrower entry/boot guards.
-  'src/lib/automation/benchmark/',
-] as const;
+/**
+ * Sources no emitted chunk may hold, lazy or not, scanned over every Rollup chunk. Empty since the task-success
+ * benchmark, a test-and-harness-only tree, was deleted; list a new harness-only tree here.
+ */
+export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES: readonly `src/${string}`[] = [];
 
 export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
@@ -528,7 +529,12 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/batch-export-review-lazy/',
   'src/ui/projects/project-methods-lazy/',
   'src/ui/projects/duplicates-lazy/',
+  'src/ui/projects/deliverables-lazy/',
+  'src/ui/projects/home-lazy/',
   'src/ui/projects/families-lazy/',
+  'src/ui/projects/overview-lazy/',
+  'src/ui/projects/products-lazy/',
+  'src/lib/library/products-lazy/',
   'src/ui/projects/catalogue-check-lazy/',
   'src/lib/library/batchExportSettings.',
   'src/lib/library/batchExportNamePlanner.',
@@ -716,7 +722,13 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'color-comparison-',
   'library-organization-',
   'project-duplicates-',
+  'project-deliverables-',
+  'project-deliverables-window-',
+  'project-home-',
+  'project-files-',
   'project-families-',
+  'project-overview-',
+  'project-products-',
   'selection-refinement-',
   'mask-reuse-',
   'gradient-ramp-',
@@ -860,7 +872,11 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'color-comparison-lazy/',
   'library-organization-lazy/',
   'project-duplicates-lazy/',
+  'project-deliverables-lazy/',
+  'project-home-lazy/',
   'project-families-lazy/',
+  'project-overview-lazy/',
+  'project-products-lazy/',
   'selection-refinement-lazy/',
   'mask-reuse-lazy/',
   'gradient-ramp-lazy/',
@@ -993,7 +1009,11 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'color-comparison-lazy',
   'library-organization-lazy',
   'project-duplicates-lazy',
+  'project-deliverables-lazy',
+  'project-home-lazy',
   'project-families-lazy',
+  'project-overview-lazy',
+  'project-products-lazy',
   'selection-refinement-lazy',
   'mask-reuse-lazy',
   'gradient-ramp-lazy',
@@ -1135,9 +1155,8 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
  * tree-shaking in any emitted JavaScript artifact — and neither may any other
  * dev-only provider endpoint the repo learns to speak.
  */
-// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
-// does: a gate that spelled the model out would itself be an offender against
-// the single-source-registry invariant it exists to protect.
+// Built from parts on purpose: a gate that spelled the model out would itself
+// break the single-source registry it protects.
 // ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
 
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
@@ -1783,20 +1802,6 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     stem: 'worker-lazy/codec-worker-pack',
     reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
   },
-  {
-    // u-dialogbudget pinned its 16 modules into agent-run-contracts (which all ten importers already load): precache
-    // fell 10.56 kB, but Rollup then merged six boot leaves into clipboardCopy and check-chunk-evaluation failed on a
-    // static editor-core -> clipboardCopy -> editor-core cycle. Pin it again only together with a fix for that merge.
-    stem: 'assets/automationJobControlOutcomeCopy',
-    reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
-  },
-  {
-    // u-jobsplit moved the recorded try-on halves out of the Jobs dialog chunk, so the Jobs dialog stopped importing
-    // the Ask half of the leaf above and Rollup split it: 8.56 kB of the same modules (Ask command words, split
-    // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
-    stem: 'assets/projectAskFixNote',
-    reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
-  },
 ]);
 
 /**
@@ -2329,36 +2334,6 @@ export function computeFirstUseStaticClosures(
 }
 
 // ── 7. Sourcemap Attribution, Baselines and Allowances ────────────────────────
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_LOOKUP = new Int8Array(128).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
-}
-
-/** Decodes one base64-VLQ segment from a Source Map v3 `mappings` string. */
-export function decodeVlqSegment(segment: string): number[] {
-  const values: number[] = [];
-  let index = 0;
-  while (index < segment.length) {
-    let result = 0;
-    let shift = 0;
-    let continuation = true;
-    while (continuation && index < segment.length) {
-      const code = segment.charCodeAt(index);
-      index += 1;
-      const digit = code < 128 ? (BASE64_LOOKUP[code] ?? -1) : -1;
-      if (digit < 0) throw new Error(`Invalid VLQ character in segment "${segment}".`);
-      continuation = (digit & 32) !== 0;
-      result += (digit & 31) << shift;
-      shift += 5;
-    }
-    const negative = (result & 1) === 1;
-    const magnitude = result >>> 1;
-    values.push(negative ? -magnitude : magnitude);
-  }
-  return values;
-}
 
 /**
  * Apportions a chunk's measured `gzipBytes` across its sourcemap `sources[]` in
@@ -4580,6 +4555,15 @@ function run(): void {
   );
   // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
   const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
+  // Desktop and hosted builds install nothing for offline use.
+  const offlineDeadCode: OfflineDeadCode[] | null = cli.desktop || !precacheReport.offlineArtifact || precacheReport.urls === null ? null : findOfflineDeadCode({
+    artifacts: javaScriptArtifacts,
+    precached: precacheReport.urls,
+    indexHtml: existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
+    startedByWorkerCode: PRECACHE_ORPHAN_ALLOWANCES.map((allowance) => allowance.stem),
+    sourceMap: (path) => { const map = resolve(dist, `${path}.map`); return existsSync(map) ? readFileSync(map, 'utf8') : null; },
+  });
+  const offlineDeadCodeErrors = offlineDeadCode === null ? [] : evaluateOfflineDeadCode(offlineDeadCode);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4680,6 +4664,7 @@ function run(): void {
     ...readServiceWorkerStampErrors(dist, precacheReport),
     ...precacheStaticImportErrors,
     ...precacheOrphanErrors,
+    ...offlineDeadCodeErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
     ...workerClosureErrors,
@@ -4744,6 +4729,10 @@ function run(): void {
   if (precacheOrphans.length > 0) {
     console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
       .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);
+  }
+  if (offlineDeadCode !== null && offlineDeadCode.length > 0) {
+    console.log(`Installed code only on-demand chunks reach: ${kb(offlineDeadCode.reduce((sum, entry) => sum + entry.bytes, 0))} minified across ${offlineDeadCode.length.toString()} sources; largest ${offlineDeadCode
+      .slice(0, 12).map((entry) => `${entry.source} ${kb(entry.bytes)}`).join(', ')}`);
   }
 
   if (allErrors.length > 0) {

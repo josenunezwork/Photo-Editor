@@ -1,4 +1,5 @@
 import { commandAliasTitle, commandPhraseTitles, normalizeCommandPhrase } from './commandAliases';
+import { commandPaletteSharedNeed } from './commandPaletteCopy';
 import {
   KEYWORD_CONNECTOR_TOKENS,
   fuzzyMatch,
@@ -59,7 +60,7 @@ const SHORTEST_CORRECTED_WORD = 4;
  * Whole searches for one command that `COMMAND_PHRASES` cannot hold, because Ask reads that table and either answers
  * these words with other tools or leaves them to the engine. Each value is the menu and the registered title.
  */
-const SEARCH_ONLY_PHRASES: Readonly<Record<string, string>> = {
+export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
   brighten: 'Image > Brightness-Contrast',
   lighten: 'Image > Brightness-Contrast',
   darken: 'Image > Brightness-Contrast',
@@ -71,7 +72,73 @@ const SEARCH_ONLY_PHRASES: Readonly<Record<string, string>> = {
   inverse: 'Select > Invert',
   'select inverse': 'Select > Invert',
   'inverse selection': 'Select > Invert',
+  'dark mode': 'View > Dark',
+  'dark theme': 'View > Dark',
+  'night mode': 'View > Dark',
+  'light mode': 'View > Light',
+  'light theme': 'View > Light',
+  // Opacity, blend mode and layer styles are controls inside a panel, so the words lead to that panel.
+  layers: 'Window > Go to Layers Panel',
+  opacity: 'Window > Go to Layers Panel',
+  'layer opacity': 'Window > Go to Layers Panel',
+  'blend mode': 'Window > Go to Layers Panel',
+  'blend modes': 'Window > Go to Layers Panel',
+  'blending mode': 'Window > Go to Layers Panel',
+  adjustment: 'Window > Go to Adjust Panel',
+  adjustments: 'Window > Go to Adjust Panel',
+  'layer style': 'Window > Go to Adjust Panel',
+  'layer styles': 'Window > Go to Adjust Panel',
+  'layer effects': 'Window > Go to Adjust Panel',
+  'quick selection': 'Tools > Magic Wand',
+  'quick selection tool': 'Tools > Magic Wand',
+  'quick select': 'Tools > Magic Wand',
+  'smart object': 'Layer > Convert to Smart Object',
+  'remove object': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  'remove person': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  'remove people': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
+  upscale: 'Image > Image Size',
+  'new tab': 'File > New',
+  tabs: 'Window > Open Documents',
+  'switch tab': 'Window > Open Documents',
+  'switch tabs': 'Window > Open Documents',
+  'side by side': ['View > Two Up', 'View > Show Before and After'],
+  'split view': 'View > Two Up',
+  'split screen': 'View > Two Up',
+  '2 up': 'View > Two Up',
+  'two up': 'View > Two Up',
+  'single view': 'View > Two Up',
+  'compare documents': 'View > Two Up',
+  'compare photos': 'View > Two Up',
+  'reset layout': 'Window > Reset Workspace',
+  'reset panels': 'Window > Reset Workspace',
+  'default workspace': 'Window > Reset Workspace',
+  swatches: 'Window > Go to Color Panel',
+  'group layers': ['Layer > Group Selected Layers', 'Layer > Group Layer'],
+  'save copy': 'File > Save Project As',
 };
+
+/** A `SEARCH_ONLY_PHRASES` target as the index spells it: the menu, then the title in the alias table's spelling. */
+export function searchPhraseKey(group: string, title: string): string {
+  // Two Up is titled Single while it is on; the words that open it also find the way out.
+  return group + ' > ' + commandAliasTitle(title === 'Single' ? 'Two Up' : title);
+}
+
+const SEARCH_PHRASE_KEYS = new Map(Object.entries(SEARCH_ONLY_PHRASES).map(([phrase, targets]) => [
+  phrase,
+  [targets].flat().map((target) => {
+    const at = target.indexOf(' > ');
+    return searchPhraseKey(target.slice(0, at), target.slice(at + 3));
+  }),
+]));
+
+/** A row that turns something on or off is found by either word, whichever its label says now. */
+const ON_OFF_LABEL = /^(?:Show|Hide) |^(?:Open|Go to) .+ Panel/u;
+/** Hiding a panel is no answer to "show layers panel": Go to Layers Panel, listed beside it, is. */
+const HIDE_PANEL_LABEL = /^Hide .+ Panel/u;
+function onOffWords(command: PaletteCommand): string {
+  if ((command.group !== 'View' && command.group !== 'Window') || !ON_OFF_LABEL.test(command.title)) return '';
+  return HIDE_PANEL_LABEL.test(command.title) ? ' toggle close' : ' show hide open toggle';
+}
 
 /** "Brightness-Contrast" and "Dodge / Burn" are two names; "Edge-Preserving Smooth" is one. */
 const PAIRED_LABEL = /^(\p{L}+)(?:-| \/ )(\p{L}+)$/u;
@@ -96,14 +163,17 @@ interface IndexedCommand {
   labels: readonly string[];
   labelWords: readonly string[];
   halves: readonly string[];
-  phraseTitle: string;
-  searchPhraseKey: string;
+  /** The registered title, then those of the commands folded into this row, as the phrase table spells them. */
+  phraseTitles: readonly string[];
+  searchPhraseKeys: readonly string[];
   groupWords: readonly string[];
   keywords: ReadonlySet<string>;
   toolName: string | null;
   keywordText: string;
   chord: string | null;
   variation: boolean;
+  /** Unavailable for a reason of its own, not for one the whole list shares. */
+  refused: boolean;
   actsOnTheThing: boolean;
   /** One-word labels, then a verb and a connector ("Copy to Clipboard" is plain copying), then the rest. */
   shape: 0 | 1 | 2;
@@ -127,7 +197,8 @@ const singleSpaced = (text: string): string => text.trim().toLowerCase().replace
 
 function indexCommand(command: PaletteCommand, index: number, title: string): IndexedCommand {
   const titleWords = wordsOf(title);
-  const keywordWords = wordTexts((command.keywords ?? '') + (title === command.title ? '' : ' ' + command.title));
+  const otherTitles = [command.title, ...(command.aliasTitles ?? [])];
+  const keywordWords = wordTexts([command.keywords ?? '', ...otherTitles.filter((other) => other !== title)].join(' ') + onOffWords(command));
   const halves = PAIRED_LABEL.exec(title);
   return {
     command,
@@ -135,17 +206,18 @@ function indexCommand(command: PaletteCommand, index: number, title: string): In
     title,
     lowerTitle: title.toLowerCase(),
     titleWords,
-    labels: [...new Set([singleSpaced(title), singleSpaced(command.title)])],
-    labelWords: [...new Set([titleWords.map((word) => word.text).join(' '), wordTexts(command.title).join(' ')])].filter(Boolean),
+    labels: [...new Set([title, ...otherTitles].map(singleSpaced))],
+    labelWords: [...new Set([titleWords.map((word) => word.text).join(' '), ...otherTitles.map((other) => wordTexts(other).join(' '))])].filter(Boolean),
     halves: halves ? [halves[1]!.toLowerCase(), halves[2]!.toLowerCase()] : [],
-    phraseTitle: commandAliasTitle(command.title),
-    searchPhraseKey: command.group + ' > ' + command.title,
+    phraseTitles: otherTitles.map(commandAliasTitle),
+    searchPhraseKeys: otherTitles.map((other) => searchPhraseKey(command.group, other)),
     groupWords: wordTexts(command.group),
     keywords: new Set(keywordWords),
     toolName: command.group === 'Tools' ? keywordWords.find((word) => !TOOL_KEYWORDS.has(word)) ?? null : null,
     keywordText: ' ' + keywordWords.join(' ') + ' ',
     chord: command.shortcut ? shortcutChord(command.shortcut, true) : null,
     variation: VARIATION_GROUPS.has(command.group),
+    refused: !command.enabled && commandPaletteSharedNeed(command.disabledReason ?? null) === null,
     actsOnTheThing: ACTS_ON_THE_THING.has(titleWords[0]?.text ?? ''),
     shape: titleWords.length === 1 ? 0 : KEYWORD_CONNECTOR_TOKENS.has(titleWords[1]?.text ?? '') ? 1 : 2,
   };
@@ -189,7 +261,7 @@ interface TypedQuery {
   phraseTitles: readonly string[];
   /** By menu name: the titles the words name once that menu's own word is left out ("filter blur" is "blur"). */
   phraseTitlesInMenu: Map<string, readonly string[]>;
-  searchPhraseKey: string | undefined;
+  searchPhraseKeys: readonly string[];
 }
 
 function typedQuery(query: string): TypedQuery {
@@ -205,7 +277,7 @@ function typedQuery(query: string): TypedQuery {
     chord: shortcutChord(query, true),
     phraseTitles: commandPhraseTitles(query),
     phraseTitlesInMenu: new Map(),
-    searchPhraseKey: Object.hasOwn(SEARCH_ONLY_PHRASES, phrase) ? SEARCH_ONLY_PHRASES[phrase] : undefined,
+    searchPhraseKeys: SEARCH_PHRASE_KEYS.get(phrase) ?? [],
   };
 }
 
@@ -330,14 +402,15 @@ function matchNamed(entry: IndexedCommand, query: TypedQuery): Found | null {
     };
   }
   if (query.chord !== null && entry.chord === query.chord) return { entry, tier: TIER.alias, hint: { kind: 'shortcut' }, ranges: [], order: 0 };
-  if (query.searchPhraseKey !== undefined && entry.searchPhraseKey === query.searchPhraseKey) return phraseMatch(entry, query, -1);
-  const phraseRank = query.phraseTitles.indexOf(entry.phraseTitle);
+  const searchPhraseRank = query.searchPhraseKeys.findIndex((key) => entry.searchPhraseKeys.includes(key));
+  if (searchPhraseRank >= 0) return phraseMatch(entry, query, searchPhraseRank - query.searchPhraseKeys.length);
+  const phraseRank = query.phraseTitles.findIndex((title) => entry.phraseTitles.includes(title));
   if (phraseRank >= 0) return phraseMatch(entry, query, phraseRank);
   if (entry.halves.includes(query.joined)) return phraseMatch(entry, query, 0);
 
   const byWords = matchWords(entry, query);
   if (query.joined.length > 0 && entry.labelWords.includes(query.joined)) return { ...(byWords ?? phraseMatch(entry, query, 0)), tier: TIER.label };
-  if (byWords && byWords.tier > TIER.alias && phraseTitlesInMenu(entry, query)[0] === entry.phraseTitle) return { ...byWords, tier: TIER.alias, order: 1 };
+  if (byWords && byWords.tier > TIER.alias && entry.phraseTitles.includes(phraseTitlesInMenu(entry, query)[0] ?? '')) return { ...byWords, tier: TIER.alias, order: 1 };
   if (query.withoutSubject !== null && entry.labelWords.includes(query.withoutSubject)) {
     return byWords && byWords.ranges.length > 0 ? { ...byWords, tier: TIER.alias } : phraseMatch(entry, query, 1);
   }
@@ -373,8 +446,22 @@ function matchPartOfWord(entry: IndexedCommand, query: TypedQuery, nothingNamed:
   return null;
 }
 
+/**
+ * A command the words name outright leads even when it cannot run now, so its reason answers the search. Past that a
+ * command with its own reason not to run comes after every one without, whichever matched better; loose matches (the
+ * menu's name, letters inside a word) stay below both. On the Hub nearly every row waits on the editor, so there the
+ * match decides: "export" is Export Image and not the one sample whose keywords say it.
+ */
+function band(tier: Tier): number {
+  if (tier === TIER.label) return 0;
+  if (tier === TIER.alias) return 1;
+  return tier <= TIER.keywordPartial ? 2 : 3;
+}
+
 function compareFound(a: Found, b: Found, recentRank: (found: Found) => number): number {
-  return a.tier - b.tier
+  return band(a.tier) - band(b.tier)
+    || Number(a.entry.refused) - Number(b.entry.refused)
+    || a.tier - b.tier
     || Number(b.entry.command.enabled) - Number(a.entry.command.enabled)
     || (a.tier > TIER.alias ? Number(a.entry.variation) - Number(b.entry.variation) : 0)
     || (a.tier >= TIER.word ? Number(a.entry.actsOnTheThing) - Number(b.entry.actsOnTheThing) : 0)

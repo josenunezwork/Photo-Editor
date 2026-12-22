@@ -8,6 +8,9 @@
  *   project's samples before it can run.
  * - Stored only in this browser's localStorage. Nothing here is sent anywhere; hosted project sync
  *   never reads this key.
+ * - `logo`, `logoDark` and `fonts` are optional and absent when unset, so a kit saved before they
+ *   existed loads and saves back byte for byte. A logo's pixels live in brandKitLogoStore.ts; the kit
+ *   holds only its id and size, and `.brand-kit.json` files never carry it.
  * - Bounded (kit count, name, swatches, Look bytes, whole-store bytes) and validated strictly on
  *   read and write. The Look itself is checked for shape here (bounded, no duplicate keys, a v6
  *   method object); the full method parse runs where a Look is used or brought in (starting a set
@@ -16,13 +19,12 @@
  *   newer or damaged entry is not lost by an older tab saving over it.
  */
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
-import {
-  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
-  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
-} from '@/lib/automation/generalImage/methodJsonBudgets';
 import { isRecord } from '@/lib/guards';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { sanitizeCssFontFamily } from '@/model/Layer';
 
-import { BRAND_KITS_STORAGE_KEY } from './brandKitColors';
+import { BRAND_KITS_STORAGE_KEY, notifyBrandKitsChanged } from './brandKitColors';
+import { MAX_LOOK_TEXT_BYTES, validLookText } from './lookText';
 
 export { BRAND_KITS_STORAGE_KEY };
 export const BRAND_KIT_SCHEMA = 'gimpshop-brand-kit-v1';
@@ -32,9 +34,27 @@ export const BRAND_KIT_LIMITS = Object.freeze({
   maxKits: 24,
   maxNameChars: 60,
   maxSwatches: 8,
-  maxLookBytes: GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+  maxLookBytes: MAX_LOOK_TEXT_BYTES,
   maxStoreBytes: 1_500_000,
+  /** After import: longest edge and PNG bytes of one stored logo. */
+  maxLogoDimension: 2_048,
+  maxLogoBytes: 2_000_000,
+  maxFontChars: 200,
 });
+
+/** Points at one immutable PNG in brandKitLogoStore.ts. */
+export interface BrandKitLogoRef {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+}
+
+/** CSS font stacks, exactly as the Text tool's font list offers them. At least one is set. */
+export interface BrandKitFonts {
+  readonly heading?: string;
+  readonly body?: string;
+}
 
 export interface BrandKitV1 {
   readonly schema: typeof BRAND_KIT_SCHEMA;
@@ -48,6 +68,10 @@ export interface BrandKitV1 {
   readonly lookName: string;
   /** Portable `general-image-method-v6` JSON text, exactly as a saved look file holds it. */
   readonly lookText: string;
+  readonly logo?: BrandKitLogoRef;
+  /** The version for dark backgrounds. */
+  readonly logoDark?: BrandKitLogoRef;
+  readonly fonts?: BrandKitFonts;
 }
 
 export interface BrandKitInput {
@@ -56,6 +80,10 @@ export interface BrandKitInput {
   readonly swatches: readonly string[];
   readonly lookName: string;
   readonly lookText: string;
+  /** Left out keeps what the kit has; null takes it out. The same for the two below. */
+  readonly logo?: BrandKitLogoRef | null;
+  readonly logoDark?: BrandKitLogoRef | null;
+  readonly fonts?: BrandKitFonts | null;
 }
 
 interface StoredBrandKits {
@@ -70,11 +98,14 @@ export type BrandKitsRead =
   | { readonly status: 'unreadable' };
 
 export type BrandKitWriteResult =
-  | { readonly status: 'saved'; readonly kit: BrandKitV1 }
-  | { readonly status: 'deleted' }
+  /** `released`: logo ids this write stopped using, for the caller to delete. */
+  | { readonly status: 'saved'; readonly kit: BrandKitV1; readonly released: readonly string[] }
+  | { readonly status: 'deleted'; readonly released: readonly string[] }
   | { readonly status: 'invalid' | 'too-many' | 'full' | 'unreadable' | 'missing' | 'write-failed' | 'unavailable' };
 
 const KIT_KEYS = ['createdAt', 'id', 'lookName', 'lookText', 'name', 'schema', 'swatches', 'updatedAt'] as const;
+const LOGO_KEYS = ['bytes', 'height', 'id', 'width'] as const;
+const LOGO_ID_PATTERN = /^bl-[0-9a-f]{16}$/;
 const ID_PATTERN = /^bk-[a-z0-9]{8,32}$/;
 const SWATCH_PATTERN = /^#[0-9a-f]{6}$/;
 // eslint-disable-next-line no-control-regex -- names are single-line display text; control characters are refused.
@@ -90,6 +121,37 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
 function validName(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() && value.length > 0
     && value.length <= BRAND_KIT_LIMITS.maxNameChars && !CONTROL_CHARS.test(value);
+}
+
+function validCount(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= max;
+}
+
+function validateLogoRef(value: unknown): BrandKitLogoRef | null {
+  if (!isRecord(value) || !hasExactKeys(value, LOGO_KEYS)) return null;
+  const { id, width, height, bytes } = value;
+  if (typeof id !== 'string' || !LOGO_ID_PATTERN.test(id)) return null;
+  if (!validCount(width, BRAND_KIT_LIMITS.maxLogoDimension) || !validCount(height, BRAND_KIT_LIMITS.maxLogoDimension)) return null;
+  return validCount(bytes, BRAND_KIT_LIMITS.maxLogoBytes) ? { id, width, height, bytes } : null;
+}
+
+/**
+ * One font stack. A kit file may come from anyone and the stack goes into canvas and CSS text, so only one the text
+ * layer's own check leaves as written is taken: plain or well-quoted names, no functions, escapes out of a string or comments.
+ */
+export function validBrandKitFont(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && value.length > 0
+    && value.length <= BRAND_KIT_LIMITS.maxFontChars && !CONTROL_CHARS.test(value) && !/[;{}<>]/.test(value) && sanitizeCssFontFamily(value) === value;
+}
+
+function validateFonts(value: unknown): BrandKitFonts | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (!keys.length || !keys.every(key => (key === 'heading' || key === 'body') && validBrandKitFont(value[key]))) return null;
+  return {
+    ...(typeof value.heading === 'string' ? { heading: value.heading } : {}),
+    ...(typeof value.body === 'string' ? { body: value.body } : {}),
+  };
 }
 
 function validTime(value: unknown): value is number {
@@ -109,25 +171,16 @@ export function normalizeBrandKitSwatches(values: readonly string[]): string[] |
   return out.length <= BRAND_KIT_LIMITS.maxSwatches ? out : null;
 }
 
-/**
- * True when the text has the shape of a portable v6 look within the look-file budget. Shape only:
- * `parseStoredGeneralImageMethodDefinition` stays out of this module (see the header).
- */
-export function validBrandKitLookText(text: unknown): text is string {
-  if (typeof text !== 'string' || utf8Bytes(text) > BRAND_KIT_LIMITS.maxLookBytes) return false;
-  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) return false;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return false;
-  }
-  return isRecord(raw) && raw.schema === 'general-image-method-v6';
-}
-
 /** Strict validator: exact fields, bounded values, a readable v6 Look. Refuses rather than repairs. */
 export function validateBrandKit(value: unknown): BrandKitV1 | null {
-  if (!isRecord(value) || !hasExactKeys(value, KIT_KEYS)) return null;
+  if (!isRecord(value)) return null;
+  const { logo: rawLogo, logoDark: rawLogoDark, fonts: rawFonts, ...required } = value;
+  if (!hasExactKeys(required, KIT_KEYS)) return null;
+  // Present means valid: `logo: undefined` or null is not a kit this editor writes.
+  const logo = 'logo' in value ? validateLogoRef(rawLogo) : undefined;
+  const logoDark = 'logoDark' in value ? validateLogoRef(rawLogoDark) : undefined;
+  const fonts = 'fonts' in value ? validateFonts(rawFonts) : undefined;
+  if (logo === null || logoDark === null || fonts === null) return null;
   if (value.schema !== BRAND_KIT_SCHEMA) return null;
   if (typeof value.id !== 'string' || !ID_PATTERN.test(value.id)) return null;
   if (!validName(value.name) || !validName(value.lookName)) return null;
@@ -136,7 +189,7 @@ export function validateBrandKit(value: unknown): BrandKitV1 | null {
   if (!Array.isArray(swatches) || swatches.length > BRAND_KIT_LIMITS.maxSwatches) return null;
   if (!swatches.every(swatch => typeof swatch === 'string' && SWATCH_PATTERN.test(swatch))) return null;
   if (new Set(swatches).size !== swatches.length) return null;
-  if (!validBrandKitLookText(value.lookText)) return null;
+  if (!validLookText(value.lookText)) return null;
   return {
     schema: BRAND_KIT_SCHEMA,
     id: value.id,
@@ -146,7 +199,15 @@ export function validateBrandKit(value: unknown): BrandKitV1 | null {
     swatches: [...swatches] as string[],
     lookName: value.lookName,
     lookText: value.lookText,
+    ...(logo ? { logo } : {}),
+    ...(logoDark ? { logoDark } : {}),
+    ...(fonts ? { fonts } : {}),
   };
+}
+
+/** The logo ids a kit points at. */
+export function brandKitLogoIds(kit: Pick<BrandKitV1, 'logo' | 'logoDark'> | null): readonly string[] {
+  return [kit?.logo?.id, kit?.logoDark?.id].filter(id => id !== undefined);
 }
 
 function defaultStorage(): Storage | null {
@@ -196,8 +257,8 @@ function writeStored(storage: Storage, previous: StoredBrandKits, kits: readonly
   try {
     storage.setItem(BRAND_KITS_STORAGE_KEY, text);
     return 'ok';
-  } catch {
-    return 'write-failed';
+  } catch (error) {
+    return isQuotaExceededError(error) ? 'full' : 'write-failed';
   }
 }
 
@@ -222,6 +283,9 @@ export function saveBrandKit(
   if (existingIndex >= 0 && !previous) return { status: 'invalid' };
   const swatches = normalizeBrandKitSwatches(input.swatches);
   const time = Math.max(0, Math.floor(now));
+  const logo = input.logo === undefined ? previous?.logo : input.logo;
+  const logoDark = input.logoDark === undefined ? previous?.logoDark : input.logoDark;
+  const fonts = input.fonts === undefined ? previous?.fonts : input.fonts;
   const kit = validateBrandKit({
     schema: BRAND_KIT_SCHEMA,
     id: previous?.id ?? newBrandKitId(),
@@ -231,6 +295,9 @@ export function saveBrandKit(
     swatches,
     lookName: input.lookName.replace(/\s+/g, ' ').trim().slice(0, BRAND_KIT_LIMITS.maxNameChars).trim(),
     lookText: input.lookText,
+    ...(logo ? { logo } : {}),
+    ...(logoDark ? { logoDark } : {}),
+    ...(fonts && (fonts.heading !== undefined || fonts.body !== undefined) ? { fonts } : {}),
   });
   if (!kit) return { status: 'invalid' };
   if (existingIndex < 0 && stored.kits.length >= BRAND_KIT_LIMITS.maxKits) return { status: 'too-many' };
@@ -238,7 +305,10 @@ export function saveBrandKit(
     ? stored.kits.map((entry, index) => index === existingIndex ? kit : entry)
     : [...stored.kits, kit];
   const written = writeStored(storage, stored, kits);
-  return written === 'ok' ? { status: 'saved', kit } : { status: written };
+  if (written !== 'ok') return { status: written };
+  notifyBrandKitsChanged();
+  const used = brandKitLogoIds(kit);
+  return { status: 'saved', kit, released: brandKitLogoIds(previous).filter(id => !used.includes(id)) };
 }
 
 /** Removes one kit by id. The caller asks the person to confirm first. */
@@ -249,7 +319,9 @@ export function deleteBrandKit(id: string, storage: Storage | null = defaultStor
   const kits = stored.kits.filter(entry => !(isRecord(entry) && entry.id === id));
   if (kits.length === stored.kits.length) return { status: 'missing' };
   const written = writeStored(storage, stored, kits);
-  return written === 'ok' ? { status: 'deleted' } : { status: written };
+  if (written !== 'ok') return { status: written };
+  notifyBrandKitsChanged();
+  return { status: 'deleted', released: brandKitLogoIds(validateBrandKit(stored.kits.find(entry => isRecord(entry) && entry.id === id))) };
 }
 
 export function brandKitFileName(name: string): string {
@@ -257,9 +329,12 @@ export function brandKitFileName(name: string): string {
   return `${stem || 'brand-kit'}.brand-kit.json`;
 }
 
-/** Portable `.brand-kit.json`: the kit's own fields only (no ids or times, which belong to this device). */
+/**
+ * Portable `.brand-kit.json`: the kit's name, colors, look and any fonts. No ids or times, which belong to this
+ * device, and never the logo. A kit with no fonts writes the same file as before fonts existed.
+ */
 export function serializeBrandKitFile(kit: BrandKitV1): string {
-  return `${JSON.stringify({ schema: BRAND_KIT_SCHEMA, name: kit.name, swatches: kit.swatches, lookName: kit.lookName, lookText: kit.lookText }, null, 2)}\n`;
+  return `${JSON.stringify({ schema: BRAND_KIT_SCHEMA, name: kit.name, swatches: kit.swatches, lookName: kit.lookName, lookText: kit.lookText, ...(kit.fonts ? { fonts: kit.fonts } : {}) }, null, 2)}\n`;
 }
 
 const FILE_KEYS = ['lookName', 'lookText', 'name', 'schema', 'swatches'] as const;
@@ -275,10 +350,14 @@ export function parseBrandKitFile(text: string): BrandKitInput | null {
   } catch {
     return null;
   }
-  if (!isRecord(raw) || !hasExactKeys(raw, FILE_KEYS) || raw.schema !== BRAND_KIT_SCHEMA) return null;
+  if (!isRecord(raw) || raw.schema !== BRAND_KIT_SCHEMA) return null;
+  const { fonts: rawFonts, ...required } = raw;
+  if (!hasExactKeys(required, FILE_KEYS)) return null;
+  const fonts = 'fonts' in raw ? validateFonts(rawFonts) : undefined;
+  if (fonts === null) return null;
   if (!validName(raw.name) || !validName(raw.lookName) || !Array.isArray(raw.swatches)) return null;
   if (!raw.swatches.every(swatch => typeof swatch === 'string')) return null;
   const swatches = normalizeBrandKitSwatches(raw.swatches as string[]);
-  if (!swatches || !validBrandKitLookText(raw.lookText)) return null;
-  return { name: raw.name, swatches, lookName: raw.lookName, lookText: raw.lookText };
+  if (!swatches || !validLookText(raw.lookText)) return null;
+  return { name: raw.name, swatches, lookName: raw.lookName, lookText: raw.lookText, ...(fonts ? { fonts } : {}) };
 }

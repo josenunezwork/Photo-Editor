@@ -6,21 +6,24 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
-  HOT_FOLDER_DEFAULT_OUTPUT,
-  forgetSavedHotFolder,
-  hotFolderOutputName,
-  readSavedHotFolder,
   runningHotFolder,
-  saveHotFolder,
   subscribeHotFolders,
-  switchOffHotFolder,
-  switchOnHotFolder,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderStatus,
 } from '@/lib/automation/project/hotFolder/hotFolder';
+import {
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  hotFolderOutputName,
+  forgetSavedHotFolder,
+  readSavedHotFolder,
+  saveHotFolder,
+  switchOffHotFolder,
+  switchOnHotFolder,
+} from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { countText } from '@/lib/shell/copyFormat';
@@ -45,12 +48,14 @@ import {
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
-import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
+import { readUnattended, setUnattended, watchedFolderIdentity } from './away/unattended';
+import { bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { keptFilePort, recordKeptFiles } from './away/keptFiles';
-import { replacePort, reshotPort } from './away/reshot';
+import { keptFilePort, recordKeptFiles } from './away/keptFileRecords';
+import { reshotPort, replacePort } from './away/reshotPorts';
 import { startWatchRuntime } from './away/watchRuntime';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
@@ -176,11 +181,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       // In Recently deleted nothing starts, whoever asks. `not-turned-on`, never `failed`: the photos wait as they are.
       const watching = () => folderWatching() && !projectDeleted(projectId);
       if (!watching()) return 'not-turned-on';
-      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
         import('@/lib/library/projectPhotoPrepStore'),
-        import('@/lib/platform/fsAccess'),
       ]);
       const project = currentProject(projectId);
       const saved = await readSavedProjectMethods(projectId);
@@ -353,7 +357,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -574,6 +578,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
                     {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
+                    {status.unreadable ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadable(status.unreadable)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}

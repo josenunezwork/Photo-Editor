@@ -159,7 +159,7 @@ amendment; actual corrected source reviews remain pending.
 No mandatory reader migration identified. Preserve exported helper shape and
 returned-status routing in AutomationJobsDialog.test.ts:448–475. Preserve QR1
 Refresh extraction markers, feedback semantics and exact dependencies in
-src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts:21–44. Preserve
+qr1abExhaustiveDeps.behavior.test.ts:21–44. Preserve
 existing cancel/focus/announcement readers; none proves this held-lock behavior.
 
 At owner-authorized end: relevant Jobs dialog/QR1 readers, npm run verify:quick,

@@ -21,12 +21,12 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
 }));
 
 import {
-  autosaveProtectionMeta,
   forgetAutosaveTab,
   reportAutosaveOutcome,
   resetAutosaveProtection,
   type AutosaveProtectionCode,
 } from '@/lib/platform/autosaveStatus';
+import { autosaveProtectionMeta } from '@/lib/platform/autosaveProtection';
 import type { TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
 import { AutosaveProtectionIndicator } from './AutosaveProtectionIndicator';
 

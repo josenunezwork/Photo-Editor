@@ -61,7 +61,7 @@ and single existing query scope. No additional design deviation is identified.
 
 ## Deferred acceptance and report
 
-At authorized end: `npm test -- src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx`,
+At authorized end: `npm test -- src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx AskContextPanel.test.tsx`,
 `npm run verify:quick`, one shared frozen combined `npm run gate` and repository
 boot acceptance. Witness normal resolution/reopen, refused resolution retaining
 unresolved guidance, missing-reference/withdrawn precedence, refresh failure,

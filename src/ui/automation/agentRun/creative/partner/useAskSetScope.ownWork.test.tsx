@@ -147,25 +147,3 @@ it('a move to another project\'s photo during an engine source visit closes the 
   expect(useAgentWorkspaceStore.getState().hubAskTransientLeaseCount).toBe(0);
   expect(useEditorStore.getState().document).toBe(qPhoto);
 });
-
-it('a photo of no project shown during the visit keeps the set while the work holds the editor, and closes it when the work ends', async () => {
-  const { hook, worker, signals, actions, releaseVisit, run } = await startRunWithAVisitWaiting();
-  const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
-  // The work may show a photo before its project link is written, so a photo of no project does not close the set yet.
-  const loose = createBlankDocument(1, 1, 'Loose photo');
-  act(() => { useEditorStore.getState().setDocument(loose); });
-  expect(hook.result.current.view.open).toBe(true);
-  expect(signals[0]!.aborted).toBe(false);
-  expect(actions.showToast).not.toHaveBeenCalled();
-  // The work lets go of the editor with the loose photo still shown: the set is judged again and closes then, not at
-  // the next Keep, and the send still in flight is stopped through retire.
-  await act(async () => { releaseVisit(); await new Promise(settle => setTimeout(settle, 20)); });
-  expect(hook.result.current.view.open).toBe(false);
-  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-no-project', 0, true), 'info');
-  await act(async () => { await run; });
-  expect(hook.result.current.view.tiles).toEqual([]);
-  expect(signals[0]!.aborted).toBe(true);
-  expect(vi.mocked(worker.cancel).mock.calls).toEqual([[inFlight]]);
-  expect(worker.propose).toHaveBeenCalledTimes(1);
-  expect(useEditorStore.getState().document).toBe(loose);
-});

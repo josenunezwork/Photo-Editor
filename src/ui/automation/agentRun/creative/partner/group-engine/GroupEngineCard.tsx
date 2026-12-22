@@ -3,7 +3,7 @@ import type { GroupEngineCardView, GroupEngineMemberView, GroupEngineQuestionMem
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { energyView } from '@/ui/primitives/energy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { GROUP_ENGINE_COPY as COPY, type GroupEngineCeilingKind } from './groupEngineCopy';

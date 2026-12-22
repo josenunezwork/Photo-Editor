@@ -14,7 +14,7 @@
 // That is not hypothetical. GR2 reproduced it 3/3 (`agentic:inspect:dist` then
 // `privacy:inspect:dist` failed on `_headers`) and contained it by passing
 // `GIMPSHOP_BUILD_OUT_DIR: dist-agentic` at one CI call site —
-// `scripts/ci-agentic-artifact-gate.test.ts` pins that step, and it stays
+// `scripts/ci-workflow.test.ts` pins that step, and it stays
 // pinned. Containment at one call site is not the fix, because every other
 // caller (a local `npx vite-node`, the hosted dev server on :4187, a future CI
 // step) reaches the same hook. This file pins the fence itself, end to end and

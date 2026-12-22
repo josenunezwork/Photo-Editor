@@ -14,7 +14,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
-import { loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { useAskSetController } from './useAskSetController';
 
 /**

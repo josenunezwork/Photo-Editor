@@ -33,10 +33,7 @@ import {
   type Viewport,
 } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color/color';
-import {
-  effectComparisonBeforeCaptureKey,
-  effectComparisonWindowSplit,
-} from '@/lib/effect/effectComparison';
+import { effectComparisonBeforeCaptureKey, effectComparisonWindowSplit } from '@/lib/effect/effectComparisonCapture';
 import { homographyFromRect, homographyToColumnMajor, invertHomography } from '@/lib/homography';
 import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
 import {
@@ -95,7 +92,7 @@ export interface DocumentResourceResidencyWitnessV1 {
 export interface CompositeReadbackWitnessV1 {
   readonly __compositeReadbackWitnessV1?: never;
 }
-import { captureRawTextureSnapshot, float32BitsToHalfBits, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
+import { captureRawTextureSnapshot, float32BitsToHalfBits, MAX_RAW_TEXTURE_SNAPSHOT_BYTES, readHalfColorTopDown, readHalfColorTopDownAsync } from './gl/rawTextureSnapshot';
 import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import {
@@ -174,12 +171,19 @@ export interface DisplacementWarpDirtyRegion {
 //   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
 //   2. Drawable Contracts and Blend Uniforms — Drawable variants and Blend If uploads define the class's render inputs.
 //   3. GPU Compositor                      — Resource ownership, mutation, compositing, presentation, readback, and cleanup share one GL lifecycle.
-// Search for "── N." to jump. Readers that parse this file as text: Compositor.agentTextResource.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Readback Exports ────────────────────────────────────────────────────────
 
 export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
+
+/** Straight-alpha linear binary16 RGBA, rows top down: a layer exactly as the renderer stores it. */
+export interface HalfLayerPixels {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint16Array;
+}
 
 export interface DraftThumbnailSampler {
   readonly scale: number;
@@ -3412,6 +3416,14 @@ export class Compositor {
     this.quad.destroy();
   }
 
+  /**
+   * False when the graphics card refused anything since the last call, usually for want of memory: a refused upload
+   * leaves a blank layer and throws nothing. Waits for the GPU, so ask once per layer, not per draw.
+   */
+  uploadsSucceeded(): boolean {
+    return glBatchClean(this.gl) && !this.isContextLost();
+  }
+
   isContextLost(): boolean {
     return this.gl.isContextLost();
   }
@@ -5929,6 +5941,35 @@ export class Compositor {
 
     const sourceSize = layerSourceSize(layer);
     return this.trackTransientGpuOp(() => this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal));
+  }
+
+  /**
+   * A raster layer's own stored values: linear binary16 RGBA, rows top down, with nothing rounded to 8 bits.
+   * Null when the layer has no texture at its source size, or the context stores layers in 8 bits.
+   */
+  readLayerHalfPixels(layer: Layer): HalfLayerPixels | null {
+    const source = this.halfLayerSource(layer);
+    return source && this.withGlState(() => ({
+      width: source.w, height: source.h, data: readHalfColorTopDown(this.gl, source.texture, { x: 0, y: 0, w: source.w, h: source.h }),
+    }));
+  }
+
+  /** As {@link readLayerHalfPixels}, for the whole layer or one top-left rectangle of it, without blocking the page. */
+  async readLayerHalfPixelsAsync(layer: Layer, rect?: { x: number; y: number; w: number; h: number }): Promise<HalfLayerPixels | null> {
+    const source = this.halfLayerSource(layer);
+    if (!source) return null;
+    const area = rect ?? { x: 0, y: 0, w: source.w, h: source.h };
+    if (area.x < 0 || area.y < 0 || area.w <= 0 || area.h <= 0 || area.x + area.w > source.w || area.y + area.h > source.h) return null;
+    return this.trackTransientGpuOp(async () => ({
+      width: area.w, height: area.h, data: await readHalfColorTopDownAsync(this.gl, source.texture, area),
+    }));
+  }
+
+  private halfLayerSource(layer: Layer): { texture: Texture; w: number; h: number } | null {
+    if (this.disposed || this.isContextLost() || layer.type !== 'raster') return null;
+    const texture = this.resources.getTexture(layer.id);
+    const { w, h } = layerSourceSize(layer);
+    return texture && texture.width === w && texture.height === h && texture.internalFormat === this.gl.RGBA16F ? { texture, w, h } : null;
   }
 
   readLayerSelectionPixelsAsync(layer: Layer, alpha: boolean, signal: AbortSignal, canRead?: () => boolean) {

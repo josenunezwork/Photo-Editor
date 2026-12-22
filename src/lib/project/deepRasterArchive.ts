@@ -2,6 +2,7 @@ import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
 import type { Zippable } from 'fflate';
 
 import { ArchiveLimitError, limitedUnzipSync, type ArchiveLimits } from '@/lib/platform/archiveLimits';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 
 /** Binary framing for `.gimpshop` V8 deep raster layer assets (`layers/<id>.deep.bin`). */
 export const DEEP_RASTER_ASSET_MAGIC = [0x47, 0x53, 0x44, 0x50] as const; // 'GSDP'
@@ -68,8 +69,64 @@ export function deepRasterAssetByteLength(width: number, height: number): number
 /** One raster layer's deep pixels offered to a V8 save, at its position in the manifest's layer list. */
 export interface DeepRasterCandidate {
   readonly manifestIndex: number;
+  readonly layerId: string;
   readonly asset: string;
   readonly pixels: DeepProjectRasterPixels;
+}
+
+/**
+ * Reads the layers' deep pixels for one save without ever holding more of them than one file may be: a layer whose
+ * asset passes the entry limit is not read at all, and past the file limit the largest one held is let go at once.
+ * Reading every layer first would hold gigabytes for a photo with many layers, only to drop them when the file is checked.
+ */
+export function createDeepRasterCollector(
+  read: ((layer: Layer) => DeepProjectRasterPixels | null) | undefined,
+  limits: Readonly<ArchiveLimits>,
+  onSkipped: ((layerIds: readonly string[]) => void) | undefined,
+): {
+  readonly candidates: DeepRasterCandidate[];
+  add(layer: Layer, manifestIndex: number): void;
+  /** Adds layers the finished file had no room for. */
+  skip(layerIds: readonly string[]): void;
+  /** Names every layer saved in 8 bits, in one call. */
+  report(): void;
+} {
+  const candidates: DeepRasterCandidate[] = [];
+  const skipped: string[] = [];
+  let heldBytes = 0;
+  return {
+    candidates,
+    add(layer, manifestIndex) {
+      if (!read) return;
+      const { w, h } = layerSourceSize(layer);
+      // Plain arithmetic: the checked size functions throw, and a photo too large for 16 bits must still save in 8.
+      if (DEEP_RASTER_HEADER_BYTES + w * h * 8 > limits.maxEntryExpandedBytes) {
+        skipped.push(layer.id);
+        return;
+      }
+      let pixels: DeepProjectRasterPixels | null;
+      try {
+        pixels = read(layer);
+      } catch (error) {
+        // No memory for the 16-bit copy. The 8-bit pixels are already read, so the photo still saves.
+        if (!(error instanceof RangeError)) throw error;
+        skipped.push(layer.id);
+        return;
+      }
+      if (!pixels) return;
+      if (pixels.width !== w || pixels.height !== h) throw new Error(`Deep pixels for layer "${layer.name}" do not match its size.`);
+      candidates.push({ manifestIndex, layerId: layer.id, asset: `layers/${layer.id}.deep.bin`, pixels });
+      heldBytes += pixels.data.byteLength;
+      while (heldBytes > limits.maxCompressedBytes) {
+        const largest = candidates.reduce((a, b) => (b.pixels.data.byteLength > a.pixels.data.byteLength ? b : a));
+        candidates.splice(candidates.indexOf(largest), 1);
+        heldBytes -= largest.pixels.data.byteLength;
+        skipped.push(largest.layerId);
+      }
+    },
+    skip(layerIds) { skipped.push(...layerIds); },
+    report() { if (skipped.length > 0) onSkipped?.(skipped); },
+  };
 }
 
 const VERIFY_LABEL = '.gimpshop ZIP archive';
@@ -161,6 +218,7 @@ export function zipWithDeepRasterAssets<M extends { readonly id: string; deepRas
 function readDeepRasterHeader(
   bytes: Uint8Array,
   expected?: { readonly width: number; readonly height: number; readonly format?: DeepProjectRasterFormat },
+  assetByteLength = bytes.byteLength,
 ): { format: DeepProjectRasterFormat; width: number; height: number; payloadBytes: number } {
   if (
     bytes.byteLength < DEEP_RASTER_HEADER_BYTES
@@ -183,7 +241,7 @@ function readDeepRasterHeader(
   const width = view.getUint32(8, true);
   const height = view.getUint32(12, true);
   const payloadBytes = checkedRgba16BufferByteLength(width, height, 'Deep project raster');
-  if (bytes.byteLength !== DEEP_RASTER_HEADER_BYTES + payloadBytes) {
+  if (assetByteLength !== DEEP_RASTER_HEADER_BYTES + payloadBytes) {
     throw new Error('This .gimpshop deep raster asset payload length does not match its header.');
   }
   if (expected) {
@@ -244,6 +302,8 @@ export function validateDeepLayerAsset(
   files: Record<string, Uint8Array>,
   manifestVersion: number,
   deepRasterManifestVersion: number,
+  /** The entry's whole size, for a reader that holds only its first bytes. */
+  entrySize?: (entryName: string) => number,
 ): void {
   if (layer.deepRasterAsset === undefined) return;
   if (manifestVersion < deepRasterManifestVersion) {
@@ -254,7 +314,7 @@ export function validateDeepLayerAsset(
   }
   const bytes = files[layer.deepRasterAsset];
   if (!bytes) throw new Error('Project asset "' + layer.deepRasterAsset + '" is missing.');
-  readDeepRasterHeader(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat });
+  readDeepRasterHeader(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat }, entrySize?.(layer.deepRasterAsset));
 }
 
 export function readProjectDeepRasterAsset(

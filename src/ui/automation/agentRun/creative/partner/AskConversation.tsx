@@ -32,7 +32,8 @@ import { ASK_WORKING_CLOCK_AFTER_MS, ASK_WORKING_STEPS, askWorkingElapsed } from
 import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
+import { playEnergyDrain } from '@/ui/automation/agentRun/creative/partner/askEnergyEffects';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { MOTION_EASE, MOTION_MS, motionStill, playMotion, usePresence } from '@/ui/primitives/motion';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';

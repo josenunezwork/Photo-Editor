@@ -32,6 +32,8 @@ const PRIVATE_DATABASES = [
   'gimpshop-generated-references',
   'gimpshop-batch-result-previews',
   'gimpshop-project-consistency',
+  'gimpshop-brand-kits',
+  'gimpshop-project-deliveries',
 ] as const;
 
 /** Sent before the databases go, for work that outlives the editor's screens and could write one back. */

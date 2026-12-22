@@ -7,7 +7,7 @@ import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionMo
 import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, readProjectLookLabels, removeDeletedLooksWithoutProject, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { readSavedProjectMethods, savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
-import { deleteLookPermanently, deleteSavedLook, MAX_DELETED_LOOKS, readDeletedLooks, restoreDeletedLook } from './lookTrash';
+import { deleteLookPermanently, deleteSavedLook, deleteUnreadableLook, MAX_DELETED_LOOKS, readDeletedLooks, restoreDeletedLook } from './lookTrash';
 
 // The stored records behind Delete, Undo, Restore and Delete Permanently for a saved look.
 
@@ -154,6 +154,45 @@ it('does not restore a row that would make every saved look unreadable', async (
   expect(await restoreDeletedLook('project', look)).toBe('unreadable');
   expect((await ready()).methods).toEqual([]);
   expect(await bytesOf('image-method-deleted')).toEqual(deleted);
+});
+
+describe('a look this build cannot read', () => {
+  /** Gives each named version's row a member this build does not know. */
+  const spoil = (digests: readonly string[]) => runImageMethodTransaction('project', 'readwrite', (_incarnation, rows, store) => {
+    for (const row of rows as Record<string, unknown>[]) if (digests.includes((row.version as { contentDigest?: string } | undefined)?.contentDigest ?? '')) store.put({ ...row, addedLater: true });
+  });
+
+  it('moves to Recently deleted as stored, touching no other look, and comes back or goes for good from there', async () => {
+    const versions = await twoVersions();
+    const fresh = await sampleTestVersion();
+    const other = { ...fresh, methodId: 'another-look' };
+    expect(await save(other)).toEqual({ status: 'saved' });
+    await spoil(versions.map(version => version.contentDigest).filter(digest => digest !== other.contentDigest));
+    const before = await bytesOf('image-method');
+    const unreadable = before.filter(row => row.includes('"addedLater":true'));
+    const removed = await deleteUnreadableLook('project', versions[0].methodId);
+    if (removed.status !== 'deleted') throw new Error(removed.status);
+    expect(await bytesOf('image-method')).toEqual(before.filter(row => !unreadable.includes(row)));
+    const [trash] = (await raw()).filter(row => familyOf(row) === 'image-method-deleted');
+    expect((trash!.rows as unknown[]).map(row => JSON.stringify(row)).sort()).toEqual(unreadable);
+    const look = { methodId: versions[0].methodId, deletionId: removed.deletionId };
+    expect(await readDeletedLooks('project')).toEqual([expect.objectContaining({ ...look, unreadable: true })]);
+    expect(await restoreDeletedLook('project', look)).toBe('restored');
+    expect(await bytesOf('image-method')).toEqual(before);
+
+    const again = await deleteUnreadableLook('project', versions[0].methodId);
+    if (again.status !== 'deleted') throw new Error(again.status);
+    expect(await deleteLookPermanently('project', { ...look, deletionId: again.deletionId })).toBe(true);
+    expect(await bytesOf('image-method')).toEqual(before.filter(row => !unreadable.includes(row)));
+    expect(await deleteUnreadableLook('project', other.methodId)).toEqual({ status: 'gone' });
+  });
+
+  it('keeps the versions that can be read', async () => {
+    const [v1, v2] = await twoVersions();
+    await spoil([v2.contentDigest]);
+    expect((await deleteUnreadableLook('project', v1.methodId)).status).toBe('deleted');
+    expect((await ready()).methods.map(version => version.version)).toEqual([1]);
+  });
 });
 
 describe('bound', () => {

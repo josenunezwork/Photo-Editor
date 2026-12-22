@@ -3,9 +3,15 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectImportResultDialogProps } from '@/ui/projects/organization-lazy/ProjectImportResultDialog';
 import type { ProjectImportUpgradeStripProps } from '@/ui/projects/organization-lazy/projectImportUpgradeFlow';
-import { importResultText, projectImportResult, PROJECT_IMPORT_RESULT_LIMITS,
-  type ProjectImportResult, type ProjectImportResultTicket, type ProjectImportRoute,
-  type ProjectImportSettlement, type ProjectImportUpgradeState } from './projectImportResultModel';
+import {
+  PROJECT_IMPORT_RESULT_LIMITS,
+  type ProjectImportResult,
+  type ProjectImportResultTicket,
+  type ProjectImportRoute,
+  type ProjectImportSettlement,
+  type ProjectImportUpgradeState,
+} from './projectImportResultModel';
+import { importResultText, projectImportResult } from './projectImportResult';
 import { isCleanImportResult } from './projectImportResultCopy';
 
 export interface ProjectImportResultPublisher {

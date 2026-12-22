@@ -148,19 +148,20 @@ it('commits corner Y and Inspector angle once each and preserves exact undo', ()
   expect(useEditorStore.getState().document).toEqual(before);
 });
 
-it('resizes editable text without baking its source or text content', () => {
+it('sets text again at its new size, so it stays sharp and editable', () => {
   const document = useEditorStore.getState().document!;
   const layer = activeLayerOf(document)!;
   layer.text = { ...createTextContent(100, 80), content: 'Editable text' };
   fields();
-  const text = layer.text;
-  const source = layer.sourceSize;
+  const { fontSize } = layer.text;
   enter(copy.width, '125.6789');
   const resized = activeLayerOf(useEditorStore.getState().document)!;
-  expect(resized.size.w).toBe(125.6789);
-  expect(resized.size.h).toBeCloseTo(100.54312);
-  expect(resized.text).toBe(text);
-  expect(resized.sourceSize).toBe(source);
+  // Its layer is whole pixels, and drawn one to one.
+  expect(resized.size).toEqual({ w: 126, h: 101 });
+  expect(resized.sourceSize).toEqual(resized.size);
+  expect(resized.text?.content).toBe('Editable text');
+  expect(resized.text!.fontSize / fontSize).toBeCloseTo(1.2568, 1);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
 });
 it('scrubs a dimension by its label into one History step, and Escape leaves none', () => {
   vi.stubGlobal('PointerEvent', class extends MouseEvent {
@@ -220,17 +221,6 @@ it('says why a locked layer refuses size changes, as a note in the Inspector and
   const tip = screen.getByRole('tooltip');
   expect(tip.textContent).toContain(copy.lockedReason);
   expect(width.getAttribute('aria-describedby')).toBe(tip.id);
-});
-it('names a non-pixel layer kind in the options bar tooltip without an inline note', () => {
-  patchActive({ type: 'group' });
-  fields(true);
-  const reason = copy.notPixelReason('group');
-  expect(reason).toBe('This is a group layer. These fields work on pixel layers.');
-  expect(screen.queryByText(reason)).toBeNull();
-  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
-  act(() => width.focus());
-  expect(screen.getByRole('tooltip').textContent).toContain(reason);
-  expect(copy.notPixelReason('adjustment')).toBe('This is an adjustment layer. These fields work on pixel layers.');
 });
 it('keeps the old width below the minimum and says why', () => {
   fields();

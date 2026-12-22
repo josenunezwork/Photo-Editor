@@ -24,11 +24,19 @@ import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
-import { withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
+import { type GeometryCompanion } from './geometryCompanion';
+import { withGeometryCompanion } from './geometryCompanionCommit';
 import {
-  geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
-  geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
-} from './geometryEditCopy';
+  geometryEditFailedMessage,
+  geometryEditRecoveryRequiredMessage,
+  geometryEditSuccessMessage,
+  geometryEditCancelledMessage,
+  geometryEditHistoryLabel,
+  geometryEditProgressMessage,
+  geometryEditMemoryMessage,
+  geometryEditAllocationMessage,
+  geometryEditRestoringMessage,
+} from './geometryEditResultCopy';
 
 export const GEOMETRY_PROGRESS_DELAY_MS = 400;
 

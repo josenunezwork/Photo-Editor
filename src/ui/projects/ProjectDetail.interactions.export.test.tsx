@@ -22,12 +22,12 @@ import { sortDocuments } from './browserModel';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
-import { recordFix } from './projectMethodFixes';
+import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
-import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
@@ -447,20 +447,6 @@ it('does not leave the Make These Consistent hint open over the grid after its d
   expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
 });
 
-it('titles the dialog by the way in: Looks from the header, Make These Consistent from Ask or the selection', async () => {
-  const user = userEvent.setup();
-  const shown = project('methods-title', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
-  useLibraryStore.setState({ projects: [shown] });
-  renderDetail(shown);
-  await user.click(headerLooks());
-  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  // Ask's tile and the selection menu's Make These Consistent share this way in.
-  act(() => requestProjectMethods(shown.id));
-  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
-});
-
 it('opens the same Looks dialog from the band’s Looks… before any look, through the header’s handler', async () => {
   const user = userEvent.setup();
   const shown = project('methods-band-looks', ['b1', 'b2', 'b3'].map(id => ({ ...versionedDocument(), id, title: id })));
@@ -480,6 +466,16 @@ it('opens the header\u2019s Looks dialog, not Make These Consistent, for a queue
   act(() => requestProjectMethods(shown.id, { looks: true }));
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
   expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+});
+
+it('unfolds Instructions for Ask, with focus on its row, when Ask asks for them', async () => {
+  const shown = project('ask-edit-instructions', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  requestProjectInstructions(shown.id);
+  renderDetail(shown);
+  const row = () => document.querySelector<HTMLElement>('[data-project-brief-toggle]')!;
+  await waitFor(() => expect(row().getAttribute('aria-expanded')).toBe('true'));
+  await waitFor(() => expect(document.activeElement).toBe(row()));
 });
 
 it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {

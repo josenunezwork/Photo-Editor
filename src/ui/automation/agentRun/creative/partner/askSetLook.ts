@@ -8,6 +8,7 @@ import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, mapCreativeAssignmentTreatmen
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer } from '@/model/Layer';
+import { isUnreadableProjectRefusal } from '@/ui/projects/projectLinkedCopy';
 import { ASK_SET_COPY } from './askSetCopy';
 
 export type AskSetMode = 'same' | 'match';
@@ -125,7 +126,7 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
             if (error instanceof StorageFullError) {
               storageFull = true;
               reason = error.message;
-            } else reason = ASK_SET_COPY.saveFailed;
+            } else reason = error instanceof Error && isUnreadableProjectRefusal(error) ? error.message : ASK_SET_COPY.saveFailed;
           }
         } else if (ports.commit(look.name, target.preview.before, target.preview.after)) applied = true;
         else reason = ASK_SET_COPY.publicationFailed;

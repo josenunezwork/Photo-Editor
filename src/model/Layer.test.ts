@@ -23,7 +23,29 @@ import {
   textLayerNameDraft,
   type LayerStyleType,
   type TextContent,
+  blendIfChannelIndex,
+  blendIfRangeStops,
+  DEFAULT_BLEND_IF,
+  isDefaultBlendIf,
+  isOpenBlendIfRange,
+  normalizeBlendIf,
+  normalizeBlendIfRange,
+  normalizeLayerBlendIf,
+  OPEN_BLEND_IF_RANGE,
+  type BlendIf,
+  type Layer,
+  createSmartObjectContent,
+  isSmartObjectLayer,
+  normalizeSmartObject,
 } from './Layer';
+import {
+  buildLayerSequence,
+  canLayerClipToBelow,
+  clippingBaseForLayer,
+  insertionIndexAboveClippingRun,
+  normalizeLayerClipping,
+  normalizeLayerParentage,
+} from './LayerClipping';
 
 const ALL_STYLE_TYPES: LayerStyleType[] = [
   'drop-shadow',
@@ -1006,5 +1028,395 @@ describe('CSS color and font-family sanitizers', () => {
 
     expect(sanitizeCssFontFamily('')).toBeUndefined();
     expect(sanitizeCssFontFamily('  ,  ')).toBeUndefined();
+  });
+});
+
+describe('Layer.blendIf', () => {
+  const NARROW: BlendIf = {
+    channel: 'blue',
+    thisLayer: { blackFull: 32, blackFade: 96, whiteFade: 255, whiteFull: 255 },
+    underlying: OPEN_BLEND_IF_RANGE,
+  };
+
+  describe('normalizeBlendIfRange', () => {
+    it('clamps to 0..255 integers', () => {
+      expect(normalizeBlendIfRange({ blackFull: -40, blackFade: 12.6, whiteFade: 300, whiteFull: 999 }))
+        .toEqual({ blackFull: 0, blackFade: 13, whiteFade: 255, whiteFull: 255 });
+    });
+
+    it('sorts a hostile out-of-order archive ascending rather than trusting it', () => {
+      // The shader treats ascending stops as a precondition — a reversed pair would flip a ramp's
+      // sign. Canonicalizing beats dropping here because a foreign PSD is the expected source.
+      expect(normalizeBlendIfRange({ blackFull: 200, blackFade: 10, whiteFade: 250, whiteFull: 60 }))
+        .toEqual({ blackFull: 10, blackFade: 60, whiteFade: 200, whiteFull: 250 });
+    });
+
+    it('treats a missing fade half as un-split rather than as zero', () => {
+      expect(normalizeBlendIfRange({ blackFull: 80, whiteFade: 180 }))
+        .toEqual({ blackFull: 80, blackFade: 80, whiteFade: 180, whiteFull: 180 });
+    });
+
+    it('falls back to the fully open range for junk', () => {
+      expect(normalizeBlendIfRange(undefined)).toEqual(OPEN_BLEND_IF_RANGE);
+      expect(isOpenBlendIfRange(normalizeBlendIfRange({}))).toBe(true);
+    });
+
+    it('never produces NaN from a non-finite stop', () => {
+      const range = normalizeBlendIfRange({
+        blackFull: Number.NaN,
+        blackFade: Number.POSITIVE_INFINITY,
+        whiteFade: 128,
+        whiteFull: 200,
+      });
+      expect(Object.values(range).every((value) => Number.isFinite(value))).toBe(true);
+    });
+  });
+
+  describe('normalizeBlendIf', () => {
+    it('rejects an unknown channel back to gray', () => {
+      expect(normalizeBlendIf({ channel: 'magenta' as never }).channel).toBe('gray');
+    });
+
+    it('keeps a known channel', () => {
+      expect(normalizeBlendIf({ channel: 'green' }).channel).toBe('green');
+    });
+  });
+
+  describe('isDefaultBlendIf', () => {
+    it('treats absent and fully open as the same thing', () => {
+      expect(isDefaultBlendIf(undefined)).toBe(true);
+      expect(isDefaultBlendIf(DEFAULT_BLEND_IF)).toBe(true);
+    });
+
+    it('does not let the channel alone make it non-default', () => {
+      // Choosing a channel with both bands open changes nothing about the render, so it must not
+      // materialize the property, bump the project schema version, or write a PSD blending range.
+      expect(isDefaultBlendIf({ ...DEFAULT_BLEND_IF, channel: 'red' })).toBe(true);
+    });
+
+    it('is false once either band narrows', () => {
+      expect(isDefaultBlendIf(NARROW)).toBe(false);
+      expect(isDefaultBlendIf({
+        ...DEFAULT_BLEND_IF,
+        underlying: { blackFull: 0, blackFade: 0, whiteFade: 128, whiteFull: 200 },
+      })).toBe(false);
+    });
+  });
+
+  describe('blendIfChannelIndex / blendIfRangeStops', () => {
+    it('encodes the channel exactly as the shader decodes it', () => {
+      expect(blendIfChannelIndex('gray')).toBe(0);
+      expect(blendIfChannelIndex('red')).toBe(1);
+      expect(blendIfChannelIndex('green')).toBe(2);
+      expect(blendIfChannelIndex('blue')).toBe(3);
+    });
+
+    it('divides stops by 255 in track order', () => {
+      expect(blendIfRangeStops(OPEN_BLEND_IF_RANGE)).toEqual([0, 0, 1, 1]);
+      expect(blendIfRangeStops({ blackFull: 0, blackFade: 51, whiteFade: 204, whiteFull: 255 }))
+        .toEqual([0, 51 / 255, 204 / 255, 1]);
+    });
+  });
+
+  describe('normalizeLayerBlendIf', () => {
+    const layer = (blendIf?: BlendIf): Layer => ({
+      ...createRasterLayer({ name: 'L', width: 4, height: 4 }),
+      ...(blendIf ? { blendIf } : {}),
+    });
+
+    it('returns layers without the property untouched, by identity', () => {
+      const input = [layer()];
+      expect(normalizeLayerBlendIf(input)[0]).toBe(input[0]);
+    });
+
+    it('returns an already-canonical layer untouched, by identity', () => {
+      const input = [layer(NARROW)];
+      expect(normalizeLayerBlendIf(input)[0]).toBe(input[0]);
+    });
+
+    it('drops a fully open Blend If so it is indistinguishable from never having one', () => {
+      const normalized = normalizeLayerBlendIf([layer(DEFAULT_BLEND_IF)]);
+      expect(normalized[0]).not.toHaveProperty('blendIf');
+    });
+
+    it('canonicalizes stops that arrived out of order', () => {
+      const normalized = normalizeLayerBlendIf([layer({
+        channel: 'red',
+        thisLayer: { blackFull: 200, blackFade: 10, whiteFade: 250, whiteFull: 60 },
+        underlying: OPEN_BLEND_IF_RANGE,
+      })]);
+      expect(normalized[0]?.blendIf?.thisLayer)
+        .toEqual({ blackFull: 10, blackFade: 60, whiteFade: 200, whiteFull: 250 });
+    });
+  });
+
+  describe('layer factories', () => {
+    it('omit the key entirely when no Blend If is requested', () => {
+      expect(createRasterLayer({ name: 'R', width: 8, height: 8 })).not.toHaveProperty('blendIf');
+      expect(createGroupLayer({ name: 'G', width: 8, height: 8 })).not.toHaveProperty('blendIf');
+      expect(createAdjustmentLayer({ name: 'A', width: 8, height: 8, effects: [] })).not.toHaveProperty('blendIf');
+    });
+
+    it('omit the key when the requested Blend If is fully open', () => {
+      expect(createRasterLayer({ name: 'R', width: 8, height: 8, blendIf: DEFAULT_BLEND_IF }))
+        .not.toHaveProperty('blendIf');
+    });
+
+    it('seed a non-default Blend If — the path PSD import uses', () => {
+      expect(createRasterLayer({ name: 'R', width: 8, height: 8, blendIf: NARROW }).blendIf).toEqual(NARROW);
+      expect(createGroupLayer({ name: 'G', width: 8, height: 8, blendIf: NARROW }).blendIf).toEqual(NARROW);
+    });
+  });
+});
+
+describe('Layer.smartObject', () => {
+  describe('createSmartObjectContent', () => {
+    it('keeps a trimmed name', () => {
+      expect(createSmartObjectContent('  hero.png  ')).toEqual({ version: 1, name: 'hero.png' });
+    });
+
+    it('falls back rather than carrying an empty name', () => {
+      // The name is shown in the refusal message, so a blank one would produce `"" is a Smart Object`.
+      expect(createSmartObjectContent('   ').name).toBe('Smart Object');
+    });
+
+    it('bounds a hostile name', () => {
+      expect(createSmartObjectContent('x'.repeat(500)).name).toHaveLength(120);
+    });
+  });
+
+  describe('normalizeSmartObject', () => {
+    it('accepts a well-formed marker', () => {
+      expect(normalizeSmartObject({ version: 1, name: 'hero.png' })).toEqual({ version: 1, name: 'hero.png' });
+    });
+
+    it('drops anything malformed rather than repairing it', () => {
+      // Dropping the marker only loses the guard; the pixels still render identically, which is why
+      // this field needs no project-version bump.
+      expect(normalizeSmartObject(undefined)).toBeUndefined();
+      expect(normalizeSmartObject(null)).toBeUndefined();
+      expect(normalizeSmartObject('yes')).toBeUndefined();
+      expect(normalizeSmartObject({})).toBeUndefined();
+      expect(normalizeSmartObject({ version: 2, name: 'hero.png' })).toBeUndefined();
+      expect(normalizeSmartObject({ version: 1 })).toBeUndefined();
+      expect(normalizeSmartObject({ version: 1, name: 42 })).toBeUndefined();
+    });
+  });
+
+  describe('isSmartObjectLayer', () => {
+    const raster = createRasterLayer({ name: 'Art', width: 4, height: 4 });
+
+    it('is false for an ordinary raster layer', () => {
+      expect(isSmartObjectLayer(raster)).toBe(false);
+      expect(raster).not.toHaveProperty('smartObject');
+    });
+
+    it('is true once the marker is present', () => {
+      expect(isSmartObjectLayer({ ...raster, smartObject: createSmartObjectContent('hero.png') })).toBe(true);
+    });
+
+    it('is false for null and for a non-raster layer carrying the field', () => {
+      expect(isSmartObjectLayer(null)).toBe(false);
+      expect(isSmartObjectLayer({ smartObject: createSmartObjectContent('x'), type: 'group' })).toBe(false);
+    });
+  });
+});
+
+describe('LayerClipping', () => {
+  function raster(id: string, parentId: string | null = null, clipToBelow = false): Layer {
+    return createRasterLayer({ id, name: id, width: 10, height: 10, parentId, clipToBelow });
+  }
+
+  function group(id: string, parentId: string | null = null): Layer {
+    return createGroupLayer({ id, name: id, width: 10, height: 10, parentId });
+  }
+
+  function adjustment(id: string, parentId: string | null = null, clipToBelow = false): Layer {
+    return createAdjustmentLayer({ id, name: id, width: 10, height: 10, effects: [], parentId, clipToBelow });
+  }
+
+  describe('normalizeLayerClipping', () => {
+    it('keeps a same-parent clipping chain anchored to its raster base', () => {
+      const base = raster('base');
+      const color = raster('color', null, true);
+      const grade = adjustment('grade', null, true);
+      const normalized = normalizeLayerClipping([base, color, grade]);
+
+      expect(normalized.map((layer) => layer.clipToBelow)).toEqual([false, true, true]);
+      expect(normalized[2]?.adjustmentScope).toBe('clipping-base');
+      expect(clippingBaseForLayer(normalized, color.id)).toBe(normalized[0]);
+      expect(clippingBaseForLayer(normalized, grade.id)).toBe(normalized[0]);
+    });
+
+    it('releases a first sibling clip and a chain above an adjustment without source alpha', () => {
+      const orphan = raster('orphan', null, true);
+      const adjustmentBase = adjustment('adjustment-base');
+      const aboveAdjustment = raster('above-adjustment', null, true);
+      const normalized = normalizeLayerClipping([orphan, adjustmentBase, aboveAdjustment]);
+
+      expect(normalized.map((layer) => layer.clipToBelow)).toEqual([false, false, false]);
+      expect(canLayerClipToBelow(normalized, orphan.id)).toBe(false);
+      expect(canLayerClipToBelow(normalized, aboveAdjustment.id)).toBe(false);
+    });
+
+    it('does not cross parent boundaries while resolving a clipping base', () => {
+      const group = createGroupLayer({ id: 'group', name: 'group', width: 10, height: 10 });
+      const rootBase = raster('root-base');
+      const firstChild = raster('first-child', group.id, true);
+      const childBase = raster('child-base', group.id);
+      const clippedChild = raster('clipped-child', group.id, true);
+      const normalized = normalizeLayerClipping([rootBase, group, firstChild, childBase, clippedChild]);
+
+      expect(normalized[2]?.clipToBelow).toBe(false);
+      expect(normalized[4]?.clipToBelow).toBe(true);
+      expect(clippingBaseForLayer(normalized, clippedChild.id)?.id).toBe(childBase.id);
+    });
+
+    it('keeps group scope only inside a real parent group', () => {
+      const group = createGroupLayer({ id: 'group', name: 'group', width: 10, height: 10 });
+      const valid = createAdjustmentLayer({
+        id: 'valid',
+        name: 'valid',
+        width: 10,
+        height: 10,
+        effects: [],
+        parentId: group.id,
+        adjustmentScope: 'group',
+      });
+      const root = createAdjustmentLayer({
+        id: 'root',
+        name: 'root',
+        width: 10,
+        height: 10,
+        effects: [],
+        adjustmentScope: 'group',
+      });
+      const missing = createAdjustmentLayer({
+        id: 'missing',
+        name: 'missing',
+        width: 10,
+        height: 10,
+        effects: [],
+        parentId: 'missing-group',
+        adjustmentScope: 'group',
+      });
+      const normalized = normalizeLayerClipping([group, valid, root, missing]);
+
+      expect(normalized.find((layer) => layer.id === valid.id)?.adjustmentScope).toBe('group');
+      expect(normalized.find((layer) => layer.id === root.id)?.adjustmentScope).toBe('backdrop');
+      expect(normalized.find((layer) => layer.id === missing.id)?.adjustmentScope).toBe('backdrop');
+    });
+
+    it('fills backward-compatible defaults on layer records missing the new fields', () => {
+      const legacy = createRasterLayer({ id: 'legacy', name: 'legacy', width: 10, height: 10 });
+      delete (legacy as Partial<Layer>).clipToBelow;
+      delete (legacy as Partial<Layer>).adjustmentScope;
+
+      expect(normalizeLayerClipping([legacy])[0]).toMatchObject({
+        adjustmentScope: 'backdrop',
+        clipToBelow: false,
+      });
+    });
+  });
+
+  describe('normalizeLayerParentage', () => {
+    it('preserves a valid nested group hierarchy', () => {
+      const outer = group('outer');
+      const inner = group('inner', 'outer');
+      const leaf = raster('leaf', 'inner');
+      const normalized = normalizeLayerParentage([outer, inner, leaf]);
+
+      expect(normalized.map((layer) => layer.parentId)).toEqual([null, 'outer', 'inner']);
+    });
+
+    it('re-roots a layer parented to a missing id', () => {
+      const orphan = raster('orphan', 'ghost');
+      expect(normalizeLayerParentage([orphan])[0]?.parentId).toBeNull();
+    });
+
+    it('re-roots a layer parented to a non-group layer', () => {
+      const base = raster('base');
+      const child = raster('child', 'base');
+      const normalized = normalizeLayerParentage([base, child]);
+
+      expect(normalized[1]?.parentId).toBeNull();
+    });
+
+    it('re-roots a self-referencing parent', () => {
+      const selfParent = group('loop', 'loop');
+      expect(normalizeLayerParentage([selfParent])[0]?.parentId).toBeNull();
+    });
+
+    it('re-roots both members of a mutual parent cycle', () => {
+      const a = group('a', 'b');
+      const b = group('b', 'a');
+      const normalized = normalizeLayerParentage([a, b]);
+
+      expect(normalized.map((layer) => layer.parentId)).toEqual([null, null]);
+    });
+  });
+
+  describe('buildLayerSequence', () => {
+    it('emits one clipping run followed by ordinary stack entries', () => {
+      const layers = normalizeLayerClipping([
+        raster('background'),
+        raster('base'),
+        raster('color', null, true),
+        adjustment('grade', null, true),
+        raster('top'),
+      ]);
+      const sequence = buildLayerSequence(layers);
+
+      expect(sequence.map((entry) => entry.kind)).toEqual(['layer', 'clipping-run', 'layer']);
+      expect(sequence[1]).toMatchObject({
+        kind: 'clipping-run',
+        base: { id: 'base' },
+        clipped: [{ id: 'color' }, { id: 'grade' }],
+      });
+    });
+  });
+
+
+  describe('insertionIndexAboveClippingRun', () => {
+    it('finds the run end across a clipped group and its descendants', () => {
+      const base = raster('base');
+      const clippedGroup = { ...group('clipped-group'), clipToBelow: true };
+      const child = raster('child', clippedGroup.id);
+      const tail = raster('tail', null, true);
+      const next = raster('next');
+      const layers = [base, clippedGroup, child, tail, next];
+      for (const id of [base.id, clippedGroup.id, tail.id]) {
+        expect(insertionIndexAboveClippingRun(layers, id, null)).toBe(4);
+      }
+      // A new layer made while the group is active goes to the top of that group, above `child`.
+      expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, clippedGroup.id)).toBe(3);
+    });
+
+    it('puts a layer made while a group is active above every child of that group', () => {
+      const folder = group('folder');
+      const lower = raster('lower', folder.id);
+      const nested = group('nested', folder.id);
+      const nestedChild = raster('nested-child', nested.id);
+      const upper = raster('upper', folder.id);
+      const after = raster('after');
+      expect(insertionIndexAboveClippingRun([folder, lower, nested, nestedChild, upper, after], folder.id, folder.id)).toBe(5);
+      // Children stored after an unrelated root layer still sit below the new layer.
+      const scattered = [folder, lower, after, upper];
+      expect(insertionIndexAboveClippingRun(scattered, folder.id, folder.id)).toBe(4);
+      // An empty group takes the new layer right after itself.
+      expect(insertionIndexAboveClippingRun([folder, after], folder.id, folder.id)).toBe(1);
+    });
+
+    it('stays within the destination parent when its last run has a group subtree', () => {
+      const parent = group('parent');
+      const base = raster('base', parent.id);
+      const clippedGroup = { ...group('clip', parent.id), clipToBelow: true };
+      const child = raster('child', clippedGroup.id);
+      const unrelated = raster('root-after');
+      const layers = [parent, base, clippedGroup, child, unrelated];
+      expect(insertionIndexAboveClippingRun(layers, base.id, parent.id)).toBe(4);
+      expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, parent.id)).toBe(4);
+      expect(insertionIndexAboveClippingRun(layers, 'missing', parent.id)).toBe(layers.length);
+    });
   });
 });

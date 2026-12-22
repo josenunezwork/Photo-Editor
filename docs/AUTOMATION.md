@@ -305,7 +305,7 @@ Variant queue entries can be compact variable objects or named jobs:
 
 ### Recording Hand Edits From History
 
-In the History panel, choose **Save These Steps…** and select an exact contiguous range. Hand-created adjustment layers, effects added or tuned on one layer, and single-layer visibility, opacity, or blend-mode changes retain exact local recipe steps. Consecutive parameter or effect-opacity changes to the same node collapse to one step with the final full node values; History labels are never parsed and intermediate values are not emitted.
+In the History panel, choose **Save These Steps…** and select an exact contiguous range. Hand-created adjustment layers, effects added or tuned on one layer, and single-layer opacity or blend-mode changes retain exact local recipe steps. Consecutive parameter or effect-opacity changes to the same node collapse to one step with the final full node values; History labels are never parsed and intermediate values are not emitted.
 
 The recorder remains all-or-nothing. Paint, brush, crop, transform, selection, mask, multi-layer property changes, local 3D LUT assets, and every other command without an exact portable step stay visible as named blockers, and any blocker prevents saving the range. Minted values are frozen literals with no parameter slots. A layer-scoped step replays on the active layer of each batch target, while a document-scoped adjustment adds a new adjustment layer. Saving writes only to the existing device-local custom recipe library; project review, the test-photo canary, and the explicit queue action remain required. This recipe does not create a Procedure or arm milestone mode.
 
@@ -1898,6 +1898,13 @@ additive fields and recognize `plain-background` and `source-retained`. A comple
 even with failed images; usage or runtime failure exits 2. Inspect the report and exception ledger before
 using candidates downstream. Bad images retain error rows while eligible siblings continue. An unreadable
 source has an empty digest and zero dimensions because no bytes could be inspected; it receives no candidate.
+
+Running the same command again continues the run in `--out`, with no flag and also when the first run stopped
+before `report.json` was written. A photo is kept when its source digest, its settings and its output digests
+match `rows.ndjson`; every other photo is made again. `batch-settings.json` records the settings. If they
+differ (`--concurrency`, `--json`, `--on-error`, `--limit` and `--include-webp` do not count), the command exits 2 and names the
+difference: `--resume` continues with the new settings, `--fresh` makes every photo again and deletes nothing.
+A folder that another run is writing to, or that holds other files, also exits 2.
 
 Geometry and white-background QC do not recognize attached clutter, over-product badges, lettering,
 identity or transparent materials. Local evidence says `semanticChecks: unchecked`; existing verdicts

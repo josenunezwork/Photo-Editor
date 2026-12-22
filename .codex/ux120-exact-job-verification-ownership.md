@@ -65,7 +65,7 @@ This is a bounded existing correction, not a new feature/subsystem.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx
+npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts AutomationJobsDialog.focus.test.tsx
 npm run verify:quick
 npm run gate
 ```

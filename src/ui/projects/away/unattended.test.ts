@@ -5,8 +5,9 @@ import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import { recordDigest } from '@/lib/automation/project/record/recordPrimitives';
 import {
-  bindUnattendedRun, readUnattended, scheduleIdentity, setUnattended, settleUnattendedRuns, unattendedStart, watchedFolderIdentity,
+  readUnattended, setUnattended, settleUnattendedRuns, watchedFolderIdentity,
 } from './unattended';
+import { scheduleIdentity, bindUnattendedRun, unattendedStart } from './unattendedRun';
 
 const PROJECT = { projectId: 'project-1', projectCreatedAt: 1_700_000_000_000 } as const;
 const LOOK_DIGEST = 'a'.repeat(64);

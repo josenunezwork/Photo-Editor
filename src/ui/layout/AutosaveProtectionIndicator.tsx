@@ -4,11 +4,10 @@ import { ShieldAlert } from 'lucide-react';
 
 import {
   autosaveProtectionForTab,
-  autosaveProtectionMeta,
-  autosaveProtectionSnapshot,
   subscribeAutosaveProtection,
   type AutosaveProtectionSnapshot,
 } from '@/lib/platform/autosaveStatus';
+import { autosaveProtectionSnapshot, autosaveProtectionMeta } from '@/lib/platform/autosaveProtection';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';

@@ -28,12 +28,14 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   new: 'new document new canvas create blank document canvas start',
   open: 'import load file browse',
   'place as layer': 'import embed insert picture photo logo watermark',
+  'brand kits': 'brand kit colors fonts logo my brand house style',
   'try sample': 'demo example layered sample showcase tour',
   'try sample: editable type': 'editable type demo text typography properties headline sample tour',
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',
   'try sample: handoff': 'try sample: try sample text as code handoff css sample demo text html svg export code tour',
   'open recent': 'history previous files',
   'open folder in tabs': 'directory batch photos catalogue catalog browse folder',
+  'duplicate document': 'duplicate copy clone photo image tab second version',
   'close document': 'quit exit leave tab file photo image',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',
@@ -62,7 +64,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy active layer status': 'active layer status state summary geometry opacity blend effects styles handoff copy clipboard',
   'copy selection status': 'selection status bounds feather coverage mask handoff copy clipboard',
   'free transform': 'scale rotate skew distort resize warp straighten level horizon perspective',
-  preferences: 'settings options configuration config accounts api key sign in providers',
+  preferences: 'settings options configuration config storage disk space accounts api key sign in providers',
 
   // Image — auto enhance
   'auto levels': 'enhance automatic correct tone',
@@ -81,6 +83,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'rotate 90° ccw': 'turn orientation counterclockwise left ccw',
   'rotate 180°': 'turn upside down half turn 180 degrees',
   'content-aware scale': 'seam carving smart stretch liquid rescale protect subject',
+  'rotate image by angle': 'arbitrary free degrees tilt custom',
+  'reveal all': 'uncrop show hidden outside canvas grow',
   trim: 'autocrop auto crop remove empty border whitespace blank edges',
   'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
@@ -199,6 +203,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy layer position html and css': 'layer html css handoff geometry position snippet embed absolute web developer export clipboard',
   'copy layer stack summary': 'layer stack layers hierarchy list structure groups visible hidden locked active handoff copy clipboard',
   'merge down': 'combine flatten layer below',
+  'merge layers': 'combine selected join',
+  'merge group': 'combine flatten join',
+  'merge visible': 'combine flatten all layers keep hidden',
   'merge selected as hdr (exposure fusion)': 'hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos',
   'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
@@ -293,7 +300,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'refine edge': 'hair fringe matte decontaminate cutout edge',
   // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
   // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
-  // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
+  // check ordinary searches as well as complete request phrases.
   subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
   background: 'select the background behind backdrop remove the background replace background',
   sky: 'select the sky replace the sky',
@@ -333,7 +340,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
-  'about gimpshop web': 'version info credits',
+  'about gimpshop web': 'version info credits license licence',
 
   // Tools
   move: 'arrange position select',

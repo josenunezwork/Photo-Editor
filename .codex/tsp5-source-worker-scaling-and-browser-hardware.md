@@ -354,14 +354,14 @@ commit's `.codex/README.md` change is not a lane edit):
 .codex/tsp5-source-worker-scaling-and-browser-hardware.md
 src/engine/Compositor.adjustmentMasks.parity.browser.test.ts
 src/engine/documentGeometryResources.browser.test.ts
-src/lib/automation/agent/creative/candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
+candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateCorrectionDocumentV1.parity.browser.test.ts
-src/lib/automation/agent/creative/candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
+candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateDerivationDirectionsV1.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateDerivationSeriesV1.parity.browser.test.ts
-src/lib/automation/agent/creative/cp00GraphHistory.parity.browser.test.ts
-src/lib/automation/agent/creative/creativeCorrectionResources.parity.browser.test.ts
-src/lib/automation/agent/creative/instrumentDerivationV1.parity.browser.test.ts
+cp00GraphHistory.parity.browser.test.ts
+creativeCorrectionResources.parity.browser.test.ts
+instrumentDerivationV1.parity.browser.test.ts
 src/lib/referenceImages/canonicalization.browser.test.ts
 src/lib/text/text.browser.test.ts
 src/test/moduleBrowser.ts
@@ -674,14 +674,14 @@ The lane's exact 26 changed paths since inherited `3bf451e8` are:
 .codex/tsp5-source-worker-scaling-and-browser-hardware.md
 src/engine/Compositor.adjustmentMasks.parity.browser.test.ts
 src/engine/documentGeometryResources.browser.test.ts
-src/lib/automation/agent/creative/candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
+candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateCorrectionDocumentV1.parity.browser.test.ts
-src/lib/automation/agent/creative/candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
+candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateDerivationDirectionsV1.parity.browser.test.ts
 src/lib/automation/agent/creative/candidateDerivationSeriesV1.parity.browser.test.ts
-src/lib/automation/agent/creative/cp00GraphHistory.parity.browser.test.ts
-src/lib/automation/agent/creative/creativeCorrectionResources.parity.browser.test.ts
-src/lib/automation/agent/creative/instrumentDerivationV1.parity.browser.test.ts
+cp00GraphHistory.parity.browser.test.ts
+creativeCorrectionResources.parity.browser.test.ts
+instrumentDerivationV1.parity.browser.test.ts
 src/lib/referenceImages/canonicalization.browser.test.ts
 src/lib/text/text.browser.test.ts
 src/test/moduleBrowser.ts
@@ -740,8 +740,8 @@ The production BroadcastChannel census finds two exercised owners and four test 
 |---|---|
 | `src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx` | Imports `useProjectContextController` and `ProjectContextWorkspaceMount` (`ProjectContextWorkspaceAdapter.tsx`); mount → `useProjectContextController.ts:34` → `projectContextController.ts:172` `observeContextChanges()` → `creativeContinuityDb.ts:122-126` `subscribeProjectContextChangedV1()` → `new BroadcastChannel('gimpshop-creative-context-v1')`. The mounted delete case at test lines 94-129 exercises observation and publication. |
 | `src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts` | Imports `createProjectContextController`; calls `observeContextChanges()` at test lines 153, 169, 182, 197, 221 and 244 → the same `creativeContinuityDb` subscription and constructor. |
-| `src/ui/panels/AutomationPanel.agentCommands.test.tsx` | Imports `AutomationJobCoordinatorProvider` at line 11 and mounts it at lines 63-65 → `src/automationRuntime/AutomationJobCoordinatorProvider.tsx:580-628` effect → constructor at line 607 using `JOBS_CHANNEL_NAME`, the literal `gimpshop-automation-jobs-v1` at line 329. |
-| `src/ui/panels/AutomationPanel.mcpInbox.test.tsx` | Imports the provider at line 14 and mounts it at lines 78-80 → the same effect and `gimpshop-automation-jobs-v1` constructor. |
+| `AutomationPanel.agentCommands.test.tsx` | Imports `AutomationJobCoordinatorProvider` at line 11 and mounts it at lines 63-65 → `src/automationRuntime/AutomationJobCoordinatorProvider.tsx:580-628` effect → constructor at line 607 using `JOBS_CHANNEL_NAME`, the literal `gimpshop-automation-jobs-v1` at line 329. |
+| `AutomationPanel.mcpInbox.test.tsx` | Imports the provider at line 14 and mounts it at lines 78-80 → the same effect and `gimpshop-automation-jobs-v1` constructor. |
 
 The creative channel is listener-owned: a save/delete without a subscriber leaves
 `contextHintChannel` null and cannot broadcast (`creativeContinuityDb.ts:95-105,144-148`).

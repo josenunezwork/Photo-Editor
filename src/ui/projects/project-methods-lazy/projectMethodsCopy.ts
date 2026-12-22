@@ -416,7 +416,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   nameLabel: 'Look name',
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
+  saveBlockedByUnreadable: 'This look can’t take a new version, because one of its versions couldn’t be read. Reload the page to update GIMPshop, or save this as a new look.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
+  saveLimitWithUnreadable: (count: number) => count === 1
+    ? 'There’s no room for another look in this project. A saved look that couldn’t be read still takes a place. Remove that look or another one, then save again.'
+    : `There’s no room for another look in this project. ${countNoun(count, 'saved look')} that couldn’t be read still take a place each. Remove one of them or another look, then save again.`,
   manageVersions: 'Show Versions',
   manageVersionsHide: 'Hide Versions',
   versionSlotWarning: (limit: number) =>
@@ -670,6 +674,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   newerVersionLooks: (count: number) => count === 1
     ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
     : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
+  unreadableLooks: (count: number) => count === 1
+    ? 'A saved look couldn’t be read. It’s still on this device, unchanged. Reload the page to update GIMPshop, which may make it readable.'
+    : `${countNoun(count, 'saved look')} couldn’t be read. They’re still on this device, unchanged. Reload the page to update GIMPshop, which may make them readable.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks

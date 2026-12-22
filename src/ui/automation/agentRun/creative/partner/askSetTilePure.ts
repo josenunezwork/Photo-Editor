@@ -160,6 +160,7 @@ export async function cutTileSubject(
     undefined,
     {
       retainRuntime: true,
+      litBackdrop: true,
       onFaceGrid: face => { reportedFace = face; },
       onRefusalReason: reason => { refusal = reason; },
       ...(withPersonMatte ? { onPersonMatte: (matte: Uint8Array | null) => { personMatte = matte; } } : {}),

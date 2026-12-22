@@ -1,4 +1,5 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
+import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -76,6 +77,7 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
@@ -188,6 +190,7 @@ import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { canShowTwoUp, toggleTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
@@ -216,7 +219,7 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 //   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
 //   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
 //   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
-// Search for "── N." to jump. Readers that parse this file as text: @/lib/shell/toolStatus.test.ts, ../dialogs/MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
+// Search for "── N." to jump.
 // A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
 // from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -279,6 +282,7 @@ const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await imp
 const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
 const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
 const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+const RotateImageDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
 const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
@@ -295,6 +299,9 @@ const PreferencesDialog = retryableSurface(async () => ({ default: (await import
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
 const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
 const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
+/** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
+const BRAND_LOGO_SHARE = 0.4;
+const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
@@ -383,6 +390,7 @@ const CHECKED_TOGGLE_TITLES: Readonly<Record<string, readonly [whenOn: string, w
   'editor.view.toggle-before-after-compare': ['Hide Before and After', 'Show Before and After'],
   'editor.view.toggle-panels': ['Hide Panels', 'Show Panels'],
   'editor.view.toggle-performance-hud': ['Hide Performance HUD', 'Show Performance HUD'],
+  'editor.view.toggle-two-up': ['Single', 'Two Up'],
   'editor.view.toggle-zen-mode': ['Exit Zen Mode', 'Zen Mode'],
 };
 const PANEL_TOGGLE_ID = /^editor\.window\.toggle-[a-z-]+-panel$/;
@@ -444,14 +452,14 @@ function mapDropdownItems(
   });
 }
 
-function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem) => void): void {
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
   for (const item of items) {
     if (item.children?.length) {
-      forEachDropdownLeaf(item.children, visit);
+      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
       continue;
     }
 
-    visit(item);
+    visit(item, path);
   }
 }
 
@@ -624,7 +632,7 @@ function includeAutomationInWorkspaceReset(
  * the same sentence, taken from the same constant so the two cannot drift.
  *
  * Declared at module scope on purpose: a binding inside the component would owe
- * `MenuBar.memoDeps.test.ts` a dependency-array entry it does not need.
+ * the menu memo a dependency-array entry it does not need.
  */
 function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
   if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {
@@ -917,6 +925,8 @@ export function MenuBar() {
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
+  const twoUpOpen = useTwoUpStore((state) => state.open);
+  const twoUpPossible = useDocumentTabsStore(canShowTwoUp);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -973,6 +983,7 @@ export function MenuBar() {
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
+  const [rotateDialogOpen, setRotateDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
   const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
@@ -994,6 +1005,8 @@ export function MenuBar() {
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
+  const [brandKitsOpen, setBrandKitsOpen] = useState(false);
+  const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
@@ -1002,6 +1015,8 @@ export function MenuBar() {
   const [accountsRequest, setAccountsRequest] = useState(0);
   const settingsSeq = useRef(0);
   useOpenSettingsEvent(() => { settingsSeq.current += 1; setAccountsRequest(settingsSeq.current); }, isDesktopAccountsHost(getPlatformHost()));
+  const placeBrandLogo = useCallback(async (file: File) =>
+    await actions?.openImageFile(file, 'place', { recordRecent: false, placeWithin: BRAND_LOGO_SHARE }) === true, [actions]);
   const handleAccountsRequest = useCallback((request: number) => {
     setAccountsRequest(current => (current === request ? 0 : current));
   }, []);
@@ -1126,7 +1141,7 @@ export function MenuBar() {
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
-    || canvasDialogOpen || trimDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
+    || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
@@ -1252,6 +1267,13 @@ export function MenuBar() {
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
   const canStampVisible = !stampVisibleMeta.disabled;
+  const mergeVisibleMeta = useMemo(() => layerMergeSetMeta(document, 'visible'), [document]);
+  const mergeRootIds = useMemo(
+    () => (document ? normalizeLayerOperationIds(document, selectedLayerIds, 'structural') : []),
+    [document, selectedLayerIds],
+  );
+  const mergeLayersMeta = useMemo(() => layerMergeSetMeta(document, 'selected', mergeRootIds), [document, mergeRootIds]);
+  const mergeKeyMergesSelection = document !== null && layerMergeKeyMergesSelection(document, mergeRootIds);
   // Both photographic merges read the same normalized multi-select set, so the two
   // menu items agree on eligibility and differ only in label and algorithm.
   const mergeSelectionIds = useMemo(
@@ -1324,7 +1346,7 @@ export function MenuBar() {
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
   const canRedo = history.redoStack.length > 0;
-  // An unfinished Pen path or lasso takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
+  // An unfinished Pen path, lasso or text edit takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
   const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
@@ -1596,8 +1618,13 @@ export function MenuBar() {
   }, []);
 
   const openMergeDownDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
+    const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
     const activeLayerId = currentDocument?.activeLayerId ?? null;
+
+    if (currentDocument && layerMergeKeyMergesSelection(currentDocument, normalizeLayerOperationIds(currentDocument, selectedIds, 'structural'))) {
+      actions?.mergeLayers('selected');
+      return;
+    }
 
     if (!layerMergeDownSummary(currentDocument, activeLayerId)) {
       actions?.mergeDown();
@@ -2633,6 +2660,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle Automation Panel',
           commandId: 'editor.window.toggle-automation-panel',
           commandTitle: 'Open Automation Panel in Pro Workspace',
+          actionKey: 'panel:automation',
           label: 'Automation in Pro',
           onSelect: () => openAutomationPanel(false),
         };
@@ -2641,6 +2669,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
+        ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
         label: 'Automation',
         checked: !automationPanelCollapsed,
         standaloneToggle: true,
@@ -2650,6 +2679,7 @@ export function MenuBar() {
 
     const focusAutomationPanelItem = (): DropdownItem => ({
       commandAliasTitle: 'Focus Automation Panel',
+      actionKey: 'panel:automation',
       commandId: 'editor.window.focus-automation-panel',
       managesFocusOnClose: __AGENT_RUNS__,
       disabled: automationPanelFocused,
@@ -2695,6 +2725,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
           commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          actionKey: 'panel:' + panel,
           label: panelLabels[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
@@ -2709,6 +2740,7 @@ export function MenuBar() {
           // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
           checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
+          actionKey: 'panel:' + panel,
           label,
           onSelect: () => focusDockPanel(panel),
         };
@@ -2721,6 +2753,8 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
+        // Showing a hidden panel and going to it are one act; hiding it is another.
+        ...(visible ? {} : { actionKey: 'panel:' + panel }),
         label: panelLabels[panel],
         checked: visible,
         standaloneToggle: true,
@@ -2751,6 +2785,7 @@ export function MenuBar() {
 
       return {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        actionKey: 'panel:' + panel,
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label,
         managesFocusOnClose: true,
@@ -2759,6 +2794,7 @@ export function MenuBar() {
     };
 
     const goToPanelItem = (panel: PanelId): DropdownItem => ({
+      actionKey: 'panel:' + panel,
       commandId: 'editor.window.go-to-' + panel + '-panel',
       label: panelNavigationLabel(panel, experienceMode),
       sideEffect: 'view',
@@ -2918,7 +2954,7 @@ export function MenuBar() {
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
     const undoRow = draftHistory
-      ? { label: draftHistory.stepLabel, disabled: false, run: () => draftHistory.step('undo') }
+      ? { label: draftHistory.canUndo ? draftHistory.stepLabel : null, disabled: !draftHistory.canUndo, run: () => draftHistory.step('undo') }
       : { label: undoLabel, disabled: !canUndo, run: () => undo('press') };
     const redoRow = draftHistory
       ? { label: draftHistory.canRedo ? draftHistory.stepLabel : null, disabled: !draftHistory.canRedo, run: () => draftHistory.step('redo') }
@@ -2952,6 +2988,11 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
+          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
+            disabled: !hasDocument || actions?.canAddDocumentTab === false,
+            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
+            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
+          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -3257,9 +3298,11 @@ export function MenuBar() {
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
           { label: '-' },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
+          { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
           { label: '-' },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -3335,8 +3378,8 @@ export function MenuBar() {
           {
             label: 'Visibility & Locking',
             children: [
-              // Layer visibility is document state: these run through
-              // runDocumentCommand, land on the undo stack, and change what exports.
+              // Layer visibility is document state: these add no History step, but they are
+              // saved, mark the photo unsaved, and change what exports.
               // Inference read the leading Show/Hide as a View-menu camera verb and
               // reported them to agents as 'view' — i.e. as changing nothing.
               {
@@ -3427,10 +3470,29 @@ export function MenuBar() {
           {
             label: 'Merge Down',
             sideEffect: 'destructive',
-            shortcut: SHORTCUTS.mergeDown,
+            shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
             disabled: !canMergeDown,
             disabledReason: mergeDownMeta.disabledReason,
             onSelect: openMergeDownDialog,
+          },
+          {
+            commandId: 'editor.layer.merge-layers',
+            humanOnly: true,
+            label: mergeLayersMeta.label,
+            sideEffect: 'destructive',
+            shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
+            disabled: !mergeLayersMeta.plan,
+            disabledReason: mergeLayersMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('selected'),
+          },
+          {
+            commandId: 'editor.layer.merge-visible',
+            humanOnly: true,
+            label: mergeVisibleMeta.label,
+            sideEffect: 'destructive',
+            disabled: !mergeVisibleMeta.plan,
+            disabledReason: mergeVisibleMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('visible'),
           },
           { label: '-' },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
@@ -4074,6 +4136,17 @@ export function MenuBar() {
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
+          {
+            commandId: 'editor.view.toggle-two-up',
+            humanOnly: true,
+            label: 'Two Up',
+            checked: twoUpOpen,
+            standaloneToggle: true,
+            shortcut: SHORTCUTS.twoUp,
+            disabled: !twoUpPossible,
+            disabledReason: 'Open another document to see two at once',
+            onSelect: toggleTwoUp,
+          },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           {
@@ -4089,6 +4162,7 @@ export function MenuBar() {
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              actionKey: 'appearance:' + value,
               humanOnly: true,
               label,
               checked: appearance.theme === value,
@@ -4117,6 +4191,7 @@ export function MenuBar() {
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {
+            actionKey: 'appearance:' + (resolveThemeMode(appearance.theme) === 'light' ? 'dark' : 'light'),
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -4250,7 +4325,7 @@ export function MenuBar() {
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
-    layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
@@ -4263,14 +4338,14 @@ export function MenuBar() {
     rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, twoUpOpen, twoUpPossible, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
 
@@ -4369,6 +4444,15 @@ export function MenuBar() {
     const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
+      // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
+      const places = new Map<string, string>();
+      forEachDropdownLeaf(menu.items, (item, path) => {
+        if (item.label === '-') return;
+        const place = menu.label + path;
+        places.set(menuCommandTitle(item), place);
+        const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+        if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
+      });
       forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
         const onSelect = item.onSelect;
 
@@ -4386,24 +4470,29 @@ export function MenuBar() {
           ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
         });
 
+        const menuPath = places.get(title);
+        const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
+
         paletteCommands.push({
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
-          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
           group: menu.label,
+          ...(menuPath ? { menuPath } : {}),
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
               : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
+              : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
               : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),
-          enabled: !item.disabled,
-          ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+          enabled: !item.disabled && !appearanceInUse,
+          ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
           ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
           run: onSelect,
         });
@@ -4960,6 +5049,7 @@ export function MenuBar() {
             open={textLayerDialogOpen}
           />
           <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
+          <RotateImageDialog onOpenChange={setRotateDialogOpen} open={rotateDialogOpen} />
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
           <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
           <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
@@ -5067,6 +5157,11 @@ export function MenuBar() {
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
           <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
         </SeparateSuspense>
+      ) : null}
+      {brandKitsMounted ? (
+        <Suspense fallback={null}>
+          <BrandKitsDialog open={brandKitsOpen} onOpenChange={setBrandKitsOpen} onPlaceLogo={hasDocument && !hubOpen && actions ? placeBrandLogo : undefined} />
+        </Suspense>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={(visit) => {

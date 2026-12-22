@@ -56,32 +56,35 @@ import {
   EditorCommandRefusalError,
   findAutomationEditorCommand,
   listAutomationEditorCommands,
-} from '@/lib/automation/recipe/editorCommands';
+} from '@/lib/automation/recipe/editorCommandExecution';
 import {
-  AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_EVENT_COMMANDS,
   AUTOMATION_REPORT_EVENT,
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
-  automationBridgeHealth,
   isOpenAiAutomationBrowserRunEventDetail,
 } from '@/lib/automation/recipe/bridge';
+import { AUTOMATION_BRIDGE_SELF_TEST_RECIPE, automationBridgeHealth } from '@/lib/automation/recipe/automationBridgeHealth';
 import {
-  aiTreatmentPlanReplayReportMarkdown,
-  automationReportEventDetailFromUnknown,
-  openAiAutomationPanelReportMarkdown,
-  openAiAutomationVerificationText,
   type AutomationReportEventDetail,
   type OpenAiAutomationPanelReportMetadata,
   type OpenAiAutomationReportSource,
   type OpenAiAutomationVerificationState,
 } from '@/lib/automation/recipe/reports';
 import {
-  automationBatchReportMarkdown,
-  automationRunReportMarkdown,
-  automationVariantReportMarkdown,
+  automationReportEventDetailFromUnknown,
+  aiTreatmentPlanReplayReportMarkdown,
+  openAiAutomationPanelReportMarkdown,
+  openAiAutomationVerificationText,
+} from '@/lib/automation/recipe/automationPanelReports';
+import {
   runAutomationBatch,
 } from '@/lib/automation/recipe/runtime';
+import {
+  automationBatchReportMarkdown,
+  automationRunReportMarkdown,
+  automationVariantReportMarkdown
+} from '@/lib/automation/recipe/automationRunReports';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { saveTextFile } from '@/lib/export/encode';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
@@ -106,7 +109,7 @@ import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOC
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
 //   2. Report and Input Helpers       — Report projections, editor text, verification labels, and document creation share panel inputs.
 //   3. Automation Panel Closure       — Recipe, batch, brief, mock-edit, command, and export UI share one operator state boundary.
-// Search for "── N." to jump. Readers that parse this file as text: AutomationPanel.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Agent and Companion Boundaries ─────────────────────────────────────────

@@ -7,14 +7,15 @@ import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
-import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
-import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
+import { useProjectRunTileState, type ProjectRunTileState, type ProjectTileProgressState } from './catalogue-flow/useProjectRunTileState';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
-import { ProjectFlagBadge } from './ProjectFlagBadge';
+import { ProjectFlagBadge, rejectDimClass } from './ProjectFlagBadge';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoHostMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
@@ -44,8 +45,11 @@ export interface ProjectGridTileHost {
   renameFromMenu: (photo: LibraryDocumentRef) => void;
   rename: (photo: LibraryDocumentRef) => void;
   info: (photo: LibraryDocumentRef) => void;
+  quickLook: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
+  /** True while photos are being ticked, when Space ticks one. */
+  selecting?: () => boolean;
   /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
   menuMarks?: (photo: LibraryDocumentRef) => ProjectMenuMarks;
   /** Flags the selection when the photo belongs to it, otherwise just this photo. Null clears the flag. */
@@ -101,8 +105,8 @@ export interface ProjectGridTileProps {
   /** True while the band's Before (or the B key) is held: a tile showing a run's After shows its original instead. */
   showOriginal?: boolean;
   /**
-   * True while this photo's ready draft is still being measured at full size: the tile reads as working, as in a live
-   * run, and carries no ready label until the draft has passed.
+   * True while this photo's ready draft is still being measured at full size: the tile reads as measuring and carries no
+   * ready label until the draft has passed.
    */
   measuring?: boolean;
   /** A control at the thumbnail's top-left (the run's "Not This One"), shown on hover, focus or selection like the details button. */
@@ -246,7 +250,8 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
   const tail = chars.length > CAPTION_NAME_TAIL ? chars.slice(-CAPTION_NAME_TAIL).join('') : '';
   const head = tail ? chars.slice(0, chars.length - CAPTION_NAME_TAIL).join('') : name;
   return <span className={`flex min-w-0 ${className}`} data-project-doc-sku={skuOf}>
-    <span className="min-w-0 truncate">{head}</span>
+    {/* `pre` over `truncate`'s nowrap: the space where the two parts meet would collapse and join two words. */}
+    <span className="min-w-0 truncate whitespace-pre">{head}</span>
     {tail ? <span className="shrink-0 whitespace-pre">{tail}</span> : null}
   </span>;
 }
@@ -282,8 +287,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   usualChoice?: boolean;
   /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
   holdReason?: ProjectGridHoldReason | null;
-  /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
-  runState?: ProjectRunTileState;
+  /** Waiting and working while a look run is live, then measuring until the draft's full-size check, replace the look label. */
+  runState?: ProjectTileProgressState;
   /** True briefly after this photo's run result lands: the look glyph is a drawn check meanwhile. */
   finished?: boolean;
   /** The first row's small tile: tighter insets, and the trailing control lies over the name's end and takes its room only while it shows. */
@@ -297,7 +302,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const productLabel = projectPhotoProductLabel(photo);
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
-  const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none' || lookStateWord !== undefined;
+  const progress = runState !== 'none' && runState !== 'settled' ? runState : null;
+  const stateShown = progress !== null || lookState !== 'none' || lookStateWord !== undefined;
 
   return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mb-1 mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
@@ -314,16 +320,16 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-nowrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
-        {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
+        {progress ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={progress}>
           {/* The old dot's classes stay as the hooks; the glyph inside replaces its look. */}
-          <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState}
+          <span aria-hidden="true" className={'project-tile-run-dot ' + (progress === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={progress}
             style={{ width: 12, height: 12, border: 0, background: 'transparent', position: 'relative' }}>
             {/* The caption line is 12px tall; the 14px mark is scaled into it so nothing clips. */}
             <span style={{ position: 'absolute', left: '50%', top: '50%', display: 'flex', transform: 'translate(-50%, -50%) scale(0.857)' }}>
-              {runState === 'working' ? <EnergyMark view={TILE_WORKING_ENERGY} ask={false} /> : <ProjectRunWaitingGlyph />}
+              {progress === 'working' ? <EnergyMark view={TILE_WORKING_ENERGY} ask={false} /> : <ProjectRunWaitingGlyph />}
             </span>
           </span>
-          {PROJECT_GRID_COPY.runStates[runState]}
+          {PROJECT_GRID_COPY.runStates[progress]}
         </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} fixKind={fixKind} />
           : lookStateWord ? <span className="min-w-0 truncate text-secondary" data-project-set-note="">{lookStateWord}</span> : null}
         {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
@@ -385,7 +391,8 @@ function ProjectGridTileView({
   const liveRunState = useProjectRunTileState(projectId, ref.id);
   const { landing, finished } = useRunLanding(liveRunState, lookState);
   // While its result is still being read the tile stays lit, so the light hands over to the After without a gap.
-  const runState: ProjectRunTileState = landing || (measuring && liveRunState === 'none') ? 'working' : liveRunState;
+  // The run is over by the time drafts are measured, and the measuring waits while Review is open, so it is neither Working nor lit.
+  const runState: ProjectTileProgressState = landing ? 'working' : measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
@@ -415,7 +422,7 @@ function ProjectGridTileView({
     <ProjectPhotoHostMenu host={host} photo={ref} working={working} opener={() => target.current}>
     <div
       className={
-        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
+        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised data-[state=open]:border-secondary data-[state=open]:bg-panel-raised '
         // Selected = the ring plus the accent fill on the whole tile; a search hit is the ring alone, so the two read apart.
         + (selected ? 'bg-accent-surface ring-2 ring-accent hover:bg-accent-surface' : searchHit ? 'ring-2 ring-accent' : '')
       }
@@ -451,7 +458,9 @@ function ProjectGridTileView({
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
+          <div className={rejectDimClass(flag, selected)}>
+            <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
+          </div>
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="on-photo-check absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}

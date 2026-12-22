@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadRecentColors, persistRecentColors, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColors';
+import { loadRecentColors, persistRecentColors } from './recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColorsCopy';
 
 describe('recentColorsCountMeta', () => {
   it('summarizes the recent-color count for the panel header', () => {
@@ -37,25 +38,6 @@ describe('recentColorsCountMeta', () => {
     expect(recentColorSwatchMeta('not-a-color', 1, 'foreground')).toEqual({
       label: 'Use recent color 2 invalid color for foreground',
       tooltip: 'Apply recent color 2 invalid color to foreground',
-    });
-  });
-
-  it('builds recent-color action copy from the current count', () => {
-    expect(recentColorsActionMeta('copy', 3)).toEqual({
-      label: 'Copy 3 recent colors',
-      tooltip: 'Copy 3 recent colors as HEX values',
-    });
-    expect(recentColorsActionMeta('save', 1)).toEqual({
-      label: 'Save 1 recent color',
-      tooltip: 'Save 1 recent color to saved colors',
-    });
-    expect(recentColorsActionMeta('clear', 2)).toEqual({
-      label: 'Clear 2 recent colors',
-      tooltip: 'Clear 2 recent colors from this device',
-    });
-    expect(recentColorsActionMeta('css', 4)).toEqual({
-      label: 'Copy 4 recent colors as CSS tokens',
-      tooltip: 'Copy 4 recent colors as numbered CSS variables',
     });
   });
 

@@ -1,5 +1,6 @@
 import { hasCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { canSteerProgramStrength } from '@/lib/automation/generalImage/layerProgramSteering';
+import { carryNotAddressed } from '@/lib/automation/generalImage/goalCoverage';
 import { GENERAL_IMAGE_UPSCALE_COPY, parseGeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageCapture, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -15,7 +16,7 @@ import {
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
-import { requestsRemovalRepair } from './generalImageProgramTask';
+import { requestsRemovalRepair } from './generalImageProgramDrafts';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
@@ -401,6 +402,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;
       // Stop before replacing the subscription so a late review cannot extend the frozen step or its costs.
+      const leftOut = continuingAfterKeep || action.kind === 'retry' ? undefined : step?.owner.getSnapshot().goalCoverage;
       const abandonedReplay = !continuingAfterKeep && step?.owner.rejectReplayedProgram?.(step.candidate.id);
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
@@ -422,6 +424,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       await pass.start({
         ...passBase,
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
+        ...(leftOut ? { earlierRequest: { declined: carryNotAddressed(leftOut.declined, words, []), notAddressed: carryNotAddressed(leftOut.notAddressed, words, []) } } : {}),
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         goal: nextRequest,

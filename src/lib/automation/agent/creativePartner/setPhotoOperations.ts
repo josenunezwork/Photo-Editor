@@ -5,12 +5,14 @@ import { creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { readMeasuredPhotoCorrection } from './measuredPhotoCorrection';
 import {
-  safeNegativeExposureMilliEv,
-  safePositiveExposureMilliEv,
   safeTemperaturePermille,
   safeTintPermille,
   type PhotoStatistics,
 } from './photoStatistics';
+import {
+  safeNegativeExposureMilliEv,
+  safePositiveExposureMilliEv
+} from './photoCorrection';
 import { fitReferenceLookToTarget, type ReferenceLookProfile } from './referenceLookDerivation';
 
 import { compileDirectWords, type SetPhotoGeometryEvidence } from './setDirectWords';

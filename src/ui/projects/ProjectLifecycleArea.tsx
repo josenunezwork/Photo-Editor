@@ -229,9 +229,9 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-busy={pendingIds.size > 0} aria-label={COPY[view]} data-activity-clearance="true" ref={section}>
-    {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
+    {restored ? <p className="mb-2 mt-1 text-[12px] font-medium text-primary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
-    {inView.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
+    {inView.length > 0 ? <p className="max-w-3xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {findOffered ? <div className="mt-4 flex items-center gap-3">
       <label className="relative w-[240px]">

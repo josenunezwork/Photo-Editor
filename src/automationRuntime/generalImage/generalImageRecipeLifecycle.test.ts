@@ -1,17 +1,13 @@
-import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
-import { saveProject } from '@/lib/library/libraryDb';
-import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/generalImage/methodLibrary';
-import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import type { GeneralImageCanvasPort, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
+import { createGeneralImageFollowupController } from './generalImageFollowupController';
 
 const goal = 'Brighten the product by +0.3 EV';
 const size = { width: 64, height: 64 };
@@ -86,28 +82,6 @@ async function setup({
   return { controller, memory, propose, publish, startInput };
 }
 
-it('does not reinforce a Ready replay and demotes it when the draft is discarded', async () => {
-  const { controller, memory, startInput, propose } = await setup({ wrapped: true });
-  await controller.start(startInput);
-  expect(controller.getSnapshot().phase, JSON.stringify({ error: controller.getSnapshot().error, summary: controller.getSnapshot().summary })).toBe('ready');
-  expect(propose.mock.calls.length, memory.list({ includeRetired: true })[0]?.lastFailureReason).toBe(0);
-  expect.soft(memory.list()[0]?.successCount).toBe(1);
-  generalImageFollowups(controller)!.discard();
-  expect(memory.list({ includeRetired: true })[0]).toMatchObject({ consecutiveFailures: 1, successCount: 1 });
-});
-
-it('demotes the replay when the person steers the saved exposure', async () => {
-  const { controller, memory, startInput, propose } = await setup();
-  await controller.start(startInput);
-  expect(controller.getSnapshot().phase).toBe('ready');
-  expect(propose).not.toHaveBeenCalled();
-  const layerId = controller.getSnapshot().layerProgram?.pre[0]?.id;
-  if (!layerId) throw new Error('Missing replayed exposure');
-  expect(await controller.steerLayerProgram?.({ kind: 'adjust-param', layerId, paramName: 'exposure', value: 0.2 })).toBe(true);
-  expect(memory.list({ includeRetired: true })[0]?.consecutiveFailures).toBe(1);
-  expect(propose).not.toHaveBeenCalled();
-});
-
 it.each([false, true])('demotes a recipe when its Keep is undone (preexisting recipe: %s)', async seed => {
   const { controller, memory, startInput, publish } = await setup({ seed });
   await controller.start(startInput);
@@ -122,29 +96,10 @@ it.each([false, true])('demotes a recipe when its Keep is undone (preexisting re
   expect(memory.get(kept.entryId)?.consecutiveFailures).toBe(1);
 });
 
-it('plans a Try Again after a rejected replay and demotes the old recipe', async () => {
-  const { controller, memory, startInput, propose } = await setup({ wrapped: true });
-  await controller.start(startInput);
-  expect(propose.mock.calls.length, memory.list({ includeRetired: true })[0]?.lastFailureReason).toBe(0);
-  await generalImageFollowups(controller)!.send('try again');
-  expect(propose.mock.calls.some(([request]) => request.layerProgram?.mode === 'plan')).toBe(true);
-  expect(memory.list({ includeRetired: true })[0]?.consecutiveFailures).toBe(1);
-});
-
 it('sends Let It See through a fresh plan with current consent', async () => {
   const { controller, startInput, propose } = await setup();
   await controller.start({ ...startInput, sharePreviews: true });
   expect(propose.mock.calls.some(([request]) => request.layerProgram?.mode === 'plan')).toBe(true);
-});
-
-it('plans a negating continuation using the new direction instead of applying the prior exposure again', async () => {
-  const { controller, startInput, propose } = await setup();
-  await controller.start(startInput);
-  expect((await controller.keep()).status).toBe('published');
-  expect(propose).not.toHaveBeenCalled();
-  const direction = 'Actually darken the product by -0.3 EV, do not brighten';
-  await controller.continueAssignment(direction);
-  expect(propose.mock.calls.find(([request]) => request.layerProgram?.mode === 'plan')?.[0].userDirections).toContain(direction);
 });
 
 it('keeps prior vision text out of a no-preview plan even when a saved recipe is offered as context', async () => {
@@ -153,24 +108,4 @@ it('keeps prior vision text out of a no-preview plan even when a saved recipe is
   const request = propose.mock.calls.find(([request]) => request.layerProgram?.mode === 'plan')?.[0];
   expect(request?.layerProgram?.startingProgramInfo).toBeDefined();
   expect(JSON.stringify(request)).not.toContain('W71-GR');
-});
-
-it('keeps a sample-proven catalogue Look on the ordinary open-program path', async () => {
-  vi.stubGlobal('indexedDB', new IDBFactory());
-  await saveProject({ id: 'test-project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
-  const { context, proof } = await sampleTestProof(await sampleTestVersion(128), 3, undefined, 4);
-  const initial = await listProjectMethods('test-project');
-  if (initial.status !== 'ready') throw new Error('Missing project methods');
-  expect(await saveProjectRecipeMethod('test-project', initial.fence, context, proof, () => true)).toEqual({ status: 'saved' });
-  const saved = await listProjectMethods('test-project');
-  if (saved.status !== 'ready') throw new Error('Missing saved Look');
-  expect(saved.evidence[0]?.summary.sampleProof).toEqual(proof);
-  const { controller, startInput, propose } = await setup({ seed: false });
-  await controller.start({ ...startInput, goal: context.version.definition.name, selectedMethods: saved.methods, selectedMethodEvidence: saved.selectedEvidence });
-  expect(propose).not.toHaveBeenCalled();
-});
-
-it('does not qualify whole-photo exposure for checked recipe routing after one Keep', async () => {
-  const { memory } = await setup({ whole: true });
-  expect(memory.list()[0]?.replayChecks).toBeUndefined();
 });

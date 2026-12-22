@@ -4,7 +4,8 @@ import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { isStandingNotification, notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
+import { isStandingNotification, type EditorNotification } from '@/lib/platform/notifications';
+import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
