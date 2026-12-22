@@ -1694,7 +1694,6 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
-                ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
                 icon={FolderKanban}
                 primary={hasDirectoryPicker
                   ? {
