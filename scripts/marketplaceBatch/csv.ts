@@ -3,12 +3,14 @@
 // images × profiles. Values are copied from report.json; nothing is recomputed here.
 import type { MarketplaceBatchReportV1 } from '@/lib/marketplace';
 
+import type { AnsweredImage } from './holds';
+
 export const CSV_COLUMNS = [
   'stem', 'profile', 'verdict', 'driftOverride', 'failedRules', 'warnedRules', 'route', 'width', 'height',
   'bgExact255Fraction', 'bgMinChannel', 'bgNon255Count', 'fillLongest', 'fillArea', 'centreOffsetX', 'centreOffsetY',
   'haloResidualP95', 'haloDarkeningP95', 'fringeInnerMean', 'enclosedHoles', 'suspectedFilledHoles', 'backdropLeaks', 'specks',
   'driftP99', 'driftMax', 'driftCoreCoverage', 'components', 'shadowFootprintFraction', 'shadowMaxDarkening',
-  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'subjectContrast', 'canvasReason', 'path', 'error', 'segmentationReason', 'mattePath',
+  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'subjectContrast', 'canvasReason', 'path', 'error', 'segmentationReason', 'mattePath', 'photoVerdict', 'photoReason',
 ] as const;
 
 function cell(value: unknown): string {
@@ -19,12 +21,13 @@ function cell(value: unknown): string {
 
 export function buildCsv(report: MarketplaceBatchReportV1, profileIds: readonly string[]): string {
   const lines = [CSV_COLUMNS.join(',')];
-  for (const image of report.images) {
+  for (const image of report.images as readonly AnsweredImage[]) {
     const route = image.segmentation?.route ?? '';
     for (const profileId of profileIds) {
       const output = image.outputs.find(entry => entry.profileId === profileId);
       if (!output) {
-        lines.push(CSV_COLUMNS.map(column => cell(column === 'stem' ? image.stem : column === 'profile' ? profileId : column === 'verdict' ? 'error' : column === 'route' ? route : column === 'error' ? image.error ?? 'no output' : null)).join(','));
+        const held = image.error === null && image.verdict === 'held';
+        lines.push(CSV_COLUMNS.map(column => cell(column === 'stem' ? image.stem : column === 'profile' ? profileId : column === 'verdict' ? (held ? 'held' : 'error') : column === 'photoVerdict' ? image.verdict : column === 'photoReason' ? image.reason : column === 'route' ? route : column === 'error' ? image.error ?? (held ? null : 'no output') : null)).join(','));
         continue;
       }
       const m = output.metrics; const v = output.verdict;
@@ -44,7 +47,7 @@ export function buildCsv(report: MarketplaceBatchReportV1, profileIds: readonly 
         sourceBorderContact: m.source?.borderContact, enlargement: m.source?.enlargement,
         subjectContrast: m.source?.contrast?.measured ? m.source.contrast.edgeRatio : null, canvasReason: output.canvasChoice?.reason,
         path: output.path, error: null,
-        segmentationReason: image.segmentation?.reason, mattePath: image.segmentation?.mattePath,
+        segmentationReason: image.segmentation?.reason, mattePath: image.segmentation?.mattePath, photoVerdict: image.verdict, photoReason: image.reason,
       };
       lines.push(CSV_COLUMNS.map(column => cell(row[column])).join(','));
     }
