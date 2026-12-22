@@ -13,7 +13,7 @@ const held: ProjectWaiting = { label: '1 held', destination: { kind: 'review', j
 const live: ProjectWaiting = { label: 'Preparing 3 of 11…', progress: 0.3, destination: { kind: 'review', jobId: 'run', section: 'progress' } };
 const result = PROJECT_BATCH_EXPORT_COPY.result(5, 0, 0);
 const done = { pending: false, stopping: false, label: result, problem: false };
-const delivery = { when: 'Just now', summary: 'ZIP requested · 5 photos', changed: 0 };
+const delivery = { when: 'Just now', summary: 'ZIP sent to Downloads · 5 photos', changed: 0 };
 
 describe('catalogueStage: a finished export shows in the band', () => {
   it('reads the export result while a held photo waits, and keeps Review as the action', () => {

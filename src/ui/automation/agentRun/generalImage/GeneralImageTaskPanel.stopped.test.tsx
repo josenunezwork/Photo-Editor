@@ -194,6 +194,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
 
     // Ruling 6: heading is "Stopped" only; body is one sentence without repeating "Stopped".
     expect(card.querySelector('h4')?.textContent).toBe('Stopped');
+    expect(card.querySelector('h4 [data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe('stopped');
     const spendText = card.querySelector('[data-general-image-terminal-spend="true"]')?.textContent ?? '';
     expect(spendText).toBe(generalImageStopSettlementCopy({ status: 'settled', stoppedCallMicros: 47_000, totalSpentMicros: 47_000, heldMicros: 0, unconfirmedMicros: 0 }));
     expect(spendText).toContain('$0.047');

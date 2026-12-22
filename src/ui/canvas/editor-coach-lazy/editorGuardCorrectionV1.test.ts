@@ -34,7 +34,7 @@ function resourceBridgeMock(): LayerResourceBridge {
   const noop = () => {};
   return new Proxy({} as LayerResourceBridge, {
     get: (_target, property) => {
-      if (property === 'captureHistogram') return () => HISTOGRAM;
+      if (property === 'captureHistogram' || property === 'captureSelectionHistogram') return () => HISTOGRAM;
       if (property === 'getPerfStats' || property === 'runBenchmark' || property === 'captureCompositeSample') {
         return () => null;
       }

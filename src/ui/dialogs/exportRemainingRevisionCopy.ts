@@ -1,3 +1,4 @@
+import { exportLimitText } from '@/lib/export/exportByteText';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import type { ExportRemainingRevision } from './exportRemainingRevisionModel';
 
@@ -22,7 +23,7 @@ export function exportRemainingRevisionChange(change: ExportRemainingRevision): 
     parts.push('Quality: ' + arrowText(quality(change.previous.quality), quality(change.next.quality)));
   }
   if (change.previous.maxBytes !== change.next.maxBytes) {
-    const limit = (value: number | undefined) => value === undefined ? 'unlimited' : countNoun(value, 'byte');
+    const limit = (value: number | undefined) => value === undefined ? 'unlimited' : exportLimitText(value);
     parts.push('Maximum per file: ' + arrowText(limit(change.previous.maxBytes), limit(change.next.maxBytes)));
   }
   return parts.join(' · ');

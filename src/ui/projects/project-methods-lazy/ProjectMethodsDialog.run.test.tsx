@@ -669,8 +669,10 @@ it('warns in the apply confirmation when a saved look is much smaller than origi
     fireEvent.click(screen.getByRole('radio', { name: COPY.runSelection(3) }));
     expect(screen.queryByText(/Smaller than the original/)).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(5) }));
-    expect(screen.getByText(COPY.smallerThanOriginalPhotos(2, 1000, 1000, 32, 32))).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: COPY.selectLargerPhotos }));
+    // The same notes list as Choose Samples.
+    const notes = screen.getByRole('list', { name: COPY.sampleNotesLabel });
+    expect(within(notes).getByText(COPY.smallerThanOriginalPhotos(2, 1000, 1000, 32, 32))).toBeTruthy();
+    fireEvent.click(within(notes).getByRole('button', { name: COPY.selectLargerPhotos }));
     expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ids.slice(0, 2));
     expect(close).toHaveBeenCalledTimes(1);
     expect(ports.submit).not.toHaveBeenCalled();

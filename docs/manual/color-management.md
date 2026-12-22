@@ -38,12 +38,12 @@ canvas pick and the saved-pick and saved-color counts beside it, and the entry s
 line stays outside it. Inside **More**, an empty saved-picks, saved-colors or recent section
 is one line. In Pro the panel shows every section as before.
 
-**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Open Scopes in Pro**
+**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes in Pro**
 (registered in the command palette as **Open Scopes Panel in Pro Workspace**) switches to Pro
 and reveals the panel. Nothing about the open document changes.
 
-To open any of them in Pro: **Window ▸ Panels ▸ Color Panel** / **Scopes Panel** (in Essentials:
-**Window ▸ Panels ▸ Open Color Panel** / **Open Scopes in Pro**), or
+To open any of them in Pro: **Window ▸ Panels ▸ Color** / **Scopes** (in Essentials:
+**Window ▸ Panels ▸ Color** / **Scopes in Pro**), or
 **Window ▸ Go to Panel** for the same panels with focus moved into them. From
 the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
@@ -51,8 +51,9 @@ the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 
 The Color dock header carries a badge counting the Palette colours — for example
 `6 in palette`; with no palette or recent colours it is not drawn, and the tooltip still states
-both counts (*6 palette colors and 3 recent colors*). Scopes shows `3` with
-the tooltip "3 live scopes: waveform, RGB parade, and vectorscope".
+both counts (*6 palette colors and 3 recent colors*). The Channels header names
+the channels in play, such as `Red`, while painting is restricted or a channel
+is hidden, so a restriction left on shows even with the panel folded.
 
 ## Foreground and background colours
 
@@ -106,7 +107,7 @@ copy HEX, copy CSS token.
   single custom property for that swatch. **Paste** accepts a HEX value or a CSS
   colour token snippet.
 
-The same actions exist as menu commands:
+The same actions exist as menu commands (Pro menu; Search Commands in Essentials):
 **Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
 **Edit ▸ Color Palette ▸ Copy Background CSS Token**, and
 **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** (both at once). Palette searches:
@@ -162,17 +163,16 @@ source immediately.
 The Color panel's **Saved picks** section keeps static measurement points (in
 Essentials it is inside **More**). The panel states the contract itself:
 *"Saved picks stay as picked, even if the image changes."* They are references,
-not live samplers. In Essentials, with nothing picked or saved yet, the section
+not live samplers. With nothing picked or saved yet, the section
 is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
 - Sample with the Color Picker, then press **Save the last pick** (the pin
-  button in the section header) to store it. The last-pick row below it is a
-  readout only.
+  button in the section header) to store it. The **Last pick** card below it
+  shows the same details.
 - Each stored row shows the swatch, an editable name, the HEX, the document
   coordinates, the source (Merged image, or `Layer: <name>`), the sample size,
-  the target swatch, and the document name plus the revision it was captured at.
-  A row whose document identity is unknown reads **Document identity
-  unavailable**.
+  and the image name when it is known. The review dialog also names the target swatch
+  and the revision it was captured at.
 - **Update from the last pick** (the refresh icon) replaces a saved pick with
   the current last-pick value; it is disabled until you have picked something.
   **Delete saved pick** removes one row; **Clear all saved picks** removes all of
@@ -206,12 +206,12 @@ contrast ratio between the current foreground and background.
 - The ratio is computed from WCAG relative luminance. Ratings: **AAA** at 7:1 or
   better, **AA** at 4.5:1 or better, otherwise **Low**. Ratios of 10 or more are
   shown as whole numbers, below that to one decimal.
-- Four buttons: copy the contrast summary (the foreground/background pair, the
-  ratio, and its rating, for handoff notes), copy CSS variables plus a sample
-  class for the pair, review both colours for the Saved palette, and set a readable
-  foreground. The readable-foreground action picks whichever of `#000000` or
+- One button sets a readable foreground; the … menu beside it copies the contrast
+  summary (the foreground/background pair, the ratio, and its rating, for handoff
+  notes), copies CSS variables plus a sample class for the pair, or reviews both
+  colours for the Saved palette. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
-- Menu equivalents, all under the new **Color Palette** submenu:
+- Menu equivalents, all under the **Color Palette** submenu (Pro menu; Search Commands in Essentials):
   **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
   **Edit ▸ Color Palette ▸ Copy Color CSS Tokens**,
   **Edit ▸ Color Palette ▸ Save Contrast Pair**,
@@ -272,21 +272,21 @@ unchanged.
 
 **Harmony** — five swatches derived from the active colour by hue rotation:
 **Complement** (180°), **Analog -30**, **Analog +30**, **Triad +120**, **Triad
-+240**. Saturation and value are preserved. The row can copy all five as HEX, copy
-them as CSS tokens, or save them to the palette.
++240**. Saturation and value are preserved. The **+** saves all five to the palette;
+the … menu copies them as HEX or as CSS tokens.
 
 **Tints & Shades** — six swatches mixing the active colour toward white or
 black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shade
-70**. Same three header actions.
+70**. Same header actions.
 
 **Recent** — the last **12** colours whose application has settled on either swatch, newest first;
 the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
 gesture restores its starting colour and adds no recent entry.
 Recent colours are **session-only**: they start empty every time the app loads
-and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
-save them all into the palette, or clear them.
+and are not persisted. The **+** saves them all into the palette;
+the … menu copies them as HEX or CSS tokens, or clears them.
 
-Menu equivalents live on the **Edit ▸ Color Palette** submenu: **Paste Saved
+Menu equivalents live on the **Edit ▸ Color Palette** submenu (Pro menu; Search Commands in Essentials): **Paste Saved
 Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,
 **Copy Recent Colors**, **Copy Recent Colors CSS Tokens**, **Save Recent Colors
 to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
@@ -310,7 +310,7 @@ Controls:
 
 The canvas previews the match live while the dialog is open. **Select Colors** commits
 it as one undoable step. The command is disabled with no document open
-("Open or create a document before selecting a color range").
+("Open or create a document first").
 
 ## The document's colour settings
 
@@ -432,16 +432,16 @@ container captures roughly 11–12 effective bits after sRGB encoding — better
 Three instruments computed live from the composite. Pick one with the toggle at
 the top of the panel:
 
-- **Waveform** — "Luminance per image column". Caption: *"Luma waveform —
-  exposure and contrast across the frame."* X is the image column, Y is signal
+- **Waveform** — caption: *"Brightness across the photo, left to right. The top
+  is white."* X is the image column, Y is signal
   level with bright at the top and black at the bottom, like a hardware waveform
   monitor. Graticule lines are drawn at 0 / 25 / 50 / 75 / 100.
-- **Parade** — "Red / green / blue waveforms". Caption: *"RGB parade — diagnose
-  color casts and white balance."* Three side-by-side waveforms, one per channel;
+- **Parade** — caption: *"Red, green and blue side by side. One that sits higher
+  is a color cast."* Three side-by-side waveforms, one per channel;
   a channel sitting consistently higher or lower than its neighbours in a tonal
   band is the cast.
-- **Vector** — "Hue (angle) and saturation (radius)". Caption: *"Vectorscope —
-  hue is angle, saturation is radius."* The centre is neutral; the graticule
+- **Vector** — the vectorscope. Caption: *"Angle is hue. Distance from the center
+  is saturation."* The centre is neutral; the graticule
   draws saturation rings at 0.5 and 0.75 of the radius, a centre cross, and
   target marks for red, magenta, blue, cyan, green, and yellow at their standard
   chroma angles. Plotted points are tinted with their own source colour.
@@ -454,19 +454,8 @@ and parade, 200 × 200 for the vectorscope) and CSS-scaled to the panel width.
 Scopes recompute once per animation frame when the document revision changes, so
 a slider drag produces one readback per frame rather than one per value.
 
-Below the scope is a sample chip reading, for example, `Sample 256 × 160` on the
-left and `Scope 256 × 168` on the right. The copy button beside it puts a short
-summary on the clipboard:
-
-```
-Scope sample summary
-Mode: Luma waveform
-Composite sample: 256 × 160
-Scope output: 256 × 168
-```
-
-With no document open the panel reads *"Open a document to read its waveform,
-parade, and vectorscope."*
+With no photo open the panel reads *"Brightness and color graphs of the photo
+appear here."*
 
 Scopes always inspect the canonical **After** composite. Turning on the
 Before/After effects comparison, a look audition, or an effect solo does not
@@ -478,7 +467,7 @@ Navigator panel follows the same rule.
 
 ## The Channels panel (Pro)
 
-**Window ▸ Panels ▸ Channels Panel** (in Essentials: **Window ▸ Panels ▸ Open Channels in Pro**) does the two things a retoucher reaches a Channels
+**Window ▸ Panels ▸ Channels** (in Essentials: **Window ▸ Panels ▸ Channels in Pro**) does the two things a retoucher reaches a Channels
 panel for: looking at one channel, and painting into one channel.
 
 Click a channel row and the canvas shows that channel as greyscale — the raw
@@ -501,8 +490,9 @@ The restriction reaches six tools — **Brush**, **Pencil**, **Eraser**, **Bucke
 Fill**, **Dodge / Burn** and **Sponge** — the ones that write through the paint
 coverage pass, which is where the channel write mask lives. Six others do not:
 **Gradient**, **Clone**, **Healing Brush**, **Blur / Sharpen**, **Smudge** and
-**Liquify** write every colour channel whatever is targeted here. The panel says
-both halves on screen, and reads them from the tool registry rather than from a
+**Liquify** write every colour channel whatever is targeted here. While a
+restriction is on, a line under the rows says what painting changes and its info
+button lists both halves, read from the tool registry rather than from a
 list someone has to remember to update.
 
 Two boundaries worth knowing. The channel view is strictly a **view** — exports,
@@ -512,9 +502,9 @@ work in a single channel without any of them lying to you. And a stroke on a
 **layer mask** or in **Quick Mask** is never restricted: those already have a
 single channel, so there is nothing to restrict.
 
-With no document open the panel reads *Open a document to view or paint into a
-single channel.* — one sentence in place of five controls that cannot be used,
-and nothing inside it takes a Tab stop.
+With no photo open the panel reads *Red, green, blue and transparency appear
+here, to view or paint one at a time.* — in place of five controls that cannot
+be used, and nothing inside it takes a Tab stop.
 
 Spot channels, channel duplication, and saving a channel as a selection are not
 implemented — **Select ▸ Save Selection** already covers stored selections.
@@ -600,7 +590,7 @@ a read-only checkpoint from the actual GPU compositor, in pipeline order."*
 
 ## What can go wrong
 
-**"Open a document to read its waveform, parade, and vectorscope."**
+**"Brightness and color graphs of the photo appear here."**
 The Scopes panel has nothing to sample. Open or create a document.
 
 **The Histogram section says "Tone readout" and the graph is empty.**
@@ -677,8 +667,8 @@ over 16 MiB is rejected the same way.
 | Restore default colours | `D` |
 | Color Picker tool | `I` |
 | Sample into the opposite swatch | Alt-click with the Color Picker |
-| Open the Color panel | **Window ▸ Panels ▸ Color Panel** (Essentials: **Open Color Panel**); palette `focus color panel` |
-| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes Panel** (Essentials: **Open Scopes in Pro**); palette `focus scopes panel` |
+| Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
+| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes** (Essentials: **Scopes in Pro**); palette `focus scopes panel` |
 | Read the colour pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |

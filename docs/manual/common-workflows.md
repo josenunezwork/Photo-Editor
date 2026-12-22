@@ -42,7 +42,7 @@ See [Documents, tabs, and file formats](documents-and-files.md),
 **Expected result:** the canvas updates immediately, the Adjust panel shows a live node, and native
 Undo remains available.
 
-**Boundary:** **Layer ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
+**Boundary:** **Layer ▸ Arrange ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
 rendered pixels. They are not equivalent when the desired result is an editable adjustment.
 
 See [Non-destructive adjustments](adjustments.md),
@@ -108,7 +108,7 @@ See [The Project Hub](project-hub.md) and
 
 **Outcome:** review a draft on the photo before applying an editable change.
 
-1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands.
+1. Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands.
 2. Enter a request or select a starting point such as **Warmer**.
 3. Inspect the draft and choose **Keep**. Use **Undo** to reverse the kept edit.
 

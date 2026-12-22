@@ -1,4 +1,5 @@
 import { formatDpi } from '@/lib/document/documentStats';
+import { exportLimitText } from '@/lib/export/exportByteText';
 import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
 
@@ -45,7 +46,7 @@ export const exportReceiptSource = (source: NonNullable<ExportDeliveryReceipt['d
     + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + formatDpi(source.documentDpi) + ' dpi'
     + (source.activeLayerName ? ' · Layer “' + source.activeLayerName + '”' : '');
 export const exportReceiptScope = (scope: NonNullable<ExportDeliveryReceipt['details']>['scope']) =>
-  scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document';
+  scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image';
 export const exportReceiptFileSettings = (file: ExportDeliveryReceiptFile) =>
   (file.format === 'webp' ? 'WebP' : file.format.toUpperCase()) + ' · ' + file.bitDepth.toString() + '-bit'
     + ' · Background: ' + file.background + (file.quality === undefined ? '' : ' · Quality: ' + Math.round(file.quality * 100).toString() + '%')
@@ -57,6 +58,6 @@ export const exportReceiptFileValue = (file: ExportDeliveryReceiptFile) => {
 };
 export const exportReceiptMoreFiles = (count: number) => countNoun(count, 'more file');
 export const exportReceiptByteLimit = (maximum: number | undefined) => maximum === undefined
-  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + countNoun(maximum, 'byte');
+  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + exportLimitText(maximum);
 export const exportReceiptFileCount = (total: number, queued: number) =>
   countNoun(total, 'file') + ' chosen · ' + countNoun(queued, 'file') + ' prepared. Files you didn’t choose aren’t included.';

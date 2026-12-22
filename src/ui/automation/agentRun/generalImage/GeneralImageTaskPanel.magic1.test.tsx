@@ -299,6 +299,7 @@ describe('MAGIC1 E4: after Keep', () => {
     fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
     const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
     expect(within(kept).getByText(COPY.kept)).toBeTruthy();
+    expect(kept.querySelector('[data-ask-status-glyph="met"]')).not.toBeNull();
     // The delivery sentence before Keep does not linger, and the comparison waits in Details.
     expect(document.querySelector('[data-general-image-result-headline]')).toBeNull();
     const details = document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!;
@@ -308,6 +309,8 @@ describe('MAGIC1 E4: after Keep', () => {
     fireEvent.click(within(kept).getByRole('button', { name: COPY.undoKeep }));
     expect(useEditorStore.getState().document!.layers.length).toBe(layers);
     expect(within(kept).getByText(COPY.keptUndone)).toBeTruthy();
+    // The tick stands for a Keep that holds; it leaves with the Undo.
+    expect(kept.querySelector('[data-ask-status-glyph]')).toBeNull();
     expect(within(kept).queryByRole('button', { name: COPY.undoKeep })).toBeNull();
   });
 

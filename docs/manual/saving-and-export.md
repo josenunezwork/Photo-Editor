@@ -25,34 +25,35 @@ reached disk, so the app names the destination in its success message.
 | A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd/Ctrl+E`) | No, flattened |
 | Repeat your last export settings in one step | **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) | No |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
-| To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
-| To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
-| Exact appearance, editability not needed, but in `.ora` | **File ▸ Layered Interchange ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
+| To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| Exact appearance, editability not needed, but in `.ora` | **File ▸ Export Layered File ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
 | To paste into another app right now | **Search Commands (Cmd+K) → Copy to Clipboard** (PNG) | No |
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
 
 Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
-Layered Interchange** sits in the File menu in Pro and stays searchable in **Search Commands**
+Export Layered File** sits in the File menu in Pro and stays searchable in **Search Commands**
 (`Cmd/Ctrl+K`) in Essentials.
 Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
-**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
+**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
-library-relevant items (**New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**,
-**Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
+library-relevant items (**New…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
+**Review Recovery Copies…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo
 
 1. Choose **File → Make Marketplace-Ready Images…**, or find it in **Search Commands**.
-2. The dialog lists **This photo** and its dimensions. Choose the marketplace profiles and
+2. The dialog lists **This photo** and its dimensions. Choose the marketplaces and
    shadow setting, then **Make Marketplace-Ready**. The current pixels are captured when you run;
    the source document stays unchanged. You can also add files, a folder or project sources.
-3. Inspect the results and their checks. **Open Result** opens the current photo's rendered PNG
-   in a new document tab; when several profiles produced files, each button names its profile.
+3. Inspect the results. Each says what did not pass in plain words, with the exact numbers under
+   **Measurements**. **Open Result** opens the current photo's rendered PNG
+   in a new document tab; when several marketplaces produced files, each button names its marketplace.
    This is a flattened image for further editing, not a layered copy of the source.
-4. Use **Download** for passing images and **Download report (JSON)** for the report. **Include
-   warnings** includes warned outputs in the download choice. Opening a result does not certify
+4. Use **Download** in the footer for passing images and **Download Report** for the report (JSON).
+   When some images passed with warnings, **Include warnings** adds them to the download. Opening a result does not certify
    that a marketplace will accept it.
 
 Already cut-out, untagged sRGB PNGs can run offline with **No shadow**. For an ordinary photo,
@@ -219,8 +220,8 @@ The dialog is titled **Export Image**. Nothing you do inside it modifies the doc
 
 In the Essentials workspace it opens in a **simple form**: the preview with its encoded size, the
 **File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
-**Height** for the export size, then **Cancel** and **Export**. One **More export options** control
-switches to the **full form** described in the rest of this section, and back; the choice is
+**Height** for the export size, then **Cancel** and **Export**. One **More export options** control,
+below the privacy line, switches to the **full form** described in the rest of this section, and back; the choice is
 remembered on this device. In Pro the dialog always opens in the full form. In the full form,
 **Format**, **Quality**, and **Scale % / Width / Height** stay prominent above independently
 collapsible **Source and Color**, **Batch and File Limits**, metadata, **Saved Presets**, and
@@ -232,8 +233,8 @@ exporting: 3 sizes · JPEG copies · size limit”*.
 
 When an export finishes cleanly, a completion line leads with where the file went, then the filename and
 encoded size (for example, *Sent to your browser’s downloads: photo.jpg · 412 KB*; the desktop app
-says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button to expand the full view on demand and **Done** in the
-footer to close the dialog.
+says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button that lists what was exported. In the footer, **Export Again…**
+brings the settings back unchanged and **Done** closes the dialog.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
@@ -306,7 +307,7 @@ Export scope lives under **Source and Color** in the full form and determines ho
 Height of every queued size are measured. Three choices, with a plain-language explanation under
 them:
 
-- **Document** — *"Output uses the full visible document composite."*
+- **Whole image** — *"Output uses the full visible document composite."*
 - **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes
   alpha."* Disabled with *"Make a selection first."* when there is none.
 - **Layer** — *"Output is cropped to the selected layer bounds on transparency."* The active layer is
@@ -315,9 +316,9 @@ them:
   exported this way — the tooltip reads *"Adjustment layers need a backdrop and cannot be exported
   alone."*
 
-If a remembered scope is no longer possible, the dialog falls back to Document and says so:
-*"Selection export was remembered, but this document has no active selection. Using Document
-instead."* (and the equivalent for Layer).
+If a remembered scope is no longer possible, the dialog falls back to Whole image and says so:
+*"Selection export was remembered, but this document has no active selection. Using the
+whole image instead."* (and the equivalent for Layer).
 
 While a Layer or Selection capture is unavailable, Width and Height show **Unavailable** and
 explain why. Scale remains editable, but export and preset saving wait for actual dimensions.
@@ -399,8 +400,8 @@ sixteen independent bits of scene information, and the app does not claim it is.
 
 ### Limit each exported file
 
-Tick **Limit each exported file** to set an optional limit in Bytes, decimal kB or decimal MB. The
-dialog shows the exact byte count and captures the limit with the run. It applies separately to
+Tick **Limit each exported file** to set an optional limit in Bytes, KB or MB (1 KB is
+1,000 bytes, as in Finder). The dialog shows the limit beside the file's size in the same units and captures the limit with the run. It applies separately to
 each selected file. Delivery presets store the exact byte limit, including unlimited; applying a
 preset displays a saved limit in Bytes. The default is unlimited.
 
@@ -503,7 +504,7 @@ review the proposed settings and choose **Replace Preset** or **Cancel**. Changi
 settings retires that replacement review. At capacity, delete a preset or choose an existing name;
 saving a new name never silently evicts another preset.
 
-Applying one reports its name and explains when its stored scope falls back to Document. The
+Applying one reports its name and explains when its stored scope falls back to Whole image. The
 trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
 you save it again or apply another preset. File names, metadata and bit depth are excluded;
 applying a preset uses 8-bit output. Older presets use their complete saved queue, primary format
@@ -527,10 +528,10 @@ preset storage is unavailable, and refresh never retries a write for you.
 
 ### Running the export
 
-The footer states the count once — `1 selected file / 1 queued file · <name>`, or `N selected files /
-M queued files` — and the action button reads **Export 1 Selected File** or **Export N Selected
-Files**. In the simple form with exactly one file, the footer shows only the file name and the
-button reads **Export**. Invalid rows still count toward
+The footer says where the files go before you press — *Goes to your browser’s downloads · 2 of 3
+files*, or *Saves to Downloads · …* in the desktop app — and the action button reads **Export 1
+File** or **Export N Files**. In the simple form with exactly one file, the footer names the file
+and the button reads **Export Image**. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
 reads **Encoding…** and the dialog cannot be closed.
 
@@ -539,7 +540,7 @@ run started. Each file separately captures the current scoped image; these detai
 the document pixels. Controls remain editable under **Next export settings**, so those changes
 apply to a later run without altering the current file list or settings.
 
-Files run one at a time. **Download requested** means the browser was asked to download that file,
+Files run one at a time. **Sent to Downloads** means the browser was asked to download that file,
 not that it reached disk. An encoding or source-admission failure before browser handoff remains
 **Not requested**. A failure inside that handoff is **Download request unconfirmed**. If the request
 returned successfully but editor notifications failed, the requested receipt remains visible with
@@ -659,7 +660,7 @@ exact rationals to four decimal places. Because density and pixel scale are inde
 
 ## Layered interchange
 
-These live under **File ▸ Layered Interchange**. They are interchange paths with documented
+These live under **File ▸ Export Layered File**. They are interchange paths with documented
 compatibility warnings — not a promise of full round-trip fidelity, and explicitly not "full Adobe
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 
@@ -765,7 +766,7 @@ above 512 MB is likewise refused rather than handed over.
 
 "Flatten" appears in four distinct places; they are not interchangeable.
 
-- **Image ▸ Flatten Image** and **Layer ▸ Stamp Visible** flatten *inside* the document, as undoable
+- **Image ▸ Flatten Image** and **Layer ▸ Arrange ▸ Stamp Visible** flatten *inside* the document, as undoable
   history commands. They read the same canonical composite the exporters read.
 - **Export OpenRaster — Flattened** (above) flattens into a file.
 - **Save Flattened Snapshot** is the Library fallback. When you add a document to a Library project
@@ -832,7 +833,7 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   Archives read stored sources sequentially and exclude saved versions, Undo and live unsaved edits.
 
 The docked **Project** panel offers the same **Export all photos** batch, and that panel is
-**Pro-workspace only** — in Essentials the menu entry reads *"Open Project in Pro"* (and *"Open Project Panel in Pro Workspace"* in Search Commands).
+**Pro-workspace only** — in Essentials the menu entry reads *"Project in Pro"* (and *"Open Project Panel in Pro Workspace"* in Search Commands).
 
 **Cloud backup** is hosted-build only, per-project, off by default, and absent from standalone
 builds. It is backup, not sync; file-handle sources and all recovery, history, and analytics data
@@ -880,7 +881,7 @@ context was lost, the canvas must recover first.
 **"Make a selection before exporting the selection."** / **"Select a layer before exporting the
 active layer."** / **"Adjustment layers need a backdrop and cannot be exported as standalone
 pixels."** — Scope preconditions. The dialog normally prevents these by disabling the scope button
-and falling back to Document with a visible notice.
+and falling back to Whole image with a visible notice.
 
 **"16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks."** — Deep
 colour is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.

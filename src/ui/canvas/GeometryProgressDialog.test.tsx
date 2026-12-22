@@ -5,9 +5,10 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryProgressDialog } from './GeometryProgressDialog';
 import { geometryEditProgressMessage, geometryEditProgressTitle, geometryEditRestoringMessage } from './geometryEditCopy';
-import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
+import { busyWorkAnnouncement } from './busyOverlayCopy';
 
 const label = geometryEditProgressMessage({ kind: 'flip-horizontal' }, 65);
+const cancelName = 'Cancel Flip Horizontal';
 const initialDocument = useEditorStore.getState().document;
 
 afterEach(() => {
@@ -24,7 +25,7 @@ describe('geometry progress outside isolated editor chrome', () => {
     const { unmount } = render(<GeometryProgressDialog work={{ label, cancel }} />, { container: chrome });
     const dialog = screen.getByRole('dialog', { name: geometryEditProgressTitle });
     expect(dialog.closest('[inert]')).toBeNull();
-    const button = screen.getByRole('button', { name: cancelBusyWorkLabel(label) });
+    const button = screen.getByRole('button', { name: cancelName });
     expect(document.activeElement).toBe(button);
     fireEvent.click(button);
     fireEvent.keyDown(button, { key: 'Escape' });
@@ -42,7 +43,7 @@ describe('geometry progress outside isolated editor chrome', () => {
     const canvas = workspace();
     const cancel = vi.fn();
     const { rerender, unmount } = render(<GeometryProgressDialog work={{ label, cancel }} />);
-    const button = screen.getByRole('button', { name: cancelBusyWorkLabel(label) });
+    const button = screen.getByRole('button', { name: cancelName });
     expect(document.activeElement).toBe(button);
     fireEvent.keyDown(button, { key: 'Escape' });
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -53,6 +54,19 @@ describe('geometry progress outside isolated editor chrome', () => {
     await frame();
     expect(document.activeElement).toBe(canvas);
     canvas.remove();
+  });
+
+  it('keeps the focused Cancel name still, and the bar never shrinks, as the work moves on', () => {
+    const at = (percent: number) => ({ label: geometryEditProgressMessage({ kind: 'flip-horizontal' }, percent), cancel: vi.fn() });
+    const fill = () => document.querySelector<HTMLElement>('[data-geometry-progress-fill]')?.style.width;
+    const { rerender, unmount } = render(<GeometryProgressDialog work={at(0)} />);
+    const widths = [0, 1, 5, 60].map((percent) => {
+      rerender(<GeometryProgressDialog work={at(percent)} />);
+      expect(screen.getByRole('button').getAttribute('aria-label')).toBe(cancelName);
+      return fill();
+    });
+    expect(widths).toEqual(['4%', '4%', '5%', '60%']);
+    unmount();
   });
 
   it('first render without Cancel focuses the dialog', () => {
@@ -104,7 +118,7 @@ describe('geometry progress outside isolated editor chrome', () => {
     expect(progress.getAttribute('aria-valuemax')).toBe('100');
     expect(progress.getAttribute('aria-valuenow')).toBe('65');
 
-    const button = screen.getByRole('button', { name: cancelBusyWorkLabel(label) });
+    const button = screen.getByRole('button', { name: cancelName });
     expect(document.activeElement).toBe(button);
     expect(button.className).toContain('text-[13px]');
     expect(button.className).not.toContain('text-[11px]');

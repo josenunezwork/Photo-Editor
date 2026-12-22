@@ -3,33 +3,37 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 
-// Status, paging and capture labels load with the Target Results review; Jobs keeps the entry and download copy.
+// Status, paging and capture labels load with the results review; Jobs keeps the entry and download copy.
 export const TARGET_RESULTS_REVIEW_COPY = Object.freeze({
   ...AUTOMATION_JOB_TARGET_RESULTS_COPY,
-  description: 'Captured target names and durable ledger facts stay on this device. Succeeded means the target recipe finished; download requests do not confirm that files saved.',
+  // Headings on screen; the copy spread above keeps the CSV's.
+  ordinal: '#',
+  name: 'Photo',
+  downloads: 'Downloads requested',
+  description: 'Photo names and saved outcomes stay on this device. Succeeded means the steps finished on that photo; download requests do not confirm that files saved.',
   needsCheck: 'Needs a check',
-  loading: 'Reading Target Results…',
-  refreshing: 'Refreshing Target Results…',
+  loading: 'Reading results…',
+  refreshing: 'Refreshing results…',
   refresh: 'Refresh Results',
   findAndFilter: 'Find and Filter',
   loadingInvestigation: 'Loading Find and Filter…',
-  investigationFailed: 'Find and Filter could not load. Basic review and this snapshot’s CSV remain available. Try Find and Filter again when online.',
-  refreshPositionChanged: 'The previous first visible target no longer matches. Showing the next matching page, or the last matching page if none follows.',
-  refreshNoMatches: 'The previous first visible target no longer matches. This refreshed capture has no matching targets.',
-  stale: 'This run changed after these results were captured. Refresh to read its current durable evidence.',
+  investigationFailed: 'Find and Filter could not load. These results and their CSV still work. Try Find and Filter again when online.',
+  refreshPositionChanged: 'The photo you were at no longer matches. Showing the next matching page, or the last matching page if none follows.',
+  refreshNoMatches: 'The photo you were at no longer matches, and no other photo does.',
+  stale: 'This run changed after these results were read. Refresh to see them as they are now.',
   all: 'All',
   needsReview: 'Needs Review',
-  filterLabel: 'Target results filter',
-  filterHelp: 'Needs Review shows skipped or uncertain targets and missing, corrupt, or mismatched ledger evidence.',
-  empty: 'This captured run has no targets.',
-  noReview: 'No captured targets need review in this snapshot.',
-  downloadCaptured: 'Download This Snapshot CSV',
+  filterLabel: 'Results filter',
+  filterHelp: 'Needs Review shows skipped or uncertain photos, and photos whose saved record is missing, unreadable or mismatched.',
+  empty: 'This run has no photos.',
+  noReview: 'No photos need review.',
+  downloadCaptured: 'Download CSV',
   close: 'Close',
   previous: 'Previous Page',
   next: 'Next Page',
-  viewModeLabel: 'Target results layout',
-  gridView: 'Results Grid',
-  tableView: 'Status Table',
+  viewModeLabel: 'Results layout',
+  gridView: 'Grid',
+  tableView: 'Table',
   before: 'Before',
   after: 'After',
   noBeforePreview: 'No source preview',
@@ -56,12 +60,12 @@ export const TARGET_RESULTS_REVIEW_COPY = Object.freeze({
   panHint: 'Drag or use Arrow keys to pan both views together at 100%. Scroll to zoom.',
   splitSliderLabel: 'Before and after split position',
   splitValueText: (percent: number) => `${Math.round(percent).toString()}% before`,
-  previousTarget: 'Previous Target',
-  nextTarget: 'Next Target',
+  previousTarget: 'Previous Photo',
+  nextTarget: 'Next Photo',
   downloadCountBadge: (count: number | null) =>
     count === null ? 'Downloads unavailable' : countNoun(count, 'download'),
   attentionSummary: (count: number) =>
-    `${countNoun(count, 'target')} ${count === 1 ? 'needs' : 'need'} visual or ledger review.`,
+    `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} review.`,
 });
 
 const STATUS_LABELS = Object.freeze({
@@ -78,7 +82,7 @@ export function automationJobTargetResultStatus(row: AutomationJobTargetResult):
 }
 
 export function automationJobTargetResultsPageSummary(page: number, pageCount: number, rowCount: number): string {
-  return `Page ${(page + 1).toLocaleString()} of ${pageCount.toLocaleString()} · ${countNoun(rowCount, 'target')}`;
+  return `Page ${(page + 1).toLocaleString()} of ${pageCount.toLocaleString()} · ${countNoun(rowCount, 'photo')}`;
 }
 
 export function automationJobTargetResultsCapturedAt(updatedAt: number): string {

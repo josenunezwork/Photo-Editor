@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
+import { exportPresetApplied } from '@/ui/dialogs/exportPresetInventoryCopy';
+import { exportSettingSummary } from '@/ui/dialogs/exportWorkspaceCopy';
 import {
   exportReceiptFileSettings,
   exportReceiptFileValue,
   exportReceiptMoreFiles,
+  exportReceiptScope,
   exportReceiptSource,
 } from './exportDeliveryReceiptCopy';
 
@@ -81,4 +84,13 @@ describe('export delivery receipt copy units', () => {
     expect(exportReceiptMoreFiles(1)).toBe('1 more file');
     expect(exportReceiptMoreFiles(3)).toBe('3 more files');
   });
+});
+
+it('names the three scopes the same way in the settings, a preset and the export list', () => {
+  const names = (['document', 'selection', 'active-layer'] as const).map(exportReceiptScope);
+  expect(names).toEqual(['Whole image', 'Selection', 'Layer']);
+  for (const [index, scope] of ['document', 'selection', 'active-layer'].entries()) {
+    expect(exportSettingSummary(scope, 'png', 'transparent', 0.9).startsWith(names[index]! + ' · ')).toBe(true);
+  }
+  expect(exportPresetApplied('Shop', true, false)).toBe('Applied “Shop”. Export now covers the whole image.');
 });

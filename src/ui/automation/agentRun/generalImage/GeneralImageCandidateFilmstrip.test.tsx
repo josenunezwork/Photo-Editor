@@ -156,6 +156,21 @@ describe('tries strip motion and selection', () => {
     expect(container.querySelector('[data-general-image-drafting-slot] animate')).toBeNull();
     expect(animate).toHaveBeenCalledTimes(4);
   });
+  it.each([[false, 'smooth'], [true, 'auto']] as const)('brings a new draft into view along the strip (reduced motion: %s)', (reduce, behavior) => {
+    media(reduce);
+    const scrollTo = vi.fn();
+    const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: scrollTo, configurable: true, writable: true });
+    try {
+      const strip = (count: number, selectedId: string) => <GeneralImageTriesStrip candidates={candidates.slice(0, count)} states={new Map()} drafting={false} selectedId={selectedId} busy={false} onSelect={vi.fn()} copy={copy} />;
+      const view = render(strip(2, 'candidate-2'));
+      scrollTo.mockClear();
+      view.rerender(strip(2, 'candidate-1'));
+      expect(scrollTo).not.toHaveBeenCalled();
+      view.rerender(strip(3, 'candidate-1'));
+      expect(scrollTo.mock.calls).toEqual([[{ left: 500, behavior }]]);
+    } finally { width.mockRestore(); delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo; }
+  });
   it('is still under reduced motion: no sheen, no arrival animation', () => {
     media(true);
     const animate = vi.fn(() => ({ cancel: vi.fn() }));

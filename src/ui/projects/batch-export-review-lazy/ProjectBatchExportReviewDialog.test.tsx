@@ -1222,9 +1222,9 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
     const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames['edited-kept'], 2));
-    // The suggested scope holds a photo that still needs the person: the sheet says so and the button changes.
+    // The suggested scope holds a photo that still needs the person: the sheet says so and the button keeps its count.
     expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: GAP.exportAnyway }));
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       documents: editedKept,
       scope: scopeNames['edited-kept'],
@@ -1234,7 +1234,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     onConfirm.mockClear();
 
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.all, 3));
-    expect(screen.getByRole('button', { name: GAP.exportAnyway })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
     expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
     expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.kept, 1));
@@ -1520,12 +1520,12 @@ describe('ProjectBatchExportReviewDialog', () => {
       return onConfirm;
     }
 
-    it('reads Export Anyway while three photos are unfinished, and exports every photo as before', async () => {
+    it('keeps the count and the place on the button while three photos are unfinished, and exports every photo as before', async () => {
       const user = userEvent.setup();
       const onConfirm = openEight();
       expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
       expect(gapLine('not-in-export')).toBeNull();
-      expect(confirm().textContent).toBe('Export Anyway');
+      expect(confirm().textContent).toBe(COPY.zip(8));
       await user.click(within(gapLine('unfinished')!).getByRole('button', { name: GAP.show }));
       expect(within(gapLine('unfinished')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(['n1.png', 'r1.png', 'p1.png']);
       for (const sentence of retired) expect(document.body.textContent).not.toContain(sentence);
@@ -1537,7 +1537,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       }));
     });
 
-    it('Leave Those 3 Out exports without exactly those photos: names renumbered, audit agreeing, label back', async () => {
+    it('Leave Those 3 Out exports without exactly those photos: names renumbered, audit agreeing, count lowered', async () => {
       const user = userEvent.setup();
       const onConfirm = openEight();
       await user.click(screen.getByRole('button', { name: GAP.leaveOut(3) }));
@@ -1570,7 +1570,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.all, 8));
       expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
       expect(gapLine('not-in-export')).toBeNull();
-      expect(confirm().textContent).toBe('Export Anyway');
+      expect(confirm().textContent).toBe(COPY.zip(8));
       await user.click(confirm());
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: eight }));
     });
@@ -1608,7 +1608,7 @@ describe('ProjectBatchExportReviewDialog', () => {
         scopeOptions={[{ id: 'all', documents: pair }]}
         onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
       expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
-      expect(confirm().textContent).toBe('Export Anyway');
+      expect(confirm().textContent).toBe(COPY.confirm(2));
       await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
       expect(gapLine('unfinished')).toBeNull();
       expect(confirm().textContent).toBe(COPY.confirm(2));

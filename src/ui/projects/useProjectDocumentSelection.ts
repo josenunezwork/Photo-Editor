@@ -21,7 +21,7 @@ import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, proje
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
-  progress: (done: number) => void) => Promise<ControlledProjectExportResult | null>;
+  progress: (done: number) => void) => Promise<(ControlledProjectExportResult & { folderName?: string }) | null>;
 
 const PROJECT_SELECTION_SAMPLE_MIN = 3;
 const PROJECT_SELECTION_SAMPLE_MAX = 25;
@@ -299,6 +299,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         completed = {
           projectId, operation,
           ...(delivery ? { exportDelivery: delivery.kind } : {}),
+          ...(exported.folderName ? { exportFolderName: exported.folderName } : {}),
           ...(exported.manifestIssue ? { exportManifestIssue: exported.manifestIssue } : {}),
           outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
             const failure = failures.get(target.id);

@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -40,6 +40,16 @@ type DotStatus = 'done' | 'live' | 'todo';
 function StepDot({ status, paused }: Readonly<{ status: DotStatus; paused: boolean }>) {
   const look = status === 'live' ? (paused ? 'w-3.5 border border-[var(--text-secondary)] bg-transparent' : 'w-3.5 bg-ask') : status === 'done' ? 'w-1.5 bg-[var(--text-secondary)]' : 'w-1.5 border border-control bg-transparent';
   return <span data-ask-live-dot={status} className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${look}`} />;
+}
+
+/**
+ * The line between two step dots. It fills once, left to right, when the step after it starts, so the four dots read as
+ * one track; the fill follows the request's own step and never a clock.
+ */
+function StepLink({ reached }: Readonly<{ reached: boolean }>) {
+  return <span data-ask-live-link={reached ? 'reached' : 'ahead'} className="block h-px w-2.5 bg-[var(--border-control)]">
+    <span className={`block h-full origin-left bg-[var(--text-secondary)] transition-transform duration-[var(--mo-arrive)] ease-pro motion-reduce:transition-none ${reached ? 'scale-x-100' : 'scale-x-0'}`} />
+  </span>;
 }
 
 export interface AskEngineLiveLineProps {
@@ -104,8 +114,11 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
   }, []);
 
   const canOpen = children !== undefined && children !== null && children !== false;
-  const dots = <span aria-hidden="true" className="flex items-center gap-1.5">
-    {ASK_LIVE_PHASES.map((name, index) => <StepDot key={name} status={dotStatus(index)} paused={paused} />)}
+  const dots = <span aria-hidden="true" className="flex items-center gap-0.5">
+    {ASK_LIVE_PHASES.map((name, index) => <Fragment key={name}>
+      {index > 0 ? <StepLink reached={dotStatus(index) !== 'todo'} /> : null}
+      <StepDot status={dotStatus(index)} paused={paused} />
+    </Fragment>)}
   </span>;
   const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
   return <div ref={row} data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">

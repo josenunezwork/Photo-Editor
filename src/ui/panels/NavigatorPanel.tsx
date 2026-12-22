@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Layers, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -16,6 +16,7 @@ import {
   type NavigatorRect,
 } from '@/lib/shell/navigator';
 import { canvasHudZoomActionLabel, canvasHudZoomActionTooltip } from '@/lib/shell/canvasHud';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import {
   formatZoomPercent,
@@ -33,6 +34,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { Slider, Tooltip } from '@/ui/primitives';
 
+import { DockPanelEmpty } from './DockPanelEmpty';
 import { NavigatorViewMemory } from './NavigatorViewMemory';
 
 const MINIMAP_WIDTH = 240;
@@ -140,7 +142,6 @@ function NavigatorActionButton({
   tooltip: string;
 }) {
   const reasonId = useId();
-  const className = TEXT_BUTTON_CLASS;
 
   // One <button> in both states: swapping elements when availability flips (Cmd+D clears the
   // selection, the active layer becomes a group) would drop keyboard focus to the page body.
@@ -150,7 +151,7 @@ function NavigatorActionButton({
         aria-describedby={disabled ? reasonId : undefined}
         aria-disabled={disabled ? 'true' : undefined}
         aria-label={label}
-        className={className}
+        className={TEXT_BUTTON_CLASS}
         onClick={() => { if (!disabled) onClick(); }}
         type="button"
       >
@@ -205,21 +206,20 @@ export function NavigatorPanel() {
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
   const fitSelectionMeta = {
-    label: 'Fit view to selection',
-    reason: hasDocument ? 'Make a selection first.' : 'Open or create a document first.',
-    tooltip: 'Zoom to fit the selection',
+    label: 'Fit Selection',
+    reason: 'Make a selection first.',
+    tooltip: 'Zoom to the selection',
   };
-  const fitLayerReason = !hasDocument
-    ? 'Open or create a document first.'
-    : activeLayer === null
-      ? 'There is no layer to fit.'
-      : activeLayer.type === 'group'
-        ? 'Groups have no bounds of their own; pick a layer inside it.'
-        : 'This layer is empty.';
+  // Read only while a document is open: without one the whole panel is its empty state.
+  const fitLayerReason = activeLayer === null
+    ? 'Select a layer first.'
+    : activeLayer.type === 'group'
+      ? 'Select a layer inside this group.'
+      : 'This layer is empty.';
   const fitLayerMeta = {
-    label: 'Fit view to layer',
+    label: 'Fit Layer',
     reason: fitLayerReason,
-    tooltip: 'Zoom to fit the active layer',
+    tooltip: 'Zoom to the active layer',
   };
 
   const draw = useCallback(() => {
@@ -533,6 +533,18 @@ export function NavigatorPanel() {
             role="application"
             tabIndex={0}
           />
+          {summary ? (
+            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
+            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
+            // so a polite live region announced a stream instead of one settled result. The line
+            // stays plain text, and the full sentence, position included, is available on demand as
+            // the minimap's accessible name and the zoom slider's value text.
+            <p className="numeric w-full max-w-[240px] truncate text-center text-[11px] text-muted" data-navigator-showing="true">
+              {summary.visibleLabel === summary.documentLabel
+                ? 'Whole photo · ' + summary.documentLabel
+                : summary.visibleLabel + ' of ' + summary.documentLabel}
+            </p>
+          ) : null}
           <div className="flex w-full max-w-[240px] items-center gap-1">
             <NavigatorIconButton
               disabled={viewport.zoom <= VIEWPORT_ZOOM_MIN}
@@ -589,8 +601,7 @@ export function NavigatorPanel() {
               reason={fitSelectionMeta.reason}
               tooltip={fitSelectionMeta.tooltip}
             >
-              <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Selection</span>
+              <span className="truncate">{fitSelectionMeta.label}</span>
             </NavigatorActionButton>
             <NavigatorActionButton
               disabled={!canFitLayer}
@@ -599,38 +610,13 @@ export function NavigatorPanel() {
               reason={fitLayerMeta.reason}
               tooltip={fitLayerMeta.tooltip}
             >
-              <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Layer</span>
+              <span className="truncate">{fitLayerMeta.label}</span>
             </NavigatorActionButton>
           </div>
           <NavigatorViewMemory />
-          {summary ? (
-            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
-            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
-            // so a polite live region announced a stream instead of one settled result. The block
-            // stays plain readable text, and the same sentence is available on demand as the
-            // minimap's accessible name and the zoom slider's value text.
-            <div className="grid w-full max-w-[240px] gap-1 rounded-floating bg-control-fill px-2.5 py-2 text-[11px] text-muted">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Document</span>
-                <span className="numeric truncate text-secondary">{summary.documentLabel}</span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Visible</span>
-                <span className="numeric truncate text-secondary">{summary.visibleLabel}</span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Coverage</span>
-                <span className="numeric truncate text-secondary">{summary.coveragePercentLabel}</span>
-              </div>
-              <div className="numeric truncate text-secondary">{summary.positionLabel}</div>
-            </div>
-          ) : null}
         </>
       ) : (
-        <div className="flex min-h-28 w-full items-center justify-center p-6 text-center text-[12px] text-secondary">
-          Open a document to navigate it from a minimap.
-        </div>
+        <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.navigatorPhotoBody} icon={Map} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />
       )}
     </div>
   );

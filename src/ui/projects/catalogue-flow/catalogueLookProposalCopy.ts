@@ -78,6 +78,10 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   pairsLabel: 'Sample photos before and after',
   /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
   enlarge: (name: string) => `Larger view: ${name}`,
+  /** The larger view steps through the samples; the arrow keys do the same. */
+  largePrevious: 'Previous',
+  largeNext: 'Next',
+  largePosition: (index: number, total: number) => `${index} of ${total}`,
   largeTitle: (name: string) => `${name}, before and after`,
   /** One-click changes to the look; each one tries the same three samples again. */
   chipsLabel: 'Change the look',

@@ -43,8 +43,11 @@ export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
 /** Seat 1 — the view bar's own inset, the floor every seat above measures from. */
 export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
 
-/** A note that belongs to the view bar but must not widen it floats 40 px above the bar's seat, as a sibling. */
+/** A note that belongs to the view bar but must not widen it (the bell and action bar read its width) floats 40 px above the bar's seat, as a sibling. */
 export const VIEW_BAR_NOTE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
+
+/** The look of such a note. It wraps: a cut-off sentence would hide its last words, which say what to do next. */
+export const VIEW_BAR_NOTE_CLASS = 'absolute right-3 z-20 w-max max-w-[240px] rounded bg-elevated px-2 py-1 text-[11px] leading-4 text-secondary shadow-md';
 
 /**
  * The view bar's own height, in the two pointer tiers, as the parts it is made

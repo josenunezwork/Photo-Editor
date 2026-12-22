@@ -40,6 +40,17 @@ export function rotationAngleText(radians: number): string {
   return (normalised / 10).toFixed(1) + '°';
 }
 
+/** "240 px · 45.0°": a line's length and its slope, counted up from the horizontal although canvas y runs down. */
+export function lineMeasureText(dx: number, dy: number): string {
+  return Math.round(Math.hypot(dx, dy)).toString() + ' px · ' + rotationAngleText(Math.atan2(-dy, dx));
+}
+
+/** "x 120 · y 48 px": where a dragged anchor is on the photo. */
+export function anchorPositionText(point: { x: number; y: number }): string {
+  // `+ 0` turns a rounded -0 into 0.
+  return 'x ' + (Math.round(point.x) + 0).toString() + ' · y ' + (Math.round(point.y) + 0).toString() + ' px';
+}
+
 /** "x 412 px" for a vertical guide, "y 120 px" for a horizontal one. Rulers count pixels. */
 export function guidePositionText(orientation: GuideOrientation, position: number): string {
   const axis = orientation === 'vertical' ? 'x' : 'y';

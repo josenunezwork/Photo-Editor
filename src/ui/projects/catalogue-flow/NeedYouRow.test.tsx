@@ -192,6 +192,8 @@ describe('NeedYouRow', () => {
     ];
 
     render(<NeedYouRow held={held} decisionsDisabledReason={NEED_YOU_COPY.runningDecisionsRefusal} {...handlers} />);
+    // The reason is on the page, not only in the greyed buttons' tooltips.
+    expect(document.querySelector('[data-need-you-title]')?.textContent).toBe(`Needs you${NEED_YOU_COPY.runningDecisionsRefusal}.`);
 
     const ask = document.querySelector<HTMLButtonElement>('[data-need-you-action="fix-with-ask"]')!;
     const originals = document.querySelector<HTMLButtonElement>('[data-need-you-action="use-originals"]')!;

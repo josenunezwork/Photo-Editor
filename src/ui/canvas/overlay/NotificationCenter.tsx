@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, Trash2, X } from 'lucide-react';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
@@ -32,6 +32,8 @@ const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   info: 'border-border bg-panel',
   success: 'border-success-border bg-success-surface',
 };
+
+const AGE_REFRESH_MS = 30_000;
 
 type DiagnosticExportOutcome = 'copied' | 'downloaded' | 'unavailable';
 
@@ -187,6 +189,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  // The red count says "errors you have not looked at". Opening the panel shows every one, so it goes then
+  // and returns only with a newer error; the panel and the accessible name keep the whole count.
+  const newestId = history.reduce((newest, notification) => Math.max(newest, notification.id), 0);
+  const [seenId, setSeenId] = useState(0);
+  if (open && seenId < newestId) setSeenId(newestId);
+  const unseenErrorCount = history.filter((notification) => notification.tone === 'error' && notification.id > seenId).length;
   const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
@@ -245,6 +253,8 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   useEffect(() => {
     if (!open) {
       setTipsArmed(false);
+      // "Copied" answers one press; reopening the panel later must not say it again.
+      setDiagnosticExportNotice((current) => (current.message ? { ...current, message: '' } : current));
       return;
     }
     if (!historyVisible) {
@@ -284,6 +294,14 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, [closePanel, historyVisible, open]);
+
+  // The ages are read from the clock, so an open panel re-reads them; "Just now" must not outlive its minute.
+  const [, setAgeTick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setAgeTick((current) => current + 1), AGE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open || detailsFocusRef.current === null) return;
@@ -340,7 +358,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
-              aria-label="Recent notifications"
+              aria-label={NOTIFICATION_CENTER_COPY.title}
               className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
               onKeyDownCapture={() => setTipsArmed(true)}
               onPointerMoveCapture={() => setTipsArmed(true)}
@@ -352,13 +370,13 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               <header className={DIALOG_HEADER_RICH_CLASS + ' [@media(pointer:coarse)]:flex-wrap'}>
                 <DialogIconTile icon={Bell} tone="tool" />
                 <div className="flex min-w-0 flex-1 flex-col [@media(pointer:coarse)]:min-w-28">
-                  <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">Recent notifications</span>
+                  <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">{NOTIFICATION_CENTER_COPY.title}</span>
                   <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
-                  <HeaderTip armed={tipsArmed} content="Export diagnostic details for a bug report">
-                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
-                      <Download aria-hidden="true" className="h-4 w-4" />
+                  <HeaderTip armed={tipsArmed} content="Copy diagnostic details for a bug report">
+                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Copy diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
+                      <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   </HeaderTip>
                   <HeaderTip armed={tipsArmed} content="Clear notification history">
@@ -419,7 +437,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </div>
             </div>
           ) : null}
-          <Tooltip content="Review recent editor notifications" side="top">
+          <Tooltip content={NOTIFICATION_CENTER_COPY.title} side="top">
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
@@ -434,7 +452,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 <Bell className="h-3.5 w-3.5" />
               </span>
               {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
-              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-danger-surface-strong px-1 text-center text-[11px] font-semibold leading-4 text-primary">{errorCount}</span> : null}
+              {unseenErrorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" data-notification-unseen-error="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-danger-surface-strong px-1 text-center text-[11px] font-semibold leading-4 text-primary">{unseenErrorCount}</span> : null}
             </button>
           </Tooltip>
         </div>

@@ -50,6 +50,7 @@ export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
   /** The visible title of the panel of held photos, and the line beside it; the counted `heading` stays for screen readers. */
   title: 'Needs you',
+  /** Left out when nothing is ready to keep; while a run holds the decisions, why they wait stands here instead. */
   titleHint: 'Decide these now or after you keep the ready ones.',
   fixWithAsk: 'Fix with Ask',
   /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
@@ -60,9 +61,9 @@ export const NEED_YOU_COPY = {
   leaveOut: (count: number) => count === 1 ? 'Leave It Out' : `Leave Out (${count})`,
   fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
   busyRefusal: 'Wait for the last choice to finish',
-  runningDecisionsRefusal: 'Finish or stop the run before deciding groups',
-  pausedDecisionsRefusal: 'Resume or cancel the paused run before deciding groups',
-  stoppedDecisionsRefusal: 'Resume or cancel the stopped run before deciding groups',
+  runningDecisionsRefusal: 'Finish or stop the run before deciding these',
+  pausedDecisionsRefusal: 'Resume or cancel the paused run before deciding these',
+  stoppedDecisionsRefusal: 'Resume or cancel the stopped run before deciding these',
   groupActionsLabel: (reasonLabel: string) => `Actions for ${reasonLabel}`,
   /** One reason's line: its label, then how many photos wait on it. */
   reasonLine: (reasonLabel: string, count: number) => `${reasonLabel} · ${count}`,

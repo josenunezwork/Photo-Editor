@@ -242,13 +242,14 @@ Library storage; pressing it asks the browser, and says what the browser answere
 and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
-known sorts after measured projects rather than pretending it is zero bytes.
+known sorts after measured projects rather than pretending it is zero bytes. While sorted by Date
+created or Stored size, each card's line shows that value in place of when it was last edited.
 
 **Colour filter chips** render only the colours actually in use across your projects, after the
 status chips and a thin divider. Picking colours narrows the grid
 to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
 toggles off on a second click, and **Show All Projects** at the end of the row clears the status
-and colour filters together. When a filter matches nothing you get *"No projects match the red color
+and colour filters together (under the message instead, when no project matches). When a filter matches nothing you get *"No projects match the red color
 tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
 If a selected colour is no longer used by any project, it is removed from the filter; any remaining
 valid colours stay selected. On a narrow window the toolbar wraps gracefully:
@@ -836,8 +837,8 @@ Its accessible label is **Search projects, photos, and recent files**.
 Results appear as you type, grouped under **Projects**, **Photos**, and **Recent** headings and
 ranked in tiers: project-name matches first, then document titles, then notes matches, then recents.
 Ties use the project's update or recent file's timestamp. Matched characters are highlighted; a
-notes match shows a short excerpt around the first hit, and a document row shows
-*"in &lt;project name&gt;"* underneath.
+notes match shows a short excerpt around the first hit. Under its name a project row shows its photo
+count (and *Archived*), a document row shows *"in &lt;project name&gt;"*, and a recent row its kind of file.
 
 All matching kinds are available before the twenty-row presentation cap. Use the **All**,
 **Projects**, **Photos**, or **Recent** filter to reach a matching kind that would otherwise be

@@ -86,6 +86,8 @@ export interface CanvasInteractionState {
   readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
   /** True while a press with the active tool would be refused; the overlay then draws no brush ring. */
   readonly pressBlockedRef: MutableRefObject<boolean>;
+  /** Alt as the canvas last saw it; the Liquify ring shows the reversed mode while it is held. */
+  readonly altHeldRef: MutableRefObject<boolean>;
   readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
   readonly spacePressedRef: MutableRefObject<boolean>;
   readonly wandPreviewSelection: Selection | null;
@@ -113,6 +115,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const pressBlockedRef = useRef(false);
+  const altHeldRef = useRef(false);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
@@ -129,6 +132,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   return {
     brushCursorRef,
     pressBlockedRef,
+    altHeldRef,
     cloneAlignedOffsetRef,
     healStrokeRef,
     cloneRef,

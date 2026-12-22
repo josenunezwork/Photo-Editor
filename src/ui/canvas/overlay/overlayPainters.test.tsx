@@ -19,6 +19,7 @@ import {
 
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   guideAccessibleLabel,
@@ -96,6 +97,31 @@ function contentFromPaths(paths: readonly VectorPath[]): VectorContent {
   };
 }
 
+describe('Liquify ring marks', () => {
+  /** The chevron at the ring's right-hand point: its tip relative to the mean of its two arm ends. */
+  const pointing = (mark: Parameters<typeof drawLiquifyRingMarks>[3]) => {
+    const { calls, context } = recordingContext();
+    drawLiquifyRingMarks(context, { x: 100, y: 100 }, 40, mark);
+    const [start, tip, end] = calls.filter(([name]) => name === 'moveTo' || name === 'lineTo') as [string, number, number][];
+    return [Math.sign(tip![1] - (start![1] + end![1]) / 2), Math.sign(tip![2] - (start![2] + end![2]) / 2)];
+  };
+
+  it('points out, in, or round the ring the way the pixels move', () => {
+    expect(pointing('out')).toEqual([1, 0]);
+    expect(pointing('in')).toEqual([-1, 0]);
+    // Screen y points down: counterclockwise climbs on the right-hand side.
+    expect(pointing('counterclockwise')).toEqual([0, -1]);
+    expect(pointing('clockwise')).toEqual([0, 1]);
+  });
+
+  it('draws nothing for Push or on a ring too small to hold the marks', () => {
+    const { calls, context } = recordingContext();
+    drawLiquifyRingMarks(context, { x: 0, y: 0 }, 40, 'none');
+    drawLiquifyRingMarks(context, { x: 0, y: 0 }, 6, 'out');
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('overlay painter command contracts', () => {
   it('strokes only drawable polylines, preserving transformed point order and closure', () => {
     const { calls, context } = recordingContext();
@@ -163,8 +189,8 @@ describe('overlay painter command contracts', () => {
       ['fill'],
       ['fillStyle', INK.ink],
       ['strokeStyle', INK.ink],
-      ['fillRect', 7, 17, 6, 6],
-      ['strokeRect', 7, 17, 6, 6],
+      ['fillRect', 6, 16, 8, 8],
+      ['strokeRect', 6, 16, 8, 8],
       ['fillStyle', '#1f1f22'],
       ['strokeStyle', INK.ink],
       ['fillRect', 27, 37, 6, 6],
@@ -255,8 +281,8 @@ describe('overlay painter command contracts', () => {
       ['fill'],
       ['fillStyle', INK.ink],
       ['strokeStyle', '#ffffff'],
-      ['fillRect', 7, 17, 6, 6],
-      ['strokeRect', 7, 17, 6, 6],
+      ['fillRect', 6, 16, 8, 8],
+      ['strokeRect', 6, 16, 8, 8],
       ['fillStyle', '#1f1f22'],
       ['strokeStyle', INK.ink],
       ['fillRect', 27, 37, 6, 6],
@@ -596,6 +622,9 @@ describe('RulerOverlay', () => {
     );
     expect(inks).toContain('#eeeeee');
     expect(inks).not.toContain('#111111');
+    // Ticks are the ink, not the hairline border colour, and stop short of the label that ends 10 px from the edge.
+    expect(inks).not.toContain('#444444');
+    expect(context.fillRect).toHaveBeenCalledWith(10, 16, 1, 8);
 
     context.fillText.mockClear();
     context.fillRect.mockClear();

@@ -41,8 +41,8 @@ export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): 
     case 'resize-canvas': return 'Canvas size';
     case 'flip-horizontal': return 'Flip Horizontal';
     case 'flip-vertical': return 'Flip Vertical';
-    case 'rotate-90-cw': return 'Rotate 90° CW';
-    case 'rotate-90-ccw': return 'Rotate 90° CCW';
+    case 'rotate-90-cw': return 'Rotate 90° Right';
+    case 'rotate-90-ccw': return 'Rotate 90° Left';
     case 'rotate-180': return geometryEditRotate180Label;
   }
 }

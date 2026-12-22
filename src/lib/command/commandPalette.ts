@@ -284,7 +284,7 @@ function shortcutChord(value: string, aliasPrimaryModifier = false): string | nu
 }
 
 /** Connector words a phrase query may contain without any alias carrying them. */
-const KEYWORD_CONNECTOR_TOKENS = new Set([
+export const KEYWORD_CONNECTOR_TOKENS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with',
 ]);
 

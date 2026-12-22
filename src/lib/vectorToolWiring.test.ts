@@ -55,8 +55,10 @@ describe('vector tool hints', () => {
     }
   });
 
-  it('names the shape constrain modifier', () => {
-    expect(toolHintText('shape', CONTEXT)).toContain('Shift');
+  it('names every key a shape drag listens to', () => {
+    expect(toolHintText('shape', CONTEXT, 'MacIntel'))
+      .toBe('Drag to draw; Shift constrains, Option draws from the center, Space moves it, Esc cancels.');
+    expect(toolHintText('shape', CONTEXT, 'Win32')).toContain('Alt draws from the center');
     expect(toolHintText('shape', CONTEXT)).toMatch(/drag/i);
   });
 

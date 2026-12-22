@@ -10,7 +10,7 @@ import {
   canvasHudZoomInputMeta,
 } from '@/lib/shell/canvasHud';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
-import { formatZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -18,7 +18,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
+import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -104,7 +104,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   tooltip: ReactNode;
 }) {
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
-  // state is aria-disabled on the same focusable button, as Guides… does beside it.
+  // state is aria-disabled on the same focusable button, as Guides does beside it.
   return (
     <Tooltip content={tooltip} side="bottom">
       <button
@@ -153,15 +153,11 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
-/**
- * The zoom field's notice floats 40 px above the bar's own bottom inset, as a sibling: inside the bar it
- * widened the bar and the width the bar publishes, so the bell and the bottom action bar jumped sideways.
- * It offsets from the bar's seat rather than repeating its arithmetic: the seat is declared once, in canvasCornerSeats.
- */
-const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
-
-/** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
+/** The bar's own copy: the zoom limits, and the hold-to-peek state built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
+  /** The camera's limits: the step button that can go no further says so instead of doing nothing. */
+  smallestZoom: `Smallest zoom (${ZOOM_PERCENT_MIN.toString()}%)`,
+  largestZoom: `Largest zoom (${ZOOM_PERCENT_MAX.toString()}%)`,
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
@@ -208,13 +204,15 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     zoomOut: () => stepViewportZoom('out'),
   });
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
+  const atSmallestZoom = hasDocument && zoom <= VIEWPORT_ZOOM_MIN;
+  const atLargestZoom = hasDocument && zoom >= VIEWPORT_ZOOM_MAX;
   const zoomOutMeta = {
     label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
     label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const fitMeta = {
     label: canvasHudZoomActionLabel('fit', hasDocument),
@@ -259,7 +257,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
-      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
+      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument || atSmallestZoom} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
       <Tooltip content={zoomInputMeta.tooltip} side="bottom">
         <div
           aria-disabled={!hasDocument || undefined}
@@ -292,7 +290,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           </span>
         </div>
       </Tooltip>
-      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
+      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
       {/*
@@ -300,13 +298,13 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
         not an icon. `Scan` already means "fit the selection in view" both in
         the selection HUD a few pixels away and in the Navigator's own
         Selection button, so an icon here made one glyph carry two opposite
-        meanings inside one viewport. The percentage is the only label in this
-        bar a user does not have to guess.
+        meanings inside one viewport. The percentage is a label no one has
+        to guess.
       */}
       <ViewBarActualSizeButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
-      {/* A photo with no effect has nothing to compare: the dead button and its divider wait until one exists. */}
-      {hasDocument && comparisonDisabled ? null : <>
-        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      {/* A photo with no effect has nothing to compare: the dead button waits until one exists. */}
+      {hasDocument && comparisonDisabled ? null : (
         <ViewBarButton
           active={comparisonActive}
           className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
@@ -317,10 +315,10 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           onClick={buttons.compare}
           tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
         />
-      </>}
+      )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
-    {zoomDraft.notice ? <p className="absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md" id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE} title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
+    {zoomDraft.notice ? <p className={VIEW_BAR_NOTE_CLASS} id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTE_STYLE}>{zoomDraft.notice}</p> : null}
     </>
   );
 });

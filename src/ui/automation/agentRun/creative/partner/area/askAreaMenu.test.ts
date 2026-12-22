@@ -58,10 +58,12 @@ describe('a right-click on the photo', () => {
   it('the canvas announces it under the name Ask listens for, before its layer picker', () => {
     const source = readFileSync('src/ui/canvas/hooks/useCanvasInteraction.ts', 'utf8');
     const handler = source.slice(source.indexOf('const onCanvasContextMenu'), source.indexOf('const onCanvasDoubleClick'));
-    expect(handler).toContain(`new CustomEvent('${ASK_AREA_CONTEXT_EVENT}', { cancelable: true,`);
-    expect(handler.indexOf(ASK_AREA_CONTEXT_EVENT)).toBeLessThan(handler.lastIndexOf('pickLayer();'));
+    const announcer = readFileSync('src/ui/canvas/canvasContextMenu.ts', 'utf8');
+    expect(announcer).toContain(`new CustomEvent('${ASK_AREA_CONTEXT_EVENT}', { cancelable: true,`);
+    expect(handler).toContain('announceAskArea(');
+    expect(handler.indexOf('announceAskArea(')).toBeLessThan(handler.lastIndexOf('setLayerPicker({'));
     // The canvas is in the first chunk: it must not import Ask to say this.
-    expect(source).not.toMatch(/from '[^']*partner\/area\//u);
+    expect(source + announcer).not.toMatch(/from '[^']*partner\/area\//u);
   });
 
   it('reads only its own, well-formed event', () => {

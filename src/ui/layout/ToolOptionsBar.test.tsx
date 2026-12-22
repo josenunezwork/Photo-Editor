@@ -216,7 +216,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   eraser: {
-    present: () => screen.getByText('Erases to transparent'),
+    present: () => screen.getByRole('button', { name: brushTipTriggerName() }),
     absent: () => screen.queryByRole('combobox', { name: 'Tool blend mode' }),
   },
   bucket: {
@@ -1130,6 +1130,9 @@ describe('paint controls', () => {
     renderReadyBar('liquify');
     expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
     expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
+    // The slider's visible word is the one its accessible name and tooltip use.
+    expect(screen.getByText('Strength')).toBeTruthy();
+    expect(screen.queryByText('Force')).toBeNull();
     cleanup();
 
     renderReadyBar('shape');
@@ -1531,6 +1534,13 @@ describe('preset and specialist controls', () => {
     await clickEnabled(user, 'Add stop');
     expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(4);
     expect(useEditorStore.getState().toolOptions.gradientStops.map((stop) => stop.offset)).toEqual([0, 0.26, 0.52, 1]);
+    // The new stop takes the color already there, so adding one changes nothing until it is edited.
+    const [start, added, middle] = useEditorStore.getState().toolOptions.gradientStops;
+    const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
+    for (const at of [1, 3, 5]) {
+      expect(Math.abs(channel(added.color, at) - (channel(start.color, at) + channel(middle.color, at)) / 2)).toBeLessThanOrEqual(1);
+    }
+    expect(added.opacity).toBeCloseTo((start.opacity + middle.opacity) / 2);
     expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(4);
 
     await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(2) }));
@@ -1539,6 +1549,20 @@ describe('preset and specialist controls', () => {
     await clickEnabled(user, 'Reset custom gradient');
     expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(baselineToolOptions.gradientStops);
     expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
+  });
+
+  it('previews the colors the next gradient drag will use, reversed when Reverse is on', () => {
+    act(() => {
+      useEditorStore.getState().setForegroundColor('#112233');
+      useEditorStore.getState().setBackgroundColor('#445566');
+    });
+    renderReadyBar('gradient');
+    const ramp = () => document.querySelector<HTMLElement>('[data-gradient-strip] > span')!.style.backgroundImage;
+    expect(ramp()).toMatch(/^linear-gradient\(90deg, (#112233|rgb\(17, 34, 51\)), (#445566|rgb\(68, 85, 102\))\)$/);
+    setOptions({ gradientReverse: true });
+    expect(ramp()).toMatch(/^linear-gradient\(270deg/);
+    setOptions({ gradientColorMode: 'fg-transparent' });
+    expect(ramp()).toMatch(/#11223300|rgba\(17, 34, 51, 0\)/);
   });
 
   it('explains the custom gradient Reset and the two-stop minimum in tooltips, and adds a % to opacity', async () => {
@@ -1584,6 +1608,7 @@ describe('preset and specialist controls', () => {
 
     const [editedStop, deletedStop] = addedStops;
     if (!editedStop || !deletedStop) throw new Error('Expected two distinct added gradient stops.');
+    const deletedColor = deletedStop.color;
     const ordinalFor = (id: string) => useEditorStore.getState().toolOptions.gradientStops.findIndex((stop) => stop.id === id) + 1;
 
     // The stop swatch opens the in-app picker; type the hex there.
@@ -1592,7 +1617,7 @@ describe('preset and specialist controls', () => {
     fireEvent.change(stopHex, { target: { value: '#123456' } });
     fireEvent.keyDown(stopHex, { key: 'Enter' });
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
-    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe('#ffffff');
+    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe(deletedColor);
 
     // The stop position is the shared Slider now: End moves the thumb to the top of the track.
     screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) }).focus();
@@ -2244,9 +2269,36 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
     expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
 
+    expect(screen.getByText('Background')).not.toBeNull();
+    expect(screen.queryByText('Foreground / Background')).toBeNull();
+
     setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
     expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
+  });
+
+  it('says a shape needs Fill or Stroke before the drag, and not for the Pen, which adds its own stroke', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'rect', vectorFillEnabled: false, vectorStrokeEnabled: false });
+    expect(screen.getByText(toolOptionsBarCopy.shapeNeedsPaint).getAttribute('role')).toBe('status');
+
+    setTool('pen');
+    expect(screen.queryByText(toolOptionsBarCopy.shapeNeedsPaint)).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    setOptions({ vectorFillEnabled: true });
+    expect(screen.queryByRole('slider', { name: 'Vector stroke width' })).toBeNull();
+  });
+
+  it('offers a line only its width: Fill and Stroke cannot change it', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });
+    expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stroke' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
+
+    setTool('pen');
+    expect(screen.getByRole('button', { name: 'Fill' })).not.toBeNull();
   });
 
   it('leaves zoom to the view bar: Zoom and Hand carry no zoom cluster', () => {
@@ -2277,9 +2329,11 @@ describe('the brush-tip picker says which tip is chosen', () => {
       expect(trigger.getAttribute('aria-label')).toContain('Round');
 
       await user.click(trigger);
+      // The slot count matters only once something has been imported.
+      expect(screen.queryByText(/ imported$/)).toBeNull();
       // The list said which row was chosen in `bg-active` alone — a colour no
       // screen reader reads.
-      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('true');
       const tipRow = screen.getByRole('button', { name: firstTip?.name ?? 'Missing first starter tip' });
       expect(tipRow.getAttribute('aria-pressed')).toBe('false');
 
@@ -2288,7 +2342,7 @@ describe('the brush-tip picker says which tip is chosen', () => {
       // The name follows the selection, so the control can be addressed by what
       // it now shows.
       expect(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') })).not.toBeNull();
-      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('false');
       expect(
         screen.getByRole('button', { name: firstTip?.name ?? '' }).getAttribute('aria-pressed'),
       ).toBe('true');
@@ -2528,6 +2582,17 @@ it('offers Custom in the crop Ratio list, which shows it and opens the two side 
 });
 
 describe('options bar copy reads as plain words', () => {
+  it('says what Alt does to each Liquify mode that has an opposite, in the platform\'s key name', () => {
+    const tips = (platform: string) => Object.fromEntries(toolOptionsBarCopy.liquifyModes(platform).map((mode) => [mode.value, mode.tooltip]));
+    expect(tips('MacIntel')).toEqual({
+      push: 'Push pixels along the drag',
+      grow: 'Swell pixels out from the brush center; hold Option to shrink',
+      shrink: 'Pinch pixels in to the brush center; hold Option to grow',
+      twirl: 'Turn pixels counterclockwise; hold Option to turn clockwise',
+    });
+    expect(tips('Win32').grow).toContain('hold Alt');
+  });
+
   const SINGLE_PHRASE_TOOLTIPS = [
     toolOptionsBarCopy.blurSharpenRateTooltip,
     toolOptionsBarCopy.smudgeRateTooltip,

@@ -203,7 +203,7 @@ describe('canvas bottom-right corner seats', () => {
   });
 
   it('is the only declaration of each seat: all four surfaces read it from here', () => {
-    expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';");
+    expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';");
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
 
     expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");

@@ -48,6 +48,7 @@ import { generalImageResultLineInputFromView } from './generalImageResultLine';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -2678,7 +2679,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <ResultPart name="changed">
               {(view.phase === 'ready' || view.phase === 'partial') && selected && !partialDraftNote ? <p
                 data-general-image-result-headline={view.delivery?.basis ?? 'review'}
-                className="text-[13px] font-medium leading-5 text-primary"
+                className="mo-reveal text-[13px] font-medium leading-5 text-primary"
               >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {attention && !headlineShown ? failureCard('sentence') : null}
               {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
@@ -2687,7 +2688,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
-                <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
+                <p className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-primary">{keptUndone ? null : <AskStatusGlyph state="met" motion="draw" size={14} className="shrink-0 text-success" />}{keptUndone ? COPY.keptUndone : COPY.kept}</p>
                 {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
@@ -2841,7 +2842,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 };
                 return (
                   <section data-general-image-terminal-summary="true" aria-label={GENERAL_IMAGE_STATUS_COPY[presented]} className="grid gap-2 rounded bg-panel-raised p-3">
-                    <h4 className="text-[12px] font-medium text-primary">{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
+                    <h4 className="flex items-center gap-1.5 text-[12px] font-medium text-primary">{/* A failure's card above already carries its own mark. */}
+                      {presented === 'stopped' ? <EngineStateMark kind="stopped" size={14} /> : null}{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
                     <p data-general-image-terminal-spend="true" className="break-words text-[12px] leading-5 text-primary">{spendText}</p>
                     {heldText ? <p data-general-image-terminal-held="true" className="text-[12px] leading-5 text-secondary">{heldText}</p> : null}
                     {lastResult ? (
@@ -2952,7 +2954,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         versions={engineVersions}
         resultName={engineResultName}
         resultLineInput={generalImageResultLineInputFromView(view, presentedSelected, { now: clockNow, ...(runLive ? { criticWarning: null } : {}) })}
-        onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
+        // One Stop per turn: the column's own while it is on screen, this line's only while it is hidden.
+        onStop={threadSeat?.columnShown === false ? () => liveTurnRef.current?.stop() : undefined}
         enterKeeps={enterKeeps}
         {...(localAlternative && !localAlternative.loading && state.controller?.openLocalAlternatives ? { onNewTry: () => {
           if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ });

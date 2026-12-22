@@ -537,6 +537,8 @@ export interface PanelDockBadgeInput {
   activeLayerKind: 'adjustment' | 'group' | 'raster' | 'text' | null;
   /** How the Channels panel summarizes itself: 'RGB' when nothing is restricted, else the target. */
   channelSummaryLabel?: string | null;
+  /** The same state as a sentence; null when nothing is restricted or hidden. */
+  channelDetailLabel?: string | null;
   activeLayerName: string | null;
   effectCount: number;
   hasDocument: boolean;
@@ -555,7 +557,7 @@ export interface PanelDockBadgeInput {
 export interface PanelDockBadgeMeta {
   ariaLabel: string;
   label: string;
-  tone: 'active' | 'muted' | 'neutral';
+  tone: 'active' | 'muted' | 'neutral' | 'notice';
   tooltip: string;
 }
 
@@ -576,14 +578,12 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   // branch silently shows saved/recent colour counts in its header. Every id needs a case.
   if (panel === 'channels') {
     const label = input.channelSummaryLabel ?? 'RGB';
-    const detail = label === 'RGB'
-      ? 'Showing every channel'
-      : 'Channel view: ' + label;
+    const detail = input.channelDetailLabel ?? 'Showing every channel';
 
     return {
       ariaLabel: detail,
       label,
-      tone: label === 'RGB' ? 'muted' : 'active',
+      tone: label === 'RGB' ? 'muted' : 'notice',
       tooltip: detail,
     };
   }
@@ -669,10 +669,11 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     }
 
     return {
-      ariaLabel: '3 live scopes for the composite',
-      label: '3',
-      tone: 'neutral',
-      tooltip: '3 live scopes: waveform, RGB parade, and vectorscope',
+      // Always the same three, so there is nothing to print in the header.
+      ariaLabel: 'Waveform, parade and vectorscope',
+      label: '—',
+      tone: 'muted',
+      tooltip: 'Waveform, parade and vectorscope',
     };
   }
 
@@ -693,8 +694,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       ariaLabel: hasCoverage
         ? 'Navigate the document from a minimap, visible coverage ' + coverageLabel
         : 'Navigate the document from a minimap',
-      label: hasCoverage ? coverageLabel as string : 'Map',
-      tone: 'neutral',
+      label: hasCoverage ? coverageLabel as string : '—',
+      tone: hasCoverage ? 'neutral' : 'muted',
       tooltip: hasCoverage
         ? 'Minimap of the composite; visible coverage ' + coverageLabel + '; click or drag to recenter the view'
         : 'Minimap of the composite; click or drag to recenter the view',

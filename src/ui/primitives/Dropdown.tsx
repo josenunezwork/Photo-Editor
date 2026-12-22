@@ -39,6 +39,8 @@ export interface DropdownItem {
    */
   groupLabel?: string;
   commandAliasTitle?: string;
+  /** The registered command title, when the row prints a shorter label because its submenu already says the rest. */
+  commandTitle?: string;
   commandId?: string;
   /** An alternate menu location for a command already registered by another row. */
   menuOnly?: boolean;

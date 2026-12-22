@@ -72,6 +72,9 @@ describe('a search that matches nothing', () => {
     renderDetail(shown);
     const empty = await screen.findByText(/match/, { selector: '[data-doc-filter-empty] p' });
     expect(empty.textContent).toMatch(/match “zzz”\.$/);
+    // A calm centred block, the shape the page's other empty states have, not a line in a well.
+    expect(empty.parentElement?.className).toContain('items-center');
+    expect(empty.parentElement?.className).not.toContain('bg-input');
     expect(document.querySelector('[data-doc-batch-bar]')).toBeNull();
     expect(screen.getAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear })).toHaveLength(1);
     expect(document.querySelector('[data-doc-filter-empty] button')?.textContent).toBe(PROJECT_PHOTO_QUERY_COPY.clear);

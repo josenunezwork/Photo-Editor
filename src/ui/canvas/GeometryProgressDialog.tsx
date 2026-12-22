@@ -20,6 +20,8 @@ export interface GeometryProgressWork {
   readonly cancel: (() => void) | null;
 }
 
+/** The bar's shortest fill, held until the work passes it so the bar never shrinks. */
+const MIN_PROGRESS_FILL_PERCENT = 4;
 const PROGRESS_LABEL_PATTERN = /^(.*?)\s*·\s*(\d{1,3})%$/;
 
 interface ParsedGeometryProgress {
@@ -142,7 +144,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
                 <div
                   className="relative h-full overflow-hidden rounded-full bg-accent transition-[width] duration-150 ease-pro"
                   data-geometry-progress-fill="true"
-                  style={{ width: `${percent > 0 ? percent : 4}%` }}
+                  style={{ width: `${Math.max(MIN_PROGRESS_FILL_PERCENT, percent)}%` }}
                 >
                   <SkeletonSheen />
                 </div>
@@ -161,7 +163,8 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
               ref={cancel}
               type="button"
               aria-keyshortcuts="Escape"
-              aria-label={cancelBusyWorkLabel(work.label)}
+              // The operation without its percentage: a focused button whose name changes is read out again each time.
+              aria-label={cancelBusyWorkLabel(operation)}
               className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={work.cancel}
             >

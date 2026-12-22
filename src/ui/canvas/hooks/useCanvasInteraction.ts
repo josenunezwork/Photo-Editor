@@ -1,3 +1,4 @@
+import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
@@ -63,7 +64,7 @@ import {
   type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
-import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
+import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftRetakesLast, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
   isReasonablePoint,
@@ -2395,6 +2396,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const {
     brushCursorRef,
     pressBlockedRef,
+    altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -3812,6 +3814,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
+  altHeldRef.current = modifierKeys.altKey;
   const pressBlockReadoutRef = useRef<HTMLDivElement | null>(null);
   /** Moves the readout with the pointer by transform only; null hides it. */
   const placePressBlockReadout = useCallback((point: LocalPoint | null) => {
@@ -5713,8 +5716,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (!style.fill.enabled && !style.stroke.enabled) {
-      showToast('Enable fill or stroke before drawing a shape.', 'error');
+    // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
+    if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'error');
       return;
     }
 
@@ -6690,12 +6694,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
-    const pickLayer = () => setLayerPicker({ x: point.x, y: point.y, layerIds });
-    // Ask, while open, marks what is under the pointer and shows that mark's menu; it cancels the event when it does.
-    if (!window.dispatchEvent(new CustomEvent('gimpshop:ask-area-context', { cancelable: true, detail: { documentId: document.id, x: docPoint.x, y: docPoint.y, layerIds, pickLayer } }))) {
+    const picker = { x: point.x, y: point.y, layerIds };
+    const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
+    // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
+    if (announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
-    pickLayer();
+    setLayerPicker({ ...picker, point: area });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -7297,7 +7302,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const anchors: PenDraftAnchor[] = [...(existing?.anchors ?? []), { x: docPoint.x, y: docPoint.y }];
+      // A press on the anchor just placed (a double-click, most often) reshapes it:
+      // released in place it is a corner, dragged it gets new handles.
+      const placed = existing?.anchors ?? [];
+      const last = placed[placed.length - 1];
+      const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
+        ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
+        : [...placed, { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
@@ -8853,6 +8864,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // entry, matching crop, transform, and the pen draft.
       if (event.key === 'Escape' && interaction?.type === 'vectorEdit') {
         setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      // With no drag to abandon, Escape lets go of the selected anchor.
+      if (event.key === 'Escape' && activeTool === 'directSelect' && !interaction
+        && !event.isComposing && event.keyCode !== 229 && useEditorStore.getState().vectorSelection) {
+        useEditorStore.getState().setVectorSelection(null);
         event.preventDefault();
         return;
       }

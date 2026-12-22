@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Keyboard, Search } from 'lucide-react';
 
@@ -22,13 +22,21 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
-import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
+import { SHORTCUT_SHEET_COPY, TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'editor', label: 'Editor' },
   { value: 'ask', label: 'Ask' },
   { value: 'project', label: 'Project photos' },
 ];
+
+const KEY_CAP_CLASS =
+  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-[5px] bg-control-fill px-1.5 py-0.5 '
+  + 'font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';
+
+const EMPTY_STATE_BUTTON_CLASS =
+  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary `
+  + 'transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 
 /** A pure pointer or touch gesture with no keyboard key: shown as muted plain text rather than a key chip. */
 export const isGestureShortcut = (shortcut: string) => /^(Release|Drag|Click|Double-click|Pinch)\b/.test(shortcut);
@@ -50,6 +58,29 @@ export function formatShortcutChip(shortcut: string, platform = currentPlatformL
   }
 
   return shortcutGlyphLabel(shortcut, platform);
+}
+
+export interface ShortcutKeyPart {
+  kind: 'key' | 'text';
+  text: string;
+}
+
+/** What a chord acts on, said in words after its cap: the mask, a thumbnail, the box Enter works in. */
+const KEY_WITH_TARGET = /^(\S+)( (?:mask|layer thumbnail|in .+))$/;
+
+/** Splits a printed chip into its caps and the words around them. The parts joined give the chip back unchanged. */
+export function shortcutKeyParts(chip: string): ShortcutKeyPart[] {
+  // A row of bare glyphs ("] [", "← →") is one cap each; "Arrow keys" is a name and stays whole.
+  const separator = chip.split(' ').every((token) => Array.from(token).length === 1) && !chip.includes(' / ')
+    ? /( )/
+    : /( \/ | · )/;
+  return chip.split(separator).flatMap((token, index): ShortcutKeyPart[] => {
+    if (index % 2 === 1) return [{ kind: 'text', text: token }];
+    const target = KEY_WITH_TARGET.exec(token);
+    return target
+      ? [{ kind: 'key', text: target[1]! }, { kind: 'text', text: target[2]! }]
+      : [{ kind: 'key', text: token }];
+  });
 }
 
 /**
@@ -119,6 +150,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   // open-autofocus takes the first tabbable candidate, which is the X, so the
   // first Enter after opening the shortcut map dismissed it.
   const searchRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const filteredSections = useMemo(
     () => filterShortcutSections(SHORTCUT_SHEET_SECTIONS, shortcutSearch),
     [SHORTCUT_SHEET_SECTIONS, shortcutSearch],
@@ -130,6 +162,18 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   const visibleShortcutCount = countShortcutRows(filteredSections);
   const totalShortcutCount = countShortcutRows(SHORTCUT_SHEET_SECTIONS);
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
+
+  // Nothing here, but the key may belong to another screen: "rate" is a project-photo key however hard the editor is searched.
+  const elsewhere = useMemo(() => {
+    if (pinned || filteredSections.length > 0) return null;
+    for (const item of BROWSE_CONTEXT_ITEMS) {
+      const other = item.value as ShortcutContext;
+      if (other === context) continue;
+      const count = countShortcutRows(filterShortcutSections(sheetSections(other), shortcutSearch));
+      if (count > 0) return { context: other, count };
+    }
+    return null;
+  }, [context, filteredSections, pinned, shortcutSearch]);
 
   const contextSwitcherItems = useMemo<ToggleGroupItem[]>(() => {
     if (BROWSE_CONTEXT_ITEMS.some((item) => item.value === detectedContext)) {
@@ -147,6 +191,13 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       setSelectedContext(null);
     }
   }, [open]);
+
+  // New rows start at the top. The dialog body scrolls, not this sheet, so a screen or search changed
+  // halfway down would otherwise open on the middle of its list.
+  useLayoutEffect(() => {
+    const scroller = sheetRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }, [context, shortcutSearch]);
 
   // F1 opened the sheet, so F1 closes it. The global keymap stands down while a
   // modal is open, so without this the key reached the browser's Help.
@@ -167,6 +218,12 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
     setShortcutSearch('');
   };
 
+  const showElsewhere = (next: ShortcutContext) => {
+    // The button leaves with the empty state, so hand focus to the field first.
+    searchRef.current?.focus({ preventScroll: true });
+    setSelectedContext(next);
+  };
+
   const renderSection = (section: ShortcutHelpSection) => (
     <section className="space-y-2" key={section.title}>
       <h3 className={`${DIALOG_SECTION_LABEL_CLASS} border-b border-hairline pb-1.5`}>
@@ -175,7 +232,6 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       <div className="space-y-1">
         {section.rows.map((row) => {
           const gesture = isGestureShortcut(row.shortcut);
-          const chipLabel = gesture ? row.shortcut : formatShortcutChip(row.shortcut);
           return (
             <div
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-0.5 text-[12px]"
@@ -185,24 +241,14 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
               {gesture ? (
                 <span className="text-right text-[11px] leading-4 text-muted">{row.shortcut}</span>
               ) : (
-                <kbd
-                  className={
-                    'numeric rounded-[5px] bg-control-fill px-1.5 py-0.5 ' +
-                    'text-[11px] font-medium leading-4 text-primary ' +
-                    'shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)] ' +
-                    (chipLabel.length > 24
-                      ? 'inline-block max-w-[196px] text-right'
-                      : 'inline-flex items-center justify-center whitespace-nowrap')
-                  }
-                >
-                  {chipLabel.length > 24 && chipLabel.includes(' / ')
-                    ? chipLabel.split(' / ').map((part, index) => (
-                      <Fragment key={`${part}-${index.toString()}`}>
-                        {index > 0 ? ' / ' : null}
-                        <span className="whitespace-nowrap">{part}</span>
-                      </Fragment>
-                    ))
-                    : chipLabel}
+                <kbd className="flex max-w-[212px] flex-wrap items-center justify-end gap-1 font-sans text-[11px] leading-4">
+                  {shortcutKeyParts(formatShortcutChip(row.shortcut)).map((part, index) => (
+                    part.kind === 'key' ? (
+                      <span className={KEY_CAP_CLASS} data-key-cap="true" key={index}>{part.text}</span>
+                    ) : (
+                      <span className="text-muted" key={index}>{part.text}</span>
+                    )
+                  ))}
                 </kbd>
               )}
             </div>
@@ -239,7 +285,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           desktop however narrow the 420px surface was, so 59 rows rendered
           two-up in ~180px columns and the sheet could not print its own
           sentences. */}
-      <div className="cq-inline space-y-4" data-shortcuts-context={context}>
+      <div className="cq-inline space-y-4" data-shortcuts-context={context} ref={sheetRef}>
         <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-center gap-2 bg-elevated px-4 pb-3 pt-4">
           {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
               field that fills the frame, the named clear button and the
@@ -268,16 +314,27 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
         {emptyState ? (
           <DialogEmptyState
             action={
-              <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
-                onClick={clearShortcutSearch}
-                type="button"
-              >
-                {emptyState.actionLabel}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {elsewhere ? (
+                  <button
+                    className={EMPTY_STATE_BUTTON_CLASS}
+                    onClick={() => showElsewhere(elsewhere.context)}
+                    type="button"
+                  >
+                    {SHORTCUT_SHEET_COPY.showElsewhere(elsewhere.count, SHORTCUT_CONTEXT_LABELS[elsewhere.context])}
+                  </button>
+                ) : null}
+                <button
+                  className={EMPTY_STATE_BUTTON_CLASS}
+                  onClick={clearShortcutSearch}
+                  type="button"
+                >
+                  {emptyState.actionLabel}
+                </button>
+              </div>
             }
             icon={Search}
-            message={emptyState.body}
+            message={elsewhere ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
           />
         ) : (
           <div className="cq-grid-pair grid items-start gap-x-6 gap-y-5 pb-2 pr-1">

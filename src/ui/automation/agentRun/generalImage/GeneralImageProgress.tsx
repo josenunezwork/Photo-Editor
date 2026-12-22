@@ -226,6 +226,12 @@ export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goa
   </div>;
 }
 
+/** The paused state's still mark, on the family's ring: two bars, in the control grey the live line's paused dot uses. */
+function PausedMark() {
+  return <svg aria-hidden="true" focusable="false" data-general-image-paused-mark="true" viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor"
+    strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0 text-secondary"><circle cx="8" cy="8" r="5.75" /><path d="M6.4 6v4M9.6 6v4" /></svg>;
+}
+
 /** Pause is a quiet text button: Stop is the one bordered control beside the rail. */
 const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded px-1 text-[11px] leading-4 text-secondary underline decoration-border underline-offset-2 mo-press transition-colors duration-150 ease-pro hover:text-primary hover:decoration-current disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:no-underline disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
@@ -265,7 +271,6 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
         <div className="min-w-0 flex-1">
           {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
             : <GeneralImageStepRail view={view} paused={stage === 'paused'} body={body} />}
-          {stage === 'paused' && !holdPoint ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
         </div>
         {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">
           <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} compact={inThread} />
@@ -278,7 +283,14 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </p> : null}
     </div> : null}
-    {view.phase === 'held' && !notices ? <p className={holdPoint ? 'text-[12px] leading-4 text-primary' : 'text-[11px] leading-4 text-secondary'}>{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
+    {/* What is paused and what still runs are read together: one mark, then the words. */}
+    {view.phase === 'held' && !notices ? <div data-general-image-held="true" className="flex items-start gap-1.5">
+      <PausedMark />
+      <div className="grid min-w-0 gap-0.5">
+        {holdPoint ? null : <p data-general-image-now className="text-[12px] leading-4 text-primary">{COPY.stage.paused}</p>}
+        <p className={holdPoint ? 'text-[12px] leading-4 text-primary' : 'text-[11px] leading-4 text-secondary'}>{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p>
+      </div>
+    </div> : null}
     {/* Only this line takes the warning tint; the rail above it keeps the panel's own surface. */}
     {deadlineWarning && !body ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
       <EngineStateMark kind="timed-out" size={14} className="text-warn" />

@@ -12,7 +12,7 @@ function everyString(): string[] {
     ...Object.values(COPY.groups),
     ...Object.values(COPY.groups).map(group => COPY.groupHeading(group, 3)),
     COPY.unfinished(1), COPY.unfinished(3),
-    COPY.exportAnyway, COPY.leaveOut(1), COPY.leaveOut(3),
+    COPY.leaveOut(1), COPY.leaveOut(3),
     COPY.when(at, now), COPY.when(at, new Date(2027, 0, 2).getTime()), COPY.title(COPY.when(at, now)), COPY.title(''),
     ...Object.values(COPY.destinations),
     ...Object.values(COPY.destinations).map(destination => COPY.summary(164, destination)), COPY.summary(1, COPY.destinations.zip),
@@ -34,7 +34,7 @@ describe('export record copy', () => {
       .toEqual(['Need you · 3', 'Ready, not kept · 3', 'No look · 3', 'Not chosen · 3']);
     expect(COPY.unfinished(3)).toBe('3 photos in this export are not finished. They go out as they are now.');
     expect(COPY.unfinished(1)).toBe('1 photo in this export is not finished. It goes out as it is now.');
-    expect([COPY.exportAnyway, COPY.leaveOut(3), COPY.leaveOut(1)]).toEqual(['Export Anyway', 'Leave Those 3 Out', 'Leave It Out']);
+    expect([COPY.leaveOut(3), COPY.leaveOut(1)]).toEqual(['Leave Those 3 Out', 'Leave It Out']);
     expect(COPY.summary(164, COPY.destinations.zip)).toBe('164 files · ZIP');
     expect(COPY.summary(1, COPY.destinations.downloads)).toBe('1 file · Downloads');
     expect(COPY.destinations.folder).toBe('Folder');
@@ -73,7 +73,7 @@ describe('export record copy', () => {
   });
 
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
-    const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'exportAnyway', 'leaveOut', 'when', 'title',
+    const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'leaveOut', 'when', 'title',
       'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'noFiles', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
       'deviceOnly', 'done']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);

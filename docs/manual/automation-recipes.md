@@ -431,7 +431,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 ### Opening the Automation panel
 
-- **Window ▸ Panels ▸ Automation Panel** (a checkable menu item in Pro; toggled on when expanded).
+- **Window ▸ Panels ▸ Automation** (a checkable menu item in Pro; toggled on when expanded).
 - The command palette entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
 - In the command palette (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
@@ -444,7 +444,7 @@ Pro panel layout.
 ### Essentials versus Pro
 
 The Automation panel is genuinely Pro-only. In the Essentials workspace **Window ▸ Panels** shows
-**Open Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
+**Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
 Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
 Choosing either switches the workspace and announces *Pro workspace on, for the Automation
 panel*. Use the top-bar workspace control, **Search Commands (Cmd+K) → Use Essentials Workspace**, or Preferences to
@@ -715,7 +715,7 @@ Other refusals you may meet at this boundary:
 
 The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
 reports, and export metadata.* Its accessible name changes with state, for example *Open activity,
-2 active* or *Open activity, 1 needs attention*.
+2 active* or *Open activity, 1 needs you*.
 
 In the Project Hub, **Activity** shows current or stopped work and offers **Open Project** and
 **Review Results** when available. The project itself shows what is waiting for review.
@@ -734,6 +734,10 @@ With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
 Jobs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
 a summary row counts *N running*, *N queued*, *N need you*.
 
+**History** is ordered by when each run ended. Runs of the same Look or recorded steps on the same
+project fold under the newest one: open **4 earlier runs** to see them. A search field appears once
+History is longer than a few rows; Escape clears it, and a second Escape closes Activity.
+
 ### Controls on a job row
 
 | Control | When it appears | What it does |
@@ -748,8 +752,8 @@ a summary row counts *N running*, *N queued*, *N need you*.
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
-| **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
-| **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
+| **Download Results CSV** | Project-batch jobs | One line per photo; reads **Preparing Results…** while it builds |
+| **Review Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
 Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert retain their latest result in the dialog when a job changes section,
@@ -773,7 +777,7 @@ History. Settlement receipts can include reversals; they do not count edits stil
 document. The checkpoint contains no document locator or image, so it cannot identify your current
 document for you.
 
-Recorded requirements describe the saved checkpoint. The retired reviewed-run workspace cannot resume it. **Refresh Checkpoint** rereads its saved state; an unsuccessful refresh can leave an older capture visible. Target Results and Recovery Review open one at a time.
+Recorded requirements describe the saved checkpoint. The retired reviewed-run workspace cannot resume it. **Refresh Checkpoint** rereads its saved state; an unsuccessful refresh can leave an older capture visible. Review Results and Recovery Review open one at a time.
 
 **Delete Recovery Checkpoint…** opens a second confirmation for the exact reviewed record.
 **Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
@@ -809,9 +813,9 @@ It announces the returned result once and moves focus to the same job in its new
 your current navigation still permits that handoff. The saved request and the row’s current runner
 status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
 
-### Review each target
+### Review each photo
 
-**Review Target Results** reads one consistent snapshot of the local job and its target records.
+**Review Results** reads one consistent snapshot of the local job and its target records.
 Choose **All** or **Needs Review** and page through up to fifty rows at a time. Missing, unreadable
 or mismatched evidence stays visibly unavailable; it is never treated as a successful or skipped
 target. The review remains open when the job moves between sections.
@@ -1120,7 +1124,7 @@ API, Runtime.*).
 | **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
-Three menu items cover the same ground without opening the panel.
+Three menu items (Pro menu; Search Commands in Essentials) cover the same ground without opening the panel.
 **Edit ▸ Share Details ▸ Copy Recipes** and
 **Edit ▸ Share Details ▸ Download Recipes** (registered in Search Commands as **Copy Automation
 Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —

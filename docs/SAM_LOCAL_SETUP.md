@@ -36,7 +36,7 @@ The SAM 2.1 flags `--sam-python`, `--sam-checkpoint` and `--sam-code-root` were
 removed. Passing one stops the worker with a sentence naming the `--sam31-*`
 replacement.
 
-Open an image, then choose **Select → SAM 3.1 Object…**. Paste that pairing address
+Open an image, then choose **Select → Select Object…**. Paste that pairing address
 and choose **Check Local SAM**. Mark foreground or choose **Draw Box** and click two
 opposite corners. Background points exclude unwanted areas. **Enter Coordinates**
 provides equivalent keyboard controls. Choose **Generate Preview**, compare the

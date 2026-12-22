@@ -16,9 +16,9 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
-import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Check, CircleAlert, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { COPY, SHADOW_LABELS, SKIP_LABELS, marketplaceImageErrorCopy } from './marketplaceBatchCopy';
-import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
+import { exportPlan, resultCards, ruleReasons, setNotes } from './marketplaceBatchModel';
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -30,10 +30,18 @@ const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = BUTTON_SECONDARY_LARGE;
 const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const card = (selected: boolean, unavailable = false) => 'relative flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-floating p-3 text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
   (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
-const verdictBorder = { error: 'border-danger', fail: 'border-danger', warn: 'border-warn', pass: 'border-success' } as const;
+const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
+const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;
+const profileLabel = (id: string) => ids.find(known => known === id) ? MARKETPLACE_PROFILES[id as (typeof ids)[number]].label : id;
+/** The canvas each profile exports. An adaptive one shrinks for a small photo; Walmart's is the minimum the person types. */
+const outputHint = (id: (typeof ids)[number]) => {
+  if (id === 'walmart') return COPY.sizeYouSet;
+  const { exportCanvas: { width, height }, adaptiveCanvas } = MARKETPLACE_PROFILES[id];
+  return adaptiveCanvas ? COPY.sizeUpTo(dimensionText(width, height)) : dimensionText(width, height);
+};
 // Neutral glyphs per profile: no marketplace logos.
 const PROFILE_GLYPHS: Record<(typeof ids)[number], LucideIcon> = { 'amazon-main': Package, shopify: Store, ebay: Tag, walmart: ShoppingCart };
 // The guide caveat is said once for the list, naming the profiles only when it does not cover all of them.
@@ -57,9 +65,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [cutting, setCutting] = useState(false), [cutoutFailed, setCutoutFailed] = useState(false);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState(false), [dropNote, setDropNote] = useState('');
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
+  const [doneCount, setDoneCount] = useState(0);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
   const [urls, setUrls] = useState<Record<string, string>>({});
   const stop = useRef<HTMLButtonElement>(null), results = useRef<HTMLHeadingElement>(null);
@@ -68,6 +77,14 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (result && finishingFocus.current && (document.activeElement === finishingFocus.current || document.activeElement === document.body)) results.current?.focus();
     finishingFocus.current = null;
   }, [result]);
+  const itemList = useRef<HTMLUListElement>(null), addInput = useRef<HTMLInputElement>(null), removedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (removedAt.current === null) return;
+    // The removed row takes its button with it: focus goes to the row that took its place, then to Add Files.
+    const buttons = itemList.current?.querySelectorAll<HTMLElement>('[data-marketplace-remove]');
+    (buttons?.[Math.min(removedAt.current, buttons.length - 1)] ?? addInput.current)?.focus();
+    removedAt.current = null;
+  }, [items]);
   const abort = useRef(new AbortController());
   const intake = useRef(new AbortController());
   useEffect(() => { mounted.current = true; intake.current = new AbortController(); return () => { mounted.current = false; abort.current.abort(); intake.current.abort(); }; }, []);
@@ -173,7 +190,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   }
   if (!profiles.includes('walmart')) minimum = null;
   async function run() {
-    abort.current = new AbortController(); setState('running'); setResult(null); setError(''); setCutoutFailed(false);
+    abort.current = new AbortController(); setState('running'); setProgress(COPY.progress(0, items.length, null)); setDoneCount(0); setResult(null); setError(''); setCutoutFailed(false);
     const captured = new Map<string, LoadedInput>();
     const sources = items.map(entry => entry.item.origin !== 'document' || entry.captured ? entry.item : {
       ...entry.item, async load(signal: AbortSignal) {
@@ -184,7 +201,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       },
     });
     try {
-      const next = await runMarketplaceBatchInBrowser(sources, { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => setProgress(COPY.progress(done, total, current)) });
+      const next = await runMarketplaceBatchInBrowser(sources, { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => { setProgress(COPY.progress(done, total, current)); setDoneCount(done); } });
       if (!mounted.current) return;
       setItems(old => old.map(entry => {
         const skipped = next.skipped.find(skip => skip.item.id === entry.item.id);
@@ -205,34 +222,44 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const documentOutputs = result?.report.images.filter(image => image.source.path === documentSourcePath.current).flatMap(image => image.outputs.map(output => ({ output, name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
+  const canDownload = downloads.length > 0;
+  // Run's reason sits beside it, in the footer's one status line.
+  const refused = invalid || (cutoutItems.length === items.length ? COPY.cutoutFirst(items.length) : '');
   const cards = result ? resultCards(result) : [];
   const dropFiles = (list: FileList | null | undefined) => {
-    const files = Array.from(list ?? []).filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name));
-    if (!locked && files.length) void add(files.map(file => fileItem(file, 'file')));
+    if (locked) return;
+    const all = Array.from(list ?? []), files = all.filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name));
+    setDropNote(all.length > files.length ? COPY.wrongType(all.length - files.length) : '');
+    if (files.length) void add(files.map(file => fileItem(file, 'file')));
   };
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
-    <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-    {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <button className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={((opening || cutting) && !invalid && cutoutItems.length < items.length) || undefined} disabled={!!invalid || cutoutItems.length === items.length} onClick={() => { if (!opening && !cutting) void run(); }}>{COPY.run(items.length)}</button>}
+    <div className="min-w-0 flex-1 space-y-1.5"><p className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${Math.min(100, (doneCount / Math.max(1, items.length)) * 100)}%` }} /></div>}</div>
+    {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <>
+      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
+      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
+    </>}
   </>}>
     <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>
-      <section className="space-y-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>
+      <section className="space-y-2"><div className="flex items-baseline gap-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>{items.length > 1 && <span className="text-[11px] tabular-nums text-muted">{COPY.imageCount(items.length)}</span>}</div>
         <div data-marketplace-drop-zone="" className={'flex flex-wrap items-center gap-2 rounded-floating border border-dashed p-3 transition-colors duration-150 ease-pro ' + (dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')}
           onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
           onDrop={event => { event.preventDefault(); setDragging(false); dropFiles(event.dataTransfer?.files); }}>
           <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><ImagePlus className="h-4 w-4" /></span>
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
-          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
+          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input ref={addInput} className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
         </div>
-        {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
+        <p aria-live="polite" className={dropNote ? 'text-[12px] text-secondary' : 'sr-only'}>{dropNote}</p>
+        {items.length > 0 && <ul ref={itemList} aria-label={COPY.images} className="flex max-h-72 flex-col divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
             : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
             : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'flex items-center gap-1 text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-primary' : 'text-muted')}>{entry.failed || entry.route.route === 'skip' ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}<span className="min-w-0">{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></span></div>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'flex items-center gap-1 text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-primary' : 'text-muted')}>{entry.failed || entry.route.route === 'skip' ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}<span className="min-w-0">{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : needsSourceCutout(entry.route) ? SKIP_LABELS[entry.route.reason] : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></span></div>
           <Tooltip content={COPY.removeImage(entry.item.name)} side="left">
-            <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+            <button data-marketplace-remove="" className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => { removedAt.current = index; setItems(old => old.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
           </Tooltip>
           {entry.failed && <div className="basis-full space-y-2 pl-[60px]">
             <div className="flex flex-wrap gap-2"><button className={secondary} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
@@ -250,25 +277,34 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.profiles}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{ids.map(id => { const on = profiles.includes(id); const Glyph = PROFILE_GLYPHS[id]; return <label className={card(on)} key={id}><input className="sr-only" type="checkbox" checked={on} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} />
           <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
-          <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span>{on && <CheckBadge />}</label>; })}</div>
+          <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span><span className={'text-[11px] tabular-nums ' + (on ? 'text-secondary' : 'text-muted')}>{outputHint(id)}</span>{on && <CheckBadge />}</label>; })}</div>
         {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
         {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
       </fieldset>
       <fieldset disabled={locked} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shadow}</legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
-          <ShadowSample id={preset.id} /><span className="text-[13px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off, true)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
+          <ShadowSample id={preset.id} /><span className="min-w-0 text-[12px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
         <p className="text-[11px] text-muted" id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
-      {invalid && <p className="text-[12px] text-secondary">{invalid}</p>}{error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
+      {error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
       <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className={'focus-ring ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.results}</h3>
-        {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
-        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded-floating border-l-2 bg-control-fill p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full rounded object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{marketplaceImageErrorCopy(card.image.error)}</p>}{card.output && <ul className="text-[11px] text-secondary">{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
-        <ul aria-label={COPY.results} className="text-[12px] text-secondary">{result.report.images.map(image => {
-          const entry = items.find(candidate => candidate.item.path === image.source.path);
-          return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;
-        })}</ul>
+        {setNotes(result.report.set).map(note => <p className="text-[12px] text-secondary" key={note.profileId}>{profileLabel(note.profileId)}: {note.text}</p>)}
+        <div role="list" className="grid items-start gap-2 sm:grid-cols-2">{cards.map((card, index) => {
+          const reasons = card.output ? ruleReasons(card.output.verdict) : [];
+          const kept = items.some(entry => entry.item.keepBackground && entry.item.path === card.image.source.path);
+          const Glyph = VERDICT_GLYPHS[card.verdict];
+          return <article role="listitem" data-marketplace-verdict={card.verdict} className="flex min-w-0 gap-3 rounded-floating bg-control-fill p-3" key={`${card.name}-${index}`}>
+            {card.output && urls[card.output.path] ? <img className="h-20 w-20 shrink-0 rounded bg-white object-contain" src={urls[card.output.path]} alt="" /> : <span aria-hidden="true" className="flex h-20 w-20 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
+            <div className="min-w-0 flex-1 space-y-1"><p className="break-all text-[13px] font-medium leading-tight">{card.name}</p>
+              {card.output && <p className="text-[11px] text-muted">{profileLabel(card.output.profileId)}</p>}
+              <p className="flex items-center gap-1.5 text-[12px] font-medium"><Glyph aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 ' + VERDICT_TONES[card.verdict]} strokeWidth={2} /><span>{COPY[card.verdict]}</span></p>
+              {kept && <p className="text-[11px] text-secondary">{COPY.keptBackground}</p>}
+              {card.image.error && <p className="text-[12px] text-secondary">{marketplaceImageErrorCopy(card.image.error)}</p>}
+              {reasons.length > 0 && <><ul className="space-y-0.5 text-[12px] text-secondary">{reasons.map(reason => <li key={reason.rule}>{reason.help}</li>)}</ul>
+                <DialogDetails summary={COPY.measurements}><ul className="space-y-0.5 break-words text-[11px] text-muted">{reasons.map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul></DialogDetails></>}
+            </div></article>; })}</div>
         {result.skipped.map(({ item, reason }, index) => <p className="text-[12px] text-secondary" key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p className="text-[11px] text-muted">{COPY.notChecked}</p>
-        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3><Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /><div className="flex flex-wrap gap-2"><button className={secondary} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3>{result.report.summary.warned > 0 && <Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} />}{!canDownload && <p className="text-[12px] text-secondary">{result.report.summary.warned > 0 ? COPY.nonePassedButWarned : COPY.nonePassed}</p>}<div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(profileLabel(output.profileId))}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
     </div>
   </Dialog>;
@@ -281,7 +317,7 @@ function CheckBadge() {
 /** A synthetic product (a bottle shape) on white, drawn with the preset's kind of shadow. Not a photo. */
 function ShadowSample({ id }: { id: ShadowPresetId }) {
   const filter = `marketplace-shadow-${id}`;
-  return <svg aria-hidden="true" className="mb-1 h-14 w-full rounded bg-white" viewBox="0 0 80 56" preserveAspectRatio="xMidYMid meet">
+  return <svg aria-hidden="true" className="h-9 w-9 shrink-0 rounded bg-white" viewBox="12 0 56 56" preserveAspectRatio="xMidYMid meet">
     <defs><filter id={filter} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={id === 'contact-firm' ? 1 : id === 'drop-soft' ? 3 : 2} /></filter></defs>
     {id === 'contact-soft' && <ellipse cx="40" cy="47" rx="13" ry="3" fill="#000" opacity="0.28" filter={`url(#${filter})`} />}
     {id === 'contact-firm' && <ellipse cx="40" cy="47" rx="11" ry="2" fill="#000" opacity="0.5" filter={`url(#${filter})`} />}

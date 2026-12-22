@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  anchorPositionText,
   guidePositionText,
   hudPanelWidth,
+  lineMeasureText,
   pickedColorDetailText,
   rotationAngleText,
 } from './canvasHudText';
@@ -20,6 +22,13 @@ describe('canvas HUD text', () => {
   it('never uses the old short codes', () => {
     const text = pickedColorDetailText({ target: 'foreground', source: 'layer', sampleSize: 1 });
     expect(text).not.toMatch(/\bFG\b|\bBG\b|Point/);
+  });
+
+  it('reads a line as length and slope, and a dragged anchor as its place on the photo', () => {
+    expect(lineMeasureText(30, -30)).toBe('42 px · 45.0°');
+    expect(lineMeasureText(50, 0)).toBe('50 px · 0.0°');
+    expect(lineMeasureText(0, 20)).toBe('20 px · -90.0°');
+    expect(anchorPositionText({ x: 120.4, y: -0.2 })).toBe('x 120 · y 0 px');
   });
 
   it('formats the rotate angle with one decimal in (-180, 180]', () => {

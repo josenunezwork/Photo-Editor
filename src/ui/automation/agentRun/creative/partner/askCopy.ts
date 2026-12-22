@@ -227,6 +227,8 @@ export const ASK_COPY = Object.freeze({
   keptInThisTab: 'Kept in this tab. Export to save a file.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
+  /** The slider's tooltip. */
+  strengthTip: 'Double-click to reset',
   strengthOf: (look: string) => `Strength: ${look}`,
   strengthValue: (percent: number) => `${percent.toString()}%`,
   straightenAngle: 'Straighten Angle',
@@ -328,6 +330,9 @@ export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignme
   'source-changed': ASK_COPY.sourceChanged, 'recovery-required': ASK_COPY.recovery,
 };
 
+/** What Ask says once Stop has landed; its row's mark is read back from this sentence (`askOutcomeKind`). */
+export const ASK_STOPPED_LINE = `Stopped. ${ASK_COPY.resume}, or type a new request.`;
+
 export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.publication === 'uncertain') return ASK_COPY.recovery;
   if (view.publication === 'committing') return view.successor ? ASK_COPY.keepQueued : ASK_COPY.keeping;
@@ -338,7 +343,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Reading your request', proposing: 'Planning the edit', rendering: 'Drafting the change',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
-    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: `Stopped. ${ASK_COPY.resume}, or type a new request.`,
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: ASK_STOPPED_LINE,
   };
   return phases[view.execution];
 }

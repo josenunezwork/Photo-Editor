@@ -15,7 +15,7 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
-import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -55,6 +55,7 @@ export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
   readonly photos: readonly LibraryDocumentRef[];
   readonly lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
+  readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly selectedIds: ReadonlySet<string>;
   readonly selectionMode: boolean;
   readonly showProductSlot?: boolean;
@@ -114,6 +115,7 @@ export function ProjectProductFamiliesGrid({
   projectId,
   photos,
   lookStates,
+  fixKinds,
   selectedIds,
   selectionMode,
   showProductSlot,
@@ -748,15 +750,15 @@ export function ProjectProductFamiliesGrid({
           ) : null}
           {rating !== null ? (
             <span
-              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
+              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm"
               data-project-doc-rating-badge={rating.toString()}
             >
-              <span aria-hidden="true">{'★'.repeat(rating)}</span>
+              <span aria-hidden="true">{rating}★</span>
               <span className="sr-only">{ratingLabel(photo)}</span>
             </span>
           ) : null}
         </div>
-        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} tabIndex={accessoryTabIndex}
+        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} fixKind={fixKinds?.get(photo.id)} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
           {/* While a correction saves, the trigger keeps focus and refuses to open; a closed menu cannot save twice. */}
           <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>

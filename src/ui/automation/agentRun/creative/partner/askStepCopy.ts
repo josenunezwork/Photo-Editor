@@ -35,6 +35,8 @@ export const ASK_STEP_COPY = {
   copy: 'Copy',
   /** Shown briefly on the Copy button after the words are copied. */
   copied: 'Copied',
+  /** Shown as briefly when the browser refused the copy, so the press is never silent. */
+  copyFailed: 'Couldn’t copy',
   /** Ends the prompt row; the same action as Esc. */
   cancel: 'Cancel',
   /** At the right edge of the newest kept row while its Keep is the top of History: the same Undo as Ask's own. */

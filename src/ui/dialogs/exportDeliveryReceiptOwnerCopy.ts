@@ -15,8 +15,7 @@ export const EXPORT_DELIVERY_RECEIPT_OWNER_COPY = {
   oversized: 'The file-by-file details were too large to keep. The counts above still describe your last export.',
   done: 'Done',
   doneHint: 'Return to editing and keep the record of the last export',
-  configure: 'Set Up a New Export',
-  exportAgain: 'Export Again',
+  exportAgain: 'Export Again…',
   configureHint: 'Finish with this export and keep the current settings for a new one. Nothing is saved or downloaded until you export again.',
   duplicateHint: 'Some files were sent to Downloads or may have been. Exporting again can download them twice, so check your Downloads folder first.',
 } as const;

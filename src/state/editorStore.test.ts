@@ -4717,7 +4717,7 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6 + Math.PI / 2);
     let undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° CW');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° right');
 
     useEditorStore.getState().undo();
     expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6);
@@ -4726,7 +4726,7 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6 - Math.PI / 2);
     undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° CCW');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° left');
   });
 
   it('does not rotate locked, group, missing, or invalid degree-delta targets', () => {

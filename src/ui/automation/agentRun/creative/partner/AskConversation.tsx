@@ -22,7 +22,7 @@ import { AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
 import { askTurnFate } from './askTurnFate';
 import { AskChangeList } from './AskChangeList';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
-import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
+import { ASK_WORKING_CLOCK_AFTER_MS, ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
 import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -252,6 +252,21 @@ function useAskWorkingClock(): number | null {
 }
 
 /**
+ * How far the request is, as four dots at the row's right edge: the engine's live line draws the same ones. They follow the
+ * step the sentence names and never a clock, and a sentence that is not one of the four draws none. Hidden from screen
+ * readers, which are told the step in words.
+ */
+function AskWorkingSteps({ line }: Readonly<{ line: string }>) {
+  const current = ASK_WORKING_STEPS.indexOf(line);
+  if (current < 0) return null;
+  return <span data-ask-working-steps={current + 1} aria-hidden="true" className="ml-auto inline-flex shrink-0 items-center gap-1 animate-fade-in motion-reduce:animate-none">
+    {ASK_WORKING_STEPS.map((step, index) => <span key={step} data-ask-working-step={index < current ? 'done' : index === current ? 'live' : 'todo'}
+      className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${index < current ? 'w-1.5 bg-[var(--text-secondary)]'
+        : index === current ? 'w-3.5 bg-ask' : 'w-1.5 border border-control bg-transparent'}`} />)}
+  </span>;
+}
+
+/**
  * Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. A long
  * request also says, quietly, how long it has run; the clock is hidden from screen readers so they are not told each second.
  */
@@ -303,6 +318,7 @@ export function AskWorking({ line, action, leaving = null }: Readonly<{ line: st
       {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{`·\u00a0${askWorkingElapsed(seconds)}`}</span>}
     </p>
     {action}
+    <AskWorkingSteps line={line} />
   </div>;
 }
 
@@ -317,6 +333,15 @@ function AskOutcome({ line, action, reveal }: Readonly<{ line: string; action: R
       <span ref={lineRef} className="min-w-0 break-words">{line}</span>
     </p>
     {action}
+  </div>;
+}
+
+/** A question from Ask, said like its replies, with its answers under it. The live region announces the same words, so this copy is hidden from screen readers. */
+function AskQuestion({ question, actions, reveal }: Readonly<{ question: string; actions: ReactNode; reveal: boolean }>) {
+  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(question, reveal);
+  return <div ref={rowRef} data-ask-question="true" className="grid min-w-0 gap-2 px-1">
+    <p ref={lineRef} aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
+    {actions}
   </div>;
 }
 
@@ -441,10 +466,10 @@ function lightAskHistoryOnce(target: Element | null): void {
   document.body.append(light);
 }
 
-const ASK_REVEALED_CHIPS = '[data-ask-follow-up], [data-ask-refusal-starters] button';
+const ASK_REVEALED_CHIPS = '[data-ask-follow-up], [data-ask-refusal-starters] button, [data-ask-clarification-actions] button';
 
 /**
- * Follow-up chips and the chips under a refusal arrive one after another (*reveal*, staggered), but only those that
+ * Follow-up chips, the answers under a question and the chips under a refusal arrive one after another (*reveal*, staggered), but only those that
  * were not there on the previous commit: chips on screen when the thread opened, or still there after a re-render, stay
  * still. The next-step row (`AskNextWords`) staggers its own chips and is not touched here.
  */
@@ -507,8 +532,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     const row = workingNow ? threadRef.current?.querySelector<HTMLElement>('[data-ask-working]:not([inert])') : null;
     if (row) workingTop.current = row.offsetTop;
   });
-  // A reply or outcome already on screen when the thread opened is shown at once; later ones are said.
-  const spoken0 = useRef({ reply, outcome: outcome?.line ?? null });
+  // A reply, question or outcome already on screen when the thread opened is shown at once; later ones are said.
+  const spoken0 = useRef({ reply, question, waiting: waiting?.sentence ?? null, outcome: outcome?.line ?? null });
   // Rows on screen when the thread opened stay still; rows added after slide up into place.
   const mountedRows = useRef<ReadonlySet<string> | null>(null);
   mountedRows.current ??= new Set([...messages.map(message => message.id), ...(acknowledged ? [acknowledged.id] : [])]);
@@ -623,10 +648,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
     </li>; })}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
-    {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
-      <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
-      {questionActions}
-    </div> : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} />
+    {question ? <AskQuestion question={question} actions={questionActions} reveal={question !== spoken0.current.question} />
+      : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} reveal={waiting.sentence !== spoken0.current.waiting} />
       : nowReply !== null && nowReply !== undefined ? <div data-ask-now-reply="true" data-ask-thread-row="reply" className="grid min-w-0 gap-2 px-1">{nowReply}</div> : null}
     {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
     {workingNow ? <AskWorking line={workingNow.line} action={replyAction ? <>{workingNow.action}{replyAction}</> : workingNow.action} />
@@ -635,7 +658,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {turnRoute && turnRoute.requestId === latestRequestId && nowTurn == null && nowReply == null
-      ? <p data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{turnRoute.line}</p> : null}
+      ? <p key={turnRoute.requestId} data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{turnRoute.line}</p> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}

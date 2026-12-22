@@ -1,6 +1,8 @@
 export const MASK_COMMAND_COPY = {
   feather: 'Feather Mask…', density: 'Mask Density…', copyTo: 'Copy Mask to Layer…',
-  copy: 'Copy Mask', paste: 'Paste Mask', refine: 'Select and Mask…',
+  copy: 'Copy Mask', paste: 'Paste Mask', refine: 'Feather Selection…',
+  /** The registered title of `refine`; saved recipes and Ask read it. */
+  refineCommand: 'Select and Mask…',
   selection: 'Mask to Selection', add: 'Add Mask to Selection', subtract: 'Subtract Mask from Selection', intersect: 'Intersect Mask with Selection',
   noLayer: 'Select a layer first', noMask: 'Add a layer mask first', noClipboard: 'Copy a mask first',
   locked: 'Unlock the destination layer first', noDestination: 'Add another unlocked layer first',

@@ -569,6 +569,9 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain(COPY.keepingOnPhoto);
     expect(pill.textContent).toContain(COPY.keepingPercent(12));
+    // Like the working pill: a floor width with the figure pinned right, so its ends hold still while the figure grows.
+    expect(pill.className).toContain('min-w-[168px]');
+    expect(pill.querySelector('.numeric')!.className).toContain('ml-auto');
     // Keep reports a measured fraction, so its light is the known kind: filled to that fraction, not travelling.
     const keepEdge = workspace.querySelector<HTMLElement>('[data-energy="keeping"]')!;
     expect(keepEdge.dataset.energyProgress).toBe('known');
@@ -589,6 +592,20 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     subSpy.mockRestore();
     vi.useRealTimers();
   }
+});
+
+it('scans the doubt box for as long as the engine works on it, and only twice when a person points at it', () => {
+  const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => ({ cancel: vi.fn(), pause: vi.fn(), play: vi.fn() }));
+  Object.defineProperty(HTMLElement.prototype, 'animate', { value: animate, configurable: true, writable: true });
+  const passes = () => animate.mock.calls.filter(([frames]) => (frames[0] as Keyframe | undefined)?.transform === 'translateY(-100%)').map(([, options]) => options.iterations);
+  try {
+    const focusedDoubt = { box: { left: 1_000, top: 1_000, right: 4_000, bottom: 4_000 }, note: 'The edge is soft' };
+    const { props, view } = show({ focusedDoubt, resultLineInput: { source: 'engine' } });
+    expect(passes()).toEqual([2]);
+    view.rerender(<GeneralImageCanvasResult {...props} resultLineInput={{ source: 'engine', stillImproving: true }} />);
+    expect(passes()).toEqual([2, Infinity]);
+    expect(workspace.querySelector<HTMLElement>('[data-general-image-doubt-scan]')!.style.transform).toBe('translateY(-100%)');
+  } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
 });
 
 it('says the engine’s doubt on the one line over the bar, without disabling Keep', () => {

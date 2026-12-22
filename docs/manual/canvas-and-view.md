@@ -106,15 +106,14 @@ step up together when an Ask strip takes the bottom of the canvas. Left to right
 holds:
 
 **Zoom out** · the zoom percentage field · **Zoom in** · **Fit on screen** · **Actual size** ·
-the Before/After compare button · **Show rulers** / **Hide rulers** · **Show pixel grid** /
-**Hide pixel grid**.
+the Before/After compare button (once the photo has an effect) · **Guides**. Rulers and the pixel grid
+are in the **View** menu. **Zoom out** and **Zoom in** go unavailable at 2% and 6400%.
 
 The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its accessible name is
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
-current zoom. **Actual size** is the only control in the bar with visible text: it reads **100%**,
-the same way the Navigator's does, so the bar holds no glyph whose meaning you have to guess. With
-no document open every control in the bar is disabled and the tooltips change to sentences like
-*Open a document to zoom in* and *Open a document to use rulers*.
+current zoom. **Fit on screen** reads **Fit** and **Actual size** reads **100%**, the same way the
+Navigator's does. With no document open every control in the bar is disabled and the tooltips change
+to sentences like *Open a document to zoom in*.
 
 ### The zoom readout
 
@@ -160,7 +159,7 @@ There is no scroll-to-pan: the wheel is always zoom.
 
 When a command cannot run it stays visible and explains itself:
 
-- *Open or create a document before fitting the view to a selection*
+- *Open or create a document first*
 - *Make a selection before fitting the view to it*
 - *Select a non-group layer before fitting the view to it*
 
@@ -168,7 +167,7 @@ Three more routes to the same framing:
 
 - The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
   It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
-- The Navigator panel has **Selection** and **Layer** buttons that fit the same two targets.
+- The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.
 
 In the command palette, searches such as `zoom to selection`, `fit layer bounds`, or `viewport
@@ -191,9 +190,9 @@ left behind.
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Adjust and tools** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
+- **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
-- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Open Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
+- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
   Navigator in Pro** (registered in the command palette as **Open Navigator Panel in Pro Workspace**
   and **Go to Navigator Panel in Pro Workspace**). Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
@@ -208,23 +207,22 @@ The panel contains, top to bottom:
 1. A minimap of the composite, up to 240 px wide and sized to the dock, with a blue rectangle
    marking the visible region. It is focusable and keyboard-operable (arrows, **Shift+arrow**,
    **Home**).
-2. The log-scaled **Canvas zoom** slider.
-3. Zoom out / zoom percentage / zoom in / **Fit on screen** / **100%** / **Copy Navigator view
-   summary**.
-4. **Selection** and **Layer** fit buttons, followed by **Remember View**, **Return to View**
-   and **Forget View** for temporary navigation memory.
-5. A read-only view readout: **Document** (`1600 × 1000 px`), **Visible** (`View 812 × 540 px`),
-   **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
-   (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
-   pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence
-   is available on demand as the minimap's accessible name.
+2. One line saying how much of the photo is on screen: `812 × 540 px of 1600 × 1000 px`, or
+   `Whole photo · 1600 × 1000 px`. It is plain text, not a live region, because it is rewritten on
+   every pan and zoom frame; the full sentence, with the visible range and coverage, is the
+   minimap's accessible name.
+3. The log-scaled **Canvas zoom** slider between zoom out and zoom in.
+4. Zoom percentage, **Fit on screen** and **100%**.
+5. **Fit Selection** and **Fit Layer**.
+6. **Remember View**, which becomes **Return to View**, **Replace** and **Forget View** once a
+   view is remembered.
 
-With no document open the panel reads *Open a document to navigate it from a minimap.*
+With no photo open the panel reads *A small map of the photo appears here. Drag it to move around.*
 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
 the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace Remembered View** deliberately replaces the destination; **Forget View** clears it.
+centre. **Replace** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires
@@ -242,15 +240,16 @@ summary.*; if the clipboard write fails it reports *Could not copy Navigator vie
 ## Rulers
 
 **View ▸ Rulers** (**Cmd/Ctrl+R**) toggles a 24 px top ruler and a 28 px left
-ruler. The same toggle is the ruler button in the canvas zoom bar. Rulers are off until you turn them on.
+ruler. Rulers are off until you turn them on.
 
 - Rulers are measured in **image pixels** from the document origin. There is no unit setting.
 - Tick spacing adapts to zoom: the major step is chosen so labelled ticks stay at least 72 screen
   pixels apart, with four minor subdivisions between them. A label prints as a whole number whenever
   the value is a whole number, or is 100 or above; any other value is shown to at most two decimals
   (`0.25`), with trailing zeros trimmed.
+- A hairline on each ruler follows the pointer while it is over the photo.
 - Rulers draw only while a document is open. **Cmd/Ctrl+R** still toggles the preference with no
-  document; the canvas button is disabled and reads *Open a document to use rulers*.
+  document.
 
 **Cmd/Ctrl+R** is intercepted by the app, so it does not reload the page while the editor has
 keyboard focus.
@@ -303,7 +302,7 @@ answers to are read once, when you first reach it.
 
 ### Inspecting existing guides
 
-Choose **Guides…** beside the rulers control to inspect existing guides, including hidden,
+Choose **Guides** (the ruler icon) at the end of the zoom bar to inspect existing guides, including hidden,
 offscreen and overlapping ones. Filter by orientation and choose a row to review its coordinate.
 Choosing a row leaves the canvas and document unchanged.
 
@@ -329,7 +328,7 @@ available if the optional guide workspace cannot load.
 
 ### Visibility and persistence
 
-**View ▸ Guides ▸ Show Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
+**View ▸ Guides ▸ Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
 anything, and also disables snapping and ruler-drag creation while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
@@ -469,7 +468,7 @@ pointer events, so empty canvas between pins still paints, selects, and drags no
 ### Visibility
 
 **View ▸ Annotations** hides every pin without touching the document or
-its history. It is disabled with *Open or create a document before showing annotations* when nothing
+its history. It is disabled with *Open or create a document first* when nothing
 is open. Annotations are shown by default.
 
 ### What annotations do and do not touch
@@ -506,7 +505,7 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Panels and the performance HUD.** **View ▸ All Panels** collapses or restores the dock; **View ▸
+**Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
@@ -548,7 +547,7 @@ line with the current percentage.
 higher. The button tooltip says so: *…- appears at 800%+*.
 
 **"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Guides ▸ Show Guides** is off, the ruler drag does nothing.
+visible. If **View ▸ Guides ▸ Guides** is off, the ruler drag does nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.

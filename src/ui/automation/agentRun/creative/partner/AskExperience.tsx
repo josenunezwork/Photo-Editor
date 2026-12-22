@@ -1538,7 +1538,8 @@ export function AskExperience(props: AskExperienceProps) {
   // The stopped sentence names Continue, so the button sits directly under it rather than in the band above the thread.
   const continueShown = !setReviewOpen && view.actions.continue.enabled && view.decision?.kind !== 'permission';
   const continueInOutcome = continueShown && view.execution === 'stopped' && outcomeLine !== null && outcomeLine === stageLine;
-  const continueButton = continueShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null;
+  // Under the stopped sentence it is the row's one next step, a chip as Try Again is; in the band it stays a control.
+  const continueButton = continueShown ? <button type="button" className={continueInOutcome ? `${ASK_CHIP_CLASS} w-fit` : ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null;
   const outcomeChips = threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
     {refusalStarters.map(starterButton)}</div> : null);
   const armedPendingKey = useRef<string | null>(null);

@@ -111,7 +111,7 @@ describe('AskTurnCopy', () => {
     expect(() => { act(() => { vi.advanceTimersByTime(ASK_TURN_COPY_CONFIRM_MS); }); }).not.toThrow();
   });
 
-  it('stays on Copy without rejecting when clipboard.writeText fails', async () => {
+  it('says it could not copy, without rejecting, when clipboard.writeText fails', async () => {
     const writeText = vi.fn(async () => { throw new Error('denied'); });
     setClipboard(writeText);
     render(<AskTurnCopy text="Make it brighter" />);
@@ -121,10 +121,10 @@ describe('AskTurnCopy', () => {
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledOnce();
-    expect(button.textContent).toBe(ASK_STEP_COPY.copy);
+    expect(button.textContent).toBe(ASK_STEP_COPY.copyFailed);
   });
 
-  it('stays on Copy without throwing when clipboard.writeText throws synchronously', async () => {
+  it('says it could not copy, without throwing, when clipboard.writeText throws synchronously', async () => {
     const writeText = vi.fn(() => { throw new Error('blocked'); });
     setClipboard(writeText);
     render(<AskTurnCopy text="Make it brighter" />);
@@ -132,7 +132,7 @@ describe('AskTurnCopy', () => {
     expect(() => { fireEvent.click(button); }).not.toThrow();
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledOnce();
-      expect(button.textContent).toBe(ASK_STEP_COPY.copy);
+      expect(button.textContent).toBe(ASK_STEP_COPY.copyFailed);
     });
   });
 });

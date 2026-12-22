@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
+import { VECTOR_STYLE_COPY } from './properties/vectorSectionCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -125,8 +126,8 @@ describe('Inspector vector anchor commands', () => {
 
     expect(screen.getByText('4 anchors · none selected')).toBeTruthy();
 
-    for (const name of ['Convert anchor', 'Delete anchor']) {
-      const control = screen.getByLabelText(name);
+    for (const name of ['Make smooth', 'Delete anchor']) {
+      const control = screen.getByRole('button', { name });
       expect(control.getAttribute('aria-disabled')).toBe('true');
     }
   });
@@ -137,6 +138,21 @@ describe('Inspector vector anchor commands', () => {
     act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
 
     expect(screen.getByText('Anchor 2 of 4 · corner')).toBeTruthy();
+  });
+
+  it('scrolls only the anchor list to an anchor picked on the canvas', () => {
+    renderInspectorWithShapeLayer();
+    const list = screen.getByRole('list', { name: 'Anchors' });
+    const row = screen.getByRole('button', { name: 'Select anchor 4 of 4' });
+    list.getBoundingClientRect = () => new DOMRect(0, 100, 200, 144);
+    row.getBoundingClientRect = () => new DOMRect(0, 300, 100, 28);
+
+    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 3 }));
+    expect(list.scrollTop).toBe(84);
+
+    row.getBoundingClientRect = () => new DOMRect(0, 60, 100, 28);
+    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 3 }));
+    expect(list.scrollTop).toBe(44);
   });
 
   it('selects and nudges an anchor through the semantic navigator without canvas input', () => {
@@ -190,7 +206,7 @@ describe('Inspector vector anchor commands', () => {
     renderInspectorWithShapeLayer();
     act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Convert anchor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make smooth' }));
 
     expect(historyLabels()).toEqual(['Add shape layer', 'Convert anchor']);
     const anchor = useEditorStore.getState().document?.layers
@@ -199,6 +215,7 @@ describe('Inspector vector anchor commands', () => {
     expect(anchor?.hIn).toBeDefined();
     expect(anchor?.hOut).toBeDefined();
     expect(screen.getByText('Anchor 2 of 4 · smooth')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Make corner' })).toBeTruthy();
   });
 
   it('deletes down to the closed-subpath minimum and then refuses with the reason', () => {
@@ -214,7 +231,7 @@ describe('Inspector vector anchor commands', () => {
 
     // 3 anchors is the closed-subpath minimum: the command is now disabled and
     // its label carries the refusal reason, BEFORE any click.
-    const control = screen.getByLabelText('Delete anchor');
+    const control = screen.getByRole('button', { name: 'Delete anchor' });
     expect(control.getAttribute('aria-disabled')).toBe('true');
     expect(useEditorStore.getState().document?.layers
       .find((layer) => layer.id === useEditorStore.getState().document?.activeLayerId)
@@ -282,6 +299,37 @@ describe('Inspector vector gradient and stroke properties', () => {
     const gradient = primaryShape()?.fill.gradient;
 
     expect(gradient?.kind === 'linear' ? gradient.angleDeg : null).toBe(135);
+  });
+
+  it('shows gradient controls only for a painted fill and stroke details only for a painted stroke', () => {
+    renderInspectorWithShapeLayer();
+    expect(screen.queryByLabelText('Gradient kind')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+    expect(screen.getByLabelText('Gradient kind')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill enabled' }));
+    expect(screen.queryByLabelText('Gradient kind')).toBeNull();
+    // Hidden, not lost: turning the fill back on finds the same gradient.
+    expect(primaryShape()?.fill.gradient).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stroke enabled' }));
+    expect(screen.queryByRole('spinbutton', { name: 'Stroke width' })).toBeNull();
+    expect(screen.queryByLabelText('Stroke cap')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stroke color' })).toBeTruthy();
+    expect(primaryShape()?.stroke.width).toBe(2);
+  });
+
+  it('warns that Dash replaces a pattern only when the stroke has one it cannot show', () => {
+    renderInspectorWithShapeLayer();
+    expect(screen.queryByText(VECTOR_STYLE_COPY.dashScope)).toBeNull();
+
+    const layer = activeVectorLayer();
+    const only = primaryShape();
+    if (!layer || !only) throw new Error('Expected a shape');
+    act(() => useEditorStore.getState().updateVectorContent(layer.id, {
+      shapes: [{ ...only, stroke: { ...only.stroke, dash: { pattern: [8, 2], offset: 0 } } }],
+    }, 'Custom dash'));
+    expect(screen.getByText(VECTOR_STYLE_COPY.dashScope)).toBeTruthy();
   });
 
   it('hides the angle field for a gradient that has no angle', () => {

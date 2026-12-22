@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskCanvasStatus } from './AskCanvasStatus';
-import { ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { ASK_OUTCOME_KINDS, AskAvailableMark, AskOutcomeMark, AskOutcomeSeat, askOutcomeKind, askOutcomeKindForRefusal, useAskOutcomeRetry, type AskOutcomeKind } from './AskOutcomeMark';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -40,6 +40,10 @@ describe('askOutcomeKind', () => {
       expect(askOutcomeKindForRefusal(refusal), refusal).toBe(EXPECTED[refusal]);
       expect(askOutcomeKind(ASK_REFUSAL_COPY[refusal]), refusal).toBe(EXPECTED[refusal]);
     }
+  });
+
+  it('reads the sentence Stop leaves as stopped, not as a plain note', () => {
+    expect(askOutcomeKind(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'stopped' })))).toBe('stopped');
   });
 
   it('reads a line the table does not hold as a note', () => {

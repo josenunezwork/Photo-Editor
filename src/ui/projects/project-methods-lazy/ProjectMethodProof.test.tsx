@@ -19,11 +19,11 @@ async function passedSample() {
   return { trial, result: trial.result };
 }
 
-function renderSample(trial: ProjectSampleTrial, targetSize?: { width: number; height: number }) {
+function renderSample(trial: ProjectSampleTrial, targetSize?: { width: number; height: number }, verdict?: 'accepted' | 'rejected') {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
-  render(<ul><ProjectMethodSampleCard accepted={false} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onReplace={vi.fn()}
-    photo={undefined} rejected={false} targetSize={targetSize} trial={trial} /></ul>);
+  render(<ul><ProjectMethodSampleCard accepted={verdict === 'accepted'} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onReplace={vi.fn()}
+    photo={undefined} rejected={verdict === 'rejected'} targetSize={targetSize} trial={trial} /></ul>);
 }
 
 it('fits the whole large original and the whole result in the same sized frames and crops only at 100%', async () => {
@@ -409,4 +409,18 @@ it('gives a passed sample a tinted Accept and a ghost Reject, never a second fil
   expect(accept.className).toContain(TINTED);
   expect(accept.classList.contains('bg-action')).toBe(false);
   expect(screen.getByRole('button', { name: COPY.reject }).className).toBe(GHOST_TOGGLE);
+});
+
+it('rings an accepted sample and checks its button, and leaves waiting and rejected samples plain', async () => {
+  const { trial } = await passedSample();
+  const card = () => document.querySelector<HTMLElement>('[data-project-method-sample]')!;
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial, reason: null });
+  expect(card().className).not.toContain('ring-accent');
+  cleanup();
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial, reason: null }, undefined, 'accepted');
+  expect(card().className).toContain('ring-accent');
+  expect(screen.getByRole('button', { name: COPY.accepted }).querySelector('svg')).not.toBeNull();
+  cleanup();
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial, reason: null }, undefined, 'rejected');
+  expect(card().className).not.toContain('ring-accent');
 });

@@ -6,7 +6,9 @@ import {
   penAnchorsClose,
   penCloseDistance,
   penDraftCanClose,
+  penCloseCue,
   penDraftSummary,
+  penNextSegment,
   penPathFillShows,
   penDraftToVectorPath,
 } from './penDraft';
@@ -97,6 +99,39 @@ describe('penDraftToVectorPath', () => {
 
     expect(path?.subpaths[0]?.anchors[0]?.hOut).not.toBe(handle);
     expect(path?.subpaths[0]?.anchors[0]?.hOut).toEqual(handle);
+  });
+});
+
+describe('penCloseCue', () => {
+  const draft = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+
+  it('says what the click will do, and only on the first anchor', () => {
+    expect(penCloseCue(draft, { x: 2, y: 2 }, 1)).toBe('Click to close');
+    expect(penCloseCue(draft.slice(0, 2), { x: 2, y: 2 }, 1)).toBe('Click to finish');
+    expect(penCloseCue(draft, { x: 40, y: 0 }, 1)).toBeNull();
+    expect(penCloseCue(draft.slice(0, 1), { x: 0, y: 0 }, 1)).toBeNull();
+  });
+});
+
+describe('penNextSegment', () => {
+  const curve = { x: 100, y: 0, hIn: { x: 80, y: 0 }, hOut: { x: 120, y: 0 } };
+  const draft = [{ x: 0, y: 0, hIn: { x: -10, y: 5 } }, { x: 0, y: 100 }, curve];
+
+  it('leaves along the last handle and ends at the pointer', () => {
+    expect(penNextSegment(draft, { x: 200, y: 50 }, 1)?.subpaths).toEqual([
+      { closed: false, anchors: [curve, { x: 200, y: 50 }] },
+    ]);
+  });
+
+  it('lands on the first anchor, with its handle, when a click there would close the path', () => {
+    expect(penNextSegment(draft, { x: 3, y: 2 }, 1)?.subpaths[0]?.anchors[1]).toEqual(draft[0]);
+    // Two anchors only finish an open path, so nothing is drawn back to the start.
+    expect(penNextSegment(draft.slice(0, 2), { x: 3, y: 2 }, 1)?.subpaths[0]?.anchors[1]).toEqual({ x: 3, y: 2 });
+  });
+
+  it('has nothing to show before the first anchor or without a pointer', () => {
+    expect(penNextSegment([], { x: 1, y: 1 }, 1)).toBeNull();
+    expect(penNextSegment(draft, null, 1)).toBeNull();
   });
 });
 

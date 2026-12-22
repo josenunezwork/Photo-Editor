@@ -12,7 +12,7 @@ const base: CatalogueStageInputs = {
   photoCount: 14, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
   cullWaiting: null, withLook: 11, delivery: null, canChooseLook: true,
 };
-const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+const current = { when: 'Just now', summary: 'ZIP sent to Downloads · 8 photos', changed: 0 };
 const quick = { count: 12, summary: 'JPEG, full size, as a ZIP' };
 
 function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {

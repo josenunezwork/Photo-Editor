@@ -621,9 +621,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineLiveTurn, setEngineLiveTurn] = useState<GeneralImageLiveTurn | null>(null);
   // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the live row's (or rail's) Stop shows exactly while the send seat's does not.
   const composerHoldsWords = draft.text.trim().length > 0;
+  const engineColumnShown = active && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   // A paused engine request, which Activity lists under Needs You with the panel's own words.
   const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords }), [composerHoldsWords]);
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);

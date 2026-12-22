@@ -39,3 +39,18 @@ export function sliderDetent(value: number, origin: number | undefined, min: num
 export function sliderFineDragValue(current: number, rawDelta: number, fine: boolean, min: number, max: number): number {
   return Math.min(max, Math.max(min, current + rawDelta * (fine ? 0.25 : 1)));
 }
+
+/** Track units of an eased slider: fine enough that every pixel of a full-width track is its own position. */
+export const SLIDER_EASED_TRACK = 1000;
+
+/** Where a value sits on an eased track (square root: the low end gets most of the room). */
+export function sliderEasedPosition(value: number, min: number, max: number): number {
+  return Math.round(Math.sqrt(sliderFillPercent(value, min, max) / 100) * SLIDER_EASED_TRACK);
+}
+
+/** The value at an eased track position; the inverse of `sliderEasedPosition`. */
+export function sliderEasedValue(position: number, min: number, max: number): number {
+  const fraction = Math.min(1, Math.max(0, position / SLIDER_EASED_TRACK));
+
+  return min + (max - min) * fraction * fraction;
+}

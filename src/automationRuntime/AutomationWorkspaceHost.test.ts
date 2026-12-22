@@ -219,9 +219,9 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 1,
       attentionCount: 2,
       badge: 'attention',
-      ariaLabel: 'Open activity, 2 need attention',
+      ariaLabel: 'Open activity, 2 need you',
     });
-    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open activity, 1 needs attention');
+    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open activity, 1 needs you');
   });
 
   it('retains the active badge when no record needs attention', () => {
@@ -320,6 +320,7 @@ describe('Hub Activity', () => {
   function finishedLook(status: 'succeeded' | 'cancelled', updatedAt: number): AutomationJobRecord {
     const look = job(status);
     look.updatedAt = updatedAt;
+    look.outcome = status === 'succeeded' ? { kind: status, completedAt: updatedAt } : { kind: status, completedAt: updatedAt, reason: null };
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'Clean White' } };
     look.batchSummary = { total: 12, completed: 12, processed: 9, skipped: 3, needsCheck: 3, exported: 0, nextOrdinal: 12, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
     return look;
@@ -394,6 +395,27 @@ describe('Hub Activity', () => {
       expect(launcher?.getAttribute('aria-label')).toBe(ACTIVITY_COPY.open);
       expect(launcher?.textContent).toBe(ACTIVITY_COPY.title);
       expect(launcher?.getAttribute('aria-describedby')).toBeNull();
+    } finally {
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
+  });
+
+  it('names the icon-only launcher in the editor with a tooltip, and leaves the printed name alone in Projects', async () => {
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    try {
+      useEditorStore.setState({ hubOpen: false });
+      useAutomationJobsStore.setState({ jobs: [job('succeeded')] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      const launcher = () => container.querySelector<HTMLButtonElement>('[data-automation-jobs-launcher]')!;
+      // One glyph for Activity in both places.
+      expect(launcher().querySelector('svg')?.getAttribute('class')).toContain('lucide-activity');
+      fireEvent.focus(launcher());
+      expect((await screen.findByRole('tooltip')).textContent).toBe(ACTIVITY_COPY.title);
+      act(() => useEditorStore.setState({ hubOpen: true }));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(launcher().querySelector('svg')?.getAttribute('class')).toContain('lucide-activity');
     } finally {
       useEditorStore.setState({ hubOpen: priorHubOpen });
       useAutomationJobsStore.setState({ jobs: priorJobs });

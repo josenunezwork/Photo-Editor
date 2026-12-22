@@ -3,7 +3,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { askSparkPath } from '@/ui/primitives/askSpark';
 import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
-import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
@@ -193,12 +193,22 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
   onSelect: (id: string) => void;
   copy: Readonly<{ tries: string; drafting: string; state: Readonly<Record<GeneralImageTryState['state'], string>>; label: (number: number, state: string) => string }>;
 }>) {
+  const row = useRef<HTMLDivElement>(null);
+  const newest = `${candidates[candidates.length - 1]?.id ?? ''}:${String(drafting)}`;
+  // The strip is wider than its column after a few drafts: when one is added, or the waiting slot opens, its end comes
+  // into view. Only the row scrolls (never the panel), and choosing an older draft does not move it.
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element || element.scrollWidth <= element.clientWidth) return;
+    if (typeof element.scrollTo === 'function') element.scrollTo({ left: element.scrollWidth, behavior: motionStill() ? 'auto' : 'smooth' });
+    else element.scrollLeft = element.scrollWidth;
+  }, [newest]);
   if (candidates.length === 0 && !drafting) return null;
   const shown = candidates.find(candidate => candidate.id === selectedId) ?? candidates[candidates.length - 1] ?? null;
   const shownState = shown ? states.get(shown.id) : undefined;
   return <section data-general-image-tries="true" aria-label={copy.tries} className="grid gap-1">
     <p aria-hidden="true" className="text-[11px] leading-4 text-secondary">{copy.tries}</p>
-    <div className="flex items-end gap-1.5 overflow-x-auto pb-0.5">
+    <div ref={row} data-general-image-tries-row="true" className="flex items-end gap-1.5 overflow-x-auto pb-0.5">
       {candidates.map((candidate, index) => {
         const tryState = states.get(candidate.id) ?? { state: 'checking', reason: null } as const;
         const word = copy.state[tryState.state];

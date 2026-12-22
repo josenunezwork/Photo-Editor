@@ -28,8 +28,8 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Panels ▸ Open Layers Panel** in Essentials, where it is disabled with "Layers is already open in the
-  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Panels ▸ Layers Panel** (a checkable toggle).
+- **Window ▸ Panels ▸ Layers** in Essentials, where it is disabled with "Layers is already open in the
+  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
   (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
@@ -224,7 +224,7 @@ From the **Layer** menu, with more options:
 - **Layer ▸ New Layer…** (**Shift+Cmd/Ctrl+N**) opens a dialog with a **Name** field and a **Fill**
   choice of Transparent, White, Foreground, or Background. A summary line previews the result, for
   example `Automatic name · Raster layer · 1600 × 1000 px · Transparent pixels`.
-- **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
+- **Layer ▸ Groups ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
@@ -363,8 +363,8 @@ labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of
 - "Move this layer above a raster or group in the same parent first" — shown when there is nothing
   eligible below, and the button is disabled.
 
-The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask** / **Release Clipping Mask**
-(**Cmd/Ctrl+Alt+G**), and **Clip to Layer Below** / **Release Clip** in a row's context menu.
+The same toggle is **Layer ▸ Create Clipping Mask** / **Release Clipping Mask**
+(**Cmd/Ctrl+Alt+G**), also in a row's context menu.
 
 Rules worth knowing:
 
@@ -407,9 +407,8 @@ What an adjustment layer *reaches* is its **scope**. When an adjustment layer is
 | **Parent group only** | Affects only content inside its parent group; offered only when its parent is a group |
 | **Clipping base** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
 
-The same three are **Layer ▸ Clipping & Scope ▸ Backdrop / Parent Group / Clipping Base**, and
-appear as `Scope: Backdrop`, `Scope: Parent Group`, `Scope: Clipping Base` in the row context menu
-with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
+The same three are **Layer ▸ Adjustment Scope ▸ Backdrop / Parent Group / Clipping Base**, and
+the row context menu has the same **Adjustment Scope** submenu, with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
 "Move into a group first", "Needs a raster or group below", or "Current scope"; the **Layer** menu
 spells the same two out longer — "Move the adjustment into a group first" and "Place the adjustment
 above a raster layer or group first".
@@ -579,8 +578,9 @@ controls offer the same action without dragging, with keyboard-accessible destin
 
 ### Disabling, applying, deleting
 
-- **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
-  **Enable mask**).
+These rows appear once the layer has a mask; without one the menu lists the ways to add it.
+
+- **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask**, also in the row context menu.
 - **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
   the editable mask. It includes live inversion, feather, density and mask placement. It is available for raster layers only. A disabled mask’s stored coverage is
   still applied; enabled effects can look different when coverage becomes part of their source.
@@ -785,7 +785,7 @@ Merge Down refuses, with a named reason, when:
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
 
-**Stamp Visible** (**Layer ▸ Stamp Visible**, or **Stamp Visible** in the context menu) creates a new
+**Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
 style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
 visible.
@@ -804,11 +804,12 @@ path, whether it is **Ready to merge**, and its order from bottom to top. All of
 raster layers. A hidden or unsupported layer, or one whose group cannot be read, stops the merge
 rather than merging only some of them.
 
-Choose **Exposure Fusion** or **Focus Stack**, then inspect **Result** for the generated name,
-**Placed in** (a group name or **Top level**), placement and document-sized dimensions. The **Image memory** estimates show the existing
+Choose **Exposure Fusion** or **Focus Stack**, then check **Result** for the new layer's name,
+the layer it goes above, its group (**Placed in**, shown only inside a group) and its size. If a layer cannot be merged,
+**Fix first** lists it and why instead. The **Image memory** estimates show the existing
 limits; they are not measured peak usage, and the graphics card, browser and History use more.
-**Create Result** runs one merge. Source layers stay where they are, the new layer is inserted
-directly above the topmost source in the place shown under **Placed in**, and only the new layer is selected. You
+**Merge** runs one merge. Source layers stay where they are, the new layer is inserted
+directly above the topmost source, and only the new layer is selected. You
 can undo it; Undo removes the new layer and restores the selection.
 
 Each input is rendered **alone in document space**, including its transform, enabled mask, opacity,
@@ -817,7 +818,7 @@ Fusion is not a radiance HDR or float-output workflow. Both algorithms assume al
 do not align, scale-correct or remove motion ghosts.
 
 Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open, it says *The layers changed while this was open. Review the current selection again.* and offers **Review Current Selection**, which opens a fresh review. If the merge cannot be confirmed, check Layers and
-History before trying again; nothing is retried or undone automatically. Closing cancels the merge
+History before trying again; nothing is retried or undone automatically. After a merge the only button is **Done**. Closing cancels the merge
 unless the calculation has already started. The dialog loads on first use, separately from the
 existing photographic code; if it cannot load, nothing changes.
 
@@ -945,10 +946,10 @@ collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 
-The same is **Layer ▸ Specialist Tools ▸ Handoff ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
+The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
 `layer stack handoff` or `copy layer hierarchy`.
 
-The **Specialist Tools ▸ Handoff** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
+The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
 **Copy Layer Position HTML**, or **Copy Layer Position HTML and CSS**, and — for text layers —
 **Copy Text Content**, **Copy Text CSS**, **Copy Text HTML**, **Copy Text HTML and CSS**, and
 **Copy Text SVG**. All are also in the row context menu under **Handoff**.
@@ -959,9 +960,10 @@ Right-clicking a row opens the largest single surface for layer work. Opening it
 the action target. Its top level is:
 
 Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
-Show only this layer · Show all layers — then the submenus **Clipping**, **Transform**,
+Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
+adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
-**Handoff**, **Groups**, **Labels**, and **Masks**.
+**Copy as Code**, **Groups**, **Labels**, and **Masks**.
 
 Type-inapplicable entries are hidden rather than shown broken — a group row has no Transform or
 Selection submenu — and entries that are merely unavailable right now stay visible with their reason
@@ -1021,7 +1023,7 @@ row to switch back to pixels.
 and the tooltip says "enable the mask to affect compositing". Shift-click the mask thumbnail, or use
 **Layer ▸ Masks ▸ Enable Layer Mask**.
 
-**Apply Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
+**Apply Layer Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
 adjustment layer the reason reads "Select a raster layer with a mask first".
 
 **The blend-mode menu is disabled with several layers selected.** "Remove adjustment layers from the

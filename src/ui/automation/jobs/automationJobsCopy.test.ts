@@ -50,6 +50,8 @@ it('formats compact finished Look counts without zeros', async () => {
     .toBe('Failed');
   expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))
     .toBe('Failed · 1 done');
+  expect(activityLookRunSummary('cancelled', { processed: 3, skipped: 0, needsCheck: 0 }, 37))
+    .toBe('Stopped · 3 done · 37 not reached');
 });
 
 it('speaks of photos, not targets, in the batch summary and the results buttons', async () => {
@@ -94,4 +96,14 @@ it('calls an unnamed run "recorded steps" in every Activity line, matching the p
     expect(ACTIVITY_COPY.progress(status, null)).not.toMatch(/recipe/i);
     expect(ACTIVITY_COPY.progress(status, null, { completed: 1, total: 3 })).not.toMatch(/recipe/i);
   }
+});
+
+it('titles the results review in photos while the CSV keeps its column headings', async () => {
+  const { TARGET_RESULTS_REVIEW_COPY: screen, automationJobTargetResultsPageSummary } = await import('./target-review-lazy/targetResultsLabels');
+  const { AUTOMATION_JOB_TARGET_RESULTS_COPY: csv } = await import('./automationJobTargetResultsCopy');
+  expect([screen.title, screen.ordinal, screen.name, screen.downloads]).toEqual(['Results', '#', 'Photo', 'Downloads requested']);
+  expect(automationJobTargetResultsPageSummary(0, 1, 9)).toBe('Page 1 of 1 · 9 photos');
+  expect([csv.ordinal, csv.name, csv.status, csv.downloads, csv.reason, csv.evidence])
+    .toEqual(['Ordinal', 'Target Name', 'Status', 'Download Requests', 'Reason', 'Evidence']);
+  expect(screen.description).toContain('download requests do not confirm that files saved');
 });

@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
-import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
@@ -110,11 +110,13 @@ export interface ProjectGridTileProps {
   compact?: boolean;
   /** The state word in place of the plain one (a set-aside result reads "Set aside", not "Held"). */
   lookStateWord?: string;
+  /** How the person settled a `fixed` photo; Leave Out and Use the Original have their own words. */
+  fixKind?: ProjectMethodFixKind;
   /** The result was made by a choice the person asked the app to remember: "Your usual choice" follows the state word. */
   usualChoice?: boolean;
 }
 
-/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
+/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, the ink accent is a draft, grey is kept, fixed or held. */
 export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
   'needs-check': 'text-warn',
   ready: 'text-accent',
@@ -133,15 +135,15 @@ const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx
 /**
  * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
  * dashed ring, a kept photo a filled dot inside its ring, a photo that needs a check a solid warn dot, a fixed photo a ring
- * with a tick, a draft the person held in Review a ring with a pause mark.
+ * with a tick, a photo left out a ring with a bar through it, a draft the person held in Review a ring with a pause mark.
  */
-export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
+export function ProjectLookGlyph({ state, leftOut = false }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; leftOut?: boolean }) {
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={'shrink-0 ' + LOOK_STATE_GLYPH_CLASS[state]}
     data-project-look-glyph={state}>
     {state === 'ready' ? <circle {...glyphStroke} r={GLYPH_RING - 0.5} strokeDasharray="2.6 2.6" strokeLinecap="round" /> : null}
     {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
     {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
-    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M5.2 8.2L7.2 10.2L10.8 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
+    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d={leftOut ? 'M5.2 8H10.8' : 'M5.2 8.2L7.2 10.2L10.8 6'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
     {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></> : null}
   </svg>;
 }
@@ -242,8 +244,9 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  * the reason instead, cut to one line, with the full sentence on hover, and draws that reason in place of the dot (the
  * yellow already means "needs a check").
  */
-export function ProjectGridLookState({ state, reason, finished = false, word: shownWord }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string }) {
-  const word = shownWord ?? PROJECT_GRID_COPY.lookStates[state];
+export function ProjectGridLookState({ state, reason, finished = false, word: shownWord, fixKind }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string; fixKind?: ProjectMethodFixKind }) {
+  const settled = state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out') ? fixKind : null;
+  const word = shownWord ?? (settled ? PROJECT_GRID_COPY.settledStates[settled] : PROJECT_GRID_COPY.lookStates[state]);
   const held = state === 'needs-check' && reason ? reason : null;
   // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
   const [sawDot] = useState(!held);
@@ -251,17 +254,18 @@ export function ProjectGridLookState({ state, reason, finished = false, word: sh
     title={held?.full}>
     {finished ? <ProjectRunDoneGlyph /> : held
       ? <ProjectHoldGlyph family={held.family} className={LOOK_STATE_GLYPH_CLASS['needs-check']} enter={sawDot} />
-      : <ProjectLookGlyph state={state} />}
+      : <ProjectLookGlyph state={state} leftOut={settled === 'left-out'} />}
     {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
       <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, usualChoice = false, holdReason = null, runState = 'none', finished = false, compact = false, tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, fixKind, usualChoice = false, holdReason = null, runState = 'none', finished = false, compact = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
   /** The state word in place of the plain one. */
   lookStateWord?: string;
+  fixKind?: ProjectMethodFixKind;
   /** "Your usual choice" after the state word. */
   usualChoice?: boolean;
   /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
@@ -308,7 +312,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
             </span>
           </span>
           {PROJECT_GRID_COPY.runStates[runState]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} /> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} fixKind={fixKind} /> : null}
         {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {/* One fact per line: a tile that shows a state drops the size, so neighbours never differ by a wrapped, hidden span. */}
@@ -361,7 +365,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, offerSetAside = false, compact = false, lookStateWord, usualChoice = false,
+  measuring = false, corner, offerSetAside = false, compact = false, lookStateWord, fixKind, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -491,7 +495,7 @@ function ProjectGridTileView({
             an sr-only sibling and the glyphs become decoration. */}
         {rating !== null ? (
           <span
-            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm"
             data-project-doc-rating-badge={rating.toString()}
           >
             <span aria-hidden="true">{rating}★</span>
@@ -510,7 +514,7 @@ function ProjectGridTileView({
           phrase, so its box is one line and leaves no empty line above the name. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className={(compact ? 'h-6 truncate px-0.5' : 'line-clamp-2 h-10 overflow-hidden px-1.5') + ' py-1 text-[11px] leading-4 text-secondary'}>{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished} compact={compact}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished} compact={compact}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Tooltip content={PROJECT_GRID_COPY.details(ref.title)} open={detailsOpen ? false : undefined} side="top">

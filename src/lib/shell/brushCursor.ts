@@ -1,12 +1,27 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
+import type { LiquifyMode } from '@/model/ToolValueTypes';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>;
+type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>
+  & Partial<Pick<ToolOptionsState, 'brushTipId' | 'eraserTipId'>>;
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
   outerRadius: number;
+}
+
+/** Which way a Liquify press moves pixels, as marks on its brush ring; `none` follows the drag. */
+export type LiquifyRingMark = 'none' | 'out' | 'in' | 'counterclockwise' | 'clockwise';
+
+/** Mirrors the reversal in `applyLiquifyDab`: Alt swaps Grow and Shrink, turns Twirl round and leaves Push alone. */
+export function liquifyRingMark(mode: LiquifyMode, reversed: boolean): LiquifyRingMark {
+  switch (mode) {
+    case 'push': return 'none';
+    case 'grow': return reversed ? 'in' : 'out';
+    case 'shrink': return reversed ? 'out' : 'in';
+    case 'twirl': return reversed ? 'clockwise' : 'counterclockwise';
+  }
 }
 
 export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number): BrushCursorMetrics | null {
@@ -25,7 +40,10 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
   const diameter = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : Math.max(1, options.brushSize);
   const outerRadius = Math.max(0.5, (diameter * safeZoom) / 2);
 
-  if (activeTool === 'pencil') {
+  // An image tip brings its own edge, so Hardness (and its ring) says nothing about the stroke.
+  const usesImageTip = (activeTool === 'brush' && Boolean(options.brushTipId)) || (activeTool === 'eraser' && Boolean(options.eraserTipId));
+
+  if (activeTool === 'pencil' || usesImageTip) {
     return { innerRadius: null, outerRadius };
   }
 

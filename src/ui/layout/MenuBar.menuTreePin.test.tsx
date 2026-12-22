@@ -330,6 +330,17 @@ describe('MenuBar menu tree', () => {
     expect(missing).toEqual([]);
   });
 
+  it('says "nothing is open" one way on every menu row', () => {
+    const live = captureAll() as Array<{ menus: Array<{ items: CapturedItem[]; paletteOnly?: CapturedItem[] }> }>;
+    const spellings = new Set<string>();
+    const visit = (items: readonly CapturedItem[]) => items.forEach((item) => {
+      if (item.disabledReason?.startsWith('Open or create a document')) spellings.add(item.disabledReason);
+      visit(item.children ?? []);
+    });
+    for (const surface of live) for (const menu of surface.menus) { visit(menu.items); visit(menu.paletteOnly ?? []); }
+    expect([...spellings]).toEqual(['Open or create a document first']);
+  });
+
   it('explains hidden-layer Contact Shadow and no-document blockers truthfully', () => {
     // Hidden unlocked raster layer: Contact Shadow names visibility, not layer type/lock.
     const doc = createBlankDocument(64, 48, 'Hidden layer');

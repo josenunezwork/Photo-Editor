@@ -58,6 +58,7 @@ import {
   shapeKindToggleItems,
   shapeKindUsesSides,
   shapeToolGuideText,
+  newVectorPaint,
   penToolGuideText,
   vectorFillSwitchMeta,
   vectorStrokeSwitchMeta,
@@ -95,7 +96,7 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Brush spacing',
       defaultValue: 10,
       label: 'Spacing',
-      tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size',
+      tooltip: 'Gap between dabs, as a share of brush size; higher leaves a dotted line',
     });
   });
 
@@ -168,13 +169,13 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush size',
       defaultValue: 48,
       label: 'Size',
-      tooltip: 'Brush size controls the paint diameter in pixels',
+      tooltip: 'Brush width in pixels ([ and ])',
     });
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',
       defaultValue: 80,
       label: 'Hardness',
-      tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge',
+      tooltip: 'How crisp the edge is (Shift+[ and Shift+])',
     });
   });
 
@@ -189,7 +190,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Fill opacity',
       defaultValue: 100,
       label: 'Opacity',
-      tooltip: 'Fill opacity controls transparency for bucket fills and gradients',
+      tooltip: 'How opaque the fill is',
     });
   });
 
@@ -198,7 +199,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush flow',
       defaultValue: 35,
       label: 'Flow',
-      tooltip: 'Brush flow controls how quickly paint builds up while dragging',
+      tooltip: 'How quickly the stroke builds up as you drag',
     });
   });
 
@@ -437,13 +438,13 @@ describe('bucket toggle metadata', () => {
       {
         ariaLabel: 'Fill only contiguous matching pixels',
         label: 'Touching',
-        tooltip: 'Limit the fill to matching pixels connected to the click point',
+        tooltip: 'Only matching pixels connected to where you click',
         value: 'on',
       },
       {
         ariaLabel: 'Fill all similar pixels',
         label: 'Everywhere',
-        tooltip: 'Fill every matching pixel in the sampled source, even if separated',
+        tooltip: 'Every matching pixel, connected or not',
         value: 'off',
       },
     ]);
@@ -471,13 +472,13 @@ describe('bucket toggle metadata', () => {
       {
         ariaLabel: 'Sample the merged visible image for fill',
         label: 'All layers',
-        tooltip: 'Compare against the visible merged composite when finding pixels to fill',
+        tooltip: 'Match against everything you see',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer for fill',
         label: 'This layer',
-        tooltip: 'Compare against pixels from the active layer only when filling',
+        tooltip: 'Match against the active layer only',
         value: 'off',
       },
     ]);
@@ -486,7 +487,7 @@ describe('bucket toggle metadata', () => {
   it('draws the bucket fill edge as one on-state button', () => {
     expect(bucketEdgeSwitchMeta()).toEqual({
       label: 'Smooth edge',
-      tooltip: 'Antialias the fill edge for smoother boundaries',
+      tooltip: 'Smooth the jagged steps along the fill edge',
     });
   });
 });
@@ -497,13 +498,13 @@ describe('gradient toggle metadata', () => {
       {
         ariaLabel: 'Blend gradient colors in sRGB space',
         label: 'sRGB',
-        tooltip: 'Interpolate gradient colors in perceptual sRGB space',
+        tooltip: 'Blend evenly to the eye',
         value: 'perceptual',
       },
       {
         ariaLabel: 'Blend gradient colors in linear light',
         label: 'Linear light',
-        tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
+        tooltip: 'Blend the way light mixes, with brighter middles',
         value: 'linear',
       },
     ]);
@@ -550,13 +551,13 @@ describe('clone toggle metadata', () => {
       {
         ariaLabel: 'Use fixed clone source',
         label: 'Same spot',
-        tooltip: 'Each clone stroke starts from the original ' + altKey + '-click source point',
+        tooltip: 'Every stroke copies from the source you set',
         value: 'fixed',
       },
       {
         ariaLabel: 'Use aligned clone source',
         label: 'Aligned',
-        tooltip: 'Keep the clone source offset aligned as you paint across strokes',
+        tooltip: 'The source follows the brush from one stroke to the next',
         value: 'aligned',
       },
     ]);
@@ -567,13 +568,13 @@ describe('clone toggle metadata', () => {
       {
         ariaLabel: 'Clone from the merged visible image',
         label: 'All layers',
-        tooltip: 'Sample clone pixels from the visible merged composite',
+        tooltip: 'Clone from everything you see',
         value: 'merged',
       },
       {
         ariaLabel: 'Clone from the active layer',
         label: 'This layer',
-        tooltip: 'Sample clone pixels from the active raster layer only',
+        tooltip: 'Clone from the active layer only',
         value: 'layer',
       },
     ]);
@@ -720,29 +721,18 @@ describe('paintToolFixedBehavior', () => {
     });
   });
 
-  it('explains why eraser does not expose a paint blend mode', () => {
-    expect(paintToolFixedBehavior('eraser')).toEqual({
-      label: 'Erases to transparent',
-      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
-    });
-  });
-
   it('does not add fixed-behavior copy to ordinary paint controls', () => {
     expect(paintToolFixedBehavior('brush')).toBeNull();
     expect(paintToolFixedBehavior('clone')).toBeNull();
-  });
-
-  it('explains in plain words that smudge drags color', () => {
-    expect(paintToolFixedBehavior('smudge')).toEqual({
-      label: 'Drags color',
-      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
-    });
+    // Their hint says what a drag does; a permanent chip only repeated it.
+    expect(paintToolFixedBehavior('eraser')).toBeNull();
+    expect(paintToolFixedBehavior('smudge')).toBeNull();
   });
 });
 
 describe('paintToolFixedBehavior copy', () => {
-  it('uses no engine terms and no final period in any chip tooltip', () => {
-    for (const tool of ['pencil', 'eraser', 'smudge'] as const) {
+  it('uses no engine terms and no final period in the chip tooltip', () => {
+    for (const tool of ['pencil'] as const) {
       const behavior = paintToolFixedBehavior(tool);
       expect(behavior).not.toBeNull();
       expect(behavior!.label + ' ' + behavior!.tooltip).not.toMatch(/alpha|buffer|pickup|iterative/i);
@@ -1275,6 +1265,18 @@ describe('vectorStyleGuideText', () => {
 
   it('is explicit when neither is enabled', () => {
     expect(vectorStyleGuideText({ ...vectorOptions, vectorFillEnabled: false })).toBe('No fill · No stroke');
+  });
+});
+
+describe('newVectorPaint', () => {
+  it('reports the paint the commit really uses: stroke only for a line, a stroke rescue for the Pen', () => {
+    const off = { ...vectorOptions, vectorFillEnabled: false, vectorStrokeEnabled: false };
+
+    expect(newVectorPaint('shape', vectorOptions)).toEqual({ fill: true, stroke: false });
+    expect(newVectorPaint('shape', { ...off, shapeKind: 'line' })).toEqual({ fill: false, stroke: true });
+    expect(newVectorPaint('shape', off)).toEqual({ fill: false, stroke: false });
+    expect(newVectorPaint('pen', off)).toEqual({ fill: false, stroke: true });
+    expect(newVectorPaint('pen', { ...vectorOptions, shapeKind: 'line' })).toEqual({ fill: true, stroke: false });
   });
 });
 

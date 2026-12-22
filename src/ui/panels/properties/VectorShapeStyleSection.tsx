@@ -47,6 +47,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const gradient = shape?.fill.gradient ?? null;
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
+  // The Dash field writes one even dash and gap; anything richer is about to be replaced by it.
+  const dash = shape?.stroke.dash;
+  const customDash = dash !== undefined && (dash.offset !== 0 || dash.pattern.some((length) => length !== dash.pattern[0]));
   const count = content.shapes.length;
   // The shape chooser starts a new visit on the very commit it explains, so only the style
   // fields are tied to the visit their figure was typed in.
@@ -59,7 +62,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   return (
     <div className="space-y-2">
       <div aria-label={COPY.targetGroup} className="space-y-2" role="group">
-        <p aria-live="polite" className="focus-ring text-[11px] text-secondary" ref={headingRef} role="status" tabIndex={-1}>
+        {/* One shape needs no position; the line stays as the place focus returns to. */}
+        <p aria-live="polite" className={clsx('focus-ring text-[11px] text-secondary', count === 1 && target.ordinal !== null && 'sr-only')} ref={headingRef} role="status" tabIndex={-1}>
           {target.ordinal === null ? (count === 0 ? COPY.empty : COPY.choose) : vectorAppearancePosition(target.ordinal, count)}
         </p>
         {count > 1 ? (
@@ -115,7 +119,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             onPointerDown={() => { if (selectedShape !== null) target.abandonDrafts(); }} type="button">{COPY.useAnchor}</button>
         ) : null}
       </div>
-      <p aria-live="polite" className="text-[11px] leading-4 text-secondary" role="status">{target.refusal}</p>
+      <p aria-live="polite" className="text-[11px] leading-4 text-secondary empty:sr-only" role="status">{target.refusal}</p>
       {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit}>
           <div className="grid grid-cols-2 gap-2">
             <VectorStyleToggle
@@ -125,16 +129,6 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               label={COPY.fill}
               onChange={(enabled) => apply((target) => { target.fill.enabled = enabled; }, enabled ? COPY.enableFill : COPY.disableFill)}
             />
-            <VectorStyleToggle
-              checked={shape?.stroke.enabled ?? false}
-              disabled={editDisabled}
-              disabledReason={editDisabledReason}
-              label={COPY.stroke}
-              onChange={(enabled) => apply((target) => { target.stroke.enabled = enabled; }, enabled ? COPY.enableStroke : COPY.disableStroke)}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <VectorColorField
               color={shape?.fill.color ?? '#3b82f6'}
               disabled={editDisabled}
@@ -146,6 +140,131 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 COPY.editFillColor,
                 gesture,
               )}
+            />
+          </div>
+
+          {shape.fill.enabled ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <VectorStyleToggle
+                  checked={gradient !== null}
+                  disabled={editDisabled}
+                  disabledReason={editDisabledReason}
+                  label={COPY.gradient}
+                  onChange={(enabled) => apply(
+                    (target) => {
+                      // Turning the gradient off leaves `color` exactly as it was: it
+                      // is the declared solid fallback the whole time, not a value the
+                      // gradient overwrote.
+                      if (enabled) {
+                        target.fill.gradient = createVectorGradient(target.fill.color);
+                      } else {
+                        delete target.fill.gradient;
+                      }
+                    },
+                    enabled ? COPY.enableGradient : COPY.disableGradient,
+                  )}
+                />
+                {gradient ? (
+                  <Select
+                    disabled={editDisabled}
+                    label={COPY.gradientKind}
+                    onChange={(value) => apply(
+                      (target) => {
+                        const current = target.fill.gradient;
+
+                        if (!current || current.kind === value) {
+                          return;
+                        }
+
+                        // Re-seed the geometry for the new kind and carry the authored
+                        // stops across, so switching kinds never silently drops a ramp.
+                        const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
+                        target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
+                      },
+                      COPY.editGradientKind,
+                    )}
+                    options={vectorGradientKindOptions()}
+                    value={gradient.kind}
+                  />
+                ) : null}
+              </div>
+
+              {gradient ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <VectorColorField
+                      color={gradientStart}
+                      disabled={editDisabled}
+                      label={COPY.gradientStart}
+                      onChange={(color, gesture) => apply(
+                        (target) => {
+                          const stop = target.fill.gradient?.stops[0];
+
+                          if (stop) {
+                            stop.color = normalizeVectorHexColor(color, stop.color);
+                          }
+                        },
+                        COPY.editGradientStart,
+                        gesture,
+                      )}
+                    />
+                    <VectorColorField
+                      color={gradientEnd}
+                      disabled={editDisabled}
+                      label={COPY.gradientEnd}
+                      onChange={(color, gesture) => apply(
+                        (target) => {
+                          const stops = target.fill.gradient?.stops;
+                          const stop = stops?.[stops.length - 1];
+
+                          if (stop) {
+                            stop.color = normalizeVectorHexColor(color, stop.color);
+                          }
+                        },
+                        COPY.editGradientEnd,
+                        gesture,
+                      )}
+                    />
+                  </div>
+
+                  {gradient.kind === 'linear' ? (
+                    <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                      <span className="text-[11px] text-muted">{COPY.angle}</span>
+                      <DraftNumberInput
+                        disabled={editDisabled}
+                        label={COPY.gradientAngle}
+                        math
+                        unit="deg"
+                        onCommit={(angle) => apply(
+                          (target) => {
+                            const current = target.fill.gradient;
+
+                            if (current?.kind === 'linear') {
+                              // Leave the field unbounded so its draft reaches this modulo intact.
+                              current.angleDeg = ((angle % 360) + 360) % 360;
+                            }
+                          },
+                          COPY.editGradientAngle,
+                        )}
+                        step={1}
+                        value={gradient.angleDeg}
+                      />
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+              {gradient && gradient.stops.length > 2 ? <p className="text-[11px] leading-4 text-muted">{COPY.gradientScope}</p> : null}
+            </>
+          ) : null}
+
+          <div className="grid grid-cols-2 gap-2">
+            <VectorStyleToggle
+              checked={shape?.stroke.enabled ?? false}
+              disabled={editDisabled}
+              disabledReason={editDisabledReason}
+              label={COPY.stroke}
+              onChange={(enabled) => apply((target) => { target.stroke.enabled = enabled; }, enabled ? COPY.enableStroke : COPY.disableStroke)}
             />
             <VectorColorField
               color={shape?.stroke.color ?? '#ececf0'}
@@ -159,196 +278,101 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <VectorStyleToggle
-              checked={gradient !== null}
-              disabled={editDisabled}
-              disabledReason={editDisabledReason}
-              label={COPY.gradient}
-              onChange={(enabled) => apply(
-                (target) => {
-                  // Turning the gradient off leaves `color` exactly as it was: it
-                  // is the declared solid fallback the whole time, not a value the
-                  // gradient overwrote.
-                  if (enabled) {
-                    target.fill.gradient = createVectorGradient(target.fill.color);
-                  } else {
-                    delete target.fill.gradient;
-                  }
-                },
-                enabled ? COPY.enableGradient : COPY.disableGradient,
-              )}
-            />
-            <Select
-              disabled={editDisabled || gradient === null}
-              label={COPY.gradientKind}
-              onChange={(value) => apply(
-                (target) => {
-                  const current = target.fill.gradient;
-
-                  if (!current || current.kind === value) {
-                    return;
-                  }
-
-                  // Re-seed the geometry for the new kind and carry the authored
-                  // stops across, so switching kinds never silently drops a ramp.
-                  const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
-                  target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
-                },
-                COPY.editGradientKind,
-              )}
-              options={vectorGradientKindOptions()}
-              value={gradient?.kind ?? 'linear'}
-            />
-          </div>
-
-          {gradient ? (
+          {shape.stroke.enabled ? (
             <>
-              <div className="grid grid-cols-2 gap-2">
-                <VectorColorField
-                  color={gradientStart}
+              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                <span className="text-[11px] text-muted">{COPY.width}</span>
+                <DraftNumberInput
                   disabled={editDisabled}
-                  label={COPY.gradientStart}
-                  onChange={(color, gesture) => apply(
-                    (target) => {
-                      const stop = target.fill.gradient?.stops[0];
-
-                      if (stop) {
-                        stop.color = normalizeVectorHexColor(color, stop.color);
-                      }
-                    },
-                    COPY.editGradientStart,
-                    gesture,
-                  )}
-                />
-                <VectorColorField
-                  color={gradientEnd}
-                  disabled={editDisabled}
-                  label={COPY.gradientEnd}
-                  onChange={(color, gesture) => apply(
-                    (target) => {
-                      const stops = target.fill.gradient?.stops;
-                      const stop = stops?.[stops.length - 1];
-
-                      if (stop) {
-                        stop.color = normalizeVectorHexColor(color, stop.color);
-                      }
-                    },
-                    COPY.editGradientEnd,
-                    gesture,
-                  )}
+                  label={COPY.strokeWidth}
+                  math
+                  unit="px"
+                  max={512}
+                  min={0}
+                  onClamp={clampHandler('width', COPY.strokeWidth)}
+                  onCommit={(width) => { setClampNotice(null); apply(
+                    (target) => { target.stroke.width = Math.max(0, width); },
+                    COPY.editStrokeWidth,
+                  ); }}
+                  step={1}
+                  value={shape?.stroke.width ?? 0}
                 />
               </div>
+              <ClampNotice text={noticeFor('width')} />
 
-              {gradient.kind === 'linear' ? (
-                <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-                  <span className="text-[11px] text-muted">{COPY.angle}</span>
-                  <DraftNumberInput
+              <div className="grid grid-cols-3 gap-2">
+                <div className="min-w-0 space-y-1">
+                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.align}</span>
+                  <Select
                     disabled={editDisabled}
-                    label={COPY.gradientAngle}
-                    math
-                    unit="deg"
-                    onCommit={(angle) => apply(
-                      (target) => {
-                        const current = target.fill.gradient;
-
-                        if (current?.kind === 'linear') {
-                          // Leave the field unbounded so its draft reaches this modulo intact.
-                          current.angleDeg = ((angle % 360) + 360) % 360;
-                        }
-                      },
-                      COPY.editGradientAngle,
+                    label={COPY.strokeAlign}
+                    onChange={(value) => apply(
+                      (target) => { target.stroke.align = value as VectorStrokeAlign; },
+                      COPY.editStrokeAlign,
                     )}
-                    step={1}
-                    value={gradient.angleDeg}
+                    options={vectorStrokeAlignOptions()}
+                    value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
                   />
                 </div>
-              ) : null}
+                <div className="min-w-0 space-y-1">
+                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.cap}</span>
+                  <Select
+                    disabled={editDisabled}
+                    label={COPY.strokeCap}
+                    onChange={(value) => apply(
+                      (target) => { target.stroke.cap = value as VectorStrokeCap; },
+                      COPY.editStrokeCap,
+                    )}
+                    options={vectorStrokeCapOptions()}
+                    value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.join}</span>
+                  <Select
+                    disabled={editDisabled}
+                    label={COPY.strokeJoin}
+                    onChange={(value) => apply(
+                      (target) => { target.stroke.join = value as VectorStrokeJoin; },
+                      COPY.editStrokeJoin,
+                    )}
+                    options={vectorStrokeJoinOptions()}
+                    value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                <span className="text-[11px] text-muted">{COPY.dash}</span>
+                <DraftNumberInput
+                  disabled={editDisabled}
+                  label={COPY.strokeDash}
+                  math
+                  unit="px"
+                  max={512}
+                  min={0}
+                  onClamp={clampHandler('dash', COPY.strokeDash)}
+                  onCommit={(length) => { setClampNotice(null); apply(
+                    (target) => {
+                      const dash = vectorStrokeDashFor(Math.max(0, length));
+
+                      if (dash) {
+                        target.stroke.dash = dash;
+                      } else {
+                        delete target.stroke.dash;
+                      }
+                    },
+                    COPY.editStrokeDash,
+                  ); }}
+                  step={1}
+                  value={vectorStrokeDashLength(shape?.stroke ?? {})}
+                />
+              </div>
+              <ClampNotice text={noticeFor('dash')} />
+
+              {customDash ? <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p> : null}
             </>
           ) : null}
-
-          <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">{COPY.width}</span>
-            <DraftNumberInput
-              disabled={editDisabled}
-              label={COPY.strokeWidth}
-              math
-              unit="px"
-              max={512}
-              min={0}
-              onClamp={clampHandler('width', COPY.strokeWidth)}
-              onCommit={(width) => { setClampNotice(null); apply(
-                (target) => { target.stroke.width = Math.max(0, width); },
-                COPY.editStrokeWidth,
-              ); }}
-              step={1}
-              value={shape?.stroke.width ?? 0}
-            />
-          </div>
-          <ClampNotice text={noticeFor('width')} />
-
-          <div className="grid grid-cols-3 gap-2">
-            <Select
-              disabled={editDisabled}
-              label={COPY.strokeAlign}
-              onChange={(value) => apply(
-                (target) => { target.stroke.align = value as VectorStrokeAlign; },
-                COPY.editStrokeAlign,
-              )}
-              options={vectorStrokeAlignOptions()}
-              value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
-            />
-            <Select
-              disabled={editDisabled}
-              label={COPY.strokeCap}
-              onChange={(value) => apply(
-                (target) => { target.stroke.cap = value as VectorStrokeCap; },
-                COPY.editStrokeCap,
-              )}
-              options={vectorStrokeCapOptions()}
-              value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
-            />
-            <Select
-              disabled={editDisabled}
-              label={COPY.strokeJoin}
-              onChange={(value) => apply(
-                (target) => { target.stroke.join = value as VectorStrokeJoin; },
-                COPY.editStrokeJoin,
-              )}
-              options={vectorStrokeJoinOptions()}
-              value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
-            />
-          </div>
-
-          <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">{COPY.dash}</span>
-            <DraftNumberInput
-              disabled={editDisabled}
-              label={COPY.strokeDash}
-              math
-              unit="px"
-              max={512}
-              min={0}
-              onClamp={clampHandler('dash', COPY.strokeDash)}
-              onCommit={(length) => { setClampNotice(null); apply(
-                (target) => {
-                  const dash = vectorStrokeDashFor(Math.max(0, length));
-
-                  if (dash) {
-                    target.stroke.dash = dash;
-                  } else {
-                    delete target.stroke.dash;
-                  }
-                },
-                COPY.editStrokeDash,
-              ); }}
-              step={1}
-              value={vectorStrokeDashLength(shape?.stroke ?? {})}
-            />
-          </div>
-          <ClampNotice text={noticeFor('dash')} />
-
-          <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p>
       </StyleDraftRegion> : null}
     </div>
   );

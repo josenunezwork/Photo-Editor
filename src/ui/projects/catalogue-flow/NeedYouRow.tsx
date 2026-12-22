@@ -45,7 +45,7 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly tileRowClassName?: string;
   /** A 40 px thumbnail for a line. Absent: the line shows label, count and buttons only. */
   readonly renderThumb?: (ref: T) => ReactNode;
-  /** Accepted for callers; the band's Keep says how many are ready, so the row no longer repeats it. */
+  /** Results ready to keep. At 0 the title drops its hint, which speaks of keeping the ready ones; the count itself is the band's. */
   readonly readyCount?: number;
   /** Results the person set aside, in run order. They are NOT also in `held`. */
   readonly setAside?: readonly T[];
@@ -300,7 +300,7 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, note,
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
-  renderThumb, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
+  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
   const groups = useMemo(() => groupNeedYouPhotos(held), [held]);
@@ -312,6 +312,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
 
   const headingId = `${baseId}-heading`;
   const setAsideId = `${baseId}-set-aside`;
+  const hint = decisionsDisabledReason !== null ? `${decisionsDisabledReason}.` : readyCount === 0 ? null : COPY.titleHint;
   const lines = needYouUsesLines(groups);
   const { shown, more } = needYouShownGroups(groups, all);
   const toggle = (key: string) => setOpen(current => (current === key ? null : key));
@@ -337,7 +338,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
       {held.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] leading-5" data-need-you-title="true">
           <span aria-hidden="true" className="font-medium text-primary">{COPY.title}</span>
-          <span className="text-secondary">{COPY.titleHint}</span>
+          {hint ? <span className="text-secondary">{hint}</span> : null}
         </div>
       ) : null}
 

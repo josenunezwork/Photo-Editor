@@ -60,6 +60,9 @@ describe('selection bar refusal reasons', () => {
   });
   it('leaves live controls without a reason', () => {
     const { container } = view(2);
+    // Ask carries its spark here as it does on the need-you lines.
+    expect(control(container, 'ask').querySelector('svg')).not.toBeNull();
+    expect(control(container, 'ask').textContent).toBe(COPY.ask);
     for (const key of ['export', 'ask', 'clear']) {
       expect(control(container, key).getAttribute('aria-disabled'), key).toBeNull();
       expect(control(container, key).getAttribute('aria-describedby'), key).toBeNull();

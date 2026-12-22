@@ -108,7 +108,7 @@ describe('paletteDisabledReason', () => {
 
   it('names the actual Replace Contents predicate failure', () => {
     expect(paletteDisabledReason('File', 'Replace Contents', EMPTY))
-      .toBe('Open or create a document before replacing contents');
+      .toBe('Open or create a document first');
     expect(paletteDisabledReason('File', 'Replace Contents', { ...LIVE, activeLayer: group() }))
       .toBe('Select a raster layer before replacing contents');
     expect(paletteDisabledReason('File', 'Replace Contents', { ...LIVE, activeLayer: raster({ locked: true }) }))

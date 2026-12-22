@@ -31,11 +31,11 @@ export const DEG_TO_RAD = Math.PI / 180;
 
 export function layerRotateCommandLabel(degrees: number): string {
   if (Math.abs(degrees - 90) < 1e-6) {
-    return 'Rotate layer 90° CW';
+    return 'Rotate layer 90° right';
   }
 
   if (Math.abs(degrees + 90) < 1e-6) {
-    return 'Rotate layer 90° CCW';
+    return 'Rotate layer 90° left';
   }
 
   return 'Rotate layer';

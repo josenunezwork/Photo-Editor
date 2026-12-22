@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -10,7 +10,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { ChannelsPanel } from './ChannelsPanel';
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
-import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 
 afterEach(() => {
   cleanup();
@@ -26,22 +26,24 @@ describe('ChannelsPanel', () => {
   it('explains itself instead of showing five inert rows when no document is open', () => {
     renderPanel();
 
-    expect(screen.getByText(CHANNELS_NO_DOCUMENT_BODY)).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.channelsPhotoBody)).not.toBeNull();
     // A disabled button cannot raise its tooltip, so the disabled rows carried no explanation at
     // all — and they sat in the tab order. Both are gone.
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
-    expect(screen.queryByText(/Strokes write/)).toBeNull();
+    expect(screen.queryByText(/Painting changes/)).toBeNull();
   });
 
   it('shows the rows and drops the precondition sentence once a document is open', () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     renderPanel();
 
-    expect(screen.queryByText(CHANNELS_NO_DOCUMENT_BODY)).toBeNull();
+    expect(screen.queryByText(FIRST_RUN_EMPTY_COPY.channelsPhotoBody)).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Show every channel and paint without restriction' })).not.toBeNull();
-    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
+    // Unrestricted painting is the ordinary case and needs no sentence.
+    expect(screen.queryByText(/Painting changes/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Which tools follow these channels' })).toBeNull();
   });
 
   it('keeps the paint restriction when the composite eyeball restores the full-colour view', async () => {
@@ -50,13 +52,13 @@ describe('ChannelsPanel', () => {
     renderPanel();
 
     await user.click(screen.getByRole('button', { name: 'View Red and restrict painting to it' }));
-    expect(screen.getByText(/Strokes write Red only\./)).not.toBeNull();
+    expect(screen.getByText(/Painting changes Red only\./)).not.toBeNull();
 
     // The eyeball column is visibility alone: after it the canvas is back in colour and the brush
     // is still restricted to Red.
     await user.click(screen.getByRole('button', { name: 'Show every channel' }));
 
-    expect(screen.getByText(/Strokes write Red only\./)).not.toBeNull();
+    expect(screen.getByText(/Painting changes Red only\./)).not.toBeNull();
     expect(useEditorStore.getState().channelTarget).toEqual({ alpha: false, blue: false, green: false, red: true });
     expect(useEditorStore.getState().channelView).toEqual({ alpha: false, blue: true, green: true, red: true });
     expect(
@@ -70,7 +72,9 @@ describe('ChannelsPanel', () => {
 
     // Layout only: the summary stays, the sentence waits behind the Info button.
     expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_INFO);
-    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
+    act(() => useEditorStore.getState().selectChannelRow('red'));
+    expect(screen.getByText('Painting changes Red only.')).not.toBeNull();
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_INFO);
 
     screen.getByRole('button', { name: 'Which tools follow these channels' }).focus();
     const hits = await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_INFO));
@@ -104,6 +108,7 @@ describe('ChannelsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'View Red and restrict painting to it' }));
     await user.click(screen.getByRole('button', { name: 'Show every channel and paint without restriction' }));
 
-    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
+    expect(screen.queryByText(/Painting changes/)).toBeNull();
+    expect(useEditorStore.getState().channelTarget).toMatchObject({ blue: true, green: true, red: true });
   });
 });

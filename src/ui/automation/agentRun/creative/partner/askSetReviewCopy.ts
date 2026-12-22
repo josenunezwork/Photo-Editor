@@ -49,11 +49,13 @@ export const ASK_SET_REVIEW_COPY = {
     const needYou = (counts.waitingOnAnswer ?? 0) + counts.edgeChecks + counts.subjectChoices + counts.scenes
       + counts.unavailable + stopped + notSent;
     const ready = Math.max(0, counts.drafts - counts.edgeChecks);
-    return [
+    const line = [
       ...(ready ? [`${ready} ready`] : []),
       ...(needYou ? [`${needYou} ${needYou === 1 ? 'needs' : 'need'} you`] : []),
       ...(counts.kept ? [`${counts.kept} kept`] : []),
     ].join(' · ');
+    // With every photo skipped nothing above counts, and the line would be blank.
+    return line || (counts.skipped ? `${counts.skipped} skipped` : '');
   },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
@@ -72,7 +74,11 @@ export const ASK_SET_REVIEW_COPY = {
   /** The review grid's run headings, in drawing order. */
   runHeading: {
     need: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
-    ready: (count: number) => `${count} ready`,
+    /** `waiting` photos of the run have no draft to keep yet: still preparing, or with the image engine. */
+    ready: (count: number, waiting = 0) => [
+      ...(count > waiting ? [`${count - waiting} ready`] : []),
+      ...(waiting > 0 ? [`${waiting} not ready yet`] : []),
+    ].join(' · '),
     done: (count: number) => `${count} done`,
   },
   /** Keep takes the ticked drafts, so the label says so, as the grid's bar does. */
@@ -90,12 +96,14 @@ export const ASK_SET_REVIEW_COPY = {
   inspectPhoto: (ordinal: number, name: string) => `Inspect #${ordinal} ${name} at 100%`,
   originalTag: 'Original',
   inspectPrevious: 'Previous Photo', inspectNext: 'Next Photo',
-  inspectTop: 'Top Edge', inspectCenter: 'Center', inspectBottom: 'Bottom / Shadow',
+  inspectTop: 'Top Edge', inspectCenter: 'Center', inspectBottom: 'Bottom Edge',
   inspectRegions: 'Jump to region',
   inspectViewport: '100% photo view. Drag to pan; Left and Right browse photos.',
   inspectClose: 'Close',
+  /** The 100% Keep is refused while Before shows, so its tip says how to get it back. */
+  inspectKeepNeedsAfter: 'Turn off Before to keep this photo.',
   inspectHeading: (ordinal: number, total: number, name: string) => `#${ordinal} of ${total} · ${name}`,
-  inspectLoading: 'Rendering full-resolution 100% view…',
+  inspectLoading: 'Opening at 100%…',
   inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
   beforeAfterLabel: arrowText('Before', 'After'),
   beforeTag: 'Before',

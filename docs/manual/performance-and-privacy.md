@@ -560,7 +560,7 @@ stores only a closed diagnostic kind, code, and summary, a timestamp, the page's
 `TypeError`), and the build identity. Free-form messages and stacks are discarded before an entry is
 retained, and it must never contain document pixels, layer contents, or the paths of files you opened.
 
-Nothing is sent anywhere. The buffer only feeds the **Export diagnostics** button in the
+Nothing is sent anywhere. The buffer only feeds the **Copy diagnostics** button in the
 notification centre (the bell above the zoom bar), which copies the JSON to the clipboard or falls
 back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognised browser
 family and major version when available, rather than the raw user-agent string.
@@ -684,7 +684,7 @@ Library snapshot." It never does this silently.
 | Check crash-recovery health | Status bar badge beside the save state |
 | Install as an app | Your browser's own Install action (default build only) |
 | Update to a new build | The **Reload** button in the update banner (**Later** defers it for this session) |
-| Export a diagnostic log | Notification bell ▸ **Export diagnostics** |
+| Export a diagnostic log | Notification bell ▸ **Copy diagnostics** |
 | Opt one project into cloud backup | Project detail ▸ **Cloud backup** ▸ **Back up this project to your account** (hosted, signed in) |
 | Erase session data from this browser | Hosted sign-out ▸ **Erase local workspace and sign out** |
 

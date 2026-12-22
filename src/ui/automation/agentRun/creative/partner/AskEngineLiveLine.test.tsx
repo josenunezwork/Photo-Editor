@@ -93,6 +93,19 @@ describe('AskEngineLiveLine', () => {
     expect(dot('live').className).not.toContain('bg-[var(--text-secondary)]');
   });
 
+  it('joins the dots with lines that fill up to the running step, and holds them where a pause left them', () => {
+    const links = () => [...document.querySelectorAll('[data-ask-live-link]')].map(item => item.getAttribute('data-ask-live-link'));
+    const shown = render(<AskEngineLiveLine phase="reading" startedAt={0} usualMs={null} now={() => 0} />);
+    expect(links()).toEqual(['ahead', 'ahead', 'ahead']);
+    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 0} />);
+    expect(links()).toEqual(['reached', 'reached', 'ahead']);
+    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 0} paused />);
+    expect(links()).toEqual(['reached', 'reached', 'ahead']);
+    shown.rerender(<AskEngineLiveLine phase="done" startedAt={0} usualMs={null} now={() => 0} />);
+    expect(links()).toEqual(['reached', 'reached', 'reached']);
+    for (const fill of document.querySelectorAll('[data-ask-live-link] > span')) expect(fill.className).toContain('motion-reduce:transition-none');
+  });
+
   it('ticks from elapsed alone, to late, to the keep-working sentence said once', () => {
     vi.useFakeTimers();
     let current = 10_000;

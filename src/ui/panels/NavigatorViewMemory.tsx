@@ -1,61 +1,59 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 
 import { Trash2 } from 'lucide-react';
 
 import { Tooltip } from '@/ui/primitives';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
-import { navigatorRememberedDestination, navigatorViewMemoryCopy } from './navigatorViewMemoryCopy';
+import { navigatorNoticeNeedsAttention, navigatorRememberedDestination, navigatorViewMemoryCopy as COPY } from './navigatorViewMemoryCopy';
 import { useNavigatorViewMemory } from './useNavigatorViewMemory';
 
-const buttonBase = 'btn focus-ring mo-press min-h-8 min-w-0 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
-const primaryClassName = buttonBase + ' btn-quiet bg-accent-surface text-primary hover:bg-accent-surface-strong';
-const quietClassName = buttonBase + ' btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover';
+const quietClassName = 'btn btn-quiet focus-ring mo-press min-h-8 min-w-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const forgetClassName = 'btn btn-ghost focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
+/** One button until a view is remembered; then the way back, Replace and Forget. */
 export function NavigatorViewMemory() {
   const workflow = useNavigatorViewMemory();
-  const titleId = useId();
   const destinationId = useId();
   const noticeId = useId();
-  const forgetReasonId = useId();
-  const destination = workflow.memory
-    ? navigatorRememberedDestination(workflow.memory)
-    : navigatorViewMemoryCopy.empty;
-  const rememberLabel = workflow.memory ? navigatorViewMemoryCopy.replace : navigatorViewMemoryCopy.remember;
-  const rememberName = workflow.memory ? navigatorViewMemoryCopy.replaceName : navigatorViewMemoryCopy.remember;
-  const rememberTooltip = !workflow.canRemember ? navigatorViewMemoryCopy.unavailableTooltip
-    : workflow.memory ? navigatorViewMemoryCopy.replaceTooltip : navigatorViewMemoryCopy.rememberTooltip;
-  const returnTooltip = !workflow.memory ? navigatorViewMemoryCopy.noMemoryTooltip
-    : !workflow.canReturn ? navigatorViewMemoryCopy.canvasUnavailableTooltip : navigatorViewMemoryCopy.returnTooltip;
+  const rememberRef = useRef<HTMLButtonElement | null>(null);
+  const forgetHadFocus = useRef(false);
+  const remembered = workflow.memory !== null;
+  const rememberTooltip = !workflow.canRemember ? COPY.unavailableTooltip : remembered ? COPY.replaceTooltip : COPY.rememberTooltip;
+
+  // Forget leaves with the view it forgot; the button that can remember another takes the focus.
+  useLayoutEffect(() => {
+    if (remembered || !forgetHadFocus.current) return;
+    forgetHadFocus.current = false;
+    rememberRef.current?.focus();
+  }, [remembered]);
 
   return (
-    <section aria-labelledby={titleId} className="grid w-full max-w-[240px] gap-2 rounded-floating bg-control-fill p-2.5"
-      ref={workflow.hostRef}>
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <h3 className={'truncate ' + DIALOG_SECTION_LABEL_CLASS} id={titleId}>{navigatorViewMemoryCopy.title}</h3>
-        <Tooltip content={workflow.memory ? navigatorViewMemoryCopy.forgetTooltip : navigatorViewMemoryCopy.forgetNoMemory} side="top">
-          <button aria-describedby={workflow.memory ? undefined : forgetReasonId} aria-disabled={workflow.memory === null}
-            aria-label={navigatorViewMemoryCopy.forget} className={forgetClassName} onClick={workflow.forget} type="button">
+    <section aria-label={COPY.title} className="grid w-full max-w-[240px] gap-1" ref={workflow.hostRef}>
+      <div className="flex items-center gap-1">
+        {remembered ? <Tooltip content={workflow.canReturn ? COPY.returnTooltip : COPY.canvasUnavailableTooltip} key="return" side="top">
+          <button aria-describedby={destinationId + ' ' + noticeId} aria-disabled={!workflow.canReturn}
+            className={quietClassName + ' flex-1 truncate'} onClick={workflow.returnToView} type="button">{COPY.return}</button>
+        </Tooltip> : null}
+        {/* One element through both states, so remembering a view never drops the focus. */}
+        <Tooltip content={rememberTooltip} key="remember" side="top">
+          <button aria-disabled={!workflow.canRemember} aria-label={remembered ? COPY.replaceName : COPY.remember}
+            className={quietClassName + (remembered ? '' : ' flex-1')} onClick={workflow.remember} ref={rememberRef}
+            type="button">{remembered ? COPY.replace : COPY.remember}</button>
+        </Tooltip>
+        {remembered ? <Tooltip content={COPY.forgetTooltip} key="forget" side="top">
+          <button aria-label={COPY.forget} className={forgetClassName} onClick={(event) => {
+            forgetHadFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
+            workflow.forget();
+          }} type="button">
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
-        </Tooltip>
+        </Tooltip> : null}
       </div>
-      <p className="numeric break-words text-[11px] text-secondary" id={destinationId}>{destination}</p>
-      <div className="grid grid-cols-2 gap-1">
-        <Tooltip content={rememberTooltip} side="top">
-          <button aria-describedby={destinationId} aria-disabled={!workflow.canRemember}
-            aria-label={rememberName} className={primaryClassName} onClick={workflow.remember}
-            type="button">{rememberLabel}</button>
-        </Tooltip>
-        <Tooltip content={returnTooltip} side="top">
-          <button aria-describedby={destinationId + ' ' + noticeId} aria-disabled={!workflow.canReturn}
-            className={quietClassName} onClick={workflow.returnToView} type="button">{navigatorViewMemoryCopy.return}</button>
-        </Tooltip>
-      </div>
-      {workflow.memory ? null : <span className="sr-only" id={forgetReasonId}>{navigatorViewMemoryCopy.forgetNoMemory}</span>}
-      <p className="text-[11px] leading-relaxed text-muted">{navigatorViewMemoryCopy.temporary}</p>
-      <p aria-atomic="true" aria-live="polite" className="min-h-[2.5em] text-[11px] text-secondary" id={noticeId} role="status">
+      {workflow.memory ? <p className="numeric truncate text-center text-[11px] text-muted" id={destinationId}>
+        {navigatorRememberedDestination(workflow.memory)}
+      </p> : null}
+      <p aria-atomic="true" aria-live="polite" id={noticeId} role="status"
+        className={navigatorNoticeNeedsAttention(workflow.notice) ? 'text-[11px] leading-4 text-secondary' : 'sr-only'}>
         <span key={workflow.noticeVersion ? 'a' : 'b'}>{workflow.notice}</span>
       </p>
     </section>

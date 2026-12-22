@@ -11,13 +11,7 @@ export const SAVED_PALETTE_UNDO_COPY = {
 } as const;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';
 
-export interface SavedPaletteEmptyState {
-  body: string;
-  pasteLabel: string;
-  previewColor: string;
-  saveLabel: string;
-  title: string;
-}
+export const SAVED_PALETTE_EMPTY = 'No saved colors yet';
 
 export type SavedPaletteAction = 'clear' | 'copy' | 'paste' | 'save' | 'sort';
 export type GeneratedPaletteKind = 'harmony' | 'tones';
@@ -75,18 +69,6 @@ function generatedPaletteName(kind: GeneratedPaletteKind): string {
 
 function activeColorLabel(activeColor: string): string | null {
   return normalizeHexColor(activeColor)?.toUpperCase() ?? null;
-}
-
-export function savedPaletteEmptyState(activeColor: string): SavedPaletteEmptyState {
-  const previewColor = normalizeHexColor(activeColor) ?? '#000000';
-
-  return {
-    body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to ' + MAX_SAVED_COLORS.toString() + ' colors.',
-    pasteLabel: 'Paste HEX/CSS palette',
-    previewColor,
-    saveLabel: 'Save ' + previewColor.toUpperCase(),
-    title: 'No saved colors yet',
-  };
 }
 
 export function savedPaletteCapacityMeta(savedColorCount: number): SavedPaletteCapacityMeta {
@@ -209,42 +191,6 @@ export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount:
   return {
     label: 'Save ' + colorLabel + ' from ' + paletteLabel,
     tooltip: 'Save all ' + colorLabel + ' from ' + paletteLabel + ' to saved colors; keeps newest ' + MAX_SAVED_COLORS.toString(),
-  };
-}
-
-export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
-  const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = generatedPaletteName(kind);
-  const colorLabel = countNoun(count, 'color');
-
-  if (count <= 0) {
-    return {
-      label: 'No ' + paletteLabel + ' colors to copy',
-      tooltip: 'No ' + paletteLabel + ' colors to copy',
-    };
-  }
-
-  return {
-    label: 'Copy ' + colorLabel + ' from ' + paletteLabel,
-    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as HEX values',
-  };
-}
-
-export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
-  const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = generatedPaletteName(kind);
-  const colorLabel = countNoun(count, 'color');
-
-  if (count <= 0) {
-    return {
-      label: 'No ' + paletteLabel + ' colors for CSS tokens',
-      tooltip: 'No ' + paletteLabel + ' colors for CSS tokens',
-    };
-  }
-
-  return {
-    label: 'Copy ' + colorLabel + ' from ' + paletteLabel + ' as CSS tokens',
-    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as numbered CSS variables',
   };
 }
 

@@ -33,7 +33,7 @@ Automation callers cannot open it or read its values.
 ## Opening the inspector
 
 1. Open or create a document. The command is disabled without one, and the menu explains why:
-   **Open or create a document before inspecting pixel provenance**.
+   **Open or create a document first**.
 2. Choose **View ▸ Inspect Pixel Provenance** in the Pro workspace (or press `Cmd+K` / `Ctrl+K` in
    either Essentials or Pro and search `inspect pixel` — the entry is titled **Inspect Pixel
    Provenance** and is grouped under **View**). There is no keyboard shortcut for this command.
@@ -262,7 +262,7 @@ These are guarantees of the implementation, not conventions:
 
 | What you see | What happened | What to do |
 | --- | --- | --- |
-| The menu item is greyed out, with **Open or create a document before inspecting pixel provenance** | No document is open. | Open or create a document. |
+| The menu item is greyed out, with **Open or create a document first** | No document is open. | Open or create a document. |
 | The palette entry is disabled with **Return to the editor first** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
 | **Choose a pixel inside the document canvas.** | You clicked inside the canvas viewport but outside the image itself — in the surrounding backdrop, or past an edge. | Reopen the command and click within the image. |
 | **The renderer is unavailable, so this pixel cannot be inspected.** | The WebGL context is lost or was never created. The inspector reports this once and does not retry. | Close the dialog, let the canvas recover (reload if it does not), then try again. |

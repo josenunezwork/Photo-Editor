@@ -119,6 +119,17 @@ function renderSection() {
   return render(<Harness />);
 }
 
+it('counts the rows of Archived in the top bar, and nothing when it is empty', async () => {
+  seed([project({ id: 'a', name: 'One', archivedAt: 1 }), project({ id: 'b', name: 'Two', archivedAt: 2 }), project({ id: 'c', name: 'Live' })]);
+  const { container } = renderSection();
+  const count = () => container.querySelector('[data-test-reported-project-count]')?.textContent ?? null;
+  await waitFor(() => expect(count()).toBe('1'));
+  await userEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }));
+  await waitFor(() => expect(count()).toBe('2'));
+  await userEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.deleted }));
+  await waitFor(() => expect(count()).toBeNull());
+});
+
 it('opens Archived and focuses the matching row when Hub search selects an archived project', async () => {
   const archived = project({ id: 'archive-search', name: 'Clearance 2025', archivedAt: 3_000 });
   const other = project({ id: 'other-archive', name: 'Earlier Archive', archivedAt: 2_000 });
@@ -480,7 +491,8 @@ describe('stopping a card ingest', () => {
 
     const stop = container.querySelector('[data-ingest-stop="true"]');
     expect(stop).not.toBeNull();
-    expect(stop?.classList.contains('min-h-11')).toBe(true);
+    // The hub's 28 px button beside the progress line, 44 px under a finger.
+    expect(stop?.classList.contains('min-h-7')).toBe(true);
     expect(stop?.classList.contains('[@media(pointer:coarse)]:min-h-11')).toBe(true);
     expect(stop?.className).not.toContain('${');
     // A `role="progressbar"` may own no interactive child.
@@ -514,6 +526,33 @@ describe('the Projects toolbar count', () => {
       );
     });
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+  });
+
+  it('draws no filter row, and so no empty band, when there is nothing to filter by', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-project-card="p1"]')).not.toBeNull());
+    expect(container.querySelector('[data-project-filter-row]')).toBeNull();
+  });
+
+  it('draws a cloud project like a local card: full strength, same text inset, its colour named', async () => {
+    seed([]);
+    useLibraryStore.setState({ remoteProjects: [{
+      id: 'r1', name: 'Autumn', status: 'readable', documentCount: 2, thumbnail: null, colorTag: 'red', updatedAt: 1,
+    }] as never });
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-remote-project-card="r1"]')).not.toBeNull());
+    const card = container.querySelector('[data-remote-project-card="r1"]')!;
+    expect(card.className).not.toContain('opacity');
+    expect(screen.getByRole('img', { name: 'Color label red' })).toBeTruthy();
+    expect(screen.getByText('Autumn').getAttribute('title')).toBe('Autumn');
+  });
+
+  it('names a colour chip in its tooltip, so the colour is not the only cue', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' })]);
+    renderSection();
+    await userEvent.hover(await screen.findByRole('button', { name: 'Filter by red' }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Red');
   });
 
   it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {
@@ -674,6 +713,8 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       expect(container.querySelector('[data-project-filter-empty="true"]')?.textContent).toContain(
         PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['review']),
       );
+      // One way out, not two: the row's link steps aside for the empty message's button.
+      expect(screen.getAllByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toHaveLength(1);
       await user.click(container.querySelector<HTMLButtonElement>('[data-project-filter-reset="true"]')!);
       expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
 

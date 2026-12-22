@@ -264,7 +264,7 @@ Inventory updates preserve result identity; a disappearing result requires a del
   returns to Hub. Finish composition before choosing or closing; source/context retirement ends
   close admission while keeping earlier results available for dismissal.
 - **Photographic Merge…** reviews all selected members, with named eligibility reasons and paged
-  membership. **Create Result**, **Close** and **Review Current Selection** are explicit controls;
+  membership. **Merge**, **Close** and **Review Current Selection** are explicit controls;
   an unavailable or stale decision does not dispatch from a later loading completion.
 - **Use Settings From…** labels source positions and presents **Current / Source / Result** values
   with individual Reuse checkboxes. Composition and an unfinished search own Escape before dialog
@@ -425,9 +425,10 @@ The Color panel carries a contrast readout for the current foreground/background
 accessible name is a full sentence — *Foreground #RRGGBB on background #RRGGBB contrast 4.6:1, AA* —
 and the rating is one of **AAA** (≥ 7:1), **AA** (≥ 4.5:1), or **Low**, described in the tooltip as
 *passes WCAG AAA for normal text*, *passes WCAG AA for normal text*, or *below AA contrast for normal
-text*. Beside it are four keyboard-reachable buttons: copy the summary, copy it as CSS tokens, save
-the pair to the palette, and one that sets the foreground to whichever of black or white is more
-readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*).
+text*. Beside it are a button that sets the foreground to whichever of black or white is more
+readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*),
+and a **More contrast actions** menu that copies the summary, copies it as CSS tokens, or saves the
+pair to the palette.
 
 Color panel Paste, Contrast Pair, Recent, Harmony, Tints & Shades and captured sample additions
 open a named **Review Saved Palette** dialog with Cancel as its initial focus. A polite status reports when captured colors are ready and when the proposal needs
@@ -453,7 +454,7 @@ left to chance.
 
 ## Ask with assistive technology
 
-Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. Ask labels its controls and reports status as the request progresses. A draft does not change the document; choose **Keep** to apply it and use **Undo** to reverse the kept change. See [Ask](ask.md) for available controls and decisions.
+Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands. Ask labels its controls and reports status as the request progresses. A draft does not change the document; choose **Keep** to apply it and use **Undo** to reverse the kept change. See [Ask](ask.md) for available controls and decisions.
 
 ## Current local workflow additions
 

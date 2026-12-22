@@ -2,6 +2,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportWorkspacePreset } from '@/lib/export/workspace';
+import { exportLimitText } from '@/lib/export/exportByteText';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
@@ -60,7 +61,7 @@ export const EXPORT_WORKSPACE_COPY = {
   manifestTitle: 'Export details',
   manifestHint: 'Each file with its photo, settings and what happened.',
   manifestDetails: 'New settings change only the files not yet exported; requested and skipped files keep their earlier settings. Sizes you did not pick are left out, and a source change stops the next file from starting.',
-  downloadRequested: 'Download requested',
+  downloadRequested: 'Sent to Downloads',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
   unconfirmed: 'Download request unconfirmed',
@@ -109,8 +110,10 @@ export const exportSelectedFileSummary = (selected: number, queued: number, file
 const exportSimpleSingle = (simple: boolean, selected: number, queued: number) => simple && selected === 1 && queued === 1;
 export const exportPrimaryActionLabel = (simple: boolean, selected: number, queued: number) =>
   exportSimpleSingle(simple, selected, queued) ? 'Export Image' : exportSelectedActionLabel(selected);
+/** Names the place before the press; the web says where the files are headed, never that they were saved. */
 export const exportFooterSummary = (simple: boolean, selected: number, queued: number, fileName: string | null) =>
-  exportSimpleSingle(simple, selected, queued) && fileName ? fileName : exportSelectedFileSummary(selected, queued, fileName);
+  (savesGoStraightToDownloads() ? 'Saves to Downloads' : 'Goes to your browser’s downloads') + ' · '
+    + (exportSimpleSingle(simple, selected, queued) && fileName ? fileName : exportSelectedFileSummary(selected, queued, fileName));
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
 export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
   'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');
@@ -124,7 +127,7 @@ export const exportPresetDeleteLabel = (name: string | null, session = false) =>
 export const exportManifestCount = (count: number) => countNoun(count, 'file');
 export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
-  return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document')
+  return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image')
     + ' · ' + summary.encodingText + (bitDepth ? ' · ' + bitDepth.toString() + '-bit' : '')
     + ' · Background: ' + background;
 };
@@ -141,7 +144,7 @@ export const exportPresetDeliveryCountSummary = (preset: ExportWorkspacePreset) 
 };
 export const exportPresetDeliveryLimitSummary = (preset: ExportWorkspacePreset) => {
   const maxBytes = exportPresetDelivery(preset).maxBytes;
-  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + countNoun(maxBytes, 'byte');
+  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + exportLimitText(maxBytes);
 };
 export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'automatic file name ending');
 

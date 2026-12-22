@@ -444,33 +444,33 @@ function contextMenuItems(
       {
         action: 'adjustment-scope-backdrop',
         checked: layer.adjustmentScope === 'backdrop',
-        label: 'Scope: Backdrop',
+        label: 'Backdrop',
       },
       {
         action: 'adjustment-scope-group',
         disabled: !parentIsGroup,
         disabledReason: !parentIsGroup ? 'Move into a group first' : undefined,
         checked: layer.adjustmentScope === 'group',
-        label: 'Scope: Parent Group',
+        label: 'Parent Group',
       },
       {
         action: 'adjustment-scope-clipping-base',
         disabled: !canClip,
         disabledReason: !canClip ? 'Needs a raster or group below' : undefined,
         checked: layer.adjustmentScope === 'clipping-base',
-        label: 'Scope: Clipping Base',
+        label: 'Clipping Base',
       },
     ] : [{
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release Clip' : 'Clip to Layer Below',
+      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
       shortcut: SHORTCUTS.toggleClippingMask,
     }]),
     { label: '-' },
     { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group Layer', action: 'group', shortcut: SHORTCUTS.groupLayer },
     {
-      label: 'Ungroup',
+      label: 'Ungroup Layer',
       action: 'ungroup',
       disabled: layer.type !== 'group',
       disabledReason: layer.type !== 'group' ? 'Select a group layer first' : undefined,
@@ -502,7 +502,7 @@ function contextMenuItems(
     },
     { label: '-' },
     {
-      label: 'Rasterize Text',
+      label: 'Rasterize Text Layer',
       action: 'rasterize-text',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -682,7 +682,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Rotate 90° Left',
+      label: 'Rotate Layer 90° Left',
       action: 'rotate-layer-90-ccw',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
@@ -691,7 +691,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Rotate 90° Right',
+      label: 'Rotate Layer 90° Right',
       action: 'rotate-layer-90-cw',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
@@ -845,19 +845,19 @@ function contextMenuItems(
     { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects },
     {
-      label: layer.maskEnabled ? 'Disable Mask' : 'Enable Mask',
+      label: layer.maskEnabled ? 'Disable Layer Mask' : 'Enable Layer Mask',
       action: 'mask-toggle',
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
     {
-      label: 'Apply Mask',
+      label: 'Apply Layer Mask',
       action: 'mask-apply',
       disabled: maskApplyDisabledReason !== undefined,
       disabledReason: maskApplyDisabledReason,
     },
     {
-      label: 'Delete Mask',
+      label: 'Delete Layer Mask',
       action: 'mask-delete',
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
@@ -956,7 +956,7 @@ function contextMenuItems(
   ];
 
   // The Masks submenu follows the layer's mask state: with no mask only what can start one (plus Paste Mask and
-  // Select and Mask…) is listed, and with a mask the four create items go and the rest sit in five blocks.
+  // Feather Selection…) is listed, and with a mask the four create items go and the rest sit in five blocks.
   const maskItems: LayerContextMenuItem[] = layer.hasMask
     ? (() => {
         const blocks = [
@@ -968,7 +968,11 @@ function contextMenuItems(
         ];
         return blocks.flatMap((block, index) => (index === 0 ? block : [{ label: '-' }, ...block]));
       })()
-    : take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine');
+    : [
+        ...take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted'),
+        { label: '-' },
+        ...take('mask-paste', 'mask-refine'),
+      ];
 
   // A submenu earns its arrow only with two or more children: one child is inlined, so a
   // pixel layer's lone clipping toggle sits in the menu itself, not one hop away.
@@ -980,7 +984,7 @@ function contextMenuItems(
     ...common.slice(0, 5),
     { label: '-' },
     ...common.slice(5),
-    ...submenu('Clipping', clippingAndScope),
+    ...submenu('Adjustment Scope', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
     ...submenu('Align & Snap', alignAndSnap),

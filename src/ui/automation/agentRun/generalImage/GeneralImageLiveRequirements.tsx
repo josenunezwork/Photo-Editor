@@ -83,9 +83,14 @@ export function GeneralImageLiveRequirements({ requirements, activeRequirementId
   // Past the cap the part in hand always keeps its row; the rest fill in list order.
   const kept = new Set([...rows.filter(row => row.state === 'active'), ...rows.filter(row => row.state !== 'active')].slice(0, MAX_ROWS - 1).map(row => row.id));
   const shown = rows.length > MAX_ROWS ? rows.filter(row => kept.has(row.id)) : rows;
+  const doneCount = rows.filter(row => row.state === 'done').length;
   const hidden = rows.length - shown.length;
   return <section aria-labelledby={headingId} data-general-image-live-requirements="true" className="grid gap-1">
-    <h4 id={headingId} className="text-[11px] leading-4 text-secondary">{COPY.heading}</h4>
+    <div className="flex items-baseline justify-between gap-2">
+      <h4 id={headingId} className="text-[11px] leading-4 text-secondary">{COPY.heading}</h4>
+      {/* Each row already says its own state aloud, so the count is for the eye; a new count fades in once. */}
+      {doneCount > 0 ? <span key={doneCount} aria-hidden="true" data-general-image-requirement-count="true" className="numeric shrink-0 text-[11px] leading-4 tabular-nums text-secondary animate-fade-in motion-reduce:animate-none">{COPY.progress(doneCount, rows.length)}</span> : null}
+    </div>
     <ul role="list" className="grid gap-1">
       {shown.map(row => <RequirementRow key={row.id} row={row} still={still || reduced} />)}
       {hidden > 0 ? <li data-general-image-requirement-more="true" className="pl-6 text-[12px] leading-4 text-muted">{COPY.more(hidden)}</li> : null}

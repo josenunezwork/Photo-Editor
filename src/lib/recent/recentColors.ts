@@ -28,15 +28,9 @@ export function publishBridgedRecentColor(hex: string): boolean {
   }
 }
 
-export type RecentColorTarget = 'background' | 'foreground';
+export const RECENT_COLORS_EMPTY = 'No recent colors yet';
 
-export interface RecentColorsEmptyState {
-  body: string;
-  previewColor: string;
-  saveLabel: string;
-  saveTooltip: string;
-  title: string;
-}
+export type RecentColorTarget = 'background' | 'foreground';
 
 export interface RecentColorSwatchMeta {
   label: string;
@@ -105,20 +99,6 @@ export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta
   return {
     label,
     tooltip: recentColorCountLabel(count) + ' available this session; ' + remaining.toString() + ' ' + (remaining === 1 ? 'slot' : 'slots') + ' remaining.',
-  };
-}
-
-export function recentColorsEmptyState(activeColor: string, target: RecentColorTarget = 'foreground'): RecentColorsEmptyState {
-  const previewColor = normalizeHexColor(activeColor) ?? '#000000';
-  const targetLabel = TARGET_LABELS[target];
-  const previewLabel = previewColor.toUpperCase();
-
-  return {
-    body: 'Pick, paste, or edit colors to build a quick-return history for this session.',
-    previewColor,
-    saveLabel: 'Save ' + targetLabel + ' ' + previewLabel,
-    saveTooltip: 'Save current ' + targetLabel + ' color ' + previewLabel + ' to saved colors',
-    title: 'No recent colors yet',
   };
 }
 

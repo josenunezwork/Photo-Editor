@@ -11,6 +11,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
@@ -43,12 +44,14 @@ import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -155,7 +158,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
-import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
+import { anchorPositionText, guidePositionText, hudPanelWidth, lineMeasureText, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -182,8 +185,9 @@ import {
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
-import { penDraftToVectorPath } from '@/lib/shell/penDraft';
+import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
+import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
@@ -259,7 +263,7 @@ import {
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -443,7 +447,6 @@ import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats'
 import {
   clampRectToDocument,
   layerRect,
-  normalizedRect,
   rectHasArea,
   transformCorners,
   transformEdgeMidpoints,
@@ -482,6 +485,7 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   guideAccessibleLabel,
@@ -1110,6 +1114,8 @@ export interface OverlayLiveSignature {
   readonly selectionCarry: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
+  readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
   readonly antsCommittedStep: number;
   /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
@@ -1196,7 +1202,8 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.pressBlocked === live.pressBlocked
+    && painted.liquifyMark === live.liquifyMark;
 }
 
 /**
@@ -1551,10 +1558,15 @@ export interface LayerPickerMenuProps {
   readonly openerRef: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
   readonly onSelectLayer: (layerId: string) => void;
+  /** The menu bar's registered commands; the photo's rows run these. */
+  readonly getCommands?: () => readonly EditorCommandSource[];
+  /** Runs one of the photo's rows. */
+  readonly onRunCommand?: (command: EditorCommandSource, picker: LayerPickerState) => void;
 }
 
 /**
- * The "Layers under pointer" picker.
+ * The photo's right-click menu: a few menu-bar commands, then the layers under the pointer when there is more than
+ * one to choose from. Ask's "Pick Layer…" opens the same menu with the layers alone.
  *
  * It is a real menu, so it is built from the same Radix menu primitive every
  * other menu in this app uses rather than from bare `role="menu"` markup. That
@@ -1569,14 +1581,17 @@ export interface LayerPickerMenuProps {
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
  */
-export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+export const LayerPickerMenu = memo(function LayerPickerMenu({ getCommands, layers, onClose, onRunCommand, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
   const labelId = useId();
   const open = picker !== null;
-  const entries = picker
-    ? picker.layerIds
-      .map((layerId) => findLayerById(layers, layerId))
-      .filter((layer): layer is Layer => layer !== null)
-    : [];
+  // The last menu keeps its rows and place while it fades out.
+  const [shown, setShown] = useState(picker);
+  if (picker && picker !== shown) setShown(picker);
+  const groups = shown?.point && getCommands ? canvasContextGroups(getCommands()) : [];
+  const layerEntries = (shown?.layerIds ?? [])
+    .map((layerId) => findLayerById(layers, layerId))
+    .filter((layer): layer is Layer => layer !== null);
+  const entries = groups.length > 0 && layerEntries.length < 2 ? [] : layerEntries;
 
   return (
     <DropdownMenu.Root
@@ -1596,7 +1611,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           aria-hidden="true"
           className="pointer-events-none absolute h-0 w-0"
           data-layer-picker-anchor="true"
-          style={{ left: picker?.x ?? 0, top: picker?.y ?? 0 }}
+          style={{ left: shown?.x ?? 0, top: shown?.y ?? 0 }}
           tabIndex={-1}
         />
       </DropdownMenu.Trigger>
@@ -1605,8 +1620,9 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           align="start"
           alignOffset={0}
           // Radix labels its content from the trigger; the trigger here is the
-          // invisible anchor, so the visible heading below names the menu.
-          aria-labelledby={labelId}
+          // invisible anchor, so the visible heading names a list of layers and
+          // a label names the photo's menu.
+          {...(groups.length > 0 ? { 'aria-label': CANVAS_CONTEXT_COPY.menu, 'aria-labelledby': undefined } : { 'aria-labelledby': labelId })}
           className={LAYER_PICKER_CONTENT_CLASS}
           collisionPadding={8}
           data-gimpshop-focus-layer="true"
@@ -1614,8 +1630,10 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           onCloseAutoFocus={(event) => {
             // Radix would restore focus to the anchor, which is hidden and
             // inert. Send it back to the canvas workspace the gesture came from.
+            // A row may have moved focus on already, as Ask does to its composer.
             event.preventDefault();
-            openerRef.current?.focus({ preventScroll: true });
+            const active = globalThis.document.activeElement;
+            if (!active || active === globalThis.document.body || active.closest('[data-layer-picker]')) openerRef.current?.focus({ preventScroll: true });
           }}
           onPointerDown={(event) => {
             // Keep a press inside the menu from reaching the canvas surface,
@@ -1626,9 +1644,33 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted" id={labelId}>
-            Layers under pointer
-          </DropdownMenu.Label>
+          {groups.map((group, index) => (
+            <Fragment key={group[0]?.command.id}>
+              {index > 0 ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+              {group.map(({ command, label }) => (
+                <DropdownMenu.Item
+                  className={LAYER_PICKER_ITEM_CLASS}
+                  disabled={!command.enabled}
+                  key={command.id}
+                  title={command.enabled ? undefined : command.disabledReason}
+                  onSelect={() => {
+                    if (!shown) return;
+                    openerRef.current?.focus({ preventScroll: true });
+                    onRunCommand?.(command, shown);
+                  }}
+                >
+                  <span className="min-w-0 truncate">{label}</span>
+                  {command.shortcut ? <span className="numeric shrink-0 text-[11px] text-secondary">{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                </DropdownMenu.Item>
+              ))}
+            </Fragment>
+          ))}
+          {groups.length > 0 && entries.length > 0 ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+          {entries.length > 0 ? (
+            <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted" id={labelId}>
+              {CANVAS_CONTEXT_COPY.layers}
+            </DropdownMenu.Label>
+          ) : null}
           {entries.map((layer) => (
             <DropdownMenu.Item
               aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
@@ -1810,6 +1852,7 @@ export function CanvasView() {
   const {
     brushCursorRef,
     pressBlockedRef,
+    altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -4938,6 +4981,9 @@ export function CanvasView() {
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         pressBlocked: pressBlockedRef.current,
+        liquifyMark: activeTool === 'liquify'
+          ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
+          : 'none',
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
@@ -5052,10 +5098,14 @@ export function CanvasView() {
         context.lineWidth = 1;
         context.strokeStyle = canvasInk.ink;
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
-        // A line's drag box is signed so the line keeps its direction; the
-        // readout measures the box it spans.
+        // A line's box is signed and often has no height, so it reads out its own
+        // length and angle at the end being dragged.
         const box = interaction.rect;
-        drawRectMeasurement(normalizedRect({ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }, false, false));
+        if (toolOptions.shapeKind !== 'line') {
+          drawRectMeasurement(box);
+        } else if (Math.hypot(box.w, box.h) >= 1) {
+          drawHudPill(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
+        }
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
 
@@ -5069,21 +5119,22 @@ export function CanvasView() {
 
         // Rubber band from the last anchor to the cursor so the next segment is visible
         // before it is committed.
-        const last = interaction.anchors[interaction.anchors.length - 1];
+        const nextSegment = interaction.drag
+          ? null
+          : penNextSegment(interaction.anchors, interaction.cursor, viewport.zoom);
 
-        if (last && interaction.cursor && !interaction.drag) {
-          const from = toScreen(last);
-          const to = toScreen(interaction.cursor);
+        if (nextSegment) {
           context.setLineDash([4, 4]);
           context.strokeStyle = canvasInk.ink;
-          context.beginPath();
-          context.moveTo(from.x, from.y);
-          context.lineTo(to.x, to.y);
-          context.stroke();
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment));
           context.setLineDash([]);
         }
 
         drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
+
+        const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
+        const firstAnchor = interaction.anchors[0];
+        if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
@@ -5170,7 +5221,13 @@ export function CanvasView() {
           context.lineWidth = 1;
           context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
-          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected, canvasInk);
+          const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
+          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk);
+
+          const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
+            ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
+            : undefined;
+          if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
 
@@ -5183,11 +5240,12 @@ export function CanvasView() {
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
         const markerSize = 7;
-        const panelWidth = 142;
+        const panelWidth = 164;
         const panelHeight = 34;
         const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
         const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-        const modeText = (toolOptions.cloneAligned ? 'Aligned' : 'Fixed') + ' · ' + (toolOptions.cloneSampleMerged ? 'Merged' : 'Layer');
+        // The options bar's own words; Healing has no alignment to state.
+        const modeText = (activeTool === 'heal' ? '' : (toolOptions.cloneAligned ? 'Aligned' : 'Same spot') + ' · ') + (toolOptions.cloneSampleMerged ? 'All layers' : 'This layer');
         const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
 
         context.setLineDash([]);
@@ -5361,6 +5419,7 @@ export function CanvasView() {
           context.beginPath();
           context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
           context.stroke();
+          drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }
 
@@ -5374,7 +5433,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -5503,6 +5562,7 @@ export function CanvasView() {
     };
   }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
+  const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
   const layerPickerHandlers = useStableHandlers({
     onClose: () => {
@@ -5512,7 +5572,21 @@ export function CanvasView() {
       useEditorStore.getState().setActiveLayer(layerId);
       setLayerPicker(null);
     },
+    onRunCommand: (command: EditorCommandSource, picker: LayerPickerState) => {
+      setLayerPicker(null);
+      void Promise.resolve(command.run()).catch(() => undefined);
+      const area = picker.point;
+      if (command.id !== CANVAS_ASK_COMMAND_ID || !area) return;
+      stopAskAreaAnnouncementRef.current();
+      // The same right-click again, now that Ask is open to mark what was under it.
+      stopAskAreaAnnouncementRef.current = announceAreaWhenAskIsReady(() => {
+        const live = useEditorStore.getState();
+        if (live.hubOpen || live.document?.id !== area.documentId) return 'gone';
+        return announceAskArea({ ...area, layerIds: picker.layerIds, pickLayer: () => setLayerPicker({ x: picker.x, y: picker.y, layerIds: picker.layerIds }) }) ? 'taken' : 'waiting';
+      });
+    },
   });
+  useEffect(() => () => stopAskAreaAnnouncementRef.current(), []);
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -11661,8 +11735,10 @@ export function CanvasView() {
         an unmount would skip.
       */}
       <LayerPickerMenu
+        getCommands={commandRegistry.getCommands}
         layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
         onClose={layerPickerHandlers.onClose}
+        onRunCommand={layerPickerHandlers.onRunCommand}
         onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
         picker={document && !hubOpen ? layerPicker : null}

@@ -1759,15 +1759,15 @@ describe('ExportDialog', () => {
       (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
     expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeTruthy();
-    // The two hints that only repeat a button's tooltip are not drawn; Set Up a New Export carries its hint as a title.
+    // The two hints that only repeat a button's tooltip are not drawn; Export Again… carries its hint as a title.
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
     expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
-    expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.exportAgain }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
     // The button row holds exactly Done then Export Remaining; the two other recoveries are links under the hint.
     const stoppedFooter = screen.getByRole('dialog').querySelector('footer')!;
     const buttonRow = screen.getByRole('button', { name: 'Export Remaining' }).parentElement!;
     expect([...buttonRow.querySelectorAll('button')].map((button) => button.textContent)).toEqual([RECEIPT_COPY.done, 'Export Remaining']);
-    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.configure]) {
+    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.exportAgain]) {
       const link = screen.getByRole('button', { name });
       expect(stoppedFooter.contains(link)).toBe(true);
       expect(buttonRow.contains(link)).toBe(false);
@@ -2494,11 +2494,28 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     if (status === 'download-requested') {
       expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
-      expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+      expect(screen.getAllByRole('button', { name: RECEIPT_COPY.exportAgain })).toHaveLength(1);
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
       expect(screen.getByText(EXPORT_COMPLETION_COPY.browserLimit)).toBeTruthy();
+      // Details only reports: no preview, no editable setting, no second copy under Last Export.
+      expect(screen.queryByRole('region', { name: 'Live export preview' })).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      expect(screen.queryByRole('button', { name: RECEIPT_COPY.title })).toBeNull();
       expect(onSubmit).toHaveBeenCalledTimes(1);
+      // Export Again… brings the same settings back and the file name takes focus.
+      const rect = { width: 1, height: 1 } as DOMRect;
+      const fileName = document.querySelector<HTMLInputElement>('[data-export-output] input')!;
+      const typed = fileName.value;
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(fileName, 'getClientRects').mockImplementation(() =>
+        Object.assign(fileName.closest<HTMLElement>('[data-export-settings]')!.style.display === 'none' ? [] : [rect], { item: () => rect }) as unknown as DOMRectList);
+      await user.click(screen.getByRole('button', { name: RECEIPT_COPY.exportAgain }));
+      expect(screen.getByRole('region', { name: 'Live export preview' })).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: 'File name' })).toBe(fileName);
+      expect(fileName.value).toBe(typed);
+      expect(document.activeElement).toBe(fileName);
     } else {
       expect(screen.queryByRole('button', { name: EXPORT_COMPLETION_COPY.details })).toBeNull();
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
@@ -2520,9 +2537,9 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
-    // Export Again sits in the footer, immediately left of Done, without opening Details.
-    const again = screen.getByRole('button', { name: RECEIPT_COPY.exportAgain });
+    // Export Again… opens the settings, so it carries the ellipsis; it sits in the footer, immediately left of Done.
+    const again = screen.getByRole('button', { name: 'Export Again…' });
+    expect(again.getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
     expect(again.nextElementSibling).toBe(configure.closest('[data-radix-popper-content-wrapper]') ?? configure);
     await user.click(again);
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -2658,9 +2675,8 @@ describe('Export for Web in Essentials', () => {
     expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
     expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
     const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
-    expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
-    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, footerSummary() ?? null));
-    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('a.png');
+    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, fileName + '.png'));
+    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('Goes to your browser’s downloads · a.png');
     expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -2682,13 +2698,31 @@ describe('Export for Web in Essentials', () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog();
 
-    await user.click(moreOptions());
+    // The file name comes first; the control sits after Privacy, right above the sections it opens.
+    const column = moreOptions().closest('#export-completion-details')!;
+    const privacy = column.querySelector('[data-export-metadata]')!;
+    expect(screen.getByRole('textbox', { name: 'File name' }).compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(privacy.nextElementSibling!.contains(moreOptions())).toBe(true);
+
+    // The full form pushes the control 150 px down; the column scrolls so it stays under the pointer.
+    const tops = [300, 450];
+    const measured = [
+      vi.spyOn(column, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect),
+      vi.spyOn(column, 'clientHeight', 'get').mockReturnValue(600),
+      vi.spyOn(moreOptions(), 'getBoundingClientRect').mockImplementation(() => ({ top: tops.shift() ?? 0 }) as DOMRect),
+    ];
+    moreOptions().focus();
+    fireEvent.click(moreOptions());
+    expect(column.scrollTop).toBe(150);
+    for (const spy of measured) spy.mockRestore();
     expect(form()).toBe('full');
     expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(moreOptions());
+    expect(moreOptions().closest('div')!.nextElementSibling!.textContent).toContain(EXPORT_WORKSPACE_COPY.sourceOptions);
     // The full form keeps the counts for one file too.
-    const fileName = footerSummary()!.split(' · ')[1] ?? null;
-    expect(footerSummary()).toBe(exportSelectedFileSummary(1, 1, fileName));
+    const fileName = footerSummary()!.split(' · ')[2] ?? null;
+    expect(footerSummary()).toBe(exportFooterSummary(false, 1, 1, fileName));
+    expect(footerSummary()).toContain(exportSelectedFileSummary(1, 1, fileName));
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
     expect(screen.queryByRole('button', { name: exportPrimaryActionLabel(true, 1, 1) })).toBeNull();
     expect(screen.getByText('Export scope')).toBeTruthy();
@@ -2781,7 +2815,7 @@ describe('Export for Web in Essentials', () => {
     expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies · size limit');
     expect(moreOptions().getAttribute('aria-describedby')).toBe(line.id);
     // More than one file: the simple form keeps the counts on the footer and the primary.
-    expect(footerSummary()).toBe(exportSelectedFileSummary(4, 4, null));
+    expect(footerSummary()).toBe(exportFooterSummary(true, 4, 4, null));
     await clickWhenEnabled(user, exportButton());
     await waitFor(() => expect(requests).toHaveLength(2));
 
@@ -3064,7 +3098,7 @@ describe('Export Image on a photo larger than 2048 px', () => {
     openOnPhoto({ kind: 'full' });
     await showLimit(user);
     expect(await screen.findByText(exportByteLimitEstimate(800_000, 900_000))).toBeTruthy();
-    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^Estimated/u);
+    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^This file: about /u);
     expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
     const hold = await holdButton(user);
     expect(hold.getAttribute('aria-disabled')).toBe('true');

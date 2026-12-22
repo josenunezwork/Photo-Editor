@@ -7,6 +7,7 @@ import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { commandAliasKeywords } from '@/lib/command/commandAliases';
 import { commandPaletteToolTitle } from '@/lib/command/commandPaletteCore';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import {
   creativeAssignmentAttemptFixtureV1,
@@ -42,16 +43,19 @@ import { repairAskSpellingV1 } from './spellingRepair';
 interface MenuItemPin {
   label: string;
   commandId?: string;
+  menuOnly?: boolean;
   children?: MenuItemPin[];
 }
 interface MenuSurfacePin {
   surface: string;
-  menus: { label: string; items: MenuItemPin[] }[];
+  menus: { label: string; items: MenuItemPin[]; paletteOnly?: MenuItemPin[] }[];
 }
 
 function buildEditorCommands(): readonly PaletteCommand[] {
   const surfaces = JSON.parse(readFileSync('src/ui/layout/MenuBar.menuTreePin.json', 'utf8')) as MenuSurfacePin[];
   const list: PaletteCommand[] = [];
+  // Ask reads registered titles; a menu-only row prints plainer words over one.
+  const registered = new Map(Object.entries(PLAIN_MENU_LABEL_WORDS).map(([title, plain]) => [plain, title]));
   const visit = (items: MenuItemPin[], group: string): void => {
     for (const item of items) {
       if (item.children) {
@@ -59,13 +63,14 @@ function buildEditorCommands(): readonly PaletteCommand[] {
         continue;
       }
       if (item.label === '-') continue;
-      const title = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
+      const title = ((item.menuOnly && registered.get(item.label)) || item.label).replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
       const id = item.commandId ?? editorCommandAutomationMeta(group, title).id;
       list.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
     }
   };
   for (const menu of surfaces.find(surface => surface.surface === 'pro-with-document')!.menus) {
-    visit(menu.items, menu.label);
+    // Rows a menu leaves out for the current layer stay registered, so Ask can still answer with them.
+    visit([...menu.items, ...(menu.paletteOnly ?? [])], menu.label);
   }
   for (const [tool, title] of Object.entries(TOOL_LABELS)) {
     list.push({

@@ -102,6 +102,20 @@ it('keeps a hidden selection counted and the Continue state intact', async () =>
   expect(chosen()).toEqual(picks);
 });
 
+it('clears on the first Esc without closing the dialog, and the X hands focus back to the field', async () => {
+  const user = userEvent.setup();
+  const field = await openPicker();
+  await user.type(field, 'x');
+  await user.keyboard('{Escape}');
+  expect(field.value).toBe('');
+  expect(field.isConnected).toBe(true);
+  expect(document.activeElement).toBe(field);
+  await user.type(field, 'x');
+  await user.click(screen.getByRole('button', { name: FIND.clear }));
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole('button', { name: FIND.clear })).toBeNull();
+});
+
 it('shows the same DOM order for an empty query as without the field', async () => {
   const user = userEvent.setup();
   const field = await openPicker();

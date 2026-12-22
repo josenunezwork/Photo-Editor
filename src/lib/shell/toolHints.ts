@@ -183,6 +183,17 @@ export function askAreaHintText(
   return 'Drag to add · ' + key + '-drag to take away · Esc finishes';
 }
 
+/** What a drag does with each effect brush, whichever of its modes is on. */
+function effectBrushAction(tool: ToolId): string {
+  switch (tool) {
+    case 'blurSharpen': return 'Drag to blur or sharpen';
+    case 'dodgeBurn': return 'Drag to lighten or darken';
+    case 'smudge': return 'Drag to smear color along the stroke';
+    case 'sponge': return 'Drag to add or remove color';
+    default: return 'Drag to apply the effect';
+  }
+}
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -237,14 +248,17 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to paint.';
     }
 
-    return 'Drag to paint ' + targetName(context) + '; Shift-click draws a line, Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    const stroke = activeTool === 'eraser'
+      ? 'Drag to erase ' + (context.editingMask ? 'the mask' : 'to transparent') + '; Shift-click erases a line'
+      : 'Drag to paint ' + targetName(context) + '; Shift-click draws a line';
+    return stroke + ', Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked pixel layer to use this brush.';
     }
-    return 'Drag to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+    return effectBrushAction(activeTool) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'clone') {
@@ -268,7 +282,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to liquify.';
     }
 
-    return 'Drag to warp pixels; choose Push, Grow, Shrink, or Twirl and adjust size and strength.';
+    return 'Drag to warp, Esc cancels; ' + altKeyName(platform) + ' reverses Grow, Shrink and Twirl; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'move') {
@@ -311,7 +325,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'bucket') {
-    return 'Click to fill a similar area.';
+    return 'Click to fill similar pixels with the foreground color.';
   }
 
   if (activeTool === 'gradient') {
@@ -327,7 +341,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'shape') {
-    return 'Drag to draw a shape layer; Shift constrains to a square or circle.';
+    return 'Drag to draw; Shift constrains, ' + alt + ' draws from the center, Space moves it, Esc cancels.';
   }
 
   if (activeTool === 'pen') {

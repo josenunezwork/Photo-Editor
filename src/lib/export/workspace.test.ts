@@ -101,16 +101,17 @@ describe('encoded byte measurement policy', () => {
 
   it('formats measured bytes for compact UI readouts', () => {
     expect(formatExportBytes(900)).toBe('900 B');
-    expect(formatExportBytes(4096)).toBe('4.0 KB');
-    expect(formatExportBytes(2.5 * 1024 * 1024)).toBe('2.50 MB');
+    expect(formatExportBytes(4_000)).toBe('4.0 KB');
+    expect(formatExportBytes(500_000)).toBe('500 KB');
+    expect(formatExportBytes(2_500_000)).toBe('2.50 MB');
   });
 
   it('picks the byte unit after rounding', () => {
-    expect(formatExportBytes(1_048_200)).toBe('1.00 MB');
-    expect(formatExportBytes(1023.7)).toBe('1.0 KB');
-    expect(formatExportBytes(1023.4)).toBe('1023 B');
-    expect(formatExportBytes(10 * 1024 - 10)).toBe('10 KB');
-    expect(formatExportBytes(10 * 1024 * 1024 - 100)).toBe('10.0 MB');
+    expect(formatExportBytes(999_800)).toBe('1.00 MB');
+    expect(formatExportBytes(999.7)).toBe('1.0 KB');
+    expect(formatExportBytes(999.4)).toBe('999 B');
+    expect(formatExportBytes(9_990)).toBe('10 KB');
+    expect(formatExportBytes(9_999_900)).toBe('10.0 MB');
   });
 });
 

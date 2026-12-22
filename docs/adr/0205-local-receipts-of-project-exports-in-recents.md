@@ -35,7 +35,7 @@ of its own.
 - Kept rule 2: the receipts stay on the device. Cloud backup, project archives, analytics and CSV
   exports do not read this key.
 - Labels stay honest. Only a completed attempt with every photo requested and nothing failed or left
-  out reads as plain delivery ("ZIP requested · 3 photos"); partial, failed, stopped and unconfirmed
+  out reads as plain delivery ("ZIP sent to Downloads · 3 photos"); partial, failed, stopped and unconfirmed
   attempts name their state and keep their counts. A receipt shows the request, not that the files
   still exist or reached anyone.
 - A receipt whose project was deleted, or whose id now belongs to a project with a different

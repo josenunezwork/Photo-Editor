@@ -3,8 +3,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const WEB_DELIVERY: Record<ProjectExportActivityDelivery, string> = {
-  downloads: 'Downloads requested',
-  zip: 'ZIP requested',
+  downloads: 'Sent to Downloads',
+  zip: 'ZIP sent to Downloads',
   folder: 'Saved to folder',
 };
 const DESKTOP_DELIVERY: Record<ProjectExportActivityDelivery, string> = {
@@ -13,8 +13,8 @@ const DESKTOP_DELIVERY: Record<ProjectExportActivityDelivery, string> = {
   folder: 'Saved to folder',
 };
 const WEB_DONE: Record<ProjectExportActivityDelivery, string> = {
-  downloads: 'requested',
-  zip: 'requested',
+  downloads: 'sent',
+  zip: 'sent',
   folder: 'saved',
 };
 const DESKTOP_DONE: Record<ProjectExportActivityDelivery, string> = {
@@ -30,7 +30,7 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
   get description(): string {
     return savesGoStraightToDownloads()
       ? 'Exports saved on this Mac'
-      : 'What each export on this device requested. It does not show whether the files are still there.';
+      : 'What each export on this device sent. It does not show whether the files are still there.';
   },
   unavailableProject: 'Project no longer available',
   archived: 'Archived',

@@ -173,7 +173,8 @@ export function ProjectGridThumbnail({
           ref={image}
           src={source}
         />
-      ) : (
+      ) : waitingForDurable ? null : (
+        // Not while a stored thumbnail is still being read: the picture mark would blink across each row scrolled in.
         <div className="grid h-full w-full place-items-center text-muted">
           <ImageIcon aria-hidden="true" className="h-7 w-7" />
         </div>

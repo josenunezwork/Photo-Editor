@@ -133,6 +133,23 @@ it('names the delete button Delete, keeps its full accessible name, and still as
   expect(keep.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
+it('keeps Update and Delete on a line of their own under the picker, away from Save, only while a preset is chosen', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  const actions = () => document.querySelector('[data-batch-export-preset-actions]');
+  expect(actions()).toBeNull();
+  await saveAs(user, 'Site');
+  expect([...actions()!.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.presets.delete]);
+  await user.click(screen.getByRole('radio', { name: /PNG/u }));
+  expect([...actions()!.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.presets.update, COPY.presets.delete]);
+  expect(actions()!.contains(screen.getByRole('button', { name: COPY.presets.save }))).toBe(false);
+  await user.click(screen.getByRole('button', { name: COPY.presets.updateLabel('Site') }));
+  // Update is gone once pressed; focus waits on the picker instead of being dropped.
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: COPY.presets.label }));
+  await choosePreset(user, COPY.presets.none);
+  expect(actions()).toBeNull();
+});
+
 it('puts the preset row after the Photos group', () => {
   renderDialog();
   const photosGroup = document.querySelector('[role="group"][aria-labelledby$="-group-photos"]')!;
@@ -211,18 +228,17 @@ it('lists a stored preset whose id looks like a placeholder as an ordinary prese
   expect(presetShown()).toBe('Legacy');
 });
 
-it('draws Export with Several Presets… as a ghost button on the preset row, right of Save as Preset…', async () => {
+it('draws Export with Several Presets… as a ghost button on its own line under the preset row', async () => {
   const user = userEvent.setup();
   renderDialog();
   await saveAs(user, 'Site');
   await saveAs(user, 'Shop');
   const link = screen.getByRole('button', { name: COPY.presets.several.open });
   const row = document.querySelector('[data-batch-export-presets="true"]')!;
-  expect(row.contains(link)).toBe(true);
-  // It stands alone in the row, so it is the ghost button: 12 px label, no underline.
-  expect(link.className).toBe(GHOST);
-  const save = screen.getByRole('button', { name: COPY.presets.save });
-  expect(save.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(row.contains(link)).toBe(false);
+  // It stands alone, so it is the ghost button: 12 px label, no underline.
+  expect(link.className).toBe(`${GHOST} -ml-3`);
+  expect(row.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.click(link);
   expect(screen.getByRole('button', { name: COPY.presets.several.close }).getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('group', { name: COPY.presets.several.legend })).toBeTruthy();

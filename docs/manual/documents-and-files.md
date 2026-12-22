@@ -454,7 +454,7 @@ OpenRaster **0.0.6** baseline.
 
 ### Exporting
 
-Under **File ▸ Layered Interchange**:
+Under **File ▸ Export Layered File**:
 
 - **Export OpenRaster (.ora)** — writes the editable layer stack, groups, blend modes,
   `mergedimage.png`, and a thumbnail (bounded to 256 × 256).
@@ -571,7 +571,7 @@ Limits and refusals:
 
 ### Exporting
 
-**File ▸ Layered Interchange ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
+**File ▸ Export Layered File ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
 clipping, masks, and a rendered composite preview. Plain single-line point text using Arial,
 Helvetica, Times New Roman, or Courier New at regular or bold weight can retain editable text
 metadata alongside its raster preview. Italic is supported; tracking and decorations must be
@@ -654,7 +654,7 @@ settings column scrolls, so the picture you are judging does not leave the scree
 **Export scope.** The first choice the full form asks for, because the Width and Height of every queued
 size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
-this document has no active selection. Using Document instead."* and the equivalent for Layer.
+this document has no active selection. Using the whole image instead."* and the equivalent for Layer.
 
 **Format.** PNG, JPEG, WebP, AVIF, TIFF, BMP, PDF. AVIF only appears when the browser can actually
 encode it — the option is probed rather than assumed, because canvases silently fall back to PNG for
@@ -843,7 +843,7 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 - `export image` or `export as` → the Export Image dialog
 - `quick export` → Quick Export and Quick Export PNG
 - `recovery` or `autosave` → Review Recovery Copies…
-- `openraster` or `photoshop` → the Layered Interchange exports
+- `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
 - `sample` → Try Sample and the three guided tours
 
@@ -898,7 +898,7 @@ quietly degrading to 8-bit or resampling.
 **"`<FORMAT>` export does not carry copyright metadata."** — You asked a WebP, AVIF, or BMP export to
 embed metadata. Switch to PNG, JPEG, TIFF, or PDF, or clear the fields.
 
-**"Selection export was remembered, but this document has no active selection. Using Document
+**"Selection export was remembered, but this document has no active selection. Using the whole image
 instead."** — A remembered export scope no longer applies; the dialog falls back and tells you.
 
 **"Automation Recovery Required"** — A transient automation document could not be safely unwound.

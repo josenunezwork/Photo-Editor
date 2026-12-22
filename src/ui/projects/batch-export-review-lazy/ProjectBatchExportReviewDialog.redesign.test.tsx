@@ -59,6 +59,17 @@ describe('Export Photos dialog language', () => {
     expect(details.textContent).toContain(COPY.jpegBackgroundHelp);
   });
 
+  it('draws no Quality field for PNG, which has none, and brings it back for a format that does', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole('radio', { name: /PNG/u }));
+    expect(screen.queryByText(COPY.qualityLabel)).toBeNull();
+    expect(screen.queryByRole('slider', { name: COPY.qualityLabel })).toBeNull();
+    expect(screen.getByRole('combobox', { name: COPY.backgroundLabel })).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: /JPEG/u }));
+    expect(screen.getByRole('slider', { name: COPY.qualityLabel })).toBeTruthy();
+  });
+
   it('collapses naming to one field with the filename preview beside it; suffix and subfolder sit under More options', () => {
     show();
     const preview = document.querySelector('[data-batch-export-preview]')!;

@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
-import { recentColorsEmptyState } from '@/lib/recent/recentColors';
-import { savedPaletteEmptyState, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
+import { RECENT_COLORS_EMPTY } from '@/lib/recent/recentColors';
+import { SAVED_PALETTE_EMPTY, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
 import { colorChannelInputMeta, colorHexInputMeta, colorSwatchSelectMeta } from '@/lib/shell/toolbarColors';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
@@ -58,7 +58,7 @@ const contrastGroup = () => {
 };
 const compareButton = () => screen.queryByRole('button', { name: CAPTURED_COLOR_COMPARISON_LAUNCHER_COPY.launch });
 const pinnedSection = () => document.getElementById('color-panel-pinned-readouts-heading');
-const savedEmptyTitle = () => screen.queryByText(savedPaletteEmptyState(FOREGROUND).title);
+const savedEmptyTitle = () => screen.queryByText(SAVED_PALETTE_EMPTY);
 
 beforeEach(() => {
   localStorage.removeItem(COLOR_PANEL_MORE_STORAGE_KEY);
@@ -88,7 +88,7 @@ describe('ColorPanel in Essentials', () => {
     expect(compareButton()).toBeNull();
     expect(pinnedSection()).toBeNull();
     expect(savedEmptyTitle()).toBeNull();
-    expect(screen.queryByText(recentColorsEmptyState(FOREGROUND, 'foreground').title)).toBeNull();
+    expect(screen.queryByText(RECENT_COLORS_EMPTY)).toBeNull();
   });
 
   it('draws no overlapping swatch well in Essentials or in Pro', () => {
@@ -184,12 +184,9 @@ describe('ColorPanel in Essentials', () => {
 
     expect(screen.getByText(MORE.pinnedEmpty).tagName).toBe('P');
     expect(screen.queryByText(MORE.pinnedSnapshotNote)).toBeNull();
-    expect(screen.queryByText(savedPaletteEmptyState(FOREGROUND).body)).toBeNull();
     expect(savedEmptyTitle()?.tagName).toBe('P');
     expect(screen.queryByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label })).toBeNull();
-    const recent = recentColorsEmptyState(FOREGROUND, 'foreground');
-    expect(screen.getByText(recent.title).tagName).toBe('P');
-    expect(screen.queryByText(recent.body)).toBeNull();
+    expect(screen.getByText(RECENT_COLORS_EMPTY).tagName).toBe('P');
   });
 
   it('keeps the snapshot note and Undo once a section has content to explain', async () => {
@@ -204,7 +201,7 @@ describe('ColorPanel in Essentials', () => {
 });
 
 describe('ColorPanel in Pro', () => {
-  it('renders every section with no More toggle and keeps the full empty states', () => {
+  it('renders every section with no More toggle and the same one-line empties', () => {
     localStorage.setItem(COLOR_PANEL_MORE_STORAGE_KEY, 'false');
     setMode('pro');
     renderPanel();
@@ -215,10 +212,11 @@ describe('ColorPanel in Pro', () => {
     expect(contrastGroup()).toBeTruthy();
     expect(compareButton()).toBeTruthy();
     expect(pinnedSection()).toBeTruthy();
-    expect(screen.getByText(MORE.pinnedSnapshotNote)).toBeTruthy();
-    expect(screen.getByText(MORE.pinnedEmpty).tagName).toBe('DIV');
-    expect(screen.getByText(savedPaletteEmptyState(FOREGROUND).body)).toBeTruthy();
-    expect(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label })).toBeTruthy();
+    expect(screen.queryByText(MORE.pinnedSnapshotNote)).toBeNull();
+    expect(screen.getByText(MORE.pinnedEmpty).tagName).toBe('P');
+    expect(savedEmptyTitle()?.tagName).toBe('P');
+    expect(screen.getByText(RECENT_COLORS_EMPTY).tagName).toBe('P');
+    expect(screen.queryByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label })).toBeNull();
   });
 });
 

@@ -16,6 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
+import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
@@ -28,6 +29,8 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { gridText } from '@/lib/shell/copyFormat';
+
+import { RulerPointerMark } from './RulerPointerMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
@@ -42,6 +45,49 @@ export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 export interface OverlayPolyline {
   points: readonly LocalPoint[];
   closed: boolean;
+}
+
+/** Below this ring radius the four marks would touch, so the ring stays plain. */
+const LIQUIFY_MARK_MIN_RADIUS = 14;
+const LIQUIFY_MARK_ARM = 4;
+
+/**
+ * Four small chevrons on the Liquify ring at the compass points: outward for
+ * Grow, inward for Shrink, along the ring for Twirl. Screen y points down, so a
+ * counterclockwise tangent at angle t is (sin t, -cos t).
+ */
+export function drawLiquifyRingMarks(
+  context: CanvasRenderingContext2D,
+  center: LocalPoint,
+  radius: number,
+  mark: LiquifyRingMark,
+): void {
+  if (mark === 'none' || radius < LIQUIFY_MARK_MIN_RADIUS) return;
+  context.setLineDash([]);
+  context.beginPath();
+  for (let quarter = 0; quarter < 4; quarter += 1) {
+    const outX = Math.round(Math.cos(quarter * Math.PI / 2));
+    const outY = Math.round(Math.sin(quarter * Math.PI / 2));
+    const radial = mark === 'out' ? 1 : mark === 'in' ? -1 : 0;
+    const turn = mark === 'counterclockwise' ? 1 : mark === 'clockwise' ? -1 : 0;
+    const dirX = outX * radial + outY * turn;
+    const dirY = outY * radial - outX * turn;
+    // Radial marks sit just off the ring, on the side the pixels move to; turning marks ride on it.
+    const tipDistance = radius + radial * (LIQUIFY_MARK_ARM + 3);
+    const tipX = center.x + outX * tipDistance;
+    const tipY = center.y + outY * tipDistance;
+    context.moveTo(tipX - (dirX - dirY) * LIQUIFY_MARK_ARM, tipY - (dirY + dirX) * LIQUIFY_MARK_ARM);
+    context.lineTo(tipX, tipY);
+    context.lineTo(tipX - (dirX + dirY) * LIQUIFY_MARK_ARM, tipY - (dirY - dirX) * LIQUIFY_MARK_ARM);
+  }
+  // The ring's own two inks, so the marks read on a light photo and a dark one.
+  context.strokeStyle = 'rgba(0,0,0,0.7)';
+  context.lineWidth = 3;
+  context.stroke();
+  context.strokeStyle = 'rgba(236,236,240,0.95)';
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.lineWidth = 1;
 }
 
 export function strokeDocumentPolylines(
@@ -71,6 +117,13 @@ export function strokeDocumentPolylines(
 
     context.stroke();
   }
+}
+
+/** The anchor square; the one that is selected or about to close the path is a size up, so color is not its only cue. */
+function drawAnchorSquare(context: CanvasRenderingContext2D, center: LocalPoint, active: boolean): void {
+  const half = active ? 4 : 3;
+  context.fillRect(center.x - half, center.y - half, half * 2, half * 2);
+  context.strokeRect(center.x - half, center.y - half, half * 2, half * 2);
 }
 
 /**
@@ -120,8 +173,7 @@ export function drawPenAnchors(
     const isClosingTarget = index === 0 && canClose;
     context.fillStyle = isClosingTarget ? ink : '#1f1f22';
     context.strokeStyle = ink;
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+    drawAnchorSquare(context, screen, isClosingTarget);
   });
 }
 
@@ -197,8 +249,7 @@ export function drawVectorEditAnchors(
     const isSelected = sameAnchorRef(anchor.ref, selected);
     context.fillStyle = isSelected ? ink : '#1f1f22';
     context.strokeStyle = isSelected ? '#ffffff' : ink;
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+    drawAnchorSquare(context, screen, isSelected);
   }
 }
 
@@ -266,6 +317,11 @@ export function guidePositionAnnouncement(guide: Guide): string {
 }
 
 export const RULER_LEFT_WIDTH = 28;
+/** Tick lengths. The 10 px labels end 10 px from the ruler's inner edge, so a longer major tick runs into its own number. */
+const RULER_MAJOR_TICK = 8;
+const RULER_MINOR_TICK = 4;
+/** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
+const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
@@ -285,7 +341,7 @@ export function RulerOverlay({
 }) {
   const horizontalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const paletteRef = useRef<{ inkColor: string; themeKey: string; tickColor: string } | null>(null);
+  const paletteRef = useRef<{ inkColor: string; themeKey: string } | null>(null);
 
   // The OS appearance can flip under the System theme without any prop changing.
   const [themeRepaint, setThemeRepaint] = useState(0);
@@ -312,7 +368,6 @@ export function RulerOverlay({
       palette = {
         inkColor: styles?.getPropertyValue('--ruler-ink').trim() || '#8b8b90',
         themeKey,
-        tickColor: styles?.getPropertyValue('--border').trim() || 'rgba(255, 255, 255, 0.06)',
       };
       paletteRef.current = palette;
     }
@@ -331,12 +386,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, cssWidth, RULER_TOP_HEIGHT);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of horizontalTicks) {
-          const tickHeight = tick.major ? 12 : 6;
+          const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(tick.position, RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'top';
@@ -363,12 +419,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, RULER_LEFT_WIDTH, cssHeight);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
-          const tickWidth = tick.major ? 12 : 6;
+          const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(RULER_LEFT_WIDTH - tickWidth, tick.position - RULER_TOP_HEIGHT, tickWidth, 1);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
@@ -389,6 +446,7 @@ export function RulerOverlay({
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
+        <RulerPointerMark axis="x" />
         <div
           aria-hidden="true"
           className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
@@ -398,6 +456,7 @@ export function RulerOverlay({
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
+        <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
       </div>
     </>
   );
