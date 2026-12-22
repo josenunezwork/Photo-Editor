@@ -175,7 +175,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush hardness',
       defaultValue: 80,
       label: 'Hardness',
-      tooltip: 'How crisp the edge is (Shift+[ and Shift+])',
+      tooltip: 'How crisp the edge is (⇧[ and ⇧])',
     });
   });
 

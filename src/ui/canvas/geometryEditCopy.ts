@@ -51,7 +51,7 @@ export function geometryEditProgressMessage(operation: DocumentGeometryOperation
   return `${geometryEditHistoryLabel(operation)} · ${percent}%`;
 }
 export function geometryEditCancelledMessage(operation: DocumentGeometryOperation): string {
-  return `${geometryEditHistoryLabel(operation)} cancelled. Nothing changed.`;
+  return `${geometryEditHistoryLabel(operation)} canceled. Nothing changed.`;
 }
 export function geometryEditMemoryMessage(predicted: string, budget: string): string {
   return `This change needs about ${predicted}, above this device’s ${budget} working memory limit. Choose a smaller size or fewer layers.`;

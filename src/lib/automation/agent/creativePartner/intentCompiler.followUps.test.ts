@@ -308,7 +308,7 @@ describe('follow-up phrasing families in intentCompiler', () => {
     const warm = after('Make it warmer');
     const summary = describeCreativeAssignmentInspectionV1(EMPTY, warm.graph);
     expect(summary).toMatchObject({ kind: 'hint', reason: 'already-there' });
-    expect(summary.text).toContain('warmer (+48 %)');
+    expect(summary.text).toContain('warmer (+48%)');
 
     expect(describeCreativeAssignmentHintV1({
       unserved: [{ wording: 'crop to square', support: 'guided' }],
@@ -455,8 +455,8 @@ describe('follow-up phrasing families in intentCompiler', () => {
 
     await say('what did you change?');
     expect(coordinator.client.getView().reply?.text).toContain('Changed so far:');
-    expect(coordinator.client.getView().reply?.text).toContain('warmer (+48 %)');
-    expect(coordinator.client.getView().reply?.text).toContain('more contrast (+15 %)');
+    expect(coordinator.client.getView().reply?.text).toContain('warmer (+48%)');
+    expect(coordinator.client.getView().reply?.text).toContain('more contrast (+15%)');
     expect(coordinator.client.getView().actions.keep.enabled).toBe(true);
 
     await say('try something else');

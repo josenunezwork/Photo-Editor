@@ -162,7 +162,7 @@ describe('rec-askalias (Finding 7): kept step-bound steering rules drop dead con
       stepId: textStep.id,
       binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 },
     };
-    const keptRules: readonly RecordedKeptModelRuleV1[] = [{ phrase, label: 'Always: Kept at the bottom centre of the product', constraints: [pin] }];
+    const keptRules: readonly RecordedKeptModelRuleV1[] = [{ phrase, label: 'Always: Kept at the bottom center of the product', constraints: [pin] }];
 
     // While the step exists, the kept rule replaces the unmapped phrase.
     const before = withKeptModelRulesV1(recordedSteerViewV1(phrase, stepsWithText, new Set()), keptRules);
@@ -198,7 +198,7 @@ describe('rec-askalias (Finding 7): kept step-bound steering rules drop dead con
 
     const multiPinRule: RecordedKeptModelRuleV1 = {
       phrase: 'put words below',
-      label: 'Always: Kept at the bottom centre of the product',
+      label: 'Always: Kept at the bottom center of the product',
       constraints: [
         { kind: 'pin', stepId: text1.id, binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 } },
         { kind: 'pin', stepId: text2.id, binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 } },
@@ -206,7 +206,7 @@ describe('rec-askalias (Finding 7): kept step-bound steering rules drop dead con
     };
     const colorPinRule: RecordedKeptModelRuleV1 = {
       phrase: 'make backdrop pure white',
-      label: 'Always use this colour: 255, 255, 255',
+      label: 'Always use this color: 255, 255, 255',
       constraints: [{ kind: 'pin', stepId: base.steps[0]!.id, color: { kind: 'explicit', rgb: [255, 255, 255] } }],
     };
     const toneStepRule: RecordedKeptModelRuleV1 = {
@@ -261,7 +261,7 @@ describe('rec-askalias (Finding 7): kept step-bound steering rules drop dead con
     };
     const kept: readonly RecordedKeptModelRuleV1[] = [{
       phrase,
-      label: 'Always: Kept at the bottom centre of the product',
+      label: 'Always: Kept at the bottom center of the product',
       constraints: [{ kind: 'pin', stepId: 'missing-step', binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 } }],
     }];
     const result = withKeptModelRulesV1(manualView, kept, base.steps);

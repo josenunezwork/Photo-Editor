@@ -58,13 +58,13 @@ export const RECORDED_BINDING_KIND_COPY: Readonly<Record<RecordedBindingV1['kind
 
 const ANCHOR_COPY: Readonly<Record<AutomationCanvasAnchor, string>> = Object.freeze({
   'top-left': 'top left',
-  top: 'top centre',
+  top: 'top center',
   'top-right': 'top right',
   left: 'middle left',
-  center: 'centre',
+  center: 'center',
   right: 'middle right',
   'bottom-left': 'bottom left',
-  bottom: 'bottom centre',
+  bottom: 'bottom center',
   'bottom-right': 'bottom right',
 });
 
@@ -245,7 +245,7 @@ export function describeRecordedConstraintV1(constraint: RecordedConstraintV1): 
     }
     case 'pin':
       return 'color' in constraint
-        ? 'Always use this colour: ' + constraint.color.rgb.join(', ')
+        ? 'Always use this color: ' + constraint.color.rgb.join(', ')
         : 'Always: ' + describeRecordedBindingV1(constraint.binding).replace(/^On every photo: /, '');
     case 'frame':
       return 'Frame ' + constraint.width.toString() + ' × ' + constraint.height.toString() + ' px with a '

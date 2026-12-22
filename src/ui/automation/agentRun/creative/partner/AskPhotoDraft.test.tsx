@@ -313,14 +313,14 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     const initialMode = useEditorStore.getState().experienceMode;
     useEditorStore.setState({ experienceMode: 'pro' });
     onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
-    const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48 %', parts: [] } };
+    const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48%', parts: [] } };
     render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
     for (const gone of [ASK_COPY.fullSizeDraft, 'Request 1', 'Review This Draft']) {
       const visible = screen.queryAllByText(gone).filter(element => !element.closest('.sr-only') && !element.classList.contains('sr-only'));
       expect(visible, gone).toEqual([]);
     }
     const words = screen.getByRole('listitem', { name: 'Request 1' });
-    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48 %.');
+    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48%.');
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
@@ -364,7 +364,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] },
     };
     const history: readonly AskMessage[] = [
-      { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 1 },
+      { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48%.', replyDrafted: true, requestOrdinal: 1 },
       { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
     ];
     const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
@@ -384,7 +384,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     // Keep “brighter”, draft “warmer”, press “Undo that” (which drafts the photo back), then type “undo”.
     const history: readonly AskMessage[] = [
       { id: 'm1', role: 'user', text: 'Make it brighter', reply: 'Brighter, +0.35 EV.', replyDrafted: true, requestOrdinal: 1 },
-      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 2 },
+      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48%.', replyDrafted: true, requestOrdinal: 2 },
       // After a Keep, “Undo that” answers “Back to what you kept.” (j-askundo).
       { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept, replyDrafted: true, requestOrdinal: 3 },
       { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
@@ -544,11 +544,11 @@ it('mounts AskVersionsStrip in place of the old Local/Enhanced pill toggle along
 describe('Ask Keep History name', () => {
   it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
     expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
-    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
+    const long = 'Warmer, +26%, brighter, +12%, more contrast, +8%, sharper, 0.4 px';
     const named = askKeepHistoryName(long);
     expect(named.full).toBe(`Ask: ${long}`);
     expect(named.label.length).toBeLessThan(named.full.length);
-    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
+    expect(named.label.startsWith('Ask: Warmer, +26%')).toBe(true);
   });
 });
 

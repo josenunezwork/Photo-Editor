@@ -11,7 +11,7 @@ export const LAYER_OPACITY_DRAFT_COPY = {
   blocked: 'Finish or cancel the opacity change in Layers before continuing. If it needs recovery, choose Keep Current State.',
   refused: 'The opacity change could not finish. Use the opacity buttons in Layers.',
   finished: 'Opacity added to History.',
-  cancelled: 'Opacity change cancelled.',
+  cancelled: 'Opacity change canceled.',
   kept: 'Current state kept without adding an opacity Undo step. Review History before undoing earlier changes.',
   unchanged: 'Opacity is already set or unchanged.',
   mixed: 'Mixed',

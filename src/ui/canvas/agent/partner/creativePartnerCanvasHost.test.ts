@@ -1990,7 +1990,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
 
     // Steer to named colour ("light grey") and then "transparent".
     colored.session.client.dispatch({ type: 'steer', text: 'make the background light grey', context: colored.session.client.getView().inputContext! });
-    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light grey.' }));
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light gray.' }));
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, transparentPermille: 0 }),
     ]);
@@ -2125,7 +2125,7 @@ describe('Ask one-gesture marked region drafts and follow-ups', () => {
     }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
-    expect(f.session.client.getView().reply?.text).toBe('Sharper, +90 %');
+    expect(f.session.client.getView().reply?.text).toBe('Sharper, +90%');
     expect(f.session.subjectBackground?.hasDraft?.()).toBe(true);
     expect(f.session.protection.getView().unavailable).toBe('no-area');
     expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([

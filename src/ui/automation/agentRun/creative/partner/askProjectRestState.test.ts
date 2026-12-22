@@ -53,7 +53,7 @@ describe('askProjectRestState', () => {
       { kind: 'apply-look', label: 'Use This Look on All 200', count: 200, primary: true },
     ]);
     expect(state.lookChanges.map(change => change.label)).toEqual([
-      'Light Grey',
+      'Light Gray',
       'More Room',
       'Soft Shadow',
       'Square 2000',

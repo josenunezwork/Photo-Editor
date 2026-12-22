@@ -137,8 +137,8 @@ describe('the turn in progress', () => {
   });
 
   it('leaves the thread as it was when none of the new seats is given', () => {
-    render(<AskConversation view={view} messages={[{ id: 't', role: 'user', text: 'Make it warmer' }]} reply="Warmer, +38 %." />);
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    render(<AskConversation view={view} messages={[{ id: 't', role: 'user', text: 'Make it warmer' }]} reply="Warmer, +38%." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38%.');
     expect(document.querySelector('[data-ask-waiting], [data-ask-now-reply]')).toBeNull();
   });
 });

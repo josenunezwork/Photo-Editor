@@ -47,7 +47,7 @@ export const CURVE_EDIT_COPY = {
   outputLabel: 'Curve point output',
   helpLabel: 'How to edit the curve',
   help: 'Click to add. Drag off the graph, double-click or Delete to remove. Arrows move 1 level; Shift moves 10. Tab visits points. Esc cancels.',
-  pointHelp: 'Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Esc cancels a move.',
+  pointHelp: 'Select this point, then edit its labeled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Esc cancels a move.',
   limit: 'Point limit reached. Delete an interior point; Esc cancels this edit.',
   invalid: 'This curve cannot be applied. Correct the coordinate; Esc cancels the edit.',
   refused: 'This edit could not finish. Esc cancels, or use the adjustment recovery controls.',

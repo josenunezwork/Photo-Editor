@@ -22,7 +22,7 @@ describe('lookRequestRoute', () => {
       settings: { ...baseLook, background: '#f2f2f2' },
       followsPhotos: false,
       changed: ['background'],
-      line: 'Light grey background. Trying it on the 3 samples.',
+      line: 'Light gray background. Trying it on the 3 samples.',
     });
   });
 
@@ -30,7 +30,7 @@ describe('lookRequestRoute', () => {
     expect(lookRequestRoute({ words: 'Light grey instead', look: { settings: baseLook } })).toMatchObject({
       kind: 'revise',
       settings: { background: '#f2f2f2' },
-      line: 'Light grey background. Trying it on the 3 samples.',
+      line: 'Light gray background. Trying it on the 3 samples.',
     });
     expect(lookRequestRoute({ words: 'More room', look: { settings: baseLook } })).toMatchObject({
       kind: 'revise',

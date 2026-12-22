@@ -79,6 +79,11 @@ export function percentText(fraction: number, maxDecimals: number = 0): string {
   return text === '—' ? text : text + '%';
 }
 
+/** `'+26%'`, `'−12%'`, `'0%'`: a change already in whole percents, no space before the sign's number or the `%`. */
+export function signedPercentText(percent: number): string {
+  return (percent > 0 ? '+' : percent < 0 ? '−' : '') + Math.abs(percent).toString() + '%';
+}
+
 /**
  * `'A very long layer na…me here'` — a user-authored name bounded to `max` characters so the
  * formatted parts after it survive a one-line surface (UX9 G10).

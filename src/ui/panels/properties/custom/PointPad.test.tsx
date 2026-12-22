@@ -23,15 +23,15 @@ function recorder() {
 
 function pad(overrides: Partial<PointPadProps> = {}) {
   const gestures = recorder();
-  const props: PointPadProps = { label: 'Centre', value: { x: 0.5, y: 0.5 }, min: 0, max: 1, step: 0.01, createGesture: gestures.createGesture, ...overrides };
+  const props: PointPadProps = { label: 'Center', value: { x: 0.5, y: 0.5 }, min: 0, max: 1, step: 0.01, createGesture: gestures.createGesture, ...overrides };
   const view = render(<PointPad {...props} />);
   const area = view.container.querySelector<HTMLElement>('[data-point-pad-area]')!;
   area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
   return { ...gestures, area, rerender: (next: Partial<PointPadProps>) => view.rerender(<PointPad {...props} {...next} />) };
 }
 
-const sliderX = () => screen.getByRole('slider', { name: 'Centre X' });
-const sliderY = () => screen.getByRole('slider', { name: 'Centre Y' });
+const sliderX = () => screen.getByRole('slider', { name: 'Center X' });
+const sliderY = () => screen.getByRole('slider', { name: 'Center Y' });
 
 function stubMedia(matches: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
@@ -54,18 +54,18 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('PointPad', () => {
   it('renders a named group with one slider per axis and its readouts', () => {
     pad({ value: { x: 0.25, y: 0.75 } });
-    expect(screen.getByRole('group', { name: 'Centre' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Center' })).toBeTruthy();
     expect(sliderX().getAttribute('aria-valuenow')).toBe('0.25');
     expect(sliderX().getAttribute('aria-valuemin')).toBe('0');
     expect(sliderX().getAttribute('aria-valuemax')).toBe('1');
     expect(sliderX().getAttribute('aria-valuetext')).toBe('25%');
     expect(sliderY().getAttribute('aria-valuenow')).toBe('0.75');
     expect(sliderY().getAttribute('aria-orientation')).toBe('vertical');
-    expect(screen.getByLabelText('Centre X value')).toBeTruthy();
-    expect(screen.getByLabelText('Centre Y value')).toBeTruthy();
-    expect(screen.getByText('Centre', { selector: '[data-point-pad-label]' })).toBeTruthy();
-    expect((screen.getByLabelText('Centre X value') as HTMLInputElement).value).toBe('25');
-    expect((screen.getByLabelText('Centre Y value') as HTMLInputElement).value).toBe('75');
+    expect(screen.getByLabelText('Center X value')).toBeTruthy();
+    expect(screen.getByLabelText('Center Y value')).toBeTruthy();
+    expect(screen.getByText('Center', { selector: '[data-point-pad-label]' })).toBeTruthy();
+    expect((screen.getByLabelText('Center X value') as HTMLInputElement).value).toBe('25');
+    expect((screen.getByLabelText('Center Y value') as HTMLInputElement).value).toBe('75');
   });
 
   it('takes its shape from the aspect prop and defaults to 4:3', () => {
@@ -201,7 +201,7 @@ describe('PointPad', () => {
   });
 
   it('cancels an open drag when it unmounts', () => {
-    const view = render(<PointPad createGesture={recorder().createGesture} label="Centre" max={1} min={0} step={0.01} value={{ x: 0.5, y: 0.5 }} />);
+    const view = render(<PointPad createGesture={recorder().createGesture} label="Center" max={1} min={0} step={0.01} value={{ x: 0.5, y: 0.5 }} />);
     cleanup();
     expect(view.container.innerHTML).toBe('');
   });
@@ -215,7 +215,7 @@ describe('PointPad', () => {
 
   it('scrubs a readout as one gesture that holds the other axis', () => {
     const { log } = pad({ value: { x: 0.5, y: 0.3 } });
-    const field = screen.getByLabelText('Centre X value');
+    const field = screen.getByLabelText('Center X value');
     fireEvent.pointerDown(field, { clientX: 10, clientY: 0, button: 0, buttons: 1, pointerId: 1 });
     fireEvent.pointerMove(field, { clientX: 30, clientY: 0, buttons: 1, pointerId: 1 });
     fireEvent.pointerUp(field, { pointerId: 1 });

@@ -23,7 +23,7 @@ it('lists at most two distinct things to check', () => {
 describe('critic sentences in plain words', () => {
   it('names areas and fills instead of crops and inpainting in a try label, and keeps it short', async () => {
     const { generalImagePlainShortLabel } = await import('./generalImagePlainNotes');
-    expect(generalImagePlainShortLabel('crop-2 shows a 3px chromatic halo where inpainting met the table.')).toBe('Area 2 shows a thin coloured edge where fill met the table');
+    expect(generalImagePlainShortLabel('crop-2 shows a 3px chromatic halo where inpainting met the table.')).toBe('Area 2 shows a thin colored edge where fill met the table');
     const label = generalImagePlainShortLabel('Crop-1: the inpainting left a visible seam along the left edge of the mug handle, which reads as a smear at normal size; the rest is clean.');
     expect(label).not.toMatch(/crop|inpaint|px/i);
     expect(label!.length).toBeLessThanOrEqual(61);

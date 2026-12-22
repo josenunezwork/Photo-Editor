@@ -49,7 +49,8 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
   const silent = content === null || content === undefined || content === '' || content === false;
   const words = written?.text ?? content;
-  const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
+  const chord = written?.shortcut ?? shortcut;
+  const keys = chord ? shortcutGlyphLabel(chord) : undefined;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);

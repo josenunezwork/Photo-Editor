@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrowText, countNoun, dimensionText, gridText, shortenName } from './copyFormat';
+import { arrowText, countNoun, dimensionText, gridText, shortenName, signedPercentText } from './copyFormat';
 
 describe('dimensionText', () => {
   it('spells a dimension with the Unicode multiplication sign and the px unit', () => {
@@ -98,5 +98,11 @@ describe('shortenName', () => {
 
   it('honours a caller-chosen budget', () => {
     expect(shortenName('abcdefghij', 5).length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('signedPercentText', () => {
+  it('signs a change and joins the percent sign, with nothing on zero', () => {
+    expect([26, -12, 0].map(signedPercentText)).toEqual(['+26%', '−12%', '0%']);
   });
 });

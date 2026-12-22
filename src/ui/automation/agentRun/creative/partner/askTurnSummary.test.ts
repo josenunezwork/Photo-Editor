@@ -5,20 +5,20 @@ import { askFoldSteps, askTurnSummary, formatAskReplySentence, type AskTurnMessa
 
 const NONE: AskKeepStanding = { standing: new Set(), undone: new Set() };
 const turn = (id: string, extra: Partial<AskTurnMessage> = {}): AskTurnMessage => ({ id, role: 'user', text: `words ${id}`, ...extra });
-const drafted = (id: string, extra: Partial<AskTurnMessage> = {}) => turn(id, { reply: 'Warmer, +23 %', replyDrafted: true, unkept: false, ...extra });
+const drafted = (id: string, extra: Partial<AskTurnMessage> = {}) => turn(id, { reply: 'Warmer, +23%', replyDrafted: true, unkept: false, ...extra });
 
 describe('askTurnSummary', () => {
   it('reads a kept turn as the change\'s name, as the bar and History name it', () => {
     const kept = drafted('k');
     const summary = askTurnSummary(kept, { standing: new Set([askTurnKey(kept)]), undone: new Set() });
-    expect(summary).toMatchObject({ tone: 'kept', primary: 'Warmer, +23 %', meta: ASK_STEP_COPY.state.kept, muted: false, glyph: 'kept' });
+    expect(summary).toMatchObject({ tone: 'kept', primary: 'Warmer, +23%', meta: ASK_STEP_COPY.state.kept, muted: false, glyph: 'kept' });
   });
 
   it('reads a draft on the photo as its name, and an undone Keep as Undone', () => {
-    expect(askTurnSummary(drafted('d', { unkept: true }), NONE)).toMatchObject({ tone: 'draft', primary: 'Warmer, +23 %', meta: 'Draft', muted: false });
+    expect(askTurnSummary(drafted('d', { unkept: true }), NONE)).toMatchObject({ tone: 'draft', primary: 'Warmer, +23%', meta: 'Draft', muted: false });
     const undone = drafted('u');
     expect(askTurnSummary(undone, { standing: new Set(), undone: new Set([askTurnKey(undone)]) }))
-      .toMatchObject({ tone: 'undone', primary: 'Warmer, +23 %', meta: 'Undone', muted: false, glyph: 'undone' });
+      .toMatchObject({ tone: 'undone', primary: 'Warmer, +23%', meta: 'Undone', muted: false, glyph: 'undone' });
   });
 
   it('reads a discarded turn as the person\'s words, not kept', () => {
@@ -36,7 +36,7 @@ describe('askTurnSummary', () => {
   });
 
   it('claims nothing for a turn it cannot prove: a Keep History no longer holds, or a turn read back from storage', () => {
-    expect(askTurnSummary(drafted('lost'), NONE)).toMatchObject({ tone: 'earlier', primary: 'Warmer, +23 %', meta: '', muted: false, glyph: 'said' });
+    expect(askTurnSummary(drafted('lost'), NONE)).toMatchObject({ tone: 'earlier', primary: 'Warmer, +23%', meta: '', muted: false, glyph: 'said' });
     expect(askTurnSummary(turn('stored', { reply: 'Brighter' }), NONE)).toMatchObject({ tone: 'earlier', primary: 'words stored', meta: '', muted: false });
   });
 

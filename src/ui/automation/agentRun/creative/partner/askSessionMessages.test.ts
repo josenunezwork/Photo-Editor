@@ -28,7 +28,7 @@ describe('Ask session settlement', () => {
 it('does not attribute an older draft’s strength reply to a later unserved request', () => {
   const requests: readonly AskMessage[] = [...messages.slice(0, 2), { id: 'balloon', role: 'user', text: 'Add a balloon' }];
   const answered = retainAskReply(requests, 'Needs the engine', false);
-  expect(retainAskReply(answered, 'Warmer, +60 %', true)).toBe(answered);
+  expect(retainAskReply(answered, 'Warmer, +60%', true)).toBe(answered);
   expect(answered.at(-1)).toMatchObject({ reply: 'Needs the engine', replyDrafted: false, unkept: false });
   expect(settleAskMessages(answered, 'discard').at(-1)?.discarded).toBeUndefined();
 });

@@ -13,13 +13,13 @@ const INTERNAL = /\b(?:erosion|eroded|grounded part|grounding|scene model|relati
  * a pixel width before an edge word reads as "thin". Any other pixel figure keeps its number ("12 pixels"), so an
  * instruction such as "shift the logo 12px left" stays exact. Other plain notes pass through unchanged.
  */
-const EDGE_NOUN = '(?:coloured edge|seam|edge|line|outline|border|rim|band|gap|fringe|halo|glow)';
+const EDGE_NOUN = '(?:colou?red edge|seam|edge|line|outline|border|rim|band|gap|fringe|halo|glow)';
 const PLAIN_WORDS: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [/\bcrops?[-_ ]?(\d+)\b/giu, (_match, number) => `area ${number!}`],
   [/\binpainting\b/giu, () => 'fill'],
   [/\binpainted\b/giu, () => 'filled'],
   [/\binpaint\b/giu, () => 'fill'],
-  [/\bchromatic (?:halo|fringe|fringing|aberration)s?\b/giu, () => 'coloured edge'],
+  [/\bchromatic (?:halo|fringe|fringing|aberration)s?\b/giu, () => 'colored edge'],
   [new RegExp(`\\b(an?|the) \\d+(?:\\.\\d+)?\\s?px(?:[- ]wide)? (${EDGE_NOUN})\\b`, 'giu'), (_match, article, noun) => `${/^the$/iu.test(article!) ? article! : article!.charAt(0) === 'A' ? 'A' : 'a'} thin ${noun!}`],
   [/\bhalo(?:es|s)?\b/giu, () => 'glow around the edge'],
   [/\b(\d+(?:\.\d+)?)\s?px\b(?:[- ](wide))?/giu, (_match, number, wide) => `${number!} ${number === '1' ? 'pixel' : 'pixels'}${wide ? ' wide' : ''}`],

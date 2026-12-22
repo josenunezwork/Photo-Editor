@@ -261,7 +261,7 @@ describe('the light after Keep', () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const clear = stage();
     try {
-      const shown = render(<AskConversation view={view} reply="Warmer, +38 %." replyKind="reply" />);
+      const shown = render(<AskConversation view={view} reply="Warmer, +38%." replyKind="reply" />);
       expect(document.querySelector('.energy-drain')).toBeNull();
       shown.rerender(<AskConversation view={view} reply="Kept." replyKind="kept" />);
       const flight = document.querySelector<HTMLElement>('.energy-drain')!;
@@ -299,9 +299,9 @@ describe('the spoken reveal', () => {
     const animate = spy();
     const shown = render(<AskConversation view={view} messages={messages} reply={null} />);
     expect(animate.mock.calls.filter(call => (call as unknown as [Keyframe[]])[0][0]?.maskImage)).toHaveLength(0);
-    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38%." />);
     const line = document.querySelector<HTMLElement>('[data-ask-reply="true"]')!;
-    expect(line.textContent).toBe('Warmer, +38 %.');
+    expect(line.textContent).toBe('Warmer, +38%.');
     expect(line.childNodes).toHaveLength(1);
     const sweeps = animate.mock.contexts.flatMap((context, index) => (animate.mock.calls[index] as unknown as [Keyframe[]])[0][0]?.maskImage ? [context] : []);
     expect(sweeps).toEqual([line]);
@@ -310,8 +310,8 @@ describe('the spoken reveal', () => {
   it('shows a reply that was already there when the thread opened without playing it', () => {
     reduce(false);
     const animate = spy();
-    render(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    render(<AskConversation view={view} messages={messages} reply="Warmer, +38%." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38%.');
     expect(animate).not.toHaveBeenCalled();
   });
 
@@ -319,8 +319,8 @@ describe('the spoken reveal', () => {
     reduce(true);
     const animate = spy();
     const shown = render(<AskConversation view={view} messages={messages} reply={null} working={{ line: 'Reading…', action: null }} />);
-    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38%." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38%.');
     expect(animate).not.toHaveBeenCalled();
   });
 
@@ -351,7 +351,7 @@ describe('the mark on each reply', () => {
   afterEach(() => { vi.unstubAllGlobals(); delete (Element.prototype as Animated).animate; });
 
   it('puts the kept mark before "Kept." and the undone mark before "Undone.", and none before a plain reply', () => {
-    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38 %." />);
+    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38%." />);
     expect(document.querySelector('[data-ask-turn-glyph]')).toBeNull();
     for (const kind of ['kept', 'undone'] as const) {
       shown.rerender(<AskConversation view={view} messages={request} reply={kind === 'kept' ? 'Kept.' : ASK_COPY.replyUndone} replyKind={kind} />);
@@ -370,7 +370,7 @@ describe('the mark on each reply', () => {
   it('draws the mark for a Keep seen from here, and leaves a receipt already on screen still', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
     const animate = spy();
-    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38 %." />);
+    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38%." />);
     shown.rerender(<AskConversation view={view} messages={request} reply="Kept." replyKind="kept" />);
     expect(document.querySelector('[data-ask-turn-glyph="kept"]')!.getAttribute('data-drawn')).toBe('true');
     expect(drawn(animate).length).toBeGreaterThan(0);
@@ -396,7 +396,7 @@ describe('the mark on each reply', () => {
     const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     onTestFinished(restore);
     render(<AskConversation view={view} messages={[
-      { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+      { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38%', replyDrafted: true, unkept: false },
       { id: 'draft', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
       { id: 'gone', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, unkept: false, discarded: true },
       { id: 'saved', role: 'user', text: 'From last week', reply: 'Brighter' },
@@ -406,9 +406,9 @@ describe('the mark on each reply', () => {
     const rows = [...document.querySelectorAll<HTMLElement>('[data-ask-step-stack] [data-ask-step]')];
     expect(rows.map(row => row.dataset.askStep)).toEqual(['kept', 'draft', 'not-kept', 'earlier', 'no-change']);
     expect(rows.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-primary]')!.textContent)).toEqual(['Warmer, +38 %', 'Blurred, 7.2 px', 'Crop it', 'From last week', 'Make it nicer']);
+    expect(rows.map(row => row.querySelector('[data-ask-step-primary]')!.textContent)).toEqual(['Warmer, +38%', 'Blurred, 7.2 px', 'Crop it', 'From last week', 'Make it nicer']);
     expect(rows.map(row => row.querySelector('[data-ask-step-state]')?.textContent ?? '')).toEqual(['Kept', 'Draft', 'Discarded', '', 'No change']);
-    expect(screen.getByText('Warmer, +38 %').className).toContain('text-primary');
+    expect(screen.getByText('Warmer, +38%').className).toContain('text-primary');
     expect(screen.getByText('Crop it').className).toContain('text-muted');
     expect(screen.getByRole('heading', { name: ASK_STEP_COPY.heading })).toBeTruthy();
     // Each row is one 24 px line, and the latest request is not in the stack.
@@ -421,7 +421,7 @@ describe('the mark on each reply', () => {
   it('keeps a row\'s state when later turns arrive: the mark is the turn\'s own, never its position', async () => {
     const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     onTestFinished(restore);
-    const kept = { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false };
+    const kept = { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38%', replyDrafted: true, unkept: false };
     const later = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `later-${index}`, role: 'user' as const, text: `Request ${index}` }));
     const shown = render(<AskConversation view={view} messages={[kept, ...later(1)]} reply={null} />);
     const state = () => document.querySelector('[data-ask-row-id="kept"]')!.getAttribute('data-ask-step');
@@ -456,7 +456,7 @@ describe('the mark on each reply', () => {
   it('opens one row at a time', () => {
     render(<AskConversation view={view} messages={[
       { id: 'one', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
-      { id: 'two', role: 'user', text: 'Warm it', reply: 'Warmer, +38 %', replyDrafted: true, unkept: true },
+      { id: 'two', role: 'user', text: 'Warm it', reply: 'Warmer, +38%', replyDrafted: true, unkept: true },
       { id: 'latest', role: 'user', text: 'Latest request' },
     ]} reply={null} />);
     const toggles = [...document.querySelectorAll<HTMLElement>('[data-ask-step-toggle]')];
@@ -490,7 +490,7 @@ describe('the mark on each reply', () => {
     const history = useEditorStore.getState().history;
     try {
       render(<AskConversation view={view} messages={[
-        { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+        { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38%', replyDrafted: true, unkept: false },
         { id: 'latest', role: 'user', text: 'Latest request' },
       ]} reply={null} />);
       fireEvent.click(screen.getByRole('button', { name: 'Show in History' }));
@@ -503,7 +503,7 @@ describe('the mark on each reply', () => {
 
   it('never marks a turn Kept once its Keep was undone and the draft did not come back', async () => {
     const turns = [
-      { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+      { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38%', replyDrafted: true, unkept: false },
       { id: 'latest', role: 'user' as const, text: 'Latest request' },
     ];
     // Undone plainly: the Keep waits in Redo, the turn's flags still read kept.
@@ -513,7 +513,7 @@ describe('the mark on each reply', () => {
     expect(document.querySelector('[data-ask-row-id="kept"] [data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state.undone);
     expect(screen.getByRole('img', { name: 'Undone' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show in History' })).toBeNull();
-    expect(screen.getByText('Warmer, +38 %').className).toContain('text-secondary');
+    expect(screen.getByText('Warmer, +38%').className).toContain('text-secondary');
     shown.unmount();
     restore();
     // Redo cleared too: nothing can say the Keep stands, so the turn carries no Kept mark.
@@ -568,7 +568,7 @@ describe('the outcome row mark', () => {
 describe('Ask conversation: Ask Again in an opened row', () => {
   const requests = [
     { id: 'r1', role: 'user' as const, text: 'Make it warmer' },
-    { id: 'a1', role: 'assistant' as const, text: 'Warmer, +38 %.' },
+    { id: 'a1', role: 'assistant' as const, text: 'Warmer, +38%.' },
     { id: 'r2', role: 'user' as const, text: 'Brighten the sky' },
   ];
   const open = (rowId: string) => fireEvent.click(document.querySelector(`[data-ask-row-id="${rowId}"] [data-ask-step-toggle]`)!);

@@ -116,11 +116,11 @@ describe('tries strip while a run is active', () => {
   const copy = { tries: PROGRESS_COPY.tries, drafting: PROGRESS_COPY.tryDrafting, label: PROGRESS_COPY.tryLabel, state: { checking: PROGRESS_COPY.tryChecking, flagged: PROGRESS_COPY.tryFlagged, passed: PROGRESS_COPY.tryPassed } };
   it('shows a single try with its state, the flagged reason as a muted line and a pulsing slot for the draft in progress', () => {
     const onSelect = vi.fn();
-    const states = new Map([['candidate-1', { state: 'flagged' as const, reason: 'Area 2 shows a coloured edge' }]]);
+    const states = new Map([['candidate-1', { state: 'flagged' as const, reason: 'Area 2 shows a colored edge' }]]);
     const { container } = render(<GeneralImageTriesStrip candidates={candidates.slice(0, 1)} states={states} drafting selectedId={null} busy={false} onSelect={onSelect} copy={copy} />);
     expect(container.querySelector('[data-general-image-try="flagged"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try="drafting"]')).toBeTruthy();
-    expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a coloured edge');
+    expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a colored edge');
     // The heading is said once: the section carries the name, the row inside it is no second group.
     expect(screen.getByRole('region', { name: 'Drafts' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Drafts' })).toBeNull();

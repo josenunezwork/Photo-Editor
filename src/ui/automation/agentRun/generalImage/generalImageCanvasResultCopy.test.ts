@@ -27,7 +27,7 @@ describe('person-facing verdicts without invented content', () => {
     ['The candidate preserves her face.', 'Preserved her face.'],
     ['The result keeps the texture, based on the provided evidence.', 'Kept the texture.'],
     ['The edit recolors the chair red.', 'Recolored the chair red.'],
-    ['Candidate 12 recolours the coat green, after 3 attempts.', 'Recoloured the coat green.'],
+    ['Candidate 12 recolours the coat green, after 3 attempts.', 'Recolored the coat green.'],
     ['The candidate brightens the shadows but leaves the corner dark.', 'Brightened the shadows but leaves the corner dark.'],
     ['The result softens the background; the hair has a visible halo.', 'Softened the background; the hair has a visible halo.'],
     ['The edit reduces the glare, but not completely.', 'Reduced the glare, but not completely.'],

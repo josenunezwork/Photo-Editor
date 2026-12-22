@@ -225,7 +225,7 @@ it('gives project Ask the look on the page: look words revise it through the chi
   expect(route.kind).toBe('revise');
   if (route.kind !== 'revise') return;
   expect(route.settings.background.toLowerCase()).toBe('#f2f2f2');
-  expect(route.line).toBe('Light grey background. Trying it on the 3 samples.');
+  expect(route.line).toBe('Light gray background. Trying it on the 3 samples.');
   expect(port.revise(route)).toBe(true);
   expect(revise).toHaveBeenCalledWith(route.settings, route.followsPhotos);
   expect(port.route('remove the price stickers')).toEqual({ kind: 'hand-to-ask', words: 'remove the price stickers' });

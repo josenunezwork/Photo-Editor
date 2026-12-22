@@ -139,7 +139,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
-  requestDefault: 'White background, product centred, same margin on every photo',
+  requestDefault: 'White background, product centered, same margin on every photo',
+  /**
+   * The spelling Looks saved before 2026-12-21 carry. It is still the suggestion, not typed words: read as typed it
+   * would fill the box, and the image engine would be sent it.
+   */
+  requestDefaultEarlier: 'White background, product centred, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
   engineTitle: 'Image Engine',
   engineSends: (count: number, edge: number) => `The image engine shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge and your description with OpenAI. Originals and other photos stay on this device.`,
@@ -195,9 +200,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handTitle: 'Set Up the Look on This Device',
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
-  engineNameFallback: 'Catalogue look',
+  engineNameFallback: 'Catalog look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
-    `${background} background, product centred with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+    `${background} background, product centered with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
@@ -336,10 +341,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
   background: 'Background',
   whiteBackgroundBrief: 'This project’s instructions for Ask say to keep the background white.',
-  white: 'White', lightGrey: 'Light grey',
-  pickBackground: 'Pick a background colour',
-  backgroundHex: 'Hex colour',
-  backgroundInvalid: 'Enter a six-digit hex colour, such as #F2F2F2.',
+  white: 'White', lightGrey: 'Light gray',
+  pickBackground: 'Pick a background color',
+  backgroundHex: 'Hex color',
+  backgroundInvalid: 'Enter a six-digit hex color, such as #F2F2F2.',
   shadow: 'Contact shadow',
   keepShadow: 'Keep', removeShadow: 'Remove', addShadow: 'Add soft shadow',
   referenceToneLabel: 'Match lighting to a photo',
@@ -1007,7 +1012,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'no-product-found': {
     title: 'No single product found',
-    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+    fix: 'Open in the editor if it belongs in the catalog, or select in the project to set aside.',
   },
   'person-or-animal': {
     title: 'May show a person or animal',

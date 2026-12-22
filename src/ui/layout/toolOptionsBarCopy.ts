@@ -1,6 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
-import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
 import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
@@ -100,7 +100,7 @@ export const toolOptionsBarCopy = {
     'picker-sample-size': 'Sample size',
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
-  quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
+  quickMaskPausedState: 'Quick Mask · Paused · ' + shortcutGlyphLabel(SHORTCUTS.quickMask),
   exitQuickMask: 'Exit Quick Mask',
   gradientReverseLabel: 'Reverse',
   gradientReverseAria: 'Reverse gradient',
@@ -186,7 +186,7 @@ export const toolOptionsBarCopy = {
   ],
   /** Holds the Hardness slot while an image tip is chosen. */
   tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
-  pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
+  pickerGuide: `Color Picker: click fills the selected swatch; ${altModifierWord()} fills the opposite swatch, using the selected source and sample area.`,
 
 
   healModeLabel: 'Healing mode',
@@ -213,5 +213,5 @@ export const toolOptionsBarCopy = {
   geometrySizeCaption: 'Size',
   altModifier: altModifierWord,
   directSelectGuide: (platform?: string) =>
-    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,
+    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and ${shortcutGlyphLabel('Shift+Arrows', platform)} nudge by 10 px. Select a shape or path layer to begin.`,
 } as const;

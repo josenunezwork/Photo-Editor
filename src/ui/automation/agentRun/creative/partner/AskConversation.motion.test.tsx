@@ -51,17 +51,17 @@ describe('the working line hands off to the reply in place', () => {
     const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
     expect(document.querySelectorAll('[data-ask-working]')).toHaveLength(1);
     expect(document.querySelector('[data-ask-working][inert]')).toBeNull();
-    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38%." />);
     const leaving = document.querySelectorAll('[data-ask-working]');
     expect(leaving).toHaveLength(1);
     expect(leaving[0]!.hasAttribute('inert')).toBe(true);
     expect(leaving[0]!.getAttribute('aria-hidden')).toBe('true');
     expect(leaving[0]!.className).toContain('absolute');
-    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38 %.');
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38%.');
     expect(animate.mock.contexts).toContain(leaving[0]);
     act(() => { vi.advanceTimersByTime(MOTION_MS.swap); });
     expect(document.querySelector('[data-ask-working]')).toBeNull();
-    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38 %.');
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38%.');
   });
 
   it('gives the row back, live and unfaded, when work starts again inside the swap', () => {
@@ -82,9 +82,9 @@ describe('the working line hands off to the reply in place', () => {
     reduce(true);
     const animate = spyAnimate();
     const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
-    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38%." />);
     expect(document.querySelector('[data-ask-working]')).toBeNull();
-    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38 %.');
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38%.');
     expect(animate).not.toHaveBeenCalled();
   });
 });

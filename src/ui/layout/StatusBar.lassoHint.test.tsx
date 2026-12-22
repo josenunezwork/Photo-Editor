@@ -23,6 +23,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
 }));
 
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { publishCanvasPointer } from '@/state/canvasPointerStore';
@@ -118,6 +119,6 @@ describe('StatusBar lasso mode hints', () => {
 
     render(<StatusBar />);
 
-    expectToolHint(POLYGON_HINT + ' ' + SHORTCUTS.selectNone + ' deselects.');
+    expectToolHint(POLYGON_HINT + ' ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.');
   });
 });

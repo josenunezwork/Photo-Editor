@@ -106,7 +106,7 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
   { code: 8, label: 'Low contrast against the background.' },
   { code: 9, label: 'Severe glare or reflection on the product.' },
   { code: 10, label: 'Blurry or low-detail source photo.' },
-  { code: 11, label: 'Colour swatch or material grid.' },
+  { code: 11, label: 'Color swatch or material grid.' },
   { code: 12, label: 'Packaging box instead of the bare product.' },
   { code: 13, label: 'Multiple products shown side by side.' },
   { code: 14, label: 'Placeholder or blank image.' },

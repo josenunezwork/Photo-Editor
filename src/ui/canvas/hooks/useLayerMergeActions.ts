@@ -467,7 +467,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       if (owned) {
         owned.dispose();
       } else if (injectedWorkerHostRef.current?.busy) {
-        injectedWorkerHostRef.current.cancel('The multi-layer merge was cancelled because the editor view closed.');
+        injectedWorkerHostRef.current.cancel('The multi-layer merge was canceled because the editor view closed.');
       }
     };
   }, []);

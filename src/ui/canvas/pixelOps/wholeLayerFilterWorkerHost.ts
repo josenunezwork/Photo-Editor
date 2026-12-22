@@ -1223,7 +1223,7 @@ export class WholeLayerFilterWorkerHost {
 
   /** Teardown. Identical to `cancel` plus the promise that no further job will be admitted here. */
   dispose(): void {
-    this.cancel('The whole-layer operation was cancelled because the editor view closed.');
+    this.cancel('The whole-layer operation was canceled because the editor view closed.');
   }
 
   #terminate(): void {

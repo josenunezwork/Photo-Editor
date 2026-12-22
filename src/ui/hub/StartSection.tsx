@@ -154,20 +154,17 @@ export function StartSection({
                 <span className="numeric mt-0.5 block text-[11px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
               </button>
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
-                const printPreset = preset.label === 'Print';
-                const dpi = printPreset ? 300 : 72;
+                const letterPreset = preset.label === 'Letter';
+                const dpi = letterPreset ? 300 : 72;
                 const presetMeta = emptyCanvasPresetMeta(preset, dpi);
                 const physicalSize = `${dimensionText(8.5, 11, '')} in`;
-                // The names a screen reader and the tooltip use stay as they were; only the visible card is shorter.
-                const accessibleLabel = printPreset ? 'Letter Print' : presetMeta.label;
-                const accessibleSummary = printPreset
-                  ? `Create ${accessibleLabel} canvas, Letter · ${physicalSize} · ${dpi} DPI · ${dimensionText(preset.width, preset.height)} · Transparent background`
+                const accessibleSummary = letterPreset
+                  ? `Create ${preset.label} canvas, ${physicalSize} · ${dpi} DPI · ${dimensionText(preset.width, preset.height)} · Transparent background`
                   : presetMeta.ariaLabel;
-                const label = printPreset ? 'Letter' : presetMeta.label;
-                const summary = printPreset ? `${physicalSize} · ${dpi} DPI` : presetMeta.subtitle;
+                const summary = letterPreset ? `${physicalSize} · ${dpi} DPI` : presetMeta.subtitle;
 
                 return (
-                  <Tooltip content={printPreset ? accessibleSummary : presetMeta.tooltip} key={preset.label} side="top">
+                  <Tooltip content={letterPreset ? accessibleSummary : presetMeta.tooltip} key={preset.label} side="top">
                     <button
                       aria-label={accessibleSummary}
                       className={PRESET_CARD}
@@ -175,7 +172,7 @@ export function StartSection({
                       type="button"
                       {...WARM_EDITOR_ENTRY}
                     >
-                      <span className="block text-[12px] font-medium text-primary">{label}</span>
+                      <span className="block text-[12px] font-medium text-primary">{presetMeta.label}</span>
                       <span className="numeric mt-0.5 block text-[11px] text-muted">{summary}</span>
                     </button>
                   </Tooltip>

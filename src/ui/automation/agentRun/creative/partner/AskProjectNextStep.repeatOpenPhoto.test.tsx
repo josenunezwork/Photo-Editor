@@ -140,7 +140,7 @@ it('the press shows the group card for the other 4 held photos, with what goes a
   // A few more turns: a retire that followed the showing would take the card and the reply back ('' erases it).
   for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
   expect(card()).not.toBeNull();
-  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine]);
+  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine(4)]);
   // Nothing leaves before the card's approval.
   expect(transport.clients).toBe(0);
 });
@@ -193,6 +193,6 @@ it.each([
   }
   for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
   expect(card()).not.toBeNull();
-  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine]);
+  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine(4)]);
   expect(transport.clients).toBe(0);
 });
