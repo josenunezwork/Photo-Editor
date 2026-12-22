@@ -6741,7 +6741,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'crop' && interactionRef.current?.type === 'crop') {
       if (event.target instanceof Element && event.target.closest('[data-crop-preview]')) return;
       event.preventDefault();
-      commitCropPreview();
+      const crop = interactionRef.current;
+      if (!document || crop.drawHorizon) return;
+      // Inside the box only: beside it, or on a line being traced, a double-click means something else.
+      const cropRect = cropOutputRect(crop.rect, document, crop.angle ?? 0, crop.constrain !== false);
+      if (hitCropTarget(cropRect, screenToDocument(getLocalPoint(event.clientX, event.clientY)), viewport.zoom)) commitCropPreview();
       return;
     }
     if (!document || (activeTool !== 'move' && activeTool !== 'text')) {

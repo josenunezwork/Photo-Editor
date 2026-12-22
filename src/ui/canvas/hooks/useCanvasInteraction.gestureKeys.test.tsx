@@ -18,9 +18,10 @@ import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, rulers = guides, snap = false, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, guides = false, initialInteraction = null, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
+  readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
   readonly rulers?: boolean;
@@ -49,6 +50,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
     executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
+    cropPreviewCompletionRef: cropCompletion,
   };
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
@@ -576,11 +578,12 @@ describe('Presses on the rulers', () => {
 
 describe('Crop Draw Horizon and a straightened crop', () => {
   const box = { x: 20, y: 20, w: 60, h: 60 };
+  const apply = vi.fn(() => true);
   function openCrop(initial: { angle?: number; drawHorizon?: boolean; rect?: { x: number; y: number; w: number; h: number } }) {
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Crop keys'));
     useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
     const interaction: CanvasInteraction = { type: 'crop', start: { x: 20, y: 20 }, current: { x: 80, y: 80 }, rect: box, ...initial };
-    render(<Canvas initialInteraction={interaction} />);
+    render(<Canvas cropCompletion={{ current: { apply } }} initialInteraction={interaction} />);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     canvas.setPointerCapture = vi.fn();
     canvas.hasPointerCapture = () => true;
@@ -688,6 +691,19 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(canvas, 'pointermove', [120, 90]);
     pointer(canvas, 'pointerup', [120, 90]);
     expect(crop(canvas)?.angle).toBeCloseTo(29.7 * Math.PI / 180);
+  });
+
+  it('applies on a double-click inside the box only, and never while Draw Horizon is on', () => {
+    const canvas = openCrop({});
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 5 });
+    fireEvent.doubleClick(canvas, { clientX: 140, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 50 });
+    expect(apply).toHaveBeenCalledOnce();
+    cleanup();
+    apply.mockClear();
+    fireEvent.doubleClick(openCrop({ drawHorizon: true }), { clientX: 50, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it('drawing a new box keeps the photo as turned as it was', () => {
