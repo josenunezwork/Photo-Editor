@@ -1257,6 +1257,28 @@ describe('paint controls', () => {
     }
   });
 
+  it('opens Brush tips on the tip in use and moves through them with the arrow keys', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const tips = getStarterBrushTips();
+    try {
+      renderReadyBar('brush');
+      act(() => useEditorStore.getState().updateToolOptions({ brushTipId: tips[1]!.id }));
+      await clickEnabled(user, brushTipTriggerName(tips[1]!.name));
+      const row = (name: string) => screen.getByRole('button', { name });
+      expect(document.activeElement).toBe(row(tips[1]!.name));
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(row(tips[2]!.name));
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
+      await user.keyboard('{Enter}');
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      await user.keyboard('{Home}{ArrowUp}');
+      expect(document.activeElement).toBe(row('Round'));
+    } finally {
+      restoreCanvas();
+    }
+  });
+
   it('keeps the latest custom brush-tip choice when decodes finish out of order', async () => {
     const restoreCanvas = stubCanvas2D();
     const user = userEvent.setup();
@@ -1764,6 +1786,31 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document).toEqual(before);
+  });
+
+  it('shows alignment for Sampled healing, which follows it, and not for Spot Healing', () => {
+    renderReadyBar('heal');
+    expect(screen.queryByLabelText('Healing source alignment')).toBeNull();
+    setOptions({ healAutomatic: false });
+    expect(screen.getByLabelText('Healing source alignment')).toBeTruthy();
+    setOptions({ cloneAligned: true });
+    expect(screen.getByRole('radio', { name: 'Use aligned healing source' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each(['clone', 'heal'] as const)('starts a Retouch layer for %s with All layers on, one Undo away', async (tool) => {
+    const user = userEvent.setup();
+    renderReadyBar(tool);
+    const photo = useEditorStore.getState().document!.activeLayerId;
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.retouchLayerAction }));
+    const { document, history, toolOptions } = useEditorStore.getState();
+    expect(document!.activeLayerId).not.toBe(photo);
+    expect(document!.layers.find((layer) => layer.id === document!.activeLayerId)?.name).toBe(toolOptionsBarCopy.retouchLayerName);
+    expect(toolOptions.cloneSampleMerged).toBe(true);
+    expect(history.undoStack.map((command) => command.label)).toEqual(['Add layer']);
+    // Already on it: nothing to start.
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.retouchLayerAction })).toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.activeLayerId).toBe(photo);
   });
 
   it('puts Clone and Heal source setup before every adjustable paint option', () => {

@@ -64,6 +64,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk, strokeInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
@@ -326,8 +327,9 @@ import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
-import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
@@ -1136,6 +1138,10 @@ export interface OverlayLiveSignature {
   readonly snapFadeStep: number;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
+  readonly brushRingHidden: boolean;
+  /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushHud: BrushHud | null;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
   readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1227,7 +1233,9 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.pressBlocked === live.pressBlocked
+    && painted.brushRingHidden === live.brushRingHidden
+    && painted.brushHud === live.brushHud;
 }
 
 /**
@@ -1901,6 +1909,8 @@ export function CanvasView() {
   const {
     brushCursorRef,
     pressBlockedRef,
+    brushRingHiddenRef,
+    brushHudRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -5029,6 +5039,8 @@ export function CanvasView() {
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         pressBlocked: pressBlockedRef.current,
+        brushRingHidden: brushRingHiddenRef.current,
+        brushHud: brushHudRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
           : 'none',
@@ -5290,19 +5302,8 @@ export function CanvasView() {
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
-        const source = toScreen(sourcePoint);
-        const markerSize = 7;
-
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.beginPath();
-        context.moveTo(source.x - markerSize, source.y);
-        context.lineTo(source.x + markerSize, source.y);
-        context.moveTo(source.x, source.y - markerSize);
-        context.lineTo(source.x, source.y + markerSize);
-        context.rect(source.x - 3, source.y - 3, 6, 6);
-        strokeInk(context, canvasInk);
-
+        // The mark rides on the point the next dab copies: the picked source until the pointer or an Aligned offset moves it.
+        let mark = sourcePoint;
         if (brushCursorRef.current) {
           const layer = activeRasterLayer(document);
           const cursor = brushCursorRef.current;
@@ -5331,6 +5332,7 @@ export function CanvasView() {
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
               : layerContainsDocumentPoint(layer, previewSource);
+            mark = previewSource;
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
@@ -5372,35 +5374,12 @@ export function CanvasView() {
                 );
               }
 
-              if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
-                context.setLineDash([4, 4]);
-                context.beginPath();
-                context.moveTo(cursor.x, cursor.y);
-                context.lineTo(preview.x, preview.y);
-                strokeInk(context, canvasInk, 0.7);
-              }
-
-              context.setLineDash([]);
-              context.beginPath();
-              context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
-              strokeInk(context, canvasInk);
-
-              if (metrics.innerRadius) {
-                context.setLineDash([3, 3]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
-                context.stroke();
-                context.setLineDash([]);
-              }
+              drawSourceRing(context, preview, cursor, metrics, canvasInk);
             }
           }
         }
 
-        // The options bar states the sampling mode; the pill steps aside while the stroke needs a clear view.
-        if (!cloneRef.current && !healStrokeRef.current) {
-          drawHudPill('Source · x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString(), source);
-        }
+        drawSourceMark(context, toScreen(mark), canvasSize, canvasInk);
       } else {
         cloneCursorPreviewRef.current.reset();
       }
@@ -5412,36 +5391,15 @@ export function CanvasView() {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
-        if (metrics) {
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          context.strokeStyle = activeTool === 'eraser'
-            ? 'rgba(239,68,68,0.95)'
-            : activeTool === 'clone' || activeTool === 'heal'
-              ? inkAlpha(canvasInk.ink, 0.95)
-              : 'rgba(236,236,240,0.95)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
-          context.stroke();
-
-          if (metrics.innerRadius) {
-            context.setLineDash([3, 3]);
-            context.strokeStyle = activeTool === 'eraser'
-              ? 'rgba(239,68,68,0.55)'
-              : activeTool === 'clone' || activeTool === 'heal'
-                ? inkAlpha(canvasInk.ink, 0.55)
-                : 'rgba(236,236,240,0.55)';
-            context.beginPath();
-            context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
-            context.stroke();
-            context.setLineDash([]);
-          }
-
-          context.strokeStyle = 'rgba(0,0,0,0.7)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
-          context.stroke();
+        const { adjusting = null, trail = null } = liveSignature.brushHud ?? {};
+        if (metrics && (adjusting || !liveSignature.brushRingHidden)) {
+          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
+          const light = (alpha: number) => inkAlpha(ringInk, alpha);
+          if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
+          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
+          drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
+          if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
         }
       }
 
@@ -11046,7 +11004,7 @@ export function CanvasView() {
   });
 
   const straightPaintGesture = useStraightPaintGesture({
-    enabled: (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+    enabled: drawsStraightLines(activeTool)
       && !hubOpen && !annotationPlacementActive && !pixelProvenancePlacementActive && !creativePartnerRegionReview
       && !historyScrubPreview && !transientDocumentPreviewState && !lookPresetPreviewState
       && !effectSoloPreviewState,
@@ -11686,7 +11644,7 @@ export function CanvasView() {
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
-        instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
+        instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

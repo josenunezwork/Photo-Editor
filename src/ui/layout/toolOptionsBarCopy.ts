@@ -60,6 +60,7 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
+    'paint-retouch-layer': 'Retouch',
     'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
@@ -143,6 +144,9 @@ export const toolOptionsBarCopy = {
   healSourceReady: 'Source set',
   cloneSourceInvalid: 'Choose a new source',
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
+  retouchLayerName: 'Retouch',
+  retouchLayerAction: 'New layer',
+  retouchLayerTooltip: 'Retouch on a new empty layer, sampling all layers, so the photo stays untouched',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
 
 

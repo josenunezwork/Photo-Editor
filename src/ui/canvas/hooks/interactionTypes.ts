@@ -50,7 +50,7 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
-  /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
+  /** Mouse/pen paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
   layerId: string;
@@ -85,6 +85,10 @@ export interface HealSession {
   mergedPixels?: HealStrokePixels;
   /** Sampled healing: picked source minus pressed point, Fixed or Aligned, in document pixels. */
   sourceOffset: LocalPoint | null;
+  /** Newest point the stroke was given, in document pixels: where a Shift-click line starts next. */
+  endpoint: LocalPoint;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   options: ToolOptionsState;
   refusal?: { message: string; action?: ToastAction };
   retirePending?: () => void;
@@ -95,6 +99,8 @@ export interface CloneSession {
   pointerId: number;
   layerId: string;
   mode: 'clone' | 'heal';
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -170,6 +176,8 @@ export interface RasterFrameFlush {
 export interface ConvolveSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -214,6 +222,8 @@ export interface ConvolveSession {
 export interface SmudgeSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
