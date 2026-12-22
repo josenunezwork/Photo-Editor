@@ -439,14 +439,14 @@ function mapDropdownItems(
   });
 }
 
-function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem) => void): void {
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
   for (const item of items) {
     if (item.children?.length) {
-      forEachDropdownLeaf(item.children, visit);
+      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
       continue;
     }
 
-    visit(item);
+    visit(item, path);
   }
 }
 
@@ -2730,6 +2730,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle Automation Panel',
           commandId: 'editor.window.toggle-automation-panel',
           commandTitle: 'Open Automation Panel in Pro Workspace',
+          actionKey: 'panel:automation',
           label: 'Automation in Pro',
           onSelect: () => openAutomationPanel(false),
         };
@@ -2738,6 +2739,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
+        ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
         label: 'Automation',
         checked: !automationPanelCollapsed,
         standaloneToggle: true,
@@ -2747,6 +2749,7 @@ export function MenuBar() {
 
     const focusAutomationPanelItem = (): DropdownItem => ({
       commandAliasTitle: 'Focus Automation Panel',
+      actionKey: 'panel:automation',
       commandId: 'editor.window.focus-automation-panel',
       managesFocusOnClose: __AGENT_RUNS__,
       disabled: automationPanelFocused,
@@ -2792,6 +2795,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
           commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          actionKey: 'panel:' + panel,
           label: panelLabels[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
@@ -2806,6 +2810,7 @@ export function MenuBar() {
           // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
           checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
+          actionKey: 'panel:' + panel,
           label,
           onSelect: () => focusDockPanel(panel),
         };
@@ -2818,6 +2823,8 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
+        // Showing a hidden panel and going to it are one act; hiding it is another.
+        ...(visible ? {} : { actionKey: 'panel:' + panel }),
         label: panelLabels[panel],
         checked: visible,
         standaloneToggle: true,
@@ -2848,6 +2855,7 @@ export function MenuBar() {
 
       return {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        actionKey: 'panel:' + panel,
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label,
         managesFocusOnClose: true,
@@ -2856,6 +2864,7 @@ export function MenuBar() {
     };
 
     const goToPanelItem = (panel: PanelId): DropdownItem => ({
+      actionKey: 'panel:' + panel,
       commandId: 'editor.window.go-to-' + panel + '-panel',
       label: panelNavigationLabel(panel, experienceMode),
       sideEffect: 'view',
@@ -4175,6 +4184,7 @@ export function MenuBar() {
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              actionKey: 'appearance:' + value,
               humanOnly: true,
               label,
               checked: appearance.theme === value,
@@ -4203,6 +4213,7 @@ export function MenuBar() {
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {
+            actionKey: 'appearance:' + (resolveThemeMode(appearance.theme) === 'light' ? 'dark' : 'light'),
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -4455,6 +4466,15 @@ export function MenuBar() {
     const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
+      // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
+      const places = new Map<string, string>();
+      forEachDropdownLeaf(menu.items, (item, path) => {
+        if (item.label === '-') return;
+        const place = menu.label + path;
+        places.set(menuCommandTitle(item), place);
+        const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+        if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
+      });
       forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
         const onSelect = item.onSelect;
 
@@ -4472,24 +4492,29 @@ export function MenuBar() {
           ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
         });
 
+        const menuPath = places.get(title);
+        const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
+
         paletteCommands.push({
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
-          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
           group: menu.label,
+          ...(menuPath ? { menuPath } : {}),
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
               : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
+              : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
               : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),
-          enabled: !item.disabled,
-          ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+          enabled: !item.disabled && !appearanceInUse,
+          ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
           ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
           run: onSelect,
         });
