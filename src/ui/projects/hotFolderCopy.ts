@@ -44,12 +44,12 @@ export const HOT_FOLDER_COPY = {
   ].join(' · '),
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {
-      case 'gone': return `“${folder}” was moved or deleted. Choose it again to keep watching.`;
+      case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
-      case 'failed': return `Watching “${folder}” stopped after an error. Resume to try again.`;
-      default: return `Paused. New photos in “${folder}” wait until you resume.`;
+      case 'failed': return `Watching “${folder}” stopped because something went wrong. Check that GIMPshop can still open the folder, then resume or choose it again.`;
+      default: return `New photos in “${folder}”, and results you keep, wait until you resume.`;
     }
   },
   pickFailed: 'That folder could not be opened. Choose another.',

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, createRef } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -170,6 +170,30 @@ describe('HotFolderPanel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
     expect(screen.getByRole('alert').textContent).toBe(COPY.pickFailed);
     expect(fake.switchOn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ kind: 'paused', reason: 'gone' }, 'Missing'],
+    [{ kind: 'paused', reason: 'failed' }, 'Stopped'],
+    [{ kind: 'paused', reason: 'person' }, 'Paused'],
+    [{ kind: 'watching' }, 'Watching'],
+  ] as const)('names the state beside the folder: %o', async (status, label) => {
+    runAs({ ...status, ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(within(screen.getByRole('region', { name: 'Status' })).getByText(label)).toBeTruthy();
+  });
+
+  it('offers the picker when the folder can no longer be read, as after a lost permission', async () => {
+    runAs({ kind: 'paused', reason: 'failed', ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.getByRole('dialog').textContent).toContain('Check that GIMPshop can still open the folder, then resume or choose it again.');
+    expect(screen.getByRole('button', { name: COPY.chooseFolder })).toBeTruthy();
+  });
+
+  it('says kept results wait too while the person has it paused', async () => {
+    runAs({ kind: 'paused', reason: 'person', ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.getByRole('dialog').textContent).toContain('New photos in “Old”, and results you keep, wait until you resume.');
   });
 
   it('does not offer the picker for other pauses', async () => {

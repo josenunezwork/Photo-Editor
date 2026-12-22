@@ -71,14 +71,15 @@ const UI = {
   activityHeading: 'Photos',
   stateWatching: 'Watching',
   statePaused: 'Paused',
+  stateStopped: 'Stopped',
+  stateMissing: 'Missing',
   statQueued: 'In queue',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
-  subtitleWatching: (projectName: string, outputSubfolder: string) =>
+  subtitleActive: (projectName: string, outputSubfolder: string) =>
     `${projectName} · saves to ${outputSubfolder}`,
-  subtitlePaused: (projectName: string) => `${projectName} · paused`,
 } as const;
 
 function findEnabledLooksLauncher(): HTMLButtonElement | null {
@@ -426,7 +427,11 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
   // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
   const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
-  const folderGone = status.kind === 'paused' && status.reason === 'gone';
+  // Not found, or no longer readable (a lost permission arrives as a plain failure): picking it again may be the way back.
+  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'failed');
+  const stateLabel = status.kind === 'watching' ? UI.stateWatching
+    : status.kind === 'paused' && status.reason === 'gone' ? UI.stateMissing
+      : status.kind === 'paused' && status.reason !== undefined && status.reason !== 'person' ? UI.stateStopped : UI.statePaused;
 
   // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
   const chooseAgain = async () => {
@@ -438,11 +443,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
     else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
   };
 
-  const subtitle = active && status.kind === 'watching'
-    ? UI.subtitleWatching(project.name, active.outputSubfolder)
-    : active && status.kind === 'paused'
-      ? UI.subtitlePaused(project.name)
-      : UI.subtitleSetup(project.name);
+  const subtitle = active && isActive ? UI.subtitleActive(project.name, active.outputSubfolder) : UI.subtitleSetup(project.name);
 
   const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
   // Opened from ⋯, the header button shows once the project has a folder, and says what it is doing. A folder left over
@@ -520,7 +521,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${status.kind === 'paused' ? 'bg-warn-surface text-warn' : 'bg-success-surface text-success'}`}
                       >
-                        {status.kind === 'paused' ? UI.statePaused : UI.stateWatching}
+                        {stateLabel}
                       </span>
                     </div>
                     {status.kind === 'paused' ? (
@@ -542,7 +543,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       onChange={tick.onChange}
                       variant="popover"
                     />
-                    {folderGone ? (
+                    {mayChooseAgain ? (
                       <div className="pt-0.5">
                         <button
                           className={INLINE_CONTROL_BUTTON_CLASS}
