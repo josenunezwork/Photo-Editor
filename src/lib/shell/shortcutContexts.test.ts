@@ -92,6 +92,16 @@ describe('Keys the screens act on are listed', () => {
   });
 });
 
+describe('Review offers only keys that work in Review', () => {
+  it('leaves out Search Commands, Ask and Preferences, which its modal dialog silences', () => {
+    const sections = shortcutSectionsForContext('review');
+    expect(sections.map(section => section.title)).toEqual(['Review photos', 'Review inspector']);
+    const keys = sections.flatMap(section => section.rows.map(row => row.shortcut));
+    for (const chord of [SHORTCUTS.commandPalette, SHORTCUTS.ask, SHORTCUTS.preferences]) expect(keys).not.toContain(chord);
+    expect(keys).toContain('?');
+  });
+});
+
 describe('The editor sheet order', () => {
   it('starts with the keys of editing, ends with moving around the app, and drops no section', () => {
     const titles = shortcutSectionsForContext('editor').map(section => section.title);

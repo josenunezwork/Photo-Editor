@@ -71,6 +71,7 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Hold or release the photo', shortcut: 'H' },
   { action: 'Swap sides with the pinned Reference', shortcut: 'R' },
   { action: 'Open in the editor', shortcut: 'E' },
+  { action: 'Keyboard shortcuts', shortcut: '?' },
   { action: 'Close the inspector', shortcut: 'Esc' },
 ];
 

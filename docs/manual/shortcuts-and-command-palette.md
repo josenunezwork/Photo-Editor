@@ -559,7 +559,8 @@ counts the rows once:
   (tick a photo that needs a check).
 - **Review inspector**: Enter (keep), F (fit/actual size), Arrow keys (move around the photo), B (before/after), S (split view), G
   (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
-  pinned Reference), E (open in editor), Esc (close).
+  pinned Reference), E (open in editor), ? (shortcuts), Esc (close). Review is a dialog, so Search
+  Commands, Ask and Preferences keys do nothing there and are not listed.
 
 ### Tools
 

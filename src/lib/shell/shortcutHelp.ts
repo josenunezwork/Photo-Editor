@@ -414,7 +414,8 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     case 'checking':
       return [...sectionTitled('Checking photos'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'review':
-      return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
+      // Review is a modal dialog, so the global keymap stands down: Search Commands, Ask and Preferences do nothing there.
+      return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector')];
   }
 }
 
