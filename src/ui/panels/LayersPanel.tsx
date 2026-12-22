@@ -110,6 +110,7 @@ import {
 } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
+import { focusFirstLayerRowCell, moveFromLayerRowCell, type LayerRowCell } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
@@ -1676,6 +1677,7 @@ export function LayersPanel() {
 
   const handleLayerKeyDown = (layerId: string, event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) {
+      moveFromLayerRowCell(event);
       return;
     }
 
@@ -1723,12 +1725,14 @@ export function LayersPanel() {
       nextLayerId = visibleLayerIds[visibleLayerIds.length - 1];
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      if (currentLayer?.type !== 'group' || layerRowChildCount(layerTreeIndex, layerId) === 0) return;
-      if (currentLayer.collapsed && !layerFilterActive) {
+      if (currentLayer?.type === 'group' && layerRowChildCount(layerTreeIndex, layerId) > 0
+        && currentLayer.collapsed && !layerFilterActive) {
         toggleGroupCollapsed(layerId);
         return;
       }
-      nextLayerId = layers.find((candidate) => candidate.parentId === layerId)?.id;
+      // The treegrid pattern: Right opens a group, then enters the row's controls. Down reaches the first child.
+      focusFirstLayerRowCell(event.currentTarget);
+      return;
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       if (
@@ -3523,6 +3527,7 @@ const LayerRow = memo(function LayerRow({
           onDrop={(event) => handlers.onDrop(layer, event)}
           onKeyDown={(event) => handlers.onKeyDown(layer, event)}
           role="row"
+          // The list is one Tab stop: this row. Its controls are reached with Right Arrow (layerRowKeys).
           tabIndex={focusable ? 0 : -1}
           title={canDrag ? undefined : REORDER_UNDER_FILTER_REFUSAL}
         >
@@ -3569,11 +3574,12 @@ const LayerRow = memo(function LayerRow({
                   blockedByGroup ? 'text-muted' : 'text-secondary',
                 )}
                 aria-label={batchVisibilityMeta.ariaLabel}
+                data-layer-cell={'visibility' satisfies LayerRowCell}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => {
                   event.stopPropagation();
                   handlers.onToggleVisibility(layer, event.altKey, event.currentTarget);
                 }}
-                tabIndex={focusable ? 0 : -1}
+                tabIndex={-1}
                 type="button"
               >
                 <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3584,6 +3590,7 @@ const LayerRow = memo(function LayerRow({
             <Tooltip content={targetMeta.tooltip} side="left">
               <button
                 aria-label={targetMeta.ariaLabel}
+                data-layer-cell={'pixels' satisfies LayerRowCell}
                 className={clsx(
                   'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
                   pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
@@ -3594,7 +3601,7 @@ const LayerRow = memo(function LayerRow({
                   event.stopPropagation();
                   handlers.onSelectPixels(layer, event);
                 }}
-                tabIndex={focusable ? 0 : -1}
+                tabIndex={-1}
                 type="button"
               >
                 {layer.type === 'group' ? (
@@ -3653,7 +3660,7 @@ const LayerRow = memo(function LayerRow({
                         event.stopPropagation();
                         handlers.onToggleCollapse(layer);
                       }}
-                      tabIndex={focusable ? 0 : -1}
+                      tabIndex={-1}
                       type="button"
                     >
                       <Chevron aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3694,7 +3701,7 @@ const LayerRow = memo(function LayerRow({
                         handlers.onDeleteRequest(layer);
                       }
                     }}
-                    tabIndex={focusable ? 0 : -1}
+                    tabIndex={-1}
                     type="button"
                   >
                     <LayerName name={layer.name} />
@@ -3709,7 +3716,7 @@ const LayerRow = memo(function LayerRow({
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
                     }}
-                    tabIndex={focusable ? 0 : -1}
+                    tabIndex={-1}
                     type="button"
                   >
                     <Pencil aria-hidden="true" className="h-3 w-3" />
@@ -3739,6 +3746,7 @@ const LayerRow = memo(function LayerRow({
               <Tooltip content={maskMeta.tooltip} side="left">
                 <button
                   aria-label={maskMeta.ariaLabel}
+                  data-layer-cell={'mask' satisfies LayerRowCell}
                   className={clsx(
                     'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent motion-reduce:transition-none',
                     maskActive ? 'ring-accent shadow-[0_0_0_1px_var(--accent)]' : 'ring-border',
@@ -3760,7 +3768,7 @@ const LayerRow = memo(function LayerRow({
 
                     handlers.onSelectMask(layer, event);
                   }}
-                  tabIndex={focusable ? 0 : -1}
+                  tabIndex={-1}
                   type="button"
                 >
                   {!layer.maskEnabled ? <X aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" strokeWidth={1.75} /> : null}
@@ -3790,6 +3798,7 @@ const LayerRow = memo(function LayerRow({
                   aria-pressed={layer.locked}
                   className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-layer-row-lock="true"
+                  data-layer-cell={'lock' satisfies LayerRowCell}
                   // Only a move to another control forgets the row: a blur fired by Unlock removing the button has no relatedTarget.
                   onBlur={(event) => { if (event.relatedTarget) lockFocusRowRef.current = null; }}
                   onClick={(event) => {
@@ -3797,7 +3806,7 @@ const LayerRow = memo(function LayerRow({
                     handlers.onToggleLock(layer, event.currentTarget);
                   }}
                   onFocus={(event) => { lockFocusRowRef.current = event.currentTarget.closest<HTMLElement>('[data-layer-id]'); }}
-                  tabIndex={focusable ? 0 : -1}
+                  tabIndex={-1}
                   type="button"
                 >
                   <Lock aria-hidden="true" className="h-3.5 w-3.5" />

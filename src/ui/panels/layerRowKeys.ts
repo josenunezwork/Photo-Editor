@@ -1,0 +1,40 @@
+import type { KeyboardEvent } from 'react';
+
+/**
+ * The controls Right Arrow reaches inside a layer row, in reading order. Marked on the button, because the
+ * mask and lock exist only on some rows. The name, pencil and chevron are not marked: Enter and the arrows on
+ * the row itself already do what they do.
+ */
+export type LayerRowCell = 'visibility' | 'pixels' | 'mask' | 'lock';
+
+const CELL_SELECTOR = 'button[data-layer-cell]';
+
+export function focusFirstLayerRowCell(row: HTMLElement): void {
+  row.querySelector<HTMLElement>(CELL_SELECTOR)?.focus();
+}
+
+/** Arrow keys and Escape on a control inside a row. Moves focus only; which layer is active never changes. */
+export function moveFromLayerRowCell(event: KeyboardEvent<HTMLElement>): void {
+  const row = event.currentTarget;
+  const cell = event.target instanceof Element ? event.target.closest<HTMLElement>(CELL_SELECTOR) : null;
+  if (!cell || !row.contains(cell) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  let next: HTMLElement | null | undefined;
+  if (event.key === 'Escape') {
+    next = row;
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const cells = [...row.querySelectorAll<HTMLElement>(CELL_SELECTOR)];
+    const index = cells.indexOf(cell) + (event.key === 'ArrowLeft' ? -1 : 1);
+    next = index < 0 ? row : cells[index];
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const neighbor = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    // A row without this control (no mask, not locked) still takes focus, on its eye.
+    next = neighbor?.querySelector<HTMLElement>('button[data-layer-cell="' + (cell.dataset.layerCell ?? '') + '"]')
+      ?? neighbor?.querySelector<HTMLElement>(CELL_SELECTOR);
+  } else {
+    return;
+  }
+  // Even at an edge: an unclaimed arrow would scroll the list or nudge the layer on the canvas.
+  event.preventDefault();
+  event.stopPropagation();
+  next?.focus();
+}

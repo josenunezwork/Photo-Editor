@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+
+import { createDocument } from '@/model/Document';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+import { LayersPanel } from './LayersPanel';
+
+const size = { height: 32, width: 32 };
+const raster = (id: string, extra: Partial<Layer> = {}): Layer => ({ ...createRasterLayer({ ...size, id, name: id }), ...extra }) as Layer;
+const group = (id: string): Layer => createGroupLayer({ ...size, id, name: id });
+
+/** Layers are listed bottom to top, as the document stores them. */
+function openStack(layers: Layer[], activeLayerId: string) {
+  useEditorStore.setState({ history: createHistoryState(), hubOpen: false, layerThumbnails: {} });
+  useEditorStore.getState().setDocument({ ...createDocument({ ...size, name: 'Stack' }), activeLayerId, layers });
+  useEditorStore.getState().setLayerSelection([activeLayerId], activeLayerId);
+  render(<CanvasActionsProvider><TooltipProvider><LayersPanel /></TooltipProvider></CanvasActionsProvider>);
+}
+
+const row = (name: string) => screen.getByRole('row', { name });
+const store = () => useEditorStore.getState();
+const nextFrame = () => act(async () => { await new Promise((resolve) => { requestAnimationFrame(() => resolve(null)); }); });
+const focusRow = (name: string) => act(() => row(name).focus());
+
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null, activeLayerId: null, selectedLayerIds: [], layerThumbnails: {} });
+  vi.restoreAllMocks();
+});
+
+describe('one Tab stop, arrows inside', () => {
+  it('gives the list a single Tab stop, on the active row', () => {
+    openStack([raster('Base'), raster('Hero', { locked: true, hasMask: true })], 'Hero');
+    const stops = [...screen.getByRole('treegrid').querySelectorAll<HTMLElement>('[tabindex="0"], button:not([tabindex])')];
+    expect(stops).toEqual([row('Hero')]);
+  });
+
+  it('reaches the eye, pixels, mask and lock with Right, and comes back with Left or Escape', () => {
+    openStack([raster('Base'), raster('Hero', { locked: true, hasMask: true })], 'Hero');
+    focusRow('Hero');
+    const cell = () => (document.activeElement as HTMLElement).dataset.layerCell;
+    fireEvent.keyDown(row('Hero'), { key: 'ArrowRight' });
+    const visited = [cell()];
+    for (let step = 0; step < 4; step += 1) {
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+      visited.push(cell());
+    }
+    expect(visited).toEqual(['visibility', 'pixels', 'mask', 'lock', 'lock']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(row('Hero'));
+    fireEvent.keyDown(row('Hero'), { key: 'ArrowRight' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(row('Hero'));
+  });
+
+  it('moves down one column without changing the active layer, and falls back to the eye', () => {
+    openStack([raster('Base'), raster('Hero', { hasMask: true })], 'Hero');
+    focusRow('Hero');
+    fireEvent.keyDown(row('Hero'), { key: 'ArrowRight' });
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })).toBe(false);
+    expect(document.activeElement).toBe(within(row('Base')).getByRole('button', { name: /^Hide layer Base/ }));
+    expect(store().activeLayerId).toBe('Hero');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect((document.activeElement as HTMLElement).dataset.layerCell).toBe('mask');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(row('Base')).getByRole('button', { name: /^Hide layer Base/ }));
+  });
+});
