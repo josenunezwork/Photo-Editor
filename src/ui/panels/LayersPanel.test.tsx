@@ -495,7 +495,7 @@ describe('LayersPanel document and row presentation', () => {
     const selectedControls = document.querySelector('[data-selected-layer-controls]');
     expect(selectedControls?.closest('details[data-layer-tools]')).toBeTruthy();
     expect(within(selectedControls as HTMLElement).getByRole('button', { name: /^(Lock|Unlock) layer Hero Glow$/ })).toBeTruthy();
-    expect(within(selectedControls as HTMLElement).getByRole('button', { name: /clipping mask$/ })).toBeTruthy();
+    expect(within(selectedControls as HTMLElement).getByRole('button', { name: 'Clip to Layer Below' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
@@ -522,16 +522,18 @@ describe('LayersPanel document and row presentation', () => {
     // as a 4px stripe named `Color label Red`, and the word was the one token a
     // reader could take in without reading text.
     expect(within(row('Background Plate')).queryByText('100% · Normal')).toBeNull();
-    const plainMeta = within(row('Background Plate')).getByText('Normal');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
+    // An ordinary layer has no second line at all, so its name sits centred against the thumbnail.
+    expect(within(row('Background Plate')).queryByText('Normal')).toBeNull();
+    const heroMeta = within(row('Hero Glow')).getByText('42% · Multiply · Mask off');
 
-    fireEvent.pointerMove(plainMeta);
+    fireEvent.pointerMove(heroMeta);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Raster layer: 100% · Normal.');
+    expect(tooltip.textContent).toContain('Raster layer: 42% · Multiply · Mask off · Red.');
   });
 
   it('lets the row meta line clear AA on active, selected and resting rows', () => {
     const fixture = installStandardDocument();
+    useEditorStore.getState().setLayerBlendMode(fixture.base.id, 'multiply', false);
     renderPanel();
 
     function metaClassName(layerName: string): string {
@@ -740,7 +742,8 @@ describe('LayersPanel document and row presentation', () => {
     // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
     // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
     // Move down and Move up left the foot (shortcuts, drag and the Move dialog remain): the Move Layer
-    // launcher stands alone, 156 + 28 + 4 = 188 in 262 and in 223 at the 240px minimum dock.
+    // launcher joined the first group, and Delete stands alone at the far edge: 188 in 262, and in 223 at the
+    // 240px minimum dock.
     // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
     // trigger nests its stand-in span around its button and would count twice.
     const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
@@ -750,7 +753,10 @@ describe('LayersPanel document and row presentation', () => {
     expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
     expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(6);
     expect(Array.from(groups[1].children)).toHaveLength(1);
-    expect(within(groups[1] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).getByRole('button', { name: /^Delete layer / })).toBeTruthy();
+    expect(within(groups[0] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
+    // One glyph size across the row.
+    for (const icon of (footer as HTMLElement).querySelectorAll('svg')) expect(icon.getAttribute('class')).toContain('h-4 w-4');
 
     // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
     // this panel: a name still ending in "to top" or "to bottom" is the regression.
@@ -787,15 +793,15 @@ describe('LayersPanel document and row presentation', () => {
     expect(dialog.textContent).toContain('This can be undone from History.');
   });
 
-  it('names the whole selection in the Labels items', async () => {
+  it('names the whole selection once, on the label submenu, and draws each color', async () => {
     const fixture = installStandardDocument();
     renderPanel();
 
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Blue' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();
@@ -805,14 +811,13 @@ describe('LayersPanel document and row presentation', () => {
     });
 
     await openContextMenu('Hero Glow');
-    await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Red' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Blue' })).toBeTruthy();
+    await openContextSubmenu('Label 3 Selected Layers');
+    const red = screen.getByRole('menuitem', { name: 'Red' });
+    expect(red.querySelector<HTMLElement>('[data-layer-label-swatch]')?.style.backgroundColor).toBe('rgb(239, 68, 68)');
+    expect(screen.getByRole('menuitem', { name: 'Blue' })).toBeTruthy();
 
     // The tick would claim a state for three layers on the evidence of one.
-    for (const item of screen.getAllByRole('menuitem')) {
-      expect(item.textContent?.startsWith('✓ Label:')).toBe(false);
-    }
+    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
@@ -836,7 +841,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(refusal.getAttribute('aria-disabled')).toBe('true');
     expect(refusal.tabIndex).toBe(0);
     // Announced once: the button it wraps is hidden while refused.
-    expect(screen.queryByRole('button', { name: 'Create clipping mask' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clip to Layer Below' })).toBeNull();
 
     cleanup();
     useEditorStore.getState().setDocument(null);
@@ -1370,7 +1375,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     const disclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
     expect(disclosure.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
-    expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
 
     disclosure.focus();
     await user.keyboard('{Enter}');
@@ -1404,10 +1409,11 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
     expect(screen.getByText('No matching layers')).toBeTruthy();
-    expect(screen.getByText('No layers match “background” within Red labeled layers. Clear Search or label filters to show the full stack.')).toBeTruthy();
+    expect(screen.getByText('No layer labeled Red matches “background”.')).toBeTruthy();
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    // One button: the filtered-out selection's notice already offers it.
+    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
     const recoveryDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
     await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1420,7 +1426,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
     revealFindLayers();
     expect(screen.getByRole('button', { name: 'Showing all layer labels, 4 layers' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
   });
 
   it('forces a collapsed group open only in filtered results so a matching descendant stays discoverable', async () => {
@@ -1520,7 +1526,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     expect(screen.getByText('No layers yet')).toBeTruthy();
     expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersEmptyBody)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add layer' }));
+    await user.click(screen.getByRole('button', { name: 'New Layer' }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
     expect(screen.getByRole('button', { name: /^Duplicate layer / })).toBeTruthy();
@@ -1681,7 +1687,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     const copyRow = within(row(copy.name));
     const { backdrop, editingMask, editingPixels, fromSelection } = LAYER_MASK_TARGET_COPY;
-    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    // One thing to paint on, so nothing to say; the label arrives with the mask.
+    expect(copyRow.queryByText(editingPixels)).toBeNull();
     expect(screen.queryByRole('button', { name: fromSelection })).toBeNull();
     act(() => state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0]))));
     const before = state().document;
@@ -1701,7 +1708,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     act(() => state().undo());
     expect(deleteMask).toHaveBeenCalledWith(copy.id);
     expect(state().document).toBe(before);
-    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(copyRow.queryByText(editingPixels)).toBeNull();
     expect(screen.queryByText(backdrop)).toBeNull();
     act(() => state().redo());
 
@@ -2029,6 +2036,36 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(dropGuide('Background Plate')).toBeNull();
     expect(selectedIds()).toEqual(new Set([hero.id]));
     expect(layerById(base.id)).toBeTruthy();
+  });
+
+  it('says where a drag will land in one short line, and nothing over the row being dragged', async () => {
+    installStandardDocument();
+    renderPanel();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+
+    firePositionedDragEvent(row('Hero Glow'), 'dragover', transfer, 20, 0);
+    expect(transfer.dropEffect).toBe('none');
+    expect(dropGuide('Hero Glow')).toBeNull();
+    expect(screen.queryByText(/Move |itself/u)).toBeNull();
+
+    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
+    expect(await screen.findByText(/^Move (above|below) “Background Plate”/u)).toBeTruthy();
+
+    firePositionedDragEvent(row('Background Plate'), 'drop', transfer, 20, 10);
+    expect(await screen.findByText(/^(Moved\. You can undo it\.|Already in that position\. Nothing moved\.)/u)).toBeTruthy();
+  });
+
+  it('starts the drop line at the nested name when the layer will land inside that group', () => {
+    installStandardDocument();
+    renderPanel();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+
+    firePositionedDragEvent(row('Group Child'), 'dragover', transfer, 20, 10);
+    expect(dropGuide('Group Child')?.style.left).toBe('90px');
+    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
+    expect(dropGuide('Background Plate')?.style.left).toBe('');
   });
 
   it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {

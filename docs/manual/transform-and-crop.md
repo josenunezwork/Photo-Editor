@@ -233,7 +233,8 @@ first"*, *"Use the Text fit controls for editable text"*.
   active selection bounds instead.
 - **Snap Layer to Canvas** and **Snap Layer to Selection** place the layer on one of a 3×3 grid of
   anchors — top left, top centre, top right, centre left, centre, centre right, bottom left, bottom
-  centre, bottom right — in one undoable step.
+  centre, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
+  **Snap to Selection** submenus.
 
 All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
 raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an

@@ -1,9 +1,9 @@
 export const LAYER_GROUPING_WORKFLOW_COPY = {
-  launcher: 'Group Options',
-  tooltip: 'Create an empty group or review grouping the selection',
+  launcher: 'New group',
+  tooltip: 'New group',
   empty: 'New Empty Group',
   selection: 'Group Selection…',
-  filters: 'Clear filters to organize',
+  filters: 'Clear filters to group layers',
   noLayer: 'Select a layer to group',
   loading: 'Loading the grouping review…',
   loadFailed: 'The grouping review could not load. Close it and try again when connected.',

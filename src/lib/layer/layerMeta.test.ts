@@ -13,7 +13,6 @@ import {
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelFooterActionMeta,
-  layerPanelClearFiltersMeta,
   layerPanelFilterDisclosureMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -114,7 +113,7 @@ describe('layerListEmptyState', () => {
 
   it('names the failed layer search query in filter recovery', () => {
     expect(layerListEmptyState({ hasDocument: true, query: '  retouch  ' })).toEqual({
-      body: 'No layers match “retouch”. Clear Search to show the full stack.',
+      body: 'No layer matches “retouch”.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -122,12 +121,12 @@ describe('layerListEmptyState', () => {
 
   it('names the active color label filter in recovery copy', () => {
     expect(layerListEmptyState({ colorLabel: 'blue', hasDocument: true })).toEqual({
-      body: 'No Blue labeled layers found. Clear label filters to show the full stack.',
+      body: 'No layer is labeled Blue.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
     expect(layerListEmptyState({ colorLabel: 'none', hasDocument: true })).toEqual({
-      body: 'No unlabeled layers found. Clear label filters to show the full stack.',
+      body: 'Every layer has a label.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -135,7 +134,7 @@ describe('layerListEmptyState', () => {
 
   it('combines search and label context when both filters are active', () => {
     expect(layerListEmptyState({ colorLabel: 'purple', hasDocument: true, query: 'glow' })).toEqual({
-      body: 'No layers match “glow” within Purple labeled layers. Clear Search or label filters to show the full stack.',
+      body: 'No layer labeled Purple matches “glow”.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -154,29 +153,6 @@ describe('layerPanelSearchMeta', () => {
     expect(layerPanelSearchMeta(true)).toEqual({
       ariaLabel: 'Search layers',
       tooltip: 'Search the layer stack by name, masks, effects, styles, labels, or state',
-    });
-  });
-});
-
-describe('layerPanelClearFiltersMeta', () => {
-  it('explains why filter clearing is unavailable before a document exists', () => {
-    expect(layerPanelClearFiltersMeta(false, true)).toEqual({
-      ariaLabel: 'Open or create a document to clear layer filters',
-      tooltip: 'Open or create a document to clear layer filters',
-    });
-  });
-
-  it('describes the inactive clear-filters state', () => {
-    expect(layerPanelClearFiltersMeta(true, false)).toEqual({
-      ariaLabel: 'No active layer filters to clear',
-      tooltip: 'No active layer filters to clear',
-    });
-  });
-
-  it('describes the active clear-filters action', () => {
-    expect(layerPanelClearFiltersMeta(true, true)).toEqual({
-      ariaLabel: 'Clear layer search and label filters',
-      tooltip: 'Clear layer search and label filters',
     });
   });
 });
@@ -415,6 +391,7 @@ describe('layerRowMetaText', () => {
     const plain = createRasterLayer({ height: 10, name: 'Background', width: 10 });
 
     expect(layerRowMetaText(plain, undefined, { omitDefaults: true })).toBe('Normal');
+    expect(layerRowMetaText(plain, undefined, { allowEmpty: true, omitDefaults: true })).toBe('');
   });
 
   it('leaves adjustment scope, clipping, masks and group rows intact while omitting defaults', () => {
@@ -932,7 +909,7 @@ describe('layerGroupCompositingContextActionMeta', () => {
   it('enables context-menu group compositing switches when the mode would change', () => {
     expect(layerGroupCompositingContextActionMeta('normal', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
       disabled: false,
-      label: 'Set group Normal',
+      label: 'Set Group Normal',
     });
     expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({
       blendMode: 'normal',
@@ -941,7 +918,7 @@ describe('layerGroupCompositingContextActionMeta', () => {
       width: 10,
     }))).toEqual({
       disabled: false,
-      label: 'Set group Pass-through',
+      label: 'Set Group Pass-through',
     });
   });
 
@@ -949,12 +926,12 @@ describe('layerGroupCompositingContextActionMeta', () => {
     expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
       disabled: true,
       disabledReason: 'Group already uses Pass-through',
-      label: 'Set group Pass-through',
+      label: 'Set Group Pass-through',
     });
     expect(layerGroupCompositingContextActionMeta('normal', createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toEqual({
       disabled: true,
       disabledReason: 'Select a group layer first',
-      label: 'Set group Normal',
+      label: 'Set Group Normal',
     });
   });
 });
