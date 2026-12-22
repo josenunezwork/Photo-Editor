@@ -20,6 +20,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Rate the photo', shortcut: '1–5' },
   { action: 'Flag the photo as a pick', shortcut: 'P' },
   { action: 'Flag the photo as a reject', shortcut: 'X' },
+  { action: 'Group the selected photos as a product, in By Product view', shortcut: 'G' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
 ];
 
