@@ -317,6 +317,9 @@ it('a press while the click is being found is held; the mark landing takes the s
   press('Cancel');
   await waitFor(() => expect(activeArea().featheredMask).toBe(quickMask));
   await waitFor(() => expect(screen.queryByText(FINDING)).toBeNull());
+  // A press already on its way when the hold ended is not taken; the next one is.
+  expect(send()).toBe(true);
+  later();
   expect(send()).toBe(false);
 });
 
@@ -338,6 +341,9 @@ it('Escape on the photo stops the find and the hold with it', async () => {
   expect(send()).toBe(true);
   fireEvent.keyDown(window, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByText(FINDING)).toBeNull());
+  // A press already on its way when the hold ended is not taken; the next one is.
+  expect(send()).toBe(true);
+  later();
   expect(send()).toBe(false);
 });
 

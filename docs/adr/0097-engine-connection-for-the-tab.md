@@ -55,5 +55,6 @@ When Ask's own reply is that it cannot make the change on this device, Ask still
 words, once per send. That open now always stops at the Send card, also when the tab remembers a setup. Before, a
 remembered setup let it start at once and send the words, and the previews if they had been shared earlier, although
 the line under the box could have said the request stays on this device. An express start now needs the person's own press:
-Send while the line names the engine, or an engine button.
+Send while the line names the engine, or an engine button. A press that leaves out an older mark, because the click
+replacing it is still being found, also stops at the Send card: without the mark the words can mean another request.
 Decided under the owner's delegation by the lane that built it.

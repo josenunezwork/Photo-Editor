@@ -64,7 +64,7 @@ interface InternalAskAreaState {
   readonly pendingRequest: AskPendingAreaRequest | null;
   readonly liveHoverOutlines: boolean;
   /** See `setAskAreaSetAside`. */
-  readonly setAside: boolean;
+  readonly setAside: string | false;
 }
 
 let state: InternalAskAreaState = {
@@ -367,14 +367,19 @@ export function setAskAreaFinding(finding: boolean): void {
 }
 
 /**
- * While a Send is held for a click still being found, the area that click started from resolves as no area: the next
- * press sends without any mark, so the route line and the photo must already show that request. It is only hidden; a
- * pick that finds nothing brings it back.
+ * While a Send is held for a click still being found, the area that click started from resolves as no area on that photo
+ * (given by its document id): the next press sends without any mark, so the route line and the photo must already show
+ * that request. It is only hidden; a pick that finds nothing brings it back. Another photo keeps its own area.
  */
-export function setAskAreaSetAside(setAside: boolean): void {
+export function setAskAreaSetAside(setAside: string | false): void {
   if (state.setAside === setAside) return;
   state = { ...state, setAside };
   emit();
+}
+
+/** Whether an area of this photo is hidden by `setAskAreaSetAside` right now. */
+export function askAreaSetAsideHides(document: Parameters<typeof resolveActiveAskArea>[0]): boolean {
+  return document !== null && state.setAside === document.id && resolveActiveAskArea(document, { ...state, setAside: false }).hasArea;
 }
 
 export function resetAskAreaState(): void {
@@ -525,7 +530,7 @@ export function resolveActiveAskArea(
       ignoredDocumentSelection: false,
     };
   }
-  if (rawState.setAside) {
+  if (rawState.setAside === document.id) {
     return { hasArea: false, source: null, featheredMask: null, ignoredDocumentSelection: Boolean(document.selection) };
   }
   const entry = rawState.entry;

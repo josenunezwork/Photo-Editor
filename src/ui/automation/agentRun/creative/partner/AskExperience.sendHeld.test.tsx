@@ -182,6 +182,55 @@ describe('Send while a clicked object is still being found', () => {
     expect(areaAtSend).toEqual([true]);
   });
 
+  it('neither a press that meets the mark as it lands nor a held-down Enter sends with it', () => {
+    const sent = mount();
+    const pick = find();
+    enter();
+    now += 1_000;
+    act(() => { pick.end(); markOld(); });
+    now += 100;
+    enter();
+    now += 5_000;
+    enter(true);
+    expect(sent()).toHaveLength(0);
+    enter();
+    expect(areaAtSend).toEqual([true]);
+  });
+
+  it('on another photo the hold is over: its own mark shows, and is sent', () => {
+    const sent = mount();
+    const first = useEditorStore.getState().document!.id;
+    noteAskAreaClickPick({ lands: () => useEditorStore.getState().document?.id === first, held: vi.fn(), cancel: vi.fn() });
+    markOld();
+    enter();
+    expect(hasArea()).toBe(false);
+    act(() => useEditorStore.setState({ document: createBlankDocument(20, 20, 'Other') }));
+    markOld();
+    expect(hasArea()).toBe(true);
+    expect(screen.queryByText(FINDING)).toBeNull();
+    enter(true);
+    expect(sent()).toHaveLength(0);
+    enter();
+    expect(sent()).toHaveLength(1);
+    expect(areaAtSend).toEqual([true]);
+  });
+
+  it('an area hidden for a click that can no longer mark this photo is shown again before it is sent', () => {
+    const sent = mount();
+    let lands = true;
+    noteAskAreaClickPick({ lands: () => lands, held: vi.fn(), cancel: vi.fn() });
+    markOld();
+    enter();
+    lands = false;
+    now += 1_000;
+    enter();
+    expect(sent()).toHaveLength(0);
+    expect(hasArea()).toBe(true);
+    now += 1_000;
+    enter();
+    expect(areaAtSend).toEqual([true]);
+  });
+
   it('a find that ends with nothing clears the sentence and brings the older mark back', () => {
     const sent = mount();
     markOld();

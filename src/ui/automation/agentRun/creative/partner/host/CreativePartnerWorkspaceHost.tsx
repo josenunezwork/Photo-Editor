@@ -108,6 +108,7 @@ import {
   isEngineAskAreaRequest,
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { sendDropsAskMark } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
@@ -2416,9 +2417,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       changeDraft({ text: '', context: null });
       return { code: 'accepted' as const };
     }
+    // Read now: the steps below may finish after the press that dropped the mark.
+    const dropsMark = sendDropsAskMark();
     const dispatchUsualRequest = () => {
       if (input.type === 'submit' && usualRequestGoesToEngine(input.text)) {
-        handOffToEngine(liveEngineKeep ? { sink: 'continue', goal: input.text } : engineHandOffFor(input.text), 'automatic', 'new');
+        const handOff = liveEngineKeep ? { sink: 'continue' as const, goal: input.text } : engineHandOffFor(input.text);
+        handOffToEngine(dropsMark ? reviewedHandOff(handOff) : handOff, 'automatic', 'new');
         changeDraft({ text: '', context: null });
         return;
       }
@@ -2682,10 +2686,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /**
    * The one place an engine request is built from words plus Ask's context: whether a marked area makes the words a
    * region removal decides, with retouch, glass, compound perspective and explicit engine words, that the request opens
-   * its sharing review even with remembered settings. Every other request with a remembered setup is an express send.
+   * its sharing review even with remembered settings. So does a press that leaves out an older mark (`sendDropsAskMark`):
+   * without it "Remove this" is another request. Every other request with a remembered setup is an express send.
    */
   const engineHandOffFor = (text: string): Readonly<{ sink: AskEngineOpenRoute; goal: string }> => ({
-    sink: askEngineOpenRoute(generalImageSessionSetup.get() !== null, Boolean(generalImageSessionSetup.getOffer()), () => engineRequestIsRemoval(text)
+    sink: askEngineOpenRoute(generalImageSessionSetup.get() !== null, Boolean(generalImageSessionSetup.getOffer()), () => sendDropsAskMark() || engineRequestIsRemoval(text)
       || isExplicitImageEngineRequest(text) || isGlassRealismEdit(text) || typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object'),
     goal: text,
   });
@@ -2821,7 +2826,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const askSendEngineTargetFor = (text: string): AskEngineOpenTarget | undefined => {
     const kind = engineSendFor(text);
     if (kind === null) return undefined;
-    if (kind === 'usual' && liveEngineKeep) return 'express';
+    if (kind === 'usual' && liveEngineKeep) return sendDropsAskMark() ? 'review' : 'express';
     const handOff = engineHandOffFor(text);
     return kind === 'explicit' && isExplicitImageEngineRequest(text)
       ? askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false) : handOff.sink;

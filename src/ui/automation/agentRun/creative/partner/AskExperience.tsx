@@ -37,7 +37,7 @@ import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
-import { holdSendForWaitingMark } from './area/askAreaFinderQuestion';
+import { holdSendForWaitingMark, sendDropsAskMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
@@ -162,7 +162,7 @@ export function AskExperience(props: AskExperienceProps) {
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, photo, keptUndo = null } = props;
   // A person's press that sends to the engine at once waits for a click mark as the box's Send does (`holdPick`).
   const onSendToEngine = sendToEngineNow && ((words: string) => { if (!holdPick(words)) sendToEngineNow(words); });
-  const onOpenEngine = openEngineNow && ((words: string) => { if (props.engineOpenRoute?.(words) !== 'express' || !holdPick(words)) openEngineNow(words); });
+  const onOpenEngine = openEngineNow && ((words: string) => { if (props.engineOpenRoute?.(words) !== 'express' && !sendDropsAskMark() || !holdPick(words)) openEngineNow(words); });
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);

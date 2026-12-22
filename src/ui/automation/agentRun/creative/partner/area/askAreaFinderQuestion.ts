@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
 import { promptObjectModelAllowed, rememberPromptObjectModelYes, withdrawPromptObjectModelYes } from '@/lib/segmentation/promptObjectModelChoice';
-import { setAskAreaSetAside } from './askAreaState';
+import { useEditorStore } from '@/state/editorStore';
+import { askAreaSetAsideHides, setAskAreaSetAside } from './askAreaState';
 
 /**
  * The question before the object finder's download, as the composer shows it:
@@ -39,8 +40,7 @@ export function noteAskAreaClickPick(pick: AskAreaClickPick): () => void {
   picks.add(pick);
   return () => {
     if (!picks.delete(pick) || clickWaits() || pickRuns()) return;
-    endHold();
-    notify();
+    settleHold();
   };
 }
 
@@ -49,18 +49,46 @@ let keyRepeats = false;
 const noteKey = (event: Event): void => { keyRepeats = event instanceof KeyboardEvent && event.type === 'keydown' && event.repeat; };
 const PRESS_EVENTS = ['keydown', 'keyup', 'pointerdown'] as const;
 
+/**
+ * When a held click ended by itself (its mark landed, or nothing was found and the older mark came back). A press already
+ * on its way then answers what was on screen before, so it is not taken; null once a deliberate press followed.
+ */
+let settledAt = null as number | null;
+/** True while the press that sends without a hidden older mark is handled. */
+let droppingMark = false;
+
+/**
+ * Whether the held request goes, or is going right now, without an older mark that the click was replacing. The words may
+ * then mean another request, so an engine send of them stops at its Send card instead of starting.
+ */
+export const sendDropsAskMark = (): boolean => droppingMark || askAreaSetAsideHides(useEditorStore.getState().document);
+
 function startHold(): void {
+  settledAt = null;
   sendHeldAt = Date.now();
-  if (picks.size > 0) setAskAreaSetAside(true);
+  if (picks.size > 0) setAskAreaSetAside(useEditorStore.getState().document?.id ?? false);
   for (const type of PRESS_EVENTS) window.addEventListener(type, noteKey, true);
 }
 
 function endHold(): void {
   if (sendHeldAt === null) return;
   sendHeldAt = null;
-  keyRepeats = false;
   setAskAreaSetAside(false);
+  unwatchKeys();
+}
+
+function unwatchKeys(): void {
+  keyRepeats = false;
   for (const type of PRESS_EVENTS) window.removeEventListener(type, noteKey, true);
+}
+
+/** Ends a hold that no press ended; the keys stay watched so one held down through it is still not a new press. */
+function settleHold(): void {
+  if (sendHeldAt === null) return;
+  sendHeldAt = null;
+  settledAt = Date.now();
+  setAskAreaSetAside(false);
+  notify();
 }
 
 /** Aborted by Not Now or Cancel; every selector call listens to it, so none starts the download again. */
@@ -97,7 +125,7 @@ export function askForAskAreaFinder(signal: AbortSignal, click = false): Promise
     };
     const leave = () => {
       waiting.delete(settle);
-      if (!clickWaits() && !pickRuns()) { endHold(); notify(); }
+      if (!clickWaits() && !pickRuns()) settleHold();
       if (waiting.size === 0 && !reopened && question === 'ask') show('none');
       settle(false);
     };
@@ -159,11 +187,25 @@ const clickWaits = (): boolean => question === 'ask' && [...waiting.values()].in
  * Called for each press that sends. True holds that press: a clicked mark still waits on the question or is still being
  * found, so the request would go without it, and a line in the composer says so. The next deliberate press answers false,
  * and that request goes with no mark at all: the click is stopped, so it cannot land on a later request, and the area it
- * was replacing is not used in its place. A held-down key and the second press of a double click are not deliberate.
+ * was replacing is not used in its place. A held-down key and the second press of a double click are not deliberate, nor
+ * is a press that meets the mark just as it lands: it said "without it".
  */
 export function holdSendForWaitingMark(repeat: boolean): boolean {
-  if (!clickWaits() && !pickRuns()) return false;
+  if (!clickWaits() && !pickRuns()) {
+    // The click stopped being able to mark this photo without ending: an area it hid is shown again before it is sent.
+    if (askAreaSetAsideHides(useEditorStore.getState().document)) settleHold();
+    else if (!repeat && !keyRepeats) endHold();
+    else if (sendHeldAt !== null) return true;
+    if (settledAt === null) return false;
+    if (repeat || keyRepeats || Date.now() - settledAt < ASK_ENTER_KEEP_GUARD_MS) return true;
+    settledAt = null;
+    unwatchKeys();
+    return false;
+  }
   if (sendHeldAt !== null && !repeat && !keyRepeats && Date.now() - sendHeldAt >= ASK_ENTER_KEEP_GUARD_MS) {
+    droppingMark = askAreaSetAsideHides(useEditorStore.getState().document);
+    // The press hands its request on in this same call stack.
+    queueMicrotask(() => { droppingMark = false; });
     endHold();
     for (const pick of [...picks]) pick.cancel();
     notify();
@@ -182,7 +224,7 @@ export function useAskAreaFinderSendHeld(): boolean {
   return useSyncExternalStore(listener => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
-  }, () => sendHeldAt !== null, () => false);
+  }, () => sendHeldAt !== null && (clickWaits() || pickRuns()), () => false);
 }
 
 export const readAskAreaFinderQuestion = (): AskAreaFinderQuestion => question;
@@ -199,6 +241,8 @@ export function resetAskAreaFinderQuestionForTests(): void {
   answer(false);
   picks.clear();
   endHold();
+  settledAt = null;
+  unwatchKeys();
   withdrawPromptObjectModelYes();
   pressed = false;
   declined.abort();

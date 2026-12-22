@@ -502,7 +502,8 @@ device; **Not Now** or **Cancel** takes it back. While an object you clicked wai
 Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The same
 holds while the object is still being found: *Your mark is still being found, so it is not included yet. Wait a
 moment, or press Send again to send without it.* Nothing is sent when the mark arrives, and a request sent without it
-uses no earlier mark in its place. The
+uses no earlier mark in its place. If that leaves out an earlier mark and the request goes to the image engine, it
+stops at the Send card first. The
 request for the model is a plain file download from `huggingface.co`, which passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
 network address, your browser's name and the site the app runs on.
 
@@ -557,7 +558,7 @@ you do not accept that risk. Retrying a surface does not require accepting that 
 
 ### Ask provider routes
 
-Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. Paid images start switched on when a service is available; nothing is sent until you press Send or Start. See [Ask](ask.md).
+Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. Paid images start switched on when a service is available; nothing goes to that service until you send a request. See [Ask](ask.md).
 
 ### The diagnostic log
 

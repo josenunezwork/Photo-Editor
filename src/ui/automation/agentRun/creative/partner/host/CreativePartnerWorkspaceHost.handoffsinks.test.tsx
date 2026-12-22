@@ -21,7 +21,8 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { noteAskTurnRun, resetAskTurnInputsForTests } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
-import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { noteAskAreaClickPick, resetAskAreaFinderQuestionForTests } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
+import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -615,8 +616,70 @@ describe('a held continuation of a kept result stays a continuation that sends n
   }
 });
 
+describe('a second press that leaves out an older mark', () => {
+  const composer = () => screen.getByRole('textbox');
+  const sendButton = () => screen.getByTestId('drive-ask-send');
+  const line = () => document.querySelector('[data-ask-route-line]')?.textContent;
+  const press = async () => { fireEvent.click(sendButton()); await settle(); };
+  const later = () => { const at = Date.now() + 1_000; vi.spyOn(Date, 'now').mockImplementation(() => at); };
+  /** A click still being found, as the canvas names it. */
+  const find = () => {
+    const end = noteAskAreaClickPick({ lands: () => true, held: () => {}, cancel: () => { end(); clearAskMarkedArea(useEditorStore.getState().document); } });
+  };
+  afterEach(() => { resetAskAreaFinderQuestionForTests(); });
+
+  for (const words of ['Remove this', 'Put it on a beach']) {
+    it(`"${words}": says so on the button first, then stops at the Send card with nothing started`, async () => {
+      await run({ name: 'none', engine: 'remembered', words: [], size: [4, 1], brushed: true }, false);
+      find();
+      fireEvent.change(composer(), { target: { value: words } });
+      await press();
+      expect(handOffs()).toEqual([]);
+      expect(sendButton().getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
+      expect(line()).toMatch(/^Image engine/u);
+      later();
+      await press();
+      await settle(20);
+      expect(handOffs()).toEqual([`open:${words}`]);
+      expect(started()).toBe(false);
+    });
+  }
+
+  it('a continuation of a kept result only fills in its direction', async () => {
+    await run({ name: 'kept', engine: 'remembered', words: [], size: [4, 1], brushed: true }, false);
+    const before = effects.keptBefore!();
+    act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+    act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
+    await settle();
+    find();
+    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    await press();
+    expect(sendButton().getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
+    later();
+    await press();
+    expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
+  });
+
+  it('with no older mark the press takes the route the button already named', async () => {
+    await run({ name: 'none', engine: 'remembered', words: [] }, false);
+    find();
+    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    const named = sendButton().getAttribute('aria-label');
+    await press();
+    expect(sendButton().getAttribute('aria-label')).toBe(named);
+    later();
+    await press();
+    expect(handOffs()).toEqual(['express:Put it on a beach']);
+  });
+});
+
 describe('the line under the box after an engine Keep', () => {
-  it('names the image service the next request may pay, with the allowance', async () => {
+  it.each([
+    ['names the image service the next request may pay, with the allowance', 'gemini', / · up to \$2\.00 for paid images from Gemini$/u],
+    ['names none once the engine uses another service than the approved one', 'openai', / · up to \$2\.00 for paid images$/u],
+  ] as const)('%s', async (_name, provider, said) => {
+    const imageService = { provider, model: 'gemini-nano-banana-2.1' } as unknown as GeneralImageWorkerStatus['imageService'];
+    effects.connection = { phase: 'connected', worker: { ...status, imageService }, needsReconnect: false };
     await run({ name: 'kept', engine: 'remembered', words: [] }, false);
     act(() => { generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / gemini-nano-banana-2.1' }); });
     const before = effects.keptBefore!();
@@ -625,7 +688,7 @@ describe('the line under the box after an engine Keep', () => {
     await settle();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
     await settle();
-    expect(document.querySelector('[data-ask-route-line]')?.textContent).toMatch(/ · up to \$2\.00 for paid images from Gemini$/u);
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toMatch(said);
   });
 });
 
