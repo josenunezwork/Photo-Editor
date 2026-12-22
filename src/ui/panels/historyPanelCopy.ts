@@ -213,6 +213,8 @@ export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
 export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
 export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
+/** Above the first undone step: what the dimmed rows are, and when they go away. */
+export const HISTORY_UNDONE_DIVIDER = 'Undone · your next edit removes these';
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {

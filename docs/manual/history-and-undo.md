@@ -112,8 +112,9 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
    label.
 4. **The command label**, truncated if long. Effect-parameter edits name both the effect and the
    control that changed (for example, *Gaussian Blur: Horizontal radius*), including slider drags.
-5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
-   behind it, **Redo** for states ahead of it. Redo rows are dimmed.
+
+A step you kept from Ask shows a sparkle instead of a kind icon. The step on the canvas has an accent
+bar and a tinted row. Undone steps are dimmed under one line, *Undone · your next edit removes these*.
 
 Rows behave as buttons. The tooltip includes the step number, complete edit label and action:
 *Undo to this step*, *Redo to this step*, or *Current step*. The accessible name includes the label

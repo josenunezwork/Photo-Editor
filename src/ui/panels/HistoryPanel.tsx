@@ -17,7 +17,6 @@ import {
   Paintbrush,
   PaintBucket,
   Pencil,
-  Redo2,
   RotateCcw,
   RotateCw,
   Search,
@@ -29,6 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  Fragment,
   memo,
   Suspense,
   useCallback,
@@ -142,6 +142,7 @@ import {
   HISTORY_THUMBNAIL_PLACEHOLDER_LABEL,
   HISTORY_THUMBNAIL_UNAVAILABLE_LABEL,
   HISTORY_TIMELINE_LABEL,
+  HISTORY_UNDONE_DIVIDER,
   historyBookmarkDeleteLabel,
   historyBookmarkJumpLabel,
   historyBookmarkJumpTooltip,
@@ -533,6 +534,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // A search or kind filter that is narrowing the timeline is never hidden behind Find.
   const historyFindVisible = filtering || historyFindOpen || !historyFindBelowThreshold;
   const currentEntry = entries.find((entry) => entry.index === currentIndex);
+  const firstUndoneIndex = filteredEntries.find((entry) => entry.index > currentIndex)?.index ?? null;
   const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
   const stats = useMemo(() => historyTimelineStats(history), [history]);
   const kindFilterCounts = useMemo(
@@ -1511,13 +1513,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 'keeps the thumbnail lookup on the render path so cache recency stays timeline order'. */}
             {filteredEntries.map((entry) => {
               const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
-              return <HistoryRow
+              return <Fragment key={thumbnailKey}>{entry.index === firstUndoneIndex ? <HistoryUndoneDivider /> : null}<HistoryRow
                 annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
                 command={entry.command}
                 currentIndex={currentIndex}
                 focusable={entry.index === focusableHistoryIndex}
                 index={entry.index}
-                key={thumbnailKey}
                 label={entry.label}
                 onFocus={handleHistoryRowFocus}
                 onKeyDown={handleHistoryRowKeyDown}
@@ -1529,7 +1530,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
-              />;
+              /></Fragment>;
             })}
           </>
         )}
@@ -2273,8 +2274,8 @@ function HistoryRowBase({
           'focus-ring relative flex min-h-10 w-full items-center gap-2 px-2.5 text-left [@media(pointer:coarse)]:min-h-11',
           'transition-[background-color,color,opacity] duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover hover:text-primary',
           current ? 'bg-accent-surface text-primary' : 'text-secondary',
-          // Undone steps recede; hover or focus brings one back to full strength so it stays readable.
-          phase === 'future' && 'opacity-55 hover:opacity-100 focus-visible:opacity-100',
+          // Undone steps recede but stay readable; hover or focus brings one back to full strength.
+          phase === 'future' && 'opacity-70 hover:opacity-100 focus-visible:opacity-100',
         )}
         data-history-index={index}
         data-history-phase={phase}
@@ -2408,10 +2409,16 @@ function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
   if (phase === 'past') return null;
 
   return (
-    <span className="inline-flex shrink-0 items-center text-accent-hover" data-history-phase-badge="future">
-      <Redo2 aria-hidden="true" className="h-3.5 w-3.5" />
-      <span className="sr-only">Redo</span>
-    </span>
+    <span className="sr-only" data-history-phase-badge="future">Redo</span>
+  );
+}
+
+/** Said once above the undone steps instead of an arrow on each. Hidden from screen readers: each row's name says "Redo to this step". */
+function HistoryUndoneDivider() {
+  return (
+    <div aria-hidden="true" className="mt-1 truncate border-t border-hairline px-2.5 pb-1 pt-1.5 text-[11px] leading-4 text-muted" data-history-undone-divider="" title={HISTORY_UNDONE_DIVIDER}>
+      {HISTORY_UNDONE_DIVIDER}
+    </div>
   );
 }
 

@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { HISTORY_UNDONE_DIVIDER } from './historyPanelCopy';
 import { HistoryPanel, historyStepTimeLabel, stampHistoryCommands } from './HistoryPanel';
 
 beforeEach(() => {
@@ -48,11 +49,24 @@ describe('History row feel', () => {
     const container = seed();
     const future = container.querySelector<HTMLElement>('[data-history-phase="future"]');
     expect(future).not.toBeNull();
-    expect(future!.className).toContain('opacity-55');
+    expect(future!.className).toContain('opacity-70');
     expect(future!.className).toContain('hover:opacity-100');
     expect(future!.className).toContain('motion-reduce:transition-none');
     const past = container.querySelector<HTMLElement>('[data-history-phase="past"]');
-    expect(past!.className).not.toContain('opacity-55');
+    expect(past!.className).not.toContain('opacity-70');
+  });
+
+  it('names the undone steps once, above the first of them, and only while there are any', () => {
+    const container = seed();
+    act(() => useEditorStore.getState().undo());
+    const dividers = container.querySelectorAll('[data-history-undone-divider]');
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]!.textContent).toBe(HISTORY_UNDONE_DIVIDER);
+    expect(dividers[0]!.nextElementSibling).toBe(container.querySelector('[data-history-phase="future"]'));
+    // The sentence is true: a new edit drops the undone steps.
+    act(() => { useEditorStore.getState().commitCompletedResourceCommand('Branch', () => undefined, () => undefined); });
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    expect(container.querySelector('[data-history-undone-divider]')).toBeNull();
   });
 
   it('marks a step kept from Ask with the Ask sparkle and leaves other steps their kind icon', () => {
