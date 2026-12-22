@@ -1,4 +1,4 @@
-# Draft ADR: sharpening previews are drawn at the photo's size
+# ADR 0320 — Draft ADR: sharpening previews are drawn at the photo's size
 
 Decided by: the sharpen-preview lane (product and design decisions are delegated), 2026-12-22.
 
