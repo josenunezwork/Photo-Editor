@@ -9,7 +9,7 @@ import type {
   LayerDuplicateAdmission, LayerDuplicateLiveState, LayerDuplicateObservation,
 } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 
-import { layerDuplicatePath } from './layerDuplicateCopy';
+import { layerDuplicatePath } from './layerDuplicateReviewCopy';
 
 export interface LayerDuplicateScope {
   readonly sourcePath: string;

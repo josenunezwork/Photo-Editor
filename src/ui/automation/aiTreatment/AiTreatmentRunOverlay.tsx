@@ -7,7 +7,7 @@ import {
   isAiTreatmentProgressEventDetail,
   type AiTreatmentProgressEventDetail,
 } from '@/lib/automation/project/aiTreatmentEvents';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 

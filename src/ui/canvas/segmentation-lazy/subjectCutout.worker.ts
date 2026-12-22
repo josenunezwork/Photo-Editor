@@ -129,6 +129,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
           retainRuntime: true,
           onFaceGrid: face => { faceGrid = face; },
           onRefusalReason: reason => { refusalReason = reason; },
+          ...(data.litBackdrop ? { litBackdrop: true } : {}),
           onFaceUnchecked: () => { faceUnchecked = true; },
           ...(data.reportBusyScene ? { onBusyScene: scene => { busyScene = scene; } } : {}),
           // Copied by the cutout for this caller alone, so its buffer moves to the page instead of being cloned.

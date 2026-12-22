@@ -7,7 +7,8 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
-import { CANVAS_FILL_LAYER_NAME, canvasFillCompanion, withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
+import { CANVAS_FILL_LAYER_NAME, canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
+import { withGeometryCompanion } from './geometryCompanionCommit';
 
 const store = useEditorStore.getState;
 let pixels: Map<string, Uint8Array>;

@@ -13,6 +13,8 @@ import {
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
+import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
+import { decodeVlqSegment } from './source-map-segments';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -1802,20 +1804,6 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     stem: 'worker-lazy/codec-worker-pack',
     reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
   },
-  {
-    // u-dialogbudget pinned its 16 modules into agent-run-contracts (which all ten importers already load): precache
-    // fell 10.56 kB, but Rollup then merged six boot leaves into clipboardCopy and check-chunk-evaluation failed on a
-    // static editor-core -> clipboardCopy -> editor-core cycle. Pin it again only together with a fix for that merge.
-    stem: 'assets/automationJobControlOutcomeCopy',
-    reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
-  },
-  {
-    // u-jobsplit moved the recorded try-on halves out of the Jobs dialog chunk, so the Jobs dialog stopped importing
-    // the Ask half of the leaf above and Rollup split it: 8.56 kB of the same modules (Ask command words, split
-    // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
-    stem: 'assets/projectAskFixNote',
-    reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
-  },
 ]);
 
 /**
@@ -2348,36 +2336,6 @@ export function computeFirstUseStaticClosures(
 }
 
 // ── 7. Sourcemap Attribution, Baselines and Allowances ────────────────────────
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_LOOKUP = new Int8Array(128).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
-}
-
-/** Decodes one base64-VLQ segment from a Source Map v3 `mappings` string. */
-export function decodeVlqSegment(segment: string): number[] {
-  const values: number[] = [];
-  let index = 0;
-  while (index < segment.length) {
-    let result = 0;
-    let shift = 0;
-    let continuation = true;
-    while (continuation && index < segment.length) {
-      const code = segment.charCodeAt(index);
-      index += 1;
-      const digit = code < 128 ? (BASE64_LOOKUP[code] ?? -1) : -1;
-      if (digit < 0) throw new Error(`Invalid VLQ character in segment "${segment}".`);
-      continuation = (digit & 32) !== 0;
-      result += (digit & 31) << shift;
-      shift += 5;
-    }
-    const negative = (result & 1) === 1;
-    const magnitude = result >>> 1;
-    values.push(negative ? -magnitude : magnitude);
-  }
-  return values;
-}
 
 /**
  * Apportions a chunk's measured `gzipBytes` across its sourcemap `sources[]` in
@@ -4599,6 +4557,15 @@ function run(): void {
   );
   // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
   const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
+  // Desktop and hosted builds install nothing for offline use.
+  const offlineDeadCode: OfflineDeadCode[] | null = cli.desktop || !precacheReport.offlineArtifact || precacheReport.urls === null ? null : findOfflineDeadCode({
+    artifacts: javaScriptArtifacts,
+    precached: precacheReport.urls,
+    indexHtml: existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
+    startedByWorkerCode: PRECACHE_ORPHAN_ALLOWANCES.map((allowance) => allowance.stem),
+    sourceMap: (path) => { const map = resolve(dist, `${path}.map`); return existsSync(map) ? readFileSync(map, 'utf8') : null; },
+  });
+  const offlineDeadCodeErrors = offlineDeadCode === null ? [] : evaluateOfflineDeadCode(offlineDeadCode);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4700,6 +4667,7 @@ function run(): void {
     ...readServiceWorkerStampErrors(dist, precacheReport),
     ...precacheStaticImportErrors,
     ...precacheOrphanErrors,
+    ...offlineDeadCodeErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
     ...workerClosureErrors,
@@ -4764,6 +4732,10 @@ function run(): void {
   if (precacheOrphans.length > 0) {
     console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
       .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);
+  }
+  if (offlineDeadCode !== null && offlineDeadCode.length > 0) {
+    console.log(`Installed code only on-demand chunks reach: ${kb(offlineDeadCode.reduce((sum, entry) => sum + entry.bytes, 0))} minified across ${offlineDeadCode.length.toString()} sources; largest ${offlineDeadCode
+      .slice(0, 12).map((entry) => `${entry.source} ${kb(entry.bytes)}`).join(', ')}`);
   }
 
   if (allErrors.length > 0) {

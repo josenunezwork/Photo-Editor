@@ -14,16 +14,8 @@ import { Clock, FileUp, FolderOpen } from 'lucide-react';
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import { formatRecentExactTime, formatRecentWhen, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto } from '@/lib/library/recentAssetView';
-import {
-  filterRecentFiles,
-  recentFileKindLabel,
-  recentFilePickAgainMeta,
-  recentFileProjectLabel,
-  recentFilesEmptyState,
-  recentFilesOverviewMeta,
-  type RecentFileEntry,
-  type RecentFilesEmptyState,
-} from '@/lib/recent/recent';
+import { type RecentFileEntry, recentFileKindLabel, recentFileProjectLabel, type RecentFilesEmptyState } from '@/lib/recent/recent';
+import { filterRecentFiles, recentFilePickAgainMeta, recentFilesEmptyState, recentFilesOverviewMeta } from '@/lib/recent/recentFilesCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { removeRecentFile } from '@/state/removeRecentFile';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';

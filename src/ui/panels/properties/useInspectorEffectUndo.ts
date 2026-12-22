@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { markInspectorEffectCommand } from '@/lib/shell/lastAppliedEffect';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -118,6 +119,7 @@ export function useInspectorEffectUndo(context: InspectorUndoContext) {
   }, [retire]);
 
   const undo = useCallback(() => {
+    if (openTextEditRefusesUndo()) return;
     const current = offerRef.current;
     if (!current || !offerAvailable(current, contextRef.current, useEditorStore.getState())) {
       retire();

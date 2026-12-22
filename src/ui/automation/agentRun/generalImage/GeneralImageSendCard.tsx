@@ -24,7 +24,7 @@ import { engineProblemSentence } from './engineProblemCopy';
 import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 

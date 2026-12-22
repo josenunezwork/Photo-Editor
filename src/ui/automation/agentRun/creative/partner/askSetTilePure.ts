@@ -158,6 +158,7 @@ export async function cutTileSubject(
     undefined,
     {
       retainRuntime: true,
+      litBackdrop: true,
       onFaceGrid: face => { reportedFace = face; },
       onRefusalReason: reason => { refusal = reason; },
       onFaceUnchecked: () => { faceUnchecked = true; },

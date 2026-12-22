@@ -9,16 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 import { validateVectorContent, type VectorContent } from '@/model/VectorContent';
 
-import {
-  anchorAt,
-  convertVectorAnchor,
-  deleteVectorAnchor,
-  isReasonablePoint,
-  moveVectorAnchor,
-  moveVectorHandle,
-  reconcileAnchorRef,
-  vectorSelectionSummary,
-} from './vectorPathEdit';
+import { anchorAt, deleteVectorAnchor, isReasonablePoint, moveVectorAnchor, moveVectorHandle, reconcileAnchorRef } from './vectorPathEdit';
+import { convertVectorAnchor, vectorSelectionSummary } from './vectorAnchorEdit';
 
 function content(closed: boolean, anchors: { x: number; y: number; hIn?: { x: number; y: number }; hOut?: { x: number; y: number } }[]): VectorContent {
   return {

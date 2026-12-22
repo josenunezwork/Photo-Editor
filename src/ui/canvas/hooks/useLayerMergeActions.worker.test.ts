@@ -21,6 +21,7 @@ import type {
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
 const HOOK_SOURCE = readFileSync(resolve(import.meta.dirname, './useLayerMergeActions.ts'), 'utf8');
+const RUN_SOURCE = readFileSync(resolve(import.meta.dirname, './layerMergeRun.ts'), 'utf8');
 const HOST_SOURCE = readFileSync(
   resolve(import.meta.dirname, '../pixelOps/multiLayerMergeWorkerHost.ts'),
   'utf8',
@@ -404,7 +405,8 @@ describe('multi-layer merge worker boundary contracts', () => {
     expect(HOOK_SOURCE).not.toMatch(/^import\s+(?!type\b).*from\s+['"][^'"]*multiLayerMergeWorkerHost['"]/m);
     expect(HOOK_SOURCE).not.toMatch(/multiLayerMerge\.worker/);
     expect(HOOK_SOURCE).toMatch(/import type \{ MultiLayerMergeWorkerHost \} from '@\/ui\/canvas\/pixelOps\/multiLayerMergeWorkerHost'/);
-    expect(HOOK_SOURCE).toContain("await import('@/ui/canvas/pixelOps/multiLayerMergeWorkerHost')");
+    expect(HOOK_SOURCE).toContain("await import('./layerMergeRun')");
+    expect(RUN_SOURCE).toContain("await import('@/ui/canvas/pixelOps/multiLayerMergeWorkerHost')");
   });
 
   it('loads the worker constructor through a factory file, so the shipped chunk has a source to audit', () => {
@@ -420,16 +422,16 @@ describe('multi-layer merge worker boundary contracts', () => {
   });
 
   it('admits zero yields between the post-compute publication fence and History commit', () => {
-    const reviewedFence = HOOK_SOURCE.indexOf('// Post-compute publication fence: zero awaits from here through commitCompletedDocumentResourceCommand.');
-    const reviewedCommit = HOOK_SOURCE.indexOf('const witness = commitCompletedDocumentResourceCommand(summary.historyLabel, source, after,', reviewedFence);
+    const reviewedFence = RUN_SOURCE.indexOf('// Post-compute publication fence: zero awaits from here through commitCompletedDocumentResourceCommand.');
+    const reviewedCommit = RUN_SOURCE.indexOf('const witness = commitCompletedDocumentResourceCommand(summary.historyLabel, source, after,', reviewedFence);
     expect(reviewedFence).toBeGreaterThan(-1);
     expect(reviewedCommit).toBeGreaterThan(reviewedFence);
-    expect(HOOK_SOURCE.slice(reviewedFence, reviewedCommit)).not.toMatch(/\bawait\b/);
+    expect(RUN_SOURCE.slice(reviewedFence, reviewedCommit)).not.toMatch(/\bawait\b/);
 
-    const immediateFence = HOOK_SOURCE.indexOf('// Post-compute publication fence: zero yields from here through History commit.');
-    const immediateCommit = HOOK_SOURCE.indexOf('const witness = commitCompletedDocumentResourceCommand(', immediateFence);
+    const immediateFence = RUN_SOURCE.indexOf('// Post-compute publication fence: zero yields from here through History commit.');
+    const immediateCommit = RUN_SOURCE.indexOf('const witness = commitCompletedDocumentResourceCommand(', immediateFence);
     expect(immediateFence).toBeGreaterThan(-1);
     expect(immediateCommit).toBeGreaterThan(immediateFence);
-    expect(HOOK_SOURCE.slice(immediateFence, immediateCommit)).not.toMatch(/\bawait\b/);
+    expect(RUN_SOURCE.slice(immediateFence, immediateCommit)).not.toMatch(/\bawait\b/);
   });
 });

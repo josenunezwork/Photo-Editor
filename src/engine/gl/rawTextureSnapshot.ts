@@ -494,6 +494,73 @@ export function exactHalfColorAsBytes(halfBits: Uint16Array): Uint8Array | null 
   return writeExactHalfAsBytes(halfBits, bytes, 0, halfBits.length) ? bytes : null;
 }
 
+/** Half values an 8-bit sRGB colour code, or an 8-bit alpha code, becomes on the GPU: bit 0 for colour, bit 1 for alpha. */
+let srgbByteHalves: Uint8Array | null = null;
+
+function srgbByteHalvesTable(): Uint8Array {
+  if (srgbByteHalves) return srgbByteHalves;
+  const table = new Uint8Array(65_536);
+  const float = new Float32Array(1);
+  const bits = new Uint32Array(float.buffer);
+  const mark = (value: number, bit: number) => {
+    float[0] = value;
+    table[float32BitsToHalfBits(bits[0]!)]! |= bit;
+  };
+  for (let code = 0; code < 256; code += 1) {
+    const unit = code / 255;
+    mark(unit <= 0.04045 ? unit / 12.92 : Math.pow((unit + 0.055) / 1.055, 2.4), 1);
+    mark(unit, 2);
+  }
+  srgbByteHalves = table;
+  return table;
+}
+
+/**
+ * True when every linear RGBA half value is exactly the one an 8-bit sRGB code uploads as, so an 8-bit copy loses
+ * nothing. A GPU whose `pow` rounds differently answers false, which stores more than needed and never less.
+ */
+export function halfColorHoldsOnlySrgbBytes(halfBits: Uint16Array): boolean {
+  const table = srgbByteHalvesTable();
+  for (let index = 0; index < halfBits.length; index += 4) {
+    if ((table[halfBits[index]!]! & table[halfBits[index + 1]!]! & table[halfBits[index + 2]!]! & 1) === 0
+      || (table[halfBits[index + 3]!]! & 2) === 0) return false;
+  }
+  return true;
+}
+
+/** Swaps rows end for end in place: GPU rows run bottom up, every stored raster runs top down. */
+function flipHalfRows(data: Uint16Array, width: number, height: number): Uint16Array {
+  const rowValues = width * RGBA_CHANNELS;
+  const held = new Uint16Array(rowValues);
+  for (let top = 0, bottom = height - 1; top < bottom; top += 1, bottom -= 1) {
+    held.set(data.subarray(top * rowValues, (top + 1) * rowValues));
+    data.copyWithin(top * rowValues, bottom * rowValues, (bottom + 1) * rowValues);
+    data.set(held, bottom * rowValues);
+  }
+  return data;
+}
+
+type TopDownRect = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+
+/** The native half bits of an RGBA16F colour texture's rectangle, rows top down. Blocking. */
+export function readHalfColorTopDown(gl: WebGL2RenderingContext, texture: SnapshotTexture, rect: TopDownRect): Uint16Array {
+  throwIfContextLost(gl, 'read layer pixels');
+  checkedRawTextureSnapshotByteLength(rect.w, rect.h, 'rgba16f-half');
+  const data = readRawTextureRect(gl, texture, 'rgba16f-half', transferStorageFor(gl, texture, 'rgba16f-half'),
+    rect.x, texture.height - rect.y - rect.h, rect.w, rect.h) as Uint16Array;
+  return flipHalfRows(data, rect.w, rect.h);
+}
+
+/** As {@link readHalfColorTopDown}, without blocking the page on the GPU. Rejects if the texture changes while it is read. */
+export async function readHalfColorTopDownAsync(gl: WebGL2RenderingContext, texture: SnapshotTexture, rect: TopDownRect, signal?: AbortSignal): Promise<Uint16Array> {
+  if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') return readHalfColorTopDown(gl, texture, rect);
+  throwIfContextLost(gl, 'read layer pixels');
+  checkedRawTextureSnapshotByteLength(rect.w, rect.h, 'rgba16f-half');
+  const data = await readRawTextureRectAsync(gl, texture, 'rgba16f-half', transferStorageFor(gl, texture, 'rgba16f-half'),
+    rect.x, texture.height - rect.y - rect.h, rect.w, rect.h, signal) as Uint16Array;
+  return flipHalfRows(data, rect.w, rect.h);
+}
+
 /** Values scanned between clock checks in the async downgrade (about 1 ms of work). */
 const DOWNGRADE_CHUNK_VALUES = 1 << 20;
 

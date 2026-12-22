@@ -101,7 +101,14 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   tabs: 'Window > Open Documents',
   'switch tab': 'Window > Open Documents',
   'switch tabs': 'Window > Open Documents',
-  'side by side': 'View > Show Before and After',
+  'side by side': ['View > Two Up', 'View > Show Before and After'],
+  'split view': 'View > Two Up',
+  'split screen': 'View > Two Up',
+  '2 up': 'View > Two Up',
+  'two up': 'View > Two Up',
+  'single view': 'View > Two Up',
+  'compare documents': 'View > Two Up',
+  'compare photos': 'View > Two Up',
   'reset layout': 'Window > Reset Workspace',
   'reset panels': 'Window > Reset Workspace',
   'default workspace': 'Window > Reset Workspace',
@@ -112,7 +119,8 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
 
 /** A `SEARCH_ONLY_PHRASES` target as the index spells it: the menu, then the title in the alias table's spelling. */
 export function searchPhraseKey(group: string, title: string): string {
-  return group + ' > ' + commandAliasTitle(title);
+  // Two Up is titled Single while it is on; the words that open it also find the way out.
+  return group + ' > ' + commandAliasTitle(title === 'Single' ? 'Two Up' : title);
 }
 
 const SEARCH_PHRASE_KEYS = new Map(Object.entries(SEARCH_ONLY_PHRASES).map(([phrase, targets]) => [

@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
-import { discardProjectBriefDraft, markProjectBriefDraft, readProjectBriefDraftStatus, retainProjectBriefDraft } from './projectBriefDrafts';
+import { readProjectBriefDraftStatus } from './projectBriefDrafts';
+import { discardProjectBriefDraft, markProjectBriefDraft, retainProjectBriefDraft } from './projectBriefDraftWrites';
 
 const draft = (objective: string) => ({ objective, keep: '', avoid: '', successChecks: '' });
 const leaving = () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { histogramFromPixels } from '@/engine/histogram';
 import { defaultCurveMap, getOpDefinition, HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import { WHITE_BALANCE_PICK_COPY, sampleWhiteBalancePatch } from '@/lib/color/whiteBalancePick';
-import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import type { CurveMap } from '@/model/AdjustmentNode';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge, type ScopeSourceData } from '@/state/editorStore';
