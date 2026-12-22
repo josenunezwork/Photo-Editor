@@ -241,6 +241,8 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await drained;
     await pass(400_000);
     expect(fake.total()).toBe(commands);
+    // No later check is waiting either.
+    expect(vi.getTimerCount()).toBe(0);
     expect(onRecovered).not.toHaveBeenCalled();
     await expect(runner.available()).resolves.toBe(false);
   });
