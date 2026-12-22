@@ -716,7 +716,8 @@ coordinates and text. They travel with the project, never with the picture.
 
 ### Clipboard output
 
-**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG. **Copy to Clipboard
+**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG, or only the
+selected area when there is a selection. **Copy Pixels** in a layer's menu copies that layer alone. **Copy to Clipboard
 at Scale** (same place) offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
 Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 

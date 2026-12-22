@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
+import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
@@ -79,7 +83,80 @@ describe('useCompositeExport', () => {
 
       encode.mockClear();
       await result.current.copyCompositeToClipboard(0.5);
-      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 0.5 });
+      expect(encode.mock.calls[0]).toEqual([{ width: 2, height: 1, data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]) }, { format: 'png', scale: 0.5 }]);
+      expect(lastCopiedRegion()).toBeNull();
+
+      encode.mockClear();
+      await result.current.copyCompositeToClipboard();
+      expect(encode.mock.calls[0]?.[0]).toMatchObject({ width: 2, height: 1 });
+      expect(lastCopiedRegion()).toMatchObject({ documentId: document.id, x: 1, y: 0, w: 2, h: 1 });
+
+      encode.mockClear();
+      useEditorStore.setState({ document: { ...document, selection: null } });
+      await result.current.copyCompositeToClipboard();
+      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 1 });
+      expect(lastCopiedRegion()).toMatchObject({ x: 0, y: 0, w: 3, h: 2 });
+    } finally {
+      encode.mockRestore();
+      copy.mockRestore();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
+  it('copies the active layer alone from its visible bounds', async () => {
+    const document = createBlankDocument(3, 2);
+    useEditorStore.setState({ document: { ...document, layers: [...document.layers, createRasterLayer({ id: 'above', name: 'Above', width: 3, height: 2 })] } });
+    const data = new Uint8Array(24);
+    data.set([9, 8, 7, 128], 5 * 4);
+    const read = vi.fn((_document: EditorDocument) => ({ width: 3, height: 2, data }));
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
+    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgb: read } as unknown as Compositor }, showToast })));
+    try {
+      await result.current.copyCompositeToClipboard(undefined, 'active-layer');
+      expect(read.mock.calls[0]![0].layers.map((layer) => layer.id)).toEqual([document.activeLayerId]);
+      expect(encode.mock.calls[0]![0]).toEqual({ width: 1, height: 1, data: new Uint8Array([9, 8, 7, 128]) });
+      expect(lastCopiedRegion()).toMatchObject({ x: 2, y: 1, w: 1, h: 1 });
+      expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_COPY_IMAGE_COPY.layerCopied, 'success');
+
+      data.fill(0);
+      copy.mockClear();
+      await result.current.copyCompositeToClipboard(undefined, 'active-layer');
+      expect(copy).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_COPY_IMAGE_COPY.layerTransparent, 'info');
+    } finally {
+      encode.mockRestore();
+      copy.mockRestore();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
+  it('says why a copy was refused and leaves the remembered place alone', async () => {
+    const document = createBlankDocument(2, 1);
+    useEditorStore.setState({ document: { ...document, selection: createSelectionFromMask(2, 1, new Float32Array([1, 0])) } });
+    const data = new Uint8Array(8);
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
+    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({
+      compositorRef: { current: { readCompositePixelsSrgb: () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,
+    })));
+    rememberCopiedRegion(null);
+    try {
+      await result.current.copyCompositeToClipboard();
+      expect(showToast).toHaveBeenLastCalledWith(CLIPBOARD_SELECTION_COPY.transparent, 'info');
+      expect(copy).not.toHaveBeenCalled();
+
+      data.fill(255);
+      copy.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+      await result.current.copyCompositeToClipboard();
+      expect(showToast).toHaveBeenLastCalledWith(`${CLIPBOARD_COPY_IMAGE_COPY.failed} ${CLIPBOARD_COPY.permission}`, 'error');
+
+      copy.mockRejectedValueOnce(new Error('too big'));
+      await result.current.copyCompositeToClipboard();
+      expect(showToast).toHaveBeenLastCalledWith(`${CLIPBOARD_COPY_IMAGE_COPY.failed} ${CLIPBOARD_COPY_IMAGE_COPY.retry}`, 'error');
+      expect(lastCopiedRegion()).toBeNull();
     } finally {
       encode.mockRestore();
       copy.mockRestore();

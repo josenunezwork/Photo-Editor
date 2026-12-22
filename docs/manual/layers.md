@@ -973,7 +973,7 @@ The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
 adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),

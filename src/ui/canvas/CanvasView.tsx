@@ -214,7 +214,6 @@ import {
 } from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import {
-  checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
@@ -291,7 +290,7 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { copyImageBlobToClipboard, encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -476,7 +475,6 @@ import {
 import {
   eraseCoverageForTarget,
   fillSelectionRegion,
-  selectionSourceRect,
   selectionValue,
 } from './pixelOps/coverage';
 import {
@@ -492,7 +490,8 @@ import {
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
-import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
+import { scopedExportPixelsAsync, scopedExportPixels } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -7521,48 +7520,17 @@ export function CanvasView() {
     try {
       const sourceSize = layerSourceSize(layer);
       const selection = currentDocument.selection;
-      const clipboardRegion = selectedLayerClipboardRegion(layer, selection);
-      if (!clipboardRegion) {
-        showToast('No selected pixels on the active layer.', 'info');
-        return;
-      }
       const sourceRevision = compositor.getSourceRevision(layer.id);
       const stillCurrent = () => compositorRef.current === compositor
         && useEditorStore.getState().document === currentDocument
         && compositor.getSourceRevision(layer.id) === sourceRevision
         && !resourceBridge.isDocumentEditActive?.();
-
-      // Clipboard resampling floors source coordinates. Expand the inverse
-      // center-sampling bound by one source pixel before the readback.
-      const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
-      const x = candidate ? Math.max(0, candidate.x - 1) : 0;
-      const y = candidate ? Math.max(0, candidate.y - 1) : 0;
-      const readRect = candidate ? {
-        x, y,
-        w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
-        h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
-      } : undefined;
-      const sourcePixels = await (readRect
-        ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
-        : compositor.readLayerPixelsSrgbAsync(layer));
-      if (!stillCurrent()) return;
-      const clipboardPixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-        : null;
-      if (!clipboardPixels) {
-        showToast('No selected pixels on the active layer.', 'info');
+      const prepared = await copyLayerPixelsForCut({ compositor, document: currentDocument, layer, requestedScale, stillCurrent });
+      if (!prepared.copied) {
+        showToast(prepared.message, prepared.tone);
         return;
       }
-
-      const { scale } = checkedClipboardImageTargetDimensions(
-        clipboardPixels.width,
-        clipboardPixels.height,
-        requestedScale,
-      );
-      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale }, true);
-      if (!stillCurrent()) return;
-      await copyImageBlobToClipboard(blob);
-      if (!stillCurrent()) return;
+      const { scale } = prepared;
 
       const target = { layer, kind: 'layer' as const, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
       const coverage = eraseCoverageForTarget(target, selection);
@@ -9366,7 +9334,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }

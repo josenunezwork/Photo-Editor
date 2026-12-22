@@ -470,7 +470,9 @@ the request box from anywhere outside typing):
 | Redo alternate | Ctrl+Y |
 
 Paste is handled by the browser's own paste event rather than by the keymap: the app looks for an
-image file on the clipboard and places it as a layer, or opens it when no document exists. A clipboard
+image file on the clipboard and places it as a layer, or opens it when no document exists. Pixels copied
+from the same photo land where they came from. Anything else lands in the middle of the selection, or of
+the part of the photo on screen, scaled down only when it is larger than the photo. A clipboard
 without an image is left alone.
 
 ### Image

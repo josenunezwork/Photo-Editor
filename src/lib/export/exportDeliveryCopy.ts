@@ -16,6 +16,5 @@ export const EXPORT_DELIVERY_COPY = {
   reducedToFit: (finished: string, size: string) => `${finished}. The size was reduced to ${size}, the largest that can be saved.`,
   deepNative: '16-bit TIFF exports use the photo’s original size. Keep that size or choose 8-bit to resize the export.',
   canceled: 'Export canceled. Your photo is unchanged.',
-  copyFailed: 'The photo could not be copied. Your document is unchanged. Check your browser’s clipboard permission and try again.',
   tooLarge: (size: number, limit: number) => `This file is ${exportSizeAgainstLimit(size, limit)}, so it was not downloaded. Lower the quality or size, or raise the limit.`,
 } as const;

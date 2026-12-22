@@ -5,10 +5,15 @@ import { revealSavedFileAction } from './projectSaveCopy';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
   checkedClipboardImageTargetDimensions,
+  CLIPBOARD_COPY_IMAGE_COPY,
   CLIPBOARD_SELECTION_COPY,
+  clipboardCopyFailureMessage,
   clipboardImageSuccessMessage,
+  hasVisiblePixels,
+  type ClipboardCopyScope,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
+import { copiedRegionOf, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -16,7 +21,6 @@ import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, Expo
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
-import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { resolveExportOptions } from '@/lib/export/exportOptions';
@@ -24,10 +28,10 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { awaitPendingFullResolutionUpgrade } from '@/lib/shell/hubOpenTransition';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
-import { scopedExportPixels, scopedExportPixelsAsync, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
+import { clipboardCopyPixels, scopedExportPixels, scopedExportPixelsAsync, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
 
 /** Keep final export review tied to the byte-identical encoded artifact. */
 function reviewedPreviewSnapshot(blob: Blob, sourceWidth: number, sourceHeight: number, width: number, height: number): CompositeSnapshot | null {
@@ -419,38 +423,39 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
   };
 
-  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, scope: 'document' | 'selection' = 'document') => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
+  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => {
+    const opened = useEditorStore.getState().document;
+    if (!opened) return;
 
     try {
-      const selectionBounds = currentDocument.selection?.bounds;
-      if (scope === 'selection' && !selectionBounds) {
+      // Until the full photo has loaded, the canvas holds a smaller stand-in for it.
+      await awaitPendingFullResolutionUpgrade(opened.id);
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      if (currentDocument?.id !== opened.id) {
+        showToast(CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
+        return;
+      }
+      if (!compositor) throw new Error('No renderer.');
+      const selected = Boolean(currentDocument.selection?.bounds);
+      const scope = requestedScope ?? (selected ? 'selection' : 'document');
+      if (scope === 'selection' && !selected) {
         showToast(CLIPBOARD_SELECTION_COPY.empty, 'info');
         return;
       }
-      const selected = scope === 'selection' ? selectionBounds : null;
-      const { scale } = checkedClipboardImageTargetDimensions(
-        selected?.w ?? currentDocument.width,
-        selected?.h ?? currentDocument.height,
-        selected ? undefined : requestedScale,
-      );
-      const pixels = selected
-        ? scopedExportPixels(compositor, currentDocument, 'selection')
-        : readPixelOnlyDocumentOutput(
-          'clipboard-copy',
-          currentDocument,
-          (target) => compositor.readCompositePixelsSrgb(target),
-        );
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
+      const copied = clipboardCopyPixels(compositor, currentDocument, scope);
+      if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
+        showToast(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent, 'info');
+        return;
+      }
+      const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
+      const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
-      showToast(selected ? CLIPBOARD_SELECTION_COPY.copied : clipboardImageSuccessMessage('copy-image', scale), 'success');
-    } catch {
-      showToast(EXPORT_DELIVERY_COPY.copyFailed, 'error');
+      rememberCopiedRegion(scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null);
+      showToast(scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
+        : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale), 'success');
+    } catch (error) {
+      showToast(fullResolutionBlockReason(opened.id) ?? clipboardCopyFailureMessage(error), 'error');
     }
   };
 

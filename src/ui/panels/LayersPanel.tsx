@@ -419,6 +419,12 @@ function contextMenuItems(
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
     { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate', shortcut: SHORTCUTS.duplicateLayer },
+    ...(batchSelection ? [] : [{
+      label: 'Copy Pixels',
+      action: 'copy-pixels',
+      disabled: layer.type === 'adjustment',
+      disabledReason: layer.type === 'adjustment' ? 'Adjustment layers have no pixels' : undefined,
+    }]),
     {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
@@ -897,17 +903,8 @@ function contextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const common = take(
-    'rename',
-    'duplicate',
-    'merge-down',
-    'stamp-visible',
-    'delete',
-    'lock',
-    'visibility',
-    'solo',
-    'show-all',
-  );
+  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'stamp-visible', 'delete');
+  const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
     : take('clipping-toggle');
@@ -998,9 +995,9 @@ function contextMenuItems(
   );
 
   return [
-    ...common.slice(0, 5),
+    ...layerEdits,
     { label: '-' },
-    ...common.slice(5),
+    ...layerState,
     ...submenu('Adjustment Scope', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
@@ -2214,6 +2211,7 @@ export function LayersPanel() {
 
     if (action === 'rename') startRename(layer);
     if (action === 'duplicate') duplicateActiveLayer();
+    if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
