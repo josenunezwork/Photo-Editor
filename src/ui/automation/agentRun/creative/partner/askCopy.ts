@@ -78,7 +78,7 @@ export const ASK_COPY = Object.freeze({
   editorTools: 'You do this one by hand with the editor’s tool.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
-  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
+  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
   selectedArea: 'This Area',
@@ -168,7 +168,7 @@ export const ASK_COPY = Object.freeze({
   reconcile: 'Continue From This Photo', recovery: 'I couldn’t confirm the last Keep.',
   sourceUnavailable: 'Return to this photo or choose another one.',
   contextUnavailable: 'No project details yet.',
-  activityUnavailable: 'No activity yet.',
+  activityUnavailable: 'No requests yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
   clarification: (words: string, onDraft = false) => !words ? 'What change would you like to make to this photo?'

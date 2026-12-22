@@ -11,19 +11,19 @@ export function editorCommandFeedback(outcome: EditorCommandOutcomeV1, title: st
 }
 
 export function matchingSavedProjectAutomationJobResult(jobId: string): string {
-  return `This run was already started (${jobId}). Open Jobs to see how it’s going.`;
+  return `This run was already started (${jobId}). Open Activity to see how it’s going.`;
 }
 
 export const MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST =
-  'This run was already started. Open Jobs to see how it’s going.';
+  'This run was already started. Open Activity to see how it’s going.';
 
-export const LOCAL_METHOD_RUN_FAILURE = 'The saved look couldn’t run. Check the selected photos and Jobs, then try again.';
+export const LOCAL_METHOD_RUN_FAILURE = 'The saved look couldn’t run. Check the selected photos and Activity, then try again.';
 export const LAYER_PROGRAM_RUN_FAILURE = 'The layer steps couldn’t run. Check the steps and the photo, then try again.';
 
 export const AUTOMATION_FAILURE_COPY = {
   recipe: 'The recipe couldn’t finish. Check your photo and History, then try again.',
   batch: 'The batch couldn’t finish. Check the results and your downloads, then run it again.',
-  queue: 'We couldn’t confirm the batch was queued. Check Jobs before sending it again.',
+  queue: 'We couldn’t confirm the batch was queued. Check Activity before sending it again.',
   variants: 'The variants couldn’t finish. Check the results and downloads, then try again.',
   editorCommand: 'That command couldn’t finish. Check your photo and History, then try again.',
   agentCommand: 'That command couldn’t finish. Check your photo and any results, then try again.',

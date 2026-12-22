@@ -5,14 +5,14 @@ export type ActivitySavedReadState = 'idle' | 'loading' | 'ready' | 'partial' | 
 
 export const ACTIVITY_COPY = {
   restoreMetadata: 'Earlier Version Put Back', restoreOnly: 'Only the put-back was kept; the rest of this series is no longer on record.',
-  title: 'Activity', empty: 'Nothing here yet. What you ask for shows up here.',
+  title: 'Requests', empty: 'Nothing here yet. What you ask for shows up here.',
   emptyChecking: 'Looking for earlier work…',
   emptyPartial: 'Some earlier work couldn’t be read, so nothing is shown yet.',
   emptyUnavailable: 'Earlier work couldn’t be read on this device.',
   history: 'What Ask has done for your photos. Undo and History stay in the editor.',
   attention: STATUS.needsYou, current: 'Working Now', parked: 'Set Aside', completed: 'Done',
   openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
-  liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
+  liveReviewUnavailable: 'This series isn’t open any more. This list stays open.',
   liveStopUnavailable: 'Nothing is left to stop in this series.',
   live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,
   snapshotsUnavailable: 'Earlier previews weren’t kept. Opening this won’t restart anything.',
