@@ -153,11 +153,9 @@ export interface TransformHandle {
 
 // Screen-pixel slop. A press this close to a handle grabs it at any zoom, so
 // the 7 px squares never have to be hit exactly.
-const CORNER_HIT_RADIUS = 11;
-const EDGE_HIT_RADIUS = 10;
+export const TRANSFORM_HIT_RADIUS = { corner: 11, edge: 10, rotate: 12 } as const;
 /** The whole side stretches, not only its midpoint diamond. */
 const EDGE_LINE_HIT_DISTANCE = 6;
-const ROTATE_HIT_RADIUS = 12;
 const ROTATE_HANDLE_DISTANCE = 24;
 const ROTATE_FALLBACK_RADIUS = 44;
 
@@ -235,7 +233,7 @@ function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): num
  * fallback is the pre-quad behavior, preserved.
  */
 export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle | null {
-  const cornerRadius = scaled(CORNER_HIT_RADIUS, zoom);
+  const cornerRadius = scaled(TRANSFORM_HIT_RADIUS.corner, zoom);
 
   for (let index = 0; index < 4; index += 1) {
     const corner = corners[index] as LocalPoint;
@@ -245,7 +243,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const edgeRadius = scaled(EDGE_HIT_RADIUS, zoom);
+  const edgeRadius = scaled(TRANSFORM_HIT_RADIUS.edge, zoom);
   const midpoints = transformEdgeMidpoints(corners);
 
   for (let index = 0; index < 4; index += 1) {
@@ -256,7 +254,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const rotateRadius = scaled(ROTATE_HIT_RADIUS, zoom);
+  const rotateRadius = scaled(TRANSFORM_HIT_RADIUS.rotate, zoom);
   const rotateHandles = transformRotateHandles(corners, zoom);
 
   for (let index = 0; index < 4; index += 1) {
@@ -399,7 +397,7 @@ export function rectHasArea(rect: RectShape): boolean {
   return rect.w >= 1 && rect.h >= 1;
 }
 
-const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
 export function cropHandlePoint(rect: RectShape, handle: RectResizeHandle): LocalPoint {
   const centerX = rect.x + rect.w * 0.5;
