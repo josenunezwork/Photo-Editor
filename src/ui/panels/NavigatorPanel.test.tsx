@@ -221,11 +221,12 @@ describe('NavigatorPanel', () => {
     // The readout is plain text, never a live region: its labels are recomputed from `viewport`
     // on every pan and zoom frame, so role="status" announced a stream instead of a result.
     expect(screen.getByRole('status').textContent).toBe('');
-    expect(screen.getByText('400 × 250 px').closest('[role="status"]')).toBeNull();
-    expect(screen.getByText('1600 × 1000 px')).not.toBeNull();
-    expect(screen.getByText('400 × 250 px')).not.toBeNull();
-    expect(screen.getByText('6.3%')).not.toBeNull();
-    expect(screen.getByText('From 100, 50 to 500, 300')).not.toBeNull();
+    const showing = screen.getByText('400 × 250 px of 1600 × 1000 px');
+    expect(showing.closest('[role="status"]')).toBeNull();
+    // Coverage is the header badge's, position the minimap name's; neither is repeated as a row.
+    expect(screen.queryByText('6.3%')).toBeNull();
+    expect(screen.queryByText('Coverage')).toBeNull();
+    expect(screen.queryByText('From 100, 50 to 500, 300')).toBeNull();
     expect(screen.queryByText(/View \d/)).toBeNull();
     expect(screen.queryByText(/% visible$/)).toBeNull();
 
@@ -240,6 +241,13 @@ describe('NavigatorPanel', () => {
         'div[aria-label]:not([role]), span[aria-label]:not([role]), p[aria-label]:not([role]), pre[aria-label]:not([role])',
       ),
     ).toHaveLength(0);
+  });
+
+  it('says the whole photo is showing instead of giving its size twice', () => {
+    installDocument();
+    useEditorStore.setState({ canvasSize: { dpr: 1, height: 1000, width: 1600 }, viewport: { panX: 0, panY: 0, zoom: 1 } });
+    render(<NavigatorPanel />);
+    expect(screen.getByText('Whole photo · 1600 × 1000 px')).not.toBeNull();
   });
 
   it('does not publish sampled pixels after the same document advances during capture', () => {

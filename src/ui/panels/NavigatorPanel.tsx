@@ -535,6 +535,18 @@ export function NavigatorPanel() {
             role="application"
             tabIndex={0}
           />
+          {summary ? (
+            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
+            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
+            // so a polite live region announced a stream instead of one settled result. The line
+            // stays plain text, and the full sentence, position included, is available on demand as
+            // the minimap's accessible name and the zoom slider's value text.
+            <p className="numeric w-full max-w-[240px] truncate text-center text-[11px] text-muted" data-navigator-showing="true">
+              {summary.visibleLabel === summary.documentLabel
+                ? 'Whole photo · ' + summary.documentLabel
+                : summary.visibleLabel + ' of ' + summary.documentLabel}
+            </p>
+          ) : null}
           <div className="flex w-full max-w-[240px] items-center gap-1">
             <NavigatorIconButton
               disabled={viewport.zoom <= VIEWPORT_ZOOM_MIN}
@@ -606,28 +618,6 @@ export function NavigatorPanel() {
             </NavigatorActionButton>
           </div>
           <NavigatorViewMemory />
-          {summary ? (
-            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
-            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
-            // so a polite live region announced a stream instead of one settled result. The block
-            // stays plain readable text, and the same sentence is available on demand as the
-            // minimap's accessible name and the zoom slider's value text.
-            <div className="grid w-full max-w-[240px] gap-1 rounded-floating bg-control-fill px-2.5 py-2 text-[11px] text-muted">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Document</span>
-                <span className="numeric truncate text-secondary">{summary.documentLabel}</span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Visible</span>
-                <span className="numeric truncate text-secondary">{summary.visibleLabel}</span>
-              </div>
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span>Coverage</span>
-                <span className="numeric truncate text-secondary">{summary.coveragePercentLabel}</span>
-              </div>
-              <div className="numeric truncate text-secondary">{summary.positionLabel}</div>
-            </div>
-          ) : null}
         </>
       ) : (
         <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.navigatorPhotoBody} icon={Map} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />
