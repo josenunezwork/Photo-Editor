@@ -34,6 +34,7 @@ import { PROJECT_PLACEHOLDER_REFUSAL } from '@/ui/projects/refusedProjectControl
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectGridRow, projectGridCellId } from '@/ui/projects/ProjectGridRow';
+import { projectTileSpokenName } from '@/ui/projects/projectTileSpokenName';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useProjectChanges } from '@/state/projectChangeOrder';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
@@ -933,7 +934,7 @@ export function ProjectProductFamiliesGrid({
         >
           <button
             aria-disabled={working || undefined}
-            aria-label={PROJECT_GRID_COPY.select(photo.title)}
+            aria-label={projectTileSpokenName(photo, { lookState, fixKind })}
             aria-pressed={selected}
             className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}

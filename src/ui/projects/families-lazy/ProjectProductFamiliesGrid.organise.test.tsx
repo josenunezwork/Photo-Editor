@@ -239,7 +239,7 @@ describe('making a product', () => {
     expect(document.activeElement).toBe(nameField());
     await user.keyboard('Plates{Enter}');
     expect(members('Plates')).toEqual(['d1', 'd2']);
-    expect(within(screen.getByRole('region', { name: COPY.looseTitle })).getByRole('button', { name: PROJECT_GRID_COPY.select(door[2]!.title) })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: COPY.looseTitle })).getByRole('button', { name: door[2]!.title })).toBeTruthy();
   });
 
   it('makes one from the menu and from the drop strip, which shows only while several photos are dragged', async () => {

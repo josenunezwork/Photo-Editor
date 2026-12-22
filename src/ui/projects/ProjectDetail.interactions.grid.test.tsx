@@ -80,7 +80,7 @@ describe('photo manager grid', () => {
     expect(rows.map(row => row.getAttribute('aria-rowindex'))).toEqual(rows.map((_, index) => String(index + 1)));
     expect(rows.flatMap(row => row.getAttribute('aria-owns')!.split(' '))).toEqual(cells.map(cell => cell.id));
     expect(new Set(cells.map(cell => cell.id)).size).toBe(2);
-    expect(within(cells[1]!).getByRole('button', { name: /Second photo/u }).getAttribute('data-project-photo-target')).toBe('ref-2');
+    expect(within(cells[1]!).getByRole('button', { name: 'Second photo' }).getAttribute('data-project-photo-target')).toBe('ref-2');
     for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
       expect(document.querySelector(`[${toggle}]`)!.closest('h2')).not.toBeNull();
     }

@@ -9,7 +9,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from '@/ui/projects/projectDocumentSelectionInspectorCopy';
-import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from '@/ui/projects/projectPhotoQueryCopy';
 
@@ -52,7 +51,7 @@ async function renderHub() {
       <ProjectHub {...props} />
     </TooltipProvider></HostedAccessGate></CanvasActionsProvider>,
   );
-  await screen.findByRole('button', { name: PROJECT_GRID_COPY.select('Mailbox 1') }, { timeout: 15_000 });
+  await screen.findByRole('button', { name: /^Mailbox 1(?:,|$)/u }, { timeout: 15_000 });
 }
 
 beforeAll(async () => {
