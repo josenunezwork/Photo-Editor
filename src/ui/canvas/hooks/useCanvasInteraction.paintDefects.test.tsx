@@ -2036,3 +2036,118 @@ describe('strokes that start off the photo or off the layer', () => {
     unmount();
   });
 });
+
+describe('Shift with Brush: joined lines and the straight-axis lock', () => {
+  function setup(toolOptions: Record<string, unknown> = {}) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    const doc = createDocument({ name: 'Shift strokes', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'brush');
+    useDocumentTabsStore.setState({ activeTabId: null, busy: false, transitioning: false });
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      canvasSize: { width: 64, height: 64, dpr: 1 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, ...toolOptions },
+    });
+    const target = createElementTarget();
+    const focus = vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+    const { result, unmount } = renderHook(() => {
+      const straight = useStraightPaintGesture({
+        enabled: true,
+        containerRef: useRef(target),
+        spacePressedRef: useRef(false),
+        tabOperationBusyRef: useRef(false),
+      });
+      return { ...usePaintHarness({ compositor: env.compositor, containerEl: target, straight: straight.gesture }), preview: straight.preview };
+    });
+    const down = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', x, y, { target, shiftKey }));
+    });
+    const move = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.onPointerMove(pointerEvent('pointermove', x, y, { target, shiftKey }));
+    });
+    const up = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', x, y, { target, shiftKey }));
+    });
+    return {
+      result, down, move, up,
+      alpha: (x: number, y: number) => env.pixelOf('layer', layer.id, x, y)[3],
+      steps: () => useEditorStore.getState().history.undoStack.length,
+      done: () => { focus.mockRestore(); unmount(); },
+    };
+  }
+
+  it('a joined line does not stamp its first point twice, and reaches the clicked point at wide spacing', () => {
+    // 8 px dabs one every 12 px: 10 (already there), 22, 34, then the clicked end at 41.
+    const canvas = setup({ brushOpacity: 50, brushSpacing: 150 });
+    canvas.down(10, 20); canvas.up(10, 20);
+    const once = canvas.alpha(10, 20);
+    expect(once).toBeGreaterThan(120);
+    expect(once).toBeLessThan(135);
+    canvas.down(41, 20, true); canvas.up(41, 20, true);
+    expect(canvas.steps()).toBe(2);
+    expect(canvas.alpha(10, 20)).toBe(once);
+    expect(canvas.alpha(22, 20)).toBe(once);
+    expect(canvas.alpha(41, 20)).toBeGreaterThan(120);
+    canvas.done();
+  });
+
+  it('a joined line keeps the spacing of the stroke before it', () => {
+    // The first stroke stamps at 4 and 16 and ends at 26, so the next dab is due at 28.
+    const canvas = setup({ brushSpacing: 150 });
+    canvas.down(4, 20); canvas.move(26, 20); canvas.up(26, 20);
+    canvas.down(60, 20, true); canvas.up(60, 20, true);
+    expect([4, 16, 28, 40, 52].map((x) => canvas.alpha(x, 20))).toEqual([255, 255, 255, 255, 255]);
+    expect(canvas.alpha(22, 20)).toBe(0);
+    canvas.done();
+  });
+
+  it('a Shift-click on the last point itself changes nothing', () => {
+    const canvas = setup({ brushOpacity: 50 });
+    canvas.down(10, 20); canvas.up(10, 20);
+    const once = canvas.alpha(10, 20);
+    canvas.down(10, 20, true); canvas.up(10, 20, true);
+    expect(canvas.alpha(10, 20)).toBe(once);
+    expect(canvas.steps()).toBe(1);
+    canvas.done();
+  });
+
+  it('a stroke released beside the photo still offers its end to the next Shift-click', () => {
+    const canvas = setup();
+    canvas.down(20, 10); canvas.move(70, 10); canvas.up(70, 10);
+    expect(canvas.result.current.preview.anchor).toEqual({ x: 70, y: 10 });
+    canvas.down(40, 40, true); canvas.up(40, 40, true);
+    // Halfway along the joining line.
+    expect(canvas.alpha(55, 25)).toBe(255);
+    canvas.done();
+  });
+
+  it.each([
+    ['horizontal', [50, 28], [48, 20], [48, 27]],
+    ['vertical', [18, 60], [10, 58], [17, 58]],
+  ] as const)('a Shift-drag stays %s', (_axis, end, on, off) => {
+    const canvas = setup();
+    canvas.down(10, 20, true);
+    // Under 3 px of travel no axis is chosen and nothing wanders.
+    canvas.move(11, 21, true);
+    canvas.move((10 + end[0]) / 2, (20 + end[1]) / 2, true);
+    canvas.move(end[0], end[1], true);
+    canvas.up(end[0], end[1], true);
+    expect(canvas.alpha(on[0], on[1])).toBe(255);
+    expect(canvas.alpha(off[0], off[1])).toBe(0);
+    canvas.done();
+  });
+
+  it('Shift pressed during a drag locks from there, and letting go frees the stroke', () => {
+    const canvas = setup();
+    canvas.down(6, 10);
+    canvas.move(20, 20);
+    canvas.move(40, 28, true);
+    expect(canvas.alpha(38, 20)).toBe(255);
+    expect(canvas.alpha(38, 27)).toBe(0);
+    canvas.move(50, 50);
+    canvas.up(50, 50);
+    expect(canvas.alpha(50, 50)).toBe(255);
+    canvas.done();
+  });
+});

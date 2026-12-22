@@ -263,6 +263,7 @@ import {
   lassoStartVertexClose,
   magneticSegmentEndsClose,
   snapAngleEndpoint,
+  strokeAxisPoint,
   moveTargetLayer,
   moveHistoryLabel,
   moveSelectionIds,
@@ -3045,6 +3046,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [commitCompletedResourceCommand, compositorRef],
   );
 
+  // How far the last finished stroke ran past its final dab; a Shift-click line carries on from there.
+  const lastStrokeGapRef = useRef(0);
+
   const beginPaint = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, segmentStart?: LocalPoint) => {
       const target = getDrawableTarget();
@@ -3082,6 +3086,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (gpuStrokeKey) {
         paintOptions.deferCpuRaster = true;
       }
+      if (segmentStart) paintOptions.resumeDistance = lastStrokeGapRef.current;
       const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       const stroke = beginBrushStroke(
         target.width,
@@ -3167,7 +3172,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const appendSample = (rawSample: BrushSample) => {
         session.lastRaw = rawSample;
         const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-        extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
+        extendBrushStroke(session.stroke, smoothed, paintOptions, selection, session.straightSegment);
 
         // Mirror the smoothed sample about the document centre and drive each mirror image
         // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
@@ -3184,20 +3189,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection, session.straightSegment);
           }
         }
       };
+      const lockedPoint = (point: LocalPoint) => strokeAxisPoint(
+        session, point, event.shiftKey && !session.straightSegment, useEditorStore.getState().viewport.zoom,
+        () => sourceToDocumentPoint(target.layer, session.lastRaw),
+      );
 
       const coalesced = !session.straightSegment ? coalescedDocSamples.get(event) : undefined;
       if (coalesced && coalesced.length > 1) {
         for (let i = 0; i < coalesced.length; i += 1) {
           const item = coalesced[i]!;
-          const pt = documentToSourcePoint(target.layer, item.docPoint);
+          const pt = documentToSourcePoint(target.layer, lockedPoint(item.docPoint));
           appendSample({ x: pt.x, y: pt.y, pressure: item.pressure });
         }
       } else {
-        const layerPoint = documentToSourcePoint(target.layer, docPoint);
+        const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
         appendSample({ x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) });
       }
 
@@ -3353,6 +3362,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      lastStrokeGapRef.current = session.stroke.distanceSinceLastDab;
       const backupId = session.backupId;
       const label = activeTool === 'eraser'
         ? 'Erase stroke'

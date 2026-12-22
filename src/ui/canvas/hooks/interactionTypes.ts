@@ -44,6 +44,8 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
   /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;

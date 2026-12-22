@@ -56,6 +56,13 @@ Arbitrary segment placement has no keyboard-only equivalent. The local implement
 source-reviewed; runtime, pressure, native Undo and assistive-technology acceptance remain pending
 for the current improvement round.
 
+### Keeping a stroke level or upright
+
+Hold **Shift** while dragging with Brush, Pencil, Eraser, Dodge / Burn or Sponge to keep the stroke
+horizontal or vertical, whichever way it first travels. Let go of Shift to paint freely again. If the last
+stroke left an endpoint, pressing with Shift already held draws a connecting line instead, so press first
+and then hold Shift.
+
 ### Painting into one channel
 
 In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel

@@ -57,6 +57,36 @@ export function snapAngleEndpoint(start: LocalPoint, end: LocalPoint, snap: bool
   const round = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
   return { x: start.x + round(Math.cos(angle)) * length, y: start.y + round(Math.sin(angle)) * length };
 }
+/** Where a Shift-held stroke locked, and the axis it runs along once it has travelled far enough to tell. */
+export interface StrokeAxisLock {
+  readonly origin: LocalPoint;
+  axis: 'x' | 'y' | null;
+}
+/** Screen px a Shift-held stroke travels before it picks its axis. */
+const STROKE_AXIS_TRAVEL_PX = 3;
+/**
+ * Shift during a stroke keeps it horizontal or vertical, whichever way it first
+ * travels from `from()`, the point where Shift took hold. Until it has travelled
+ * far enough to tell, it stays on that point. Letting go of Shift frees it.
+ */
+export function strokeAxisPoint(
+  session: { axisLock?: StrokeAxisLock | null },
+  point: LocalPoint,
+  held: boolean,
+  zoom: number,
+  from: () => LocalPoint,
+): LocalPoint {
+  if (!held) {
+    session.axisLock = null;
+    return point;
+  }
+  const lock = session.axisLock ??= { origin: from(), axis: null };
+  const dx = Math.abs(point.x - lock.origin.x);
+  const dy = Math.abs(point.y - lock.origin.y);
+  if (!lock.axis && Math.hypot(dx, dy) * zoom >= STROKE_AXIS_TRAVEL_PX) lock.axis = dx >= dy ? 'x' : 'y';
+  if (!lock.axis) return lock.origin;
+  return lock.axis === 'x' ? { x: point.x, y: lock.origin.y } : { x: lock.origin.x, y: point.y };
+}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];
