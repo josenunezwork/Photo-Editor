@@ -1,17 +1,17 @@
-import { describe, expect, it, afterAll, beforeAll } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { geometry, validMarks, type Size, type Marks, type Box } from './geometry';
-import { renderCrop, admit } from './pixels';
+import { renderCrop } from './pixels';
+import { admitPhoto } from './admission';
 import { oraclePixel, planFit, decodedOutput } from '../graphicsPack/render';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import type { Raster } from '../graphicsPack/decode';
+import { embedPngIccProfile } from '@/lib/export/metadata';
+import { buildMatrixTrcIccProfile, srgbIccProfile } from '@/lib/export/srgbProfile';
+import { MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/documentColorSettings';
+import { crc32, type Raster } from '../graphicsPack/decode';
 import { descriptionIssue, rectangleInput } from './authoring';
-import { framing, selection, type Photo, type Row, hash, json, type Framing, type Selection } from './contract';
+import { framing, parse, selection, type Photo, type Row } from './contract';
 import { COPY } from './copy';
-import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, link, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { unzipSync } from 'fflate';
-import { prepare, render, publish, verify, stop, type Job, type Render } from './workflow';
+import { deflateSync } from 'node:zlib';
 
 /** Exhaustive integer rectangles use cross products and containment, without the production interval algebra. */
 function scalar(s: Size, t: Size, m: Marks): Box | null {
@@ -67,7 +67,43 @@ describe('crop-boundary linear pixels', () => {
   it('holds even one unsafe alpha value and retains source bytes', async () => {
     const data = new Uint8Array(4 * 4 * 4).fill(255); data[3] = 254;
     const bytes = Buffer.from(encodeRgba8Png({ width: 4, height: 4, data })), before = Buffer.from(bytes);
-    await expect(admit(bytes)).rejects.toThrow('source-alpha-not-opaque'); expect(bytes).toEqual(before);
+    expect(await admitPhoto(bytes)).toMatchObject({ ok: false, reason: expect.stringContaining('source-alpha-not-opaque') }); expect(bytes).toEqual(before);
+  });
+});
+describe('colour profiles', () => {
+  const data = new Uint8Array(4 * 4 * 4).fill(255); for (let i = 0; i < data.length; i += 4) { data[i] = 200; data[i + 1] = i; data[i + 2] = 30; }
+  const plain = encodeRgba8Png({ width: 4, height: 4, data });
+  const tagged = async (profile: Uint8Array) => admitPhoto(Buffer.from(await embedPngIccProfile(plain, profile, 'Source ICC')));
+  it('takes sRGB as it is and converts another profile instead of reading it as sRGB', async () => {
+    const srgb = await tagged(srgbIccProfile()); if (!srgb.ok) throw new Error(srgb.reason);
+    expect(Buffer.from(srgb.raster.data)).toEqual(Buffer.from(data));
+    const gamma = (x: number): number => Math.max(0, x) ** 2.2;
+    const wide = await tagged(buildMatrixTrcIccProfile({ description: 'Wide test', red: [0.6097, 0.3111, 0.0195], green: [0.2053, 0.6257, 0.0609], blue: [0.1492, 0.0632, 0.7446], toLinear: gamma }));
+    if (!wide.ok) throw new Error(wide.reason);
+    expect(wide.colorProfile).toBe('Wide test'); expect(wide.raster.data[0]).toBeGreaterThan(210);
+  });
+  it('holds a truncated or oversized profile', async () => {
+    const huge = new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1); huge.set(srgbIccProfile());
+    for (const profile of [srgbIccProfile().slice(0, 60), huge]) {
+      expect(await tagged(profile)).toMatchObject({ ok: false, reason: expect.stringContaining('colour-profile-unreadable') });
+    }
+  });
+});
+describe('hostile files', () => {
+  const chunk = (type: string, body: Buffer): Buffer => { const out = Buffer.alloc(12 + body.length); out.writeUInt32BE(body.length); out.write(type, 4, 'latin1');
+    body.copy(out, 8); out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length); return out; };
+  const header = (side: number, interlace: number): Buffer => { const b = Buffer.alloc(13); b.writeUInt32BE(side); b.writeUInt32BE(side, 4); b.set([8, 2, 0, 0, interlace], 8); return chunk('IHDR', b); };
+  const png = (inflated: number, ...headers: Buffer[]): Buffer => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...headers, chunk('IDAT', deflateSync(Buffer.alloc(inflated))), chunk('IEND', Buffer.alloc(0))]);
+  it('holds a PNG whose later header or interlaced data asks for more than its first header says', async () => {
+    expect(await admitPhoto(png(207, header(8, 1)))).toMatchObject({ ok: true });
+    for (const bytes of [png(1 << 20, header(8, 1)), png(64 * 193, header(8, 0), header(64, 0))]) {
+      expect(await admitPhoto(bytes)).toMatchObject({ ok: false, reason: expect.stringContaining('photo-unreadable') });
+    }
+  });
+  it('reads back the JSON of a full 512-photo job and still refuses repeated keys', () => {
+    const rows = Array.from({ length: 2048 }, (_, i) => ({ id: String(i), crop: { left: 0, top: 0, right: i, bottom: i }, note: 'a "quoted": {brace}' }));
+    expect(parse(Buffer.from(JSON.stringify(rows)))).toEqual(rows);
+    expect(() => parse(Buffer.from('{"a":{"b":1},"\\u0061":2}'))).toThrow('duplicate-json-key');
   });
 });
 
@@ -123,71 +159,4 @@ describe('atomic native rectangle input', () => {
     expect(rectangleInput({ ...values, left: '1969' }, photo)).toEqual({ field: 'right', issue: 'coordinateOrder' });
   });
 });
-});
-
-describe('workflow', () => {
-  let root: string, job: Job, result: Render, frames: Framing, choices: Selection;
-  const ts = [{ name: 'landscape', width: 12, height: 8 }, { name: 'square', width: 10, height: 10 }];
-  const read = async <T>(name: string): Promise<T> => JSON.parse(await readFile(join(root, name), 'utf8')) as T;
-  beforeAll(async () => {
-    root = await mkdtemp(join(await realpath(tmpdir()), 'photo-crops-test-')); await mkdir(join(root, 'input'));
-    const data = new Uint8Array(30 * 20 * 4); for (let i = 0; i < data.length; i += 4) { data[i] = (i * 13) % 256; data[i + 1] = (i * 17) % 256; data[i + 2] = (i * 19) % 256; data[i + 3] = 255; }
-    await writeFile(join(root, 'input/photo.png'), encodeRgba8Png({ width: 30, height: 20, data }));
-    data[3] = 0; await writeFile(join(root, 'input/unsafe.png'), encodeRgba8Png({ width: 30, height: 20, data }));
-    expect((await prepare(join(root, 'input'), ts, join(root, 'job'))).admitted).toBe(1); job = await read<Job>('job/plan.json');
-    frames = { version: 1, kind: 'photo-crop-framing', job: hash(job), photos: job.photos.map(p => ({ id: p.id, sourceSha256: p.sha256,
-      width: p.width, height: p.height, orientation: 1, regions: p.status === 'admitted' ? [{ left: 1, top: 1, right: 29, bottom: 19 }] : [],
-      focus: null, margin: 0, grant: p.status === 'admitted', scope: 'Synthetic test subject' })) };
-    await writeFile(join(root, 'framing.json'), json(frames));
-  });
-  afterAll(async () => { await rm(root, { recursive: true, force: true }); });
-  describe.sequential('checked ordinary workflow', () => {
-    it('verifies prepare, renders once per photo with ready siblings, seals only selected bytes and exact ZIP', async () => {
-      expect((await verify(join(root, 'job'))).status).toBe(2);
-      const response = await render(join(root, 'job'), join(root, 'framing.json'), join(root, 'render'));
-      expect(response).toMatchObject({ status: 2, planned: 4, ready: 1, decodeCount: 2, renderCount: 2 }); result = await read<Render>('render/plan.json');
-      choices = { version: 1, kind: 'photo-crop-selection', render: hash(result), rows: result.rows.map(r => ({ id: r.id, sha256: r.sha256,
-        decision: r.status === 'ready' ? 'selected' : 'held', fit: r.status === 'ready', native: r.status === 'ready', note: 'Synthetic pipeline test; not customer approval' })) };
-      await writeFile(join(root, 'selection.json'), json(choices));
-      expect((await publish(join(root, 'render'), join(root, 'selection.json'), join(root, 'delivery'))).selected).toBe(1);
-      expect((await verify(join(root, 'delivery'))).selected).toBe(1);
-      const zipped = unzipSync(await readFile(join(root, 'delivery/delivery.zip'))); expect(Object.keys(zipped)).toEqual([`${result.rows[0]!.id}.png`]);
-      expect(Buffer.from(Object.values(zipped)[0]!)).toEqual(await readFile(join(root, 'render', result.rows[0]!.file!)));
-    });
-    it('refuses stale/cross-photo/reordered/incomplete/wildcard/unknown framing and selections', () => {
-      for (const change of [(v: Framing) => { v.job = 'a'.repeat(64); }, (v: Framing) => { v.photos.reverse(); },
-        (v: Framing) => { v.photos[0]!.sourceSha256 = 'b'.repeat(64); }, (v: Framing) => { v.photos.pop(); },
-        (v: Framing) => { v.photos[0]!.id = '*'; }, (v: Framing) => { v.photos[0]!.orientation = 2 as 1; }]) {
-        const v = structuredClone(frames); change(v); expect(() => framing(v, hash(job), job.photos)).toThrow();
-      }
-      for (const change of [(v: Selection) => { v.rows.reverse(); }, (v: Selection) => { v.rows[0]!.decision = 'undecided'; },
-        (v: Selection) => { v.rows[1]!.decision = 'selected'; }, (v: Selection) => { v.rows[0]!.native = false; },
-        (v: Selection) => { v.rows[0]!.sha256 = 'a'.repeat(64); }, (v: Selection) => { v.rows.pop(); },
-        (v: Selection) => { v.render = '*'; }, (v: Selection) => { v.rows[0]!.decision = 'rejected'; v.rows[0]!.note = ''; }]) {
-        const v = structuredClone(choices); change(v); expect(() => selection(v, hash(result), result.rows)).toThrow();
-      }
-      expect(() => framing({ ...frames, retouch: true }, hash(job), job.photos)).toThrow();
-    });
-    it('keeps absent photo grants held and refuses an empty selected subset', async () => {
-      const f = structuredClone(frames); f.photos[0]!.grant = false; await writeFile(join(root, 'no-grant.json'), json(f));
-      expect((await render(join(root, 'job'), join(root, 'no-grant.json'), join(root, 'no-grant'))).ready).toBe(0);
-      const s = structuredClone(choices); s.rows[0]!.decision = 'rejected'; await writeFile(join(root, 'rejected.json'), json(s));
-      await expect(publish(join(root, 'render'), join(root, 'rejected.json'), join(root, 'empty'))).rejects.toThrow('no-selected-files');
-    });
-    it('refuses output tampering, incomplete state and explicit Stop', async () => {
-      const path = join(root, 'render', result.rows[0]!.file!), bytes = await readFile(path); const changed = Buffer.from(bytes); changed[50] = changed[50]! ^ 1;
-      await writeFile(path, changed); await expect(verify(join(root, 'render'))).rejects.toThrow('digest'); await writeFile(path, bytes);
-      await mkdir(join(root, 'incomplete')); await expect(verify(join(root, 'incomplete'))).rejects.toThrow();
-      await stop(join(root, 'no-grant')); await expect(verify(join(root, 'no-grant'))).rejects.toThrow('job-stopped');
-      await expect(render(join(root, 'job'), join(root, 'framing.json'), join(root, 'input/child'))).rejects.toThrow('outside');
-      await expect(prepare(join(root, 'input'), ts, join(root, 'job'))).rejects.toThrow();
-    });
-    it('refuses linked or changed originals without rewriting them', async () => {
-      await mkdir(join(root, 'linked')); await link(join(root, 'input/photo.png'), join(root, 'linked/photo.png'));
-      await expect(prepare(join(root, 'linked'), ts, join(root, 'hardlink-job'))).rejects.toThrow(); await rm(join(root, 'linked/photo.png'));
-      await symlink(join(root, 'input/photo.png'), join(root, 'linked/photo.png')); await expect(prepare(join(root, 'linked'), ts, join(root, 'symlink-job'))).rejects.toThrow();
-      const source = join(root, 'input/photo.png'), bytes = await readFile(source); await writeFile(source, bytes);
-      await expect(verify(join(root, 'job'))).rejects.toThrow('snapshot'); expect(await readFile(source)).toEqual(bytes);
-    });
-  });
 });

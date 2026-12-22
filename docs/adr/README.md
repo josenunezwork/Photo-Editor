@@ -339,3 +339,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0330 | [Draft ADR: project templates keep references, and the Projects list keeps its view](0330-draft-adr-project-templates-keep-references-and-the-projects.md) |
 | 0343 | [A project knows its destinations, and what each one has](0343-a-project-knows-its-destinations-and-what-each-one-has.md) |
 | 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
+| 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |
