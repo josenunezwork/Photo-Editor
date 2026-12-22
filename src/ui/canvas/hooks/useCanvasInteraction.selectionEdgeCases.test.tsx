@@ -226,6 +226,18 @@ describe('Canvas selection interaction defects', () => {
   );
 });
 
+describe('Drawing with nothing selected', () => {
+  it.each(['marquee', 'lasso'] as const)('%s in Subtract starts a new selection instead of an invisible empty one', (tool) => {
+    const { canvas } = mountEditor(tool);
+    act(() => useEditorStore.getState().updateToolOptions({ selectionMode: 'subtract' }));
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+  });
+});
+
 describe('Marquee combine-mode modifier gestures', () => {
   it('supports Shift (add), Alt (subtract), and Shift+Alt (intersect) marquee gestures with Undo after each', () => {
     const { canvas } = mountEditor('marquee');

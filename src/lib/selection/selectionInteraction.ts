@@ -48,6 +48,14 @@ export function resolveModifierCombineMode(
   return fallback;
 }
 
+/**
+ * With nothing selected every mode starts a new selection. Subtracting from nothing would otherwise
+ * leave an all-zero mask, which shows no outline and clips every later edit to nothing.
+ */
+export function combineModeWithSelection(mode: SelectionCombineMode, hasActiveSelection: boolean): SelectionCombineMode {
+  return hasActiveSelection ? mode : 'replace';
+}
+
 export function beginMarqueeSelectionGesture(options: {
   readonly pointerId: number;
   readonly shiftKey: boolean;
@@ -63,7 +71,7 @@ export function beginMarqueeSelectionGesture(options: {
   const consumeForCombine = hasActiveSelection && (shiftKey || altKey);
   const latchedMode = consumeForCombine
     ? resolveModifierCombineMode({ shiftKey, altKey }, defaultMode)
-    : defaultMode;
+    : combineModeWithSelection(defaultMode, hasActiveSelection);
 
   return {
     gesture: {
@@ -81,10 +89,11 @@ export function beginLassoSelectionGesture(
   shiftKey: boolean,
   altKey: boolean,
   defaultMode: SelectionCombineMode,
+  hasActiveSelection: boolean,
 ): LassoGestureState {
   return {
     pointerId,
-    latchedMode: resolveModifierCombineMode({ shiftKey, altKey }, defaultMode),
+    latchedMode: combineModeWithSelection(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode), hasActiveSelection),
   };
 }
 
@@ -261,9 +270,6 @@ export function selectionCursorClass(options: {
     if (hasActiveSelection) {
       return cursorForCombineMode(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode));
     }
-    if (defaultMode !== 'replace') {
-      return cursorForCombineMode(defaultMode);
-    }
     if (shiftKey) {
       return 'cursor-select-constrain';
     }
@@ -274,10 +280,10 @@ export function selectionCursorClass(options: {
   }
 
   if (interactionType === 'lasso' || interactionType === 'magneticLasso') {
-    return cursorForCombineMode(effectiveLassoCombineMode(lassoGesture, { shiftKey, altKey }, defaultMode));
+    return cursorForCombineMode(combineModeWithSelection(effectiveLassoCombineMode(lassoGesture, { shiftKey, altKey }, defaultMode), hasActiveSelection));
   }
 
-  return cursorForCombineMode(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode));
+  return cursorForCombineMode(combineModeWithSelection(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode), hasActiveSelection));
 }
 
 export function selectionBoundsFromPoints(

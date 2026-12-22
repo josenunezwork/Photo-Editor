@@ -21,6 +21,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import {
   beginLassoSelectionGesture,
   beginMarqueeSelectionGesture,
+  combineModeWithSelection,
   effectiveLassoCombineMode,
   isSelectionTool,
   resolveMarqueeDragConstraints,
@@ -5568,11 +5569,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
-    const combineMode = effectiveLassoCombineMode(
+    const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
       lassoGestureRef.current,
       modifierKeysRef.current,
       toolOptions.selectionMode,
-    );
+    ), Boolean(currentDocument?.selection?.bounds));
     finishLassoTrace();
     if (!currentDocument || points.length < 3) return;
 
@@ -5610,11 +5611,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           height: currentDocument.height,
           antialias: true,
         });
-        const combineMode = effectiveLassoCombineMode(
+        const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
           lassoGestureRef.current,
           modifierKeysRef.current,
           toolOptions.selectionMode,
-        );
+        ), Boolean(currentDocument.selection?.bounds));
         if (selection.bounds) {
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
@@ -5660,6 +5661,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!vertices) {
       lassoGestureRef.current = beginLassoSelectionGesture(
         null, press.modifiers.shiftKey, press.modifiers.altKey, toolOptions.selectionMode,
+        Boolean(live.document?.selection?.bounds),
       );
     }
     const point = press.point;
@@ -7261,10 +7263,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'wand') {
-      const wandMode = resolveModifierCombineMode(
+      const wandMode = combineModeWithSelection(resolveModifierCombineMode(
         { shiftKey: event.shiftKey, altKey: event.altKey },
         toolOptions.selectionMode,
-      );
+      ), Boolean(document.selection?.bounds));
       runWandSelect(docPoint, wandMode);
       event.preventDefault();
       return;
@@ -7590,6 +7592,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           event.shiftKey,
           event.altKey,
           toolOptions.selectionMode,
+          Boolean(document.selection?.bounds),
         );
       }
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -8656,11 +8659,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current?.onRingCancelled?.();
       }
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
-      const combineMode = effectiveLassoCombineMode(
+      const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
         lassoGestureRef.current,
         { shiftKey: event.shiftKey, altKey: event.altKey },
         toolOptions.selectionMode,
-      );
+      ), Boolean(document.selection?.bounds));
       lassoGestureRef.current = null;
       if (lassoPressIsClick(interaction.points, viewport.zoom)) {
         // A plain click lets go of the selection; a combining click changes nothing.

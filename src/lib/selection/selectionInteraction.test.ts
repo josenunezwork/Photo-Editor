@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   beginLassoSelectionGesture,
   beginMarqueeSelectionGesture,
+  combineModeWithSelection,
   effectiveLassoCombineMode,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
@@ -128,7 +129,7 @@ describe('selectionInteraction', () => {
       marqueeGesture: freshMarquee,
     })).toBe('cursor-select-constrain');
 
-    const lassoGesture = beginLassoSelectionGesture(2, false, false, 'replace');
+    const lassoGesture = beginLassoSelectionGesture(2, false, false, 'replace', true);
     expect(effectiveLassoCombineMode(lassoGesture, { shiftKey: true, altKey: false }, 'replace')).toBe('add');
     expect(selectionCursorClass({
       activeTool: 'lasso',
@@ -153,6 +154,21 @@ describe('selectionInteraction', () => {
       lassoMode: 'freehand',
       lassoGesture,
     })).toBe('cursor-select-intersect');
+  });
+
+  it('starts a new selection in every mode while nothing is selected', () => {
+    expect(combineModeWithSelection('subtract', false)).toBe('replace');
+    expect(combineModeWithSelection('subtract', true)).toBe('subtract');
+    expect(beginLassoSelectionGesture(1, false, true, 'replace', false).latchedMode).toBe('replace');
+    expect(beginMarqueeSelectionGesture({
+      pointerId: 1, shiftKey: false, altKey: false, defaultMode: 'subtract', hasActiveSelection: false,
+    }).gesture.latchedMode).toBe('replace');
+    for (const activeTool of ['marquee', 'lasso', 'magneticLasso', 'wand']) {
+      expect(selectionCursorClass({
+        activeTool, defaultMode: 'subtract', hasActiveSelection: false, shiftKey: false, altKey: false,
+        spacePressed: false, interactionType: null,
+      }), activeTool).toBe('cursor-crosshair');
+    }
   });
 
   it('computes live bounding boxes for lasso point traces', () => {

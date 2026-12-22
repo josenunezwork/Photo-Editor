@@ -181,8 +181,8 @@ Because the arithmetic runs on fractional coverage, the modes behave sensibly on
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
 the lower of the two.
 
-When there is no current selection, **Add** and **Intersect** behave like **New**, and **Subtract** produces an
-empty selection.
+When there is no current selection, every mode behaves like **New** in the selection tools and in **Subject** and
+**Background**.
 
 The same four modes appear, with fuller labels, in three other places:
 
