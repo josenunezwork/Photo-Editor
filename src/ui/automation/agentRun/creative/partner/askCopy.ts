@@ -147,7 +147,7 @@ export const ASK_COPY = Object.freeze({
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
-  findingProduct: 'Finding the product…',
+  findingProduct: 'Finding the product',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
   draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to start on this photo.',

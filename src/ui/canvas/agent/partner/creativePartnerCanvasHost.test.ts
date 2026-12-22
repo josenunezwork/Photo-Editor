@@ -1806,6 +1806,74 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
   expect(f.adapter.keep).not.toHaveBeenCalled();
 });
 
+describe('a look on a light backdrop and the product cutout', () => {
+  /** The photo of the tests below, admitted, with a cutout that ends only when the test says so. */
+  async function waiting() {
+    const f = fixture(60, 40);
+    const data = new Uint8Array(60 * 40 * 4).fill(255);
+    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+    let finish = (_result: { alpha: Uint8Array; method: string } | null) => {};
+    subjectCutout.compute.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await f.session.admitSource(f.document);
+    const said: boolean[] = [];
+    f.session.subjectBackground!.findingProduct!.subscribe(() => said.push(f.session.subjectBackground!.findingProduct!.get()));
+    const send = () => f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
+    return { f, said, send, finish: (result: { alpha: Uint8Array; method: string } | null) => { finish(result); } };
+  }
+  const adopted = (f: ReturnType<typeof fixture>) => vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls;
+  afterEach(() => { vi.useRealTimers(); subjectCutout.compute.mockReset(); });
+
+  it('waits for a cutout still being worked out, and says so after a second', async () => {
+    const { f, said, send, finish } = await waiting();
+    vi.useFakeTimers();
+    send();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+    expect(said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(said).toEqual([true]);
+    expect(adopted(f)).toHaveLength(0);
+    const alpha = new Uint8Array(60 * 40);
+    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) alpha[y * 60 + x] = 255;
+    finish({ alpha, method: 'portrait' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(said).toEqual([true, false]);
+    expect(adopted(f)).toHaveLength(1);
+  });
+
+  it('goes on without the cutout at the limit, and never takes it in later for that photo', async () => {
+    const { f, said, send, finish } = await waiting();
+    vi.useFakeTimers();
+    send();
+    await vi.advanceTimersByTimeAsync(4800);
+    expect(adopted(f)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(said).toEqual([true, false]);
+    expect(adopted(f)).toHaveLength(1);
+    const early = adopted(f)[0]![0].alpha8.slice();
+    // A late cutout of the whole left half would change the mask if it were read.
+    finish({ alpha: Uint8Array.from({ length: 60 * 40 }, (_, i) => i % 60 < 40 ? 255 : 0), method: 'portrait' });
+    await vi.advanceTimersByTimeAsync(500);
+    send();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(adopted(f).length).toBeGreaterThan(1);
+    expect(adopted(f).at(-1)![0].alpha8).toEqual(early);
+  });
+
+  it('lets Stop end the wait at once', async () => {
+    const { f, said, send } = await waiting();
+    vi.useFakeTimers();
+    send();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(said).toEqual([true]);
+    f.session.client.dispatch({ type: 'stop' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(said).toEqual([true, false]);
+    expect(adopted(f)).toHaveLength(0);
+  });
+});
+
 describe('Ask follow-ups on an automatically protected light background', () => {
   /** A 60 × 40 white product shot with a green subject at x 20..39, y 10..29, drafted as a protected colour correction. */
   async function protectedDraft(look = 'warmer') {

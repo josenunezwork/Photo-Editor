@@ -72,18 +72,20 @@ describe('a white product on a white backdrop', () => {
     addsOnly(decided.mask.alpha, flood(sample));
   });
 
+  /** One door, smooth down to a ragged line part way down, coarse grain below it; a lock the flood holds. */
+  const halfGrainDoor = () => studio((x, y) => {
+    let v = line(246, 228, Math.abs(box(x, y, 180, 120, 90, 90)) - 0.5);
+    if (box(x, y, 180, 120, 88.5, 88.5) < 0) {
+      const end = 100 + 30 * grain(x, 0);
+      const speck = (Math.imul(Math.floor(x), 73856093) ^ Math.imul(Math.floor(y), 19349663)) >>> 0;
+      v = y < end - 1 ? 238 : y < end + 1 ? 226 : (speck >>> 7) % 2 ? 222 : 252;
+    }
+    v = line(v, 95, box(x, y, 250, 120, 4, 6));
+    return [v, v, v, cover(box(x, y, 180, 120, 90, 90))];
+  }, 0);
+
   it('never ends an added face in the middle of a door: the door is changed to its edges or left as the flood had it', () => {
-    // One door, smooth down to a ragged line part way down, coarse grain below it; a lock the flood holds.
-    const { sample } = studio((x, y) => {
-      let v = line(246, 228, Math.abs(box(x, y, 180, 120, 90, 90)) - 0.5);
-      if (box(x, y, 180, 120, 88.5, 88.5) < 0) {
-        const end = 100 + 30 * grain(x, 0);
-        const speck = (Math.imul(Math.floor(x), 73856093) ^ Math.imul(Math.floor(y), 19349663)) >>> 0;
-        v = y < end - 1 ? 238 : y < end + 1 ? 226 : (speck >>> 7) % 2 ? 222 : 252;
-      }
-      v = line(v, 95, box(x, y, 250, 120, 4, 6));
-      return [v, v, v, cover(box(x, y, 180, 120, 90, 90))];
-    }, 0);
+    const { sample } = halfGrainDoor();
     const alpha = decide(sample).mask.alpha, base = flood(sample);
     let inside = 0, held = 0, asFlood = 0;
     for (let y = 40; y <= 200; y++) for (let x = 100; x <= 260; x++) {
@@ -93,6 +95,17 @@ describe('a white product on a white backdrop', () => {
       if (alpha[p] === base[p]) asFlood++;
     }
     expect(held === inside || asFlood === inside).toBe(true);
+  });
+
+  it('holds that door whole when a stored cutout covers it, so a look said with a crop stays on the product', () => {
+    // The cutout already holds the grain below the face, so the face ends in no unchanged surface.
+    const { sample } = halfGrainDoor();
+    const cutout = { width: W, height: H, alpha: new Uint8Array(W * H) };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (box(x + 0.5, y + 0.5, 180, 120, 90, 90) < 0) cutout.alpha[y * W + x] = 255;
+    expect(lightBackgroundProductMaskV1(sample, reference(sample), null).whole).toBe(false);
+    const decided = lightBackgroundProductMaskV1(sample, reference(sample), cutout);
+    expect(decided.whole).toBe(true);
+    for (let y = 40; y <= 200; y += 5) for (let x = 100; x <= 260; x += 5) expect(decided.mask.alpha[y * W + x]).toBeGreaterThanOrEqual(128);
   });
 
   it('keeps the faces of a door whose lower part is another surface, met along an edge', () => {

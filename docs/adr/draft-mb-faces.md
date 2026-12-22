@@ -26,7 +26,7 @@ it is ready, and the white faces the flood missed where they are certain. Three 
 
 - **A request waits for the cutout.** When the photo is prepared and lies on a light backdrop, its cutout starts. A
   request waits for it before it reads the photo's statistics or the product mask, for at most five seconds; after
-  one second the working line says "Finding the product…". When it ends without a cutout (no model on this device,
+  one second the working line says "Finding the product". When it ends without a cutout (no model on this device,
   offline, no subject, a failure, or past the limit), that state of the photo goes on without it, for that request and
   every later one, so early and late still match.
 - **The cutout adds no white beside the product.** The cutout adds what the flood missed, except pixels within six
@@ -35,16 +35,22 @@ it is ready, and the white faces the flood missed where they are certain. Three 
 - **A face ends at the product's edges.** When a part of the product the face does not take meets it, is a surface of
   its own (deeper than an outline gap and at least eight gaps across inside), and near where they meet has the face's
   own tone to within its own spread, the face would stop in the middle of a surface, and that product keeps the
-  flood's mask. A part of another tone, such as a side panel in shade, leaves the face as it was.
+  flood's mask. A part of another tone, such as a side panel in shade, leaves the face as it was. So does a
+  part the stored cutout already holds for the most part: the look covers it, so the face ends in nothing unchanged.
+  Without that, a look said with a crop fell on the whole photo, backdrop and all.
 
 ## Cost
 
-The cutout takes about half a second at a megapixel. Started when the photo is prepared, it is usually ready before a
-request; a request sent at once waits for what is left of it.
+The cutout takes about half a second at a megapixel (median 447 ms, longest 1.3 s over 181 product photos). Started when
+the photo is prepared, it is usually ready before a request; a request sent at once waits for what is left of it. From
+send to draft, two runs each, the time stayed within the spread of the runs: 1.3 and 1.4 s at 4 megapixels against 0.9
+and 1.2 s before, 1.4 and 1.9 s at 12 against 1.8 and 1.8 s, 1.6 and 2.6 s at 24 against 2.5 and 2.6 s.
 
 ## Evidence
 
 `lightBackgroundProduct.test.ts` has a door that is smooth down to a ragged line with grain below (the face is sent
 back), the same door with a plain panel of another tone below (the face stays), and a cutout that runs past a box and
-over a strip of white (neither is added). `creativePartnerCanvasHost.lightCutout.test.ts` checks that preparing a photo
-on a light backdrop starts its cutout before any request.
+over a strip of white (neither is added), and the first door held whole by a cutout (it stays whole). `creativePartnerCanvasHost.lightCutout.test.ts` checks that preparing a photo
+on a light backdrop starts its cutout before any request. `creativePartnerCanvasHost.test.ts` checks that a
+request waits for a cutout still being worked out, says so after a second, goes on at the limit and stays without the
+cutout from then on, and that Stop ends the wait.

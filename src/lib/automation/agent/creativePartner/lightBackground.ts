@@ -660,10 +660,12 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
 
 /**
  * The one product mask for a look on a light backdrop, for a look asked alone and for one said with a crop or turn,
- * in the draft and at Keep. It is the flood by tone, exactly as before, plus the faces of a white product the flood
+ * in the draft and at Keep. It is the flood by tone, with what a stored subject cutout adds less the white it takes
+ * beside the product (`withCutoutLessHalo`), plus the faces of a white product the flood
  * took for backdrop, where they are certain: a face differs from the backdrop, is ended by edges all round, and
  * touches the product the flood found. Backdrop-toned white that reaches the backdrop, such as the gaps in lettering,
- * stays backdrop, and so does a hole through the product. A stored subject mask can only veto a face.
+ * stays backdrop, and so does a hole through the product. A face that would stop in the middle of a surface is left out,
+ * unless the stored cutout already holds that surface.
  */
 export function lightBackgroundProductMaskV1(sample: LightBackgroundSample, reference: LightBackgroundReference, cached?: LightBackgroundMask | null): LightBackgroundProductDecisionV1 {
   // The same pixels, backdrop and stored subject mask always give the same answer; a preview asks again on each change.
