@@ -103,7 +103,7 @@ describe('DesktopAccountsDialog', () => {
     // The name is the label alone; the cost is the muted second line, read as the switch's description.
     const keyUse = screen.getByRole('switch', { name: 'Let the image engine use this key' });
     const spend = document.getElementById(keyUse.getAttribute('aria-describedby')!);
-    expect(spend?.textContent).toBe('It can then spend on image generation with this key.');
+    expect(spend?.textContent).toBe('It can then spend with this key: on image generation, and on planning and review when Ask plans with it.');
     expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-muted']));
   });
 

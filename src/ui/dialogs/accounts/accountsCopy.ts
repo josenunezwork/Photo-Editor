@@ -27,7 +27,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   forgetFailed: 'Couldn’t forget this key. Try again.',
   keyUse: 'Let the image engine use this key',
   /** The switch's second line, read as its description: the cost is said in the open, not in a bracket. */
-  keyUseSpend: 'It can then spend on image generation with this key.',
+  keyUseSpend: 'It can then spend with this key: on image generation, and on planning and review when Ask plans with it.',
   restartToUse: 'Restart the engine to use it.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',
