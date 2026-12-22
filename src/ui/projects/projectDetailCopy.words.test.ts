@@ -28,7 +28,7 @@ describe('project page words', () => {
       PROJECT_DOCUMENT_SELECTION_COPY.busy,
     ];
     for (const line of lines) expect(line).not.toMatch(/document/i);
-    expect(PROJECT_DETAIL_COPY.removeDocumentFailed).toBe('Could not remove the photo. Check the project and try again.');
+    expect(PROJECT_DETAIL_COPY.removeDocumentFailed).toBe('Couldn’t remove the photo. Check the project and try again.');
   });
 
   it('says one sentence for a browser download: sent to your browser downloads, never that it saved', () => {
@@ -39,5 +39,13 @@ describe('project page words', () => {
   it('words the web backup and per-photo download the same way, and still does not claim it saved', () => {
     expect(PROJECT_DETAIL_COPY.archivePartialRequested).toBe('Sent the backup to your browser downloads. Check it arrived before asking for another copy; GIMPshop Web cannot confirm it saved.');
     expect(PROJECT_DOCUMENT_SELECTION_COPY['download-requested']).toBe('Sent to your browser downloads');
+  });
+
+  it('starts every failure with "Couldn’t", the voice of Accounts and the rest of the app', () => {
+    const walk = (value: unknown): string[] => typeof value === 'string' ? [value]
+      : value && typeof value === 'object' ? Object.values(value).flatMap(walk) : [];
+    for (const line of [...walk(PROJECT_DETAIL_COPY), ...walk(PROJECT_DOCUMENT_SELECTION_COPY)]) expect(line).not.toMatch(/(^|\. )Could not /);
+    expect(PROJECT_DETAIL_COPY.pinVersionFailed).toBe('Couldn’t update version pin.');
+    expect(PROJECT_DETAIL_COPY.colorSaveFailed('Shop')).toBe('Couldn’t save the color for “Shop”.');
   });
 });

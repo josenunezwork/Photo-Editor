@@ -4,5 +4,5 @@ export const SET_ASIDE_COPY = {
   tooltip: 'Set aside. Keep will skip it.',
   putBack: 'Put Back',
   stateWord: 'Set aside',
-  notSaved: 'Could not set this one aside. Nothing changed.',
+  notSaved: 'Couldn’t set this one aside. Nothing changed.',
 } as const;

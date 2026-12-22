@@ -52,7 +52,7 @@ export const PROJECT_DETAIL_COPY = {
   lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
   methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
-  colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
+  colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
   notesQueued: 'Notes have unsaved changes.',
   notesSaving: 'Saving notes…',
@@ -61,11 +61,11 @@ export const PROJECT_DETAIL_COPY = {
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
   notesRetry: 'Save Again',
-  notesSaveFailedToast: 'Could not save the project notes. Your draft remains in this tab. Try saving again.',
-  addDocumentFailed: 'Could not confirm the photo was added. Check the project before trying again.',
-  exportFailed: 'Could not export the photo. The project is unchanged. Try again.',
-  removeDocumentFailed: 'Could not remove the photo. Check the project and try again.',
-  notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
+  notesSaveFailedToast: 'Couldn’t save the project notes. Your draft remains in this tab. Try saving again.',
+  addDocumentFailed: 'Couldn’t confirm the photo was added. Check the project before trying again.',
+  exportFailed: 'Couldn’t export the photo. The project is unchanged. Try again.',
+  removeDocumentFailed: 'Couldn’t remove the photo. Check the project and try again.',
+  notesSaveUnconfirmed: 'Couldn’t confirm the project notes were saved.',
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get archivePartialRequested(): string {
     return savesGoStraightToDownloads()
@@ -73,7 +73,7 @@ export const PROJECT_DETAIL_COPY = {
       : 'Sent the backup to your browser downloads. Check it arrived before asking for another copy; GIMPshop Web cannot confirm it saved.';
   },
   get archivePartialFailed(): string {
-    return savesGoStraightToDownloads() ? 'Could not save the backup to Downloads. Try again.' : 'Could not request the browser download. Try again.';
+    return savesGoStraightToDownloads() ? 'Couldn’t save the backup to Downloads. Try again.' : 'Couldn’t request the browser download. Try again.';
   },
   openPending: (title: string, projectName: string, versionDescription?: string): string =>
     versionDescription
@@ -93,15 +93,15 @@ export const PROJECT_DETAIL_COPY = {
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Try Again and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
   openLinkedFolderAccessLost: 'GIMPshop Web can no longer read the folder this photo was added from. If the folder was moved or renamed, put it back, then try again.',
-  openDocumentFailed: 'Could not confirm the photo opened. Check your open tabs before trying again.',
-  openVersionFailed: 'Could not confirm the version opened. Check your open tabs before trying again.',
+  openDocumentFailed: 'Couldn’t confirm the photo opened. Check your open tabs before trying again.',
+  openVersionFailed: 'Couldn’t confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
   pinVersion: (description: string): string => `Pin ${description}`,
   unpinVersion: (description: string): string => `Unpin ${description}`,
   pinVersionTooltip: 'Pin this version so it is never removed automatically',
   unpinVersionTooltip: 'Pinned. Click to unpin; it can then be replaced when space runs out.',
   versionPinnedBadge: 'Pinned',
-  pinVersionFailed: 'Could not update version pin.',
+  pinVersionFailed: 'Couldn’t update version pin.',
   restoreVersion: (description: string): string => `Restore ${description}`,
   restoreVersionBody: (description: string, currentTitle: string): string =>
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
@@ -323,7 +323,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
     return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';
   },
 
-  mutationFailed: 'Could not confirm this photo’s change. Review the project before trying again.',
+  mutationFailed: 'Couldn’t confirm this photo’s change. Review the project before trying again.',
   sourceChanged: 'This photo’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
   get exportNotice(): string {
@@ -338,7 +338,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,
   removalUnconfirmed: 'Removal was not confirmed as changed. Inspect this project before trying again.',
-  rejectFailureNotice: 'Could not confirm every removal. Inspect this project before retrying Remove rejects; a rejected call may already have changed it.',
+  rejectFailureNotice: 'Couldn’t confirm every removal. Inspect this project before retrying Remove rejects; a rejected call may already have changed it.',
 } as const;
 
 export function versionHistoryLabel(title: string): string {
