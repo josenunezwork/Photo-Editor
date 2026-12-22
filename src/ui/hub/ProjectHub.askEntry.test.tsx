@@ -28,7 +28,7 @@ afterEach(cleanup);
 
 describe('Project Hub Ask entry placement', () => {
   it('sits at the start of the top bar, on the nav left edge, before the page title', () => {
-    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
     const header = container.querySelector('[data-hub-header]') as HTMLElement;
     const nav = container.querySelector('nav[aria-label="Project Hub sections"]') as HTMLElement;
     const ask = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
