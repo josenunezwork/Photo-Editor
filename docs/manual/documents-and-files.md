@@ -757,7 +757,7 @@ read, the same line arrives as a notification. Open the review at any time from 
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
 the Project Hub rail's **Recovery Copies…** button, including while another document is open.
 
-Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
+Each row names its saved document state and age. The footer is **Delete… · Not Now · Restore**, left to right;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
 pixels, masks and the active selection; its **About recovery** disclosure states the rest: pixels are
 8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
