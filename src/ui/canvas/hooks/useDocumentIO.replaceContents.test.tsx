@@ -63,7 +63,7 @@ function setup(withOriginal = false) {
   };
   const showToast = vi.fn();
   const { result } = renderHook(() => useDocumentIO({
-    compositorRef: { current: compositor }, isPhotoshop: () => false, showToast,
+    compositorRef: { current: compositor }, isPhotoshop: () => false, isOpenable: () => true, showToast,
   } as never));
   return { back, group, target, clip, foreground, before, bridge, original, resources, compositor, result, showToast };
 }
@@ -171,6 +171,21 @@ describe('Replace Contents on a layered scene', () => {
       await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }))).rejects.toThrow('publication refused');
       expect(showToast.mock.calls.some(([message, tone]) => message === smartObjectPreviewCopy.replacedOriginal && tone === 'success')).toBe(false);
     } finally { publication.mockRestore(); }
+  });
+
+  it('tells the person when a picked file could not replace the contents', async () => {
+    const { result, showToast } = setup();
+    const file = new File(['image'], 'new.png', { type: 'image/png' });
+    const publish = vi.spyOn(useEditorStore.getState(), 'commitCompletedDocumentResourceCommand').mockImplementationOnce(() => { throw new Error('publication refused'); });
+    try { await result.current.openPickedFiles([file], 'replace-contents'); } finally { publish.mockRestore(); }
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(REPLACE_CONTENTS_COPY.failed('new.png'), 'error');
+  });
+
+  it('shows a refusal in its own words when the picked layer cannot take new contents', async () => {
+    const { result, showToast, target } = setup();
+    target.locked = true;
+    await result.current.openPickedFiles([new File(['image'], 'new.png', { type: 'image/png' })], 'replace-contents');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('"Product" is locked. Unlock it, then try again.', 'error');
   });
 
   it('retains the existing success notice for ordinary raster layers', async () => {

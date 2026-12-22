@@ -193,7 +193,7 @@ describe('SaveProjectAsDialog', () => {
 
   it('never carries a previous attempt’s reason into the next one', async () => {
     const user = userEvent.setup();
-    const first = 'Wait for the pending document operation before saving.';
+    const first = 'Wait for the current document action to finish before saving.';
     let attempt = 0;
     const onSubmit = vi.fn(async (onRefusal: (reason: string) => void) => {
       attempt += 1;

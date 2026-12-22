@@ -1643,7 +1643,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const documentTabChangeBlockedMessage = useCallback((): string => (
     useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
       ? 'Finish or cancel the active edit before changing document tabs.'
-      : 'Finish the active raster edit before changing document tabs.'
+      : 'Finish the edit on the canvas before changing document tabs.'
   ), [sourceDocumentDraftIsActive]);
 
   const runAsNewDocumentTab = useCallback(async (
@@ -3158,10 +3158,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (sourceDocumentEditIsActive()) return refuse('Finish the active raster edit before saving.');
-      if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the pending editor operation before saving.');
+      if (sourceDocumentEditIsActive()) return refuse('Finish the edit on the canvas before saving.');
+      if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the current edit to finish before saving.');
       return refuse(initialDocument
-        ? 'The renderer is not ready for saving yet. Try again in a moment.'
+        ? 'The editor isn’t ready to save yet. Your edits are still open. Try again in a moment.'
         : 'Open or create a document before saving.');
     }
     if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
@@ -3198,7 +3198,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Covers pointer/resource mutations as well as document transitions. Set
       // it before the permission await so pointerup cannot commit mid-save.
-      if (tabOperationBusyRef.current) return refuse('Wait for the pending document operation before saving.');
+      if (tabOperationBusyRef.current) return refuse('Wait for the current document action to finish before saving.');
       // Mark the fence as owned before any observable projection. If a store
       // subscriber throws while the busy projection is published, `finally`
       // still releases every local and UI flag.
@@ -3232,7 +3232,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;
       if (!currentDocument || currentDocument !== initialDocument) {
-        return refuse('The document changed before saving could begin. Review it and save again.');
+        return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       }
       const savingSavedSelections = useEditorStore.getState().savedSelectionsForDocument(currentDocument.id);
       const exactSaveSource = (): boolean => {
@@ -3245,7 +3245,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       const archive = await createGimpshopArchive({
         document: stored.document,
         viewport: savingSession.viewport,
@@ -3256,7 +3256,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
@@ -3265,7 +3265,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (writableHandle) {
         if (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument) {
-          return refuse('The opened file changed before saving completed. The document remains unsaved.');
+          return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
@@ -4260,7 +4260,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Open or create a document before saving it to a Library project.');
     }
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
-      throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
+      throw new Error('The photo changed before it could be added. Review it and try again.');
     }
     // Never store a progressive open's 2048 px preview as the full-size layer.
     if (fullResolutionBlockReason(capturedDocument.id) !== null) {
@@ -4391,7 +4391,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (!header) {
-      return { opened: false, reason: 'This Library snapshot is unavailable on this device.' };
+      return { opened: false, reason: 'This photo’s saved copy is not on this device.' };
     }
 
     const runtimeProject = remapImportedProjectIds(header.document);
@@ -4522,7 +4522,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (!result.opened) throw new Error(result.reason);
     },
     callback,
-    { ...options, openFailureMessage: 'The Library snapshot could not be opened into a document tab.' },
+    { ...options, openFailureMessage: 'The saved photo could not be opened in a tab.' },
   ), [hydrateLibrarySnapshotIntoTab, withTransientDocumentLease]);
 
   // Hydrate an already-constructed document (resources uploaded by the caller)
@@ -4540,27 +4540,27 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
-      throw new Error('Open a document before replacing layer contents.');
+      throw new FileOpenRefusal('Open a document before replacing layer contents.');
     }
 
     if (!isSupportedImageFile(file) || isPhotoshopFileCandidate(file)) {
-      throw new Error('Replace Contents accepts a PNG, JPEG, or WebP image.');
+      throw new FileOpenRefusal('Replace Contents accepts a PNG, JPEG, or WebP image.');
     }
 
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new Error('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
     }
 
     if (target.locked) {
-      throw new Error(`"${target.name}" is locked.`);
+      throw new FileOpenRefusal(`"${target.name}" is locked. Unlock it, then try again.`);
     }
 
     if (target.text || target.vector) {
       // Those layers re-rasterize from their own sidecar on every edit, so replaced pixels would be
       // overwritten by the next content edit without warning.
-      throw new Error('Rasterize the text or shape layer before replacing its contents.');
+      throw new FileOpenRefusal('Rasterize the text or shape layer before replacing its contents.');
     }
 
     const initial = useEditorStore.getState();
@@ -4588,7 +4588,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && compositor.disposeLayerResource === methods.dispose;
       };
       if (!matches() || (checkSource && !compositor.layerResourceWitnessMatches(sourceWitness)) || !matches()) {
-        throw new Error(REPLACE_CONTENTS_COPY.ownerChanged);
+        throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.ownerChanged);
       }
     };
     assertOwner();
@@ -4620,12 +4620,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       historyBytes: initial.history.estimatedMemoryBytes,
       additionalCommandHistoryBytes: retainedBytes,
     });
-    if (!admission.admitted) throw new Error(admission.refusal.message);
+    if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
     if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
       || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
       || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
-      throw new Error(REPLACE_CONTENTS_COPY.tooLarge);
+      throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
     }
     const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
     let beforeSnapshot: LayerResourceSnapshot | null = null;
@@ -4760,7 +4760,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
       // Replace Contents targets one layer, so extra files are ignored rather than opened as tabs.
-      await replaceLayerContents(first);
+      try {
+        await replaceLayerContents(first);
+      } catch (error) {
+        showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
+      }
       return;
     }
 

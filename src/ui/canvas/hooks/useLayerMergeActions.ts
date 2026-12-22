@@ -907,7 +907,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
             // happened to the document while it resolved.
             if (!documentStillCurrent()) {
               if (!closedRef.current) {
-                showToast('The document changed before the merge could start.', 'error');
+                showToast('The document changed before the merge could start, so nothing was merged. Try again.', 'error');
               }
               return;
             }
@@ -954,7 +954,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               unsubscribeWorkerWatch = useEditorStore.subscribe(() => {
                 if (!documentStillCurrent()) {
                   cancelledForDocumentChange = true;
-                  workerHost.cancel('The document changed before the merge could finish.');
+                  workerHost.cancel('The document changed before the merge could finish, so nothing was merged. Try again.');
                 }
               });
               const workerOutcome = await workerHost.run({
@@ -969,7 +969,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
 
               if (workerOutcome.kind === 'cancelled') {
                 if (cancelledForDocumentChange && !closedRef.current) {
-                  showToast('The document changed before the merge could finish.', 'error');
+                  showToast('The document changed before the merge could finish, so nothing was merged. Try again.', 'error');
                 }
                 return;
               }
@@ -1000,7 +1000,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
             }
             if (!documentStillCurrent()) {
               if (!closedRef.current) {
-                showToast('The document changed before the merge could finish.', 'error');
+                showToast('The document changed before the merge could finish, so nothing was merged. Try again.', 'error');
               }
               return;
             }

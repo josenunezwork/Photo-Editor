@@ -3951,7 +3951,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ? (session.mergedPixels?.read(sourceRect) ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect))
         : session.pixels.read(sourceRect));
     if (!original || !source) {
-      showToast('Could not read the bounded Healing source and target.', 'error');
+      showToast('Healing could not read this area. Try again.', 'error');
       return false;
     }
     if (!spotHealSourceRegionIsOpaque(source)) {
@@ -4032,7 +4032,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const liveTarget = getDrawableTarget();
     if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== bridge
       || !liveTarget || liveTarget.kind !== 'layer' || liveTarget.layer.id !== target.layer.id) {
-      showToast('The Healing target changed before pixels could be committed.', 'info');
+      showToast('The photo changed while you were healing, so this part was not applied. Try again.', 'info');
       return false;
     }
     try {
@@ -4065,7 +4065,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return true;
     } catch (error) {
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
-      showToast('Could not apply Healing without changing the layer.', 'error');
+      showToast('Healing could not be applied here. This part of the layer is unchanged. Try again.', 'error');
       return false;
     }
   }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, queueHealRefusal, showToast]);
@@ -5920,7 +5920,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             const pixels = compositor.readLayerPixelsSrgb(layer);
 
             if (!pixels) {
-              report?.('Could not sample the active layer.', 'error');
+              report?.(EDITOR_ERROR.sample, 'error');
               return null;
             }
 
