@@ -87,6 +87,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --control-hairline:      rgba(255, 255, 255, 0.06);
 --button-fill:           rgba(255, 255, 255, 0.1);   /* the quiet button fill, on any surface */
 --button-fill-hover:     rgba(255, 255, 255, 0.15);
+--button-fill-pressed:   rgba(255, 255, 255, 0.2);
+--button-lit-edge:       rgba(255, 255, 255, 0.07);
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
 --button-disabled-text:  #929296;
 --ruler-ink:             #8b8b90;
@@ -210,6 +212,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-hairline: #707070;
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
+  --button-fill-pressed: rgba(0, 0, 0, 0.22);
+  --button-lit-edge: transparent;
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
   --button-disabled-text: #78787c;
   --ruler-ink: #5e5e5e;
@@ -391,7 +395,20 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 | Destructive | `BUTTON_DANGER` | `--danger-action`, hover `--danger-action-hover` | white | A destructive action that is the view's main action. |
 | Destructive, quiet | `BUTTON_DANGER_GHOST` | none; hover `--danger-surface` | `--ai-error-raised` | A destructive action among others. |
 | Select-trigger | `BUTTON_SELECT`, the `Select` primitive | as Secondary | `--text-primary` | Opens a list and shows the choice: value left, 14 px chevron right. |
-| Icon | `BUTTON_ICON` | as Ghost | glyph in `--text-secondary` | A 28 px square; every icon-only button has a tooltip and a name. |
+| Icon | `BUTTON_ICON`, `_SMALL`, `_MINI` | as Ghost | glyph in `--text-secondary` | A 28, 24 or 20 px square; every icon-only button has a tooltip and a name. |
+| Toggle | `BUTTON_TOGGLE`, `BUTTON_CHIP_TOGGLE` | as Ghost; on `--accent-surface` | on `--text-primary` | Stays on. Set `aria-pressed`, never a second class. |
+| Segment | `ToggleGroup`, or `BUTTON_SEGMENT` in `SEGMENT_TRACK` | chosen `--segment-thumb`, raised | chosen `--text-primary` | One choice of a few, side by side. |
+| Chip | `BUTTON_CHIP`, `BUTTON_CHIP_GHOST` | as Secondary or Ghost | `--text-primary` | A 24 px round suggestion or small action in running content. |
+
+The rule in short:
+
+1. Every `<button>` that looks like a button carries `btn` from one of these recipes. Rows, cards, tiles, tabs, swatches
+   and handles on a photo are not buttons in this sense; they keep the ring and their own look.
+2. One filled action in a place. Everything else is quiet or ghost.
+3. Every state answers in fill, never in size: rest, one step on hover, one more step pressed. Only the 97% dip moves.
+4. On, chosen and busy never change the label's weight or the button's width.
+5. Heights are 32, 28, 24 (chips, segments, small icons). A 20 px icon still takes a 24 px press (`.btn-hit`).
+6. A call site adds layout only. `src/ui/primitives/buttonSystem.contract.test.ts` holds this.
 
 - **Sizes.** Regular is 28 px (`min-h-7`, `px-3`, 12 px label); large is 32 px (`min-h-8`, `px-3.5`, 13 px label) for
   dialog footers and a view's main action standing alone. Buttons in one row share one size, so they align. A coarse
@@ -400,16 +417,19 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 - **Shape and type.** 8 px radius (`rounded`) for every button; full round only for 24 px chips and the composer's send
   disc. Labels are medium weight (500), Title Case (sentence case inside Ask cards), never all capitals. An icon is
   14 px, 6 px from the label (`gap-1.5`), before it; a chevron or count comes after.
-- **Hover** lifts the fill one step. **Pressed** darkens the whole button to 94% and dips it to 97% (`mo-press`; no
-  dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
+- **Hover** lifts the fill one step. **Pressed** takes one more step on quiet and ghost buttons
+  (`--button-fill-pressed`), darkens a solid one to 94% and drops its shadow, and dips every one to 97% in 90 ms
+  (`mo-press`; no dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
   inside ink fills, the Ask hue inside Ask, white on the danger fill.
 - **Disabled** is flat and inert whatever the variant: `--button-disabled-fill` (none on a ghost),
   `--button-disabled-text`, no shadow, no hover, no dip, `cursor: default`. A refused coral or ink button therefore
   stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
 - **Busy** (`aria-busy="true"`): the button keeps its fill and label, shows `BusyMark` or `EnergyMark` in the icon
-  seat, takes `cursor: progress`, and ignores presses.
+  seat, takes `cursor: progress`, and ignores presses. When the words change ("Save" to "Saving…"), wrap them in
+  `btn-steady` with the other words in `data-steady`: the button is as wide as the longer of the two from the start.
 - **Solid actions** (primary, Ask, destructive) are lit from above: a 1 px inner highlight and a 1–2 px drop shadow,
-  dropped while the focus ring shows and when disabled.
+  dropped while the focus ring shows and when disabled. In dark, a quiet fill has a faint lit top edge
+  (`--button-lit-edge`).
 - **Outlines** remain in three places: a control on a photo (`ON_PHOTO_CHIP`), fields (a field has no label inside it),
   and every quiet or disabled button under `prefers-contrast: more`, which restores `--border-control` (the destructive
   fill gains a `--danger` edge).
