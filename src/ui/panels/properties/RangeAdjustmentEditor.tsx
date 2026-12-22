@@ -118,7 +118,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
       ? <HueRangeRing createGesture={createGesture(ring.spec.name) as EffectGestureFactory<number[]>} defaultValue={ring.spec.defaultValue as number[]}
         label="Hue ring" max={ring.spec.max} min={ring.spec.min} onSelect={chooseRange} selected={rangeIndex} step={1} value={ring.value} />
       : null}
-    <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2"
+    <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2"
       onPointerDownCapture={event => {
         if (!isComposing()) return;
         event.preventDefault();
@@ -134,7 +134,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         event.preventDefault();
         event.stopPropagation();
       }}>
-      <div className="text-[11px] font-medium text-secondary">{configuration.selectorLabel}</div>
+      <div className="text-[11px] text-muted">{configuration.selectorLabel}</div>
       <Select className="w-full" label={configuration.selectorLabel} options={options}
         triggerRef={selectorRef} value={String(rangeIndex)} onChange={next => {
           const nextIndex = options.findIndex(option => option.value === next);
@@ -142,7 +142,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>
-    <div className="space-y-2 rounded-floating bg-control-fill p-2" role="group" aria-label={rangeLabel}>
+    <div className="space-y-3" role="group" aria-label={rangeLabel}>
       {parameters.map(({ spec, value }) => <ArraySliderEntryControl
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
