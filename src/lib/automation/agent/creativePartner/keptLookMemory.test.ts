@@ -9,7 +9,7 @@ import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { cloneLayerForest } from '@/state/layerStateHelpers';
-import { keptLookEffectIdV1, keptLookFingerprintV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, readSavedLooksV1 } from './keptLookMemory';
+import { keptLookEffectIdV1, keptLookFingerprintV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1 } from './keptLookMemory';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 const WIDTH = 4032, HEIGHT = 3024;
@@ -48,11 +48,12 @@ const EVERY_LOOK = [
 const sepia = { kind: 'sepia', sepiaPermille: 100 } as CreativeAssignmentOperationValueV1;
 const MASK = reviewedSelectionAlpha8DigestV1(4, 2, Uint8Array.of(0, 9, 255, 255, 0, 0, 255, 128))!;
 const onProduct = (effects: AdjustmentNode[], more: Partial<Layer> = {}) => look(effects, { id: keptProductLayerIdV1(MASK), hasMask: true, ...more });
-const values = (document: Document) => readSavedLooksV1(document).map(({ operation: { instanceId: _id, scope: _scope, ...value } }) => value);
+const read = (document: Document, maskIsAsks = true) => readSavedLooksV1(document, layersAskMayChangeV1(document, new Map(), () => maskIsAsks));
+const values = (document: Document) => read(document).map(({ operation: { instanceId: _id, scope: _scope, ...value } }) => value);
 
 describe('looks read back from a saved document', () => {
   it.each(EVERY_LOOK)('reads $kind back exactly as it was kept', value => {
-    expect(readSavedLooksV1(documentOf(photo([kept(value)])))).toEqual([
+    expect(read(documentOf(photo([kept(value)])))).toEqual([
       { effectId: idOf(value), maskedLayerId: null, operation: { ...value, instanceId: idOf(value), scope: { kind: 'whole-photo' } } }]);
   });
 
@@ -61,7 +62,7 @@ describe('looks read back from a saved document', () => {
     const once = remapImportedDocumentIds(saved).document, twice = remapImportedDocumentIds(once).document, copy = remapImportedDocumentIds(once).document;
     for (const document of [saved, once, twice, copy]) {
       expect(values(document)).toEqual([exposure(), sepia, exposure(90)]);
-      expect(readSavedLooksV1(document).map(item => item.maskedLayerId)).toEqual([null, null, document.layers[2]!.id]);
+      expect(read(document).map(item => item.maskedLayerId)).toEqual([null, null, document.layers[2]!.id]);
     }
     const ids = [saved, once, twice, copy].flatMap(document => document.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
     expect(new Set(ids).size).toBe(ids.length);
@@ -74,14 +75,14 @@ describe('looks read back from a saved document', () => {
     const { layers } = remapImportedDocumentIds(foreign).document;
     for (const layer of layers) expect(layer.id).toMatch(/^layer-[0-9a-f-]{36}$/u);
     expect(layers.map(layer => layer.effects[0]?.id.split('-')[0])).toEqual(['effect', 'cp', undefined, 'effect']);
-    expect(readSavedLooksV1(remapImportedDocumentIds(foreign).document)).toEqual([]);
+    expect(read(remapImportedDocumentIds(foreign).document)).toEqual([]);
   });
 
   it('takes a duplicated layer for the person\'s', () => {
     const document = documentOf(photo(), look([kept(exposure())]));
     const { clones } = cloneLayerForest(document, [document.layers[1]!.id]);
-    expect(readSavedLooksV1(documentOf(...document.layers, ...clones))).toEqual([]);
-    expect(readSavedLooksV1(documentOf(photo(), ...clones))).toEqual([]);
+    expect(read(documentOf(...document.layers, ...clones))).toEqual([]);
+    expect(read(documentOf(photo(), ...clones))).toEqual([]);
   });
 
   it.each<[string, Partial<Layer>]>([
@@ -89,7 +90,7 @@ describe('looks read back from a saved document', () => {
     ['hidden', { visible: false }], ['clipped', { clipToBelow: true }], ['made by hand', { id: 'layer-1' }], ['given a mask', { hasMask: true }],
     ['made to follow the selection', { adjustmentSelection: undefined }], ['labelled', { colorLabel: 'red' }], ['moved', { offset: { x: 4, y: 0 } }],
   ])('leaves a layer that was %s, and every look under it, alone', (_, more) => {
-    expect(readSavedLooksV1(documentOf(photo([kept(exposure())]), look([kept(exposure())], more)))).toEqual([]);
+    expect(read(documentOf(photo([kept(exposure())]), look([kept(exposure())], more)))).toEqual([]);
   });
 
   it.each<[string, Partial<Layer>]>([
@@ -97,11 +98,31 @@ describe('looks read back from a saved document', () => {
     ['inverted', { maskProperties: { inverted: true } }], ['thinned', { maskProperties: { density: 0.4 } }],
     ['feathered', { maskProperties: { feather: 1 } }], ['moved', { maskProperties: { offset: { x: 0, y: -1 } } }],
   ])('leaves a product look whose mask was %s alone', (_, more) => {
-    expect(readSavedLooksV1(documentOf(photo(), onProduct([kept(exposure())], more)))).toEqual([]);
+    expect(read(documentOf(photo(), onProduct([kept(exposure())], more)))).toEqual([]);
   });
 
-  it('takes mask settings at their defaults for untouched', () => {
-    expect(readSavedLooksV1(documentOf(photo(), onProduct([kept(exposure())], { maskProperties: { inverted: false, feather: 0, density: 1, offset: { x: 0, y: 0 } }, collapsed: true })))).toHaveLength(1);
+  it('takes a folded row for untouched, and a mask that is not Ask\'s for the person\'s with every look under it', () => {
+    const document = documentOf(photo([kept(exposure())]), onProduct([kept(sepia)], { collapsed: true }));
+    expect(read(document)).toHaveLength(2);
+    expect(read(document, false)).toEqual([]);
+  });
+
+  it.each<[string, Partial<Layer>]>([
+    ['locked', { locked: true }], ['moved', { offset: { x: 1, y: 0 } }], ['turned', { rotation: 0.1 }], ['resized', { size: { w: 100, h: 100 } }], ['masked', { hasMask: true }],
+    ['hidden', { visible: false }], ['clipped', { clipToBelow: true }], ['labelled', { colorLabel: 'red' }], ['changed in a way layers cannot be yet', { futureSetting: 0 } as Partial<Layer>],
+  ])('leaves a photo that was %s alone', (_, more) => {
+    expect(read(documentOf({ ...photo([kept(exposure())]), ...more }))).toEqual([]);
+    expect(values(documentOf({ ...photo([kept(exposure())]), ...more }, look([kept(sepia)])))).toEqual([sepia]);
+  });
+
+  it('changes nothing under pixels, whoever put them there', () => {
+    expect(read(documentOf(photo([kept(exposure())]), createRasterLayer({ id: 'cp-patch-1', name: 'Photo', width: WIDTH, height: HEIGHT })))).toEqual([]);
+  });
+
+  it('holds a layer this session left to that very layer', () => {
+    const cut = look([kept(exposure())], { id: 'cp-region-adjustment-1', hasMask: true }), left = new Map([[cut.id, cut]]);
+    expect([...layersAskMayChangeV1(documentOf(photo(), cut), left, () => false)]).toEqual([cut.id, 'base']);
+    expect([...layersAskMayChangeV1(documentOf(photo(), { ...cut, opacity: 0.9 }), left, () => false)]).toEqual([]);
   });
 
   it.each<[string, AdjustmentNode]>([
@@ -113,9 +134,9 @@ describe('looks read back from a saved document', () => {
     ['follows the selection', { ...kept(exposure()), selection: undefined }],
     ['has a radius from before a crop', kept({ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 610, thresholdPermille: 0 }, '1', 5011)],
     ['fills a color', kept({ kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 })],
-  ])('leaves an effect that %s alone, and finds only the looks above it', (_, effect) => {
-    expect(values(documentOf(photo([kept(exposure(), '0'), effect, kept(sepia, '9')])))).toEqual([sepia]);
-    if (effect.selection === 'ignore') expect(readSavedLooksV1(documentOf(photo([kept(exposure(), '0')]), look([effect, kept(sepia, '9')])))).toEqual([]);
+  ])('leaves an effect that %s alone, with the layer it is in', (_, effect) => {
+    expect(read(documentOf(photo([kept(exposure(), '0'), effect, kept(sepia, '9')])))).toEqual([]);
+    if (effect.selection === 'ignore') expect(read(documentOf(photo([kept(exposure(), '0')]), look([effect, kept(sepia, '9')])))).toEqual([]);
   });
 
   it('passes over a look at nothing', () => {

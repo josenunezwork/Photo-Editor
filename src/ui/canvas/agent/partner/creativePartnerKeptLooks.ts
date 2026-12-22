@@ -1,11 +1,13 @@
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { readSavedLooksV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { keptProductMaskIsUntouchedV1, layersAskMayChangeV1, readSavedLooksV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
-import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
 /**
  * A look Ask kept together with a change to the photo's pixels or frame. Such a Keep starts again from the published
@@ -14,8 +16,8 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssi
 export interface CreativePartnerKeptLookV1 {
   readonly operation: CreativeAssignmentOperationV1;
   readonly effectId: string;
-  /** The area it was kept through, as drafted and as kept. Null for a whole-photo look. */
-  readonly area: Readonly<{ regionId: string; maskDigests: readonly string[] }> | null;
+  /** The area it was kept through, as drafted and as kept, or the product Ask found by itself. Null for a whole-photo look. */
+  readonly area: Readonly<{ maskDigests: readonly string[]; product: boolean }> | null;
   /** Long edge of the photo the look was made for. Its radii stay as they were kept. */
   readonly edge: number;
 }
@@ -26,62 +28,129 @@ const hasAmount = (operation: CreativeAssignmentOperationV1) => CREATIVE_ASSIGNM
 const longEdge = (document: Document) => Math.max(document.width, document.height);
 const effectIdsOf = (document: Document) => new Set(document.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
 
-/** The looks Ask kept before this photo was opened. An area is named by its layer; its mask has not been compared yet. */
-export function savedKeptLooksV1(document: Document): readonly CreativePartnerKeptLookV1[] {
-  return Object.freeze(readSavedLooksV1(document).map(({ operation, effectId, maskedLayerId }) => ({ operation, effectId, edge: longEdge(document),
-    area: maskedLayerId === null ? null : { regionId: maskedLayerId, maskDigests: [] } })));
+/**
+ * What Ask may change of the photo a session works on, asked afresh by every route: a request, its draft and its Keep.
+ * It lives and dies with the adapter, so a reopened photo, another tab or Continue From This Photo starts from the
+ * document alone. `readMask` gives an adjustment layer's mask as stored, with its value in every fourth byte.
+ */
+export function createCreativePartnerKeptLookMemoryV1(readMask: (layer: Layer) => Readonly<{ width: number; height: number; data: ArrayLike<number> }> | null) {
+  let looks: readonly CreativePartnerKeptLookV1[] = [], left: ReadonlyMap<string, Layer> = new Map();
+  let answer: Readonly<{ document: Document; free: ReadonlySet<string>; looks: readonly CreativePartnerKeptLookV1[] }> | null = null;
+  const masks = new Map<string, boolean>();
+  // The adapter refuses its work once a mask changes, so each is read once.
+  const maskIsAsks = (layer: Layer) => {
+    const known = masks.get(layer.id);
+    if (known !== undefined) return known;
+    const mask = readMask(layer), alpha8 = mask && new Uint8Array(mask.width * mask.height);
+    if (mask && alpha8) for (let index = 0; index < alpha8.length; index++) alpha8[index] = mask.data[index * 4]!;
+    const digest = mask && alpha8 && reviewedSelectionAlpha8DigestV1(mask.width, mask.height, alpha8);
+    const own = !!digest && keptProductMaskIsUntouchedV1(layer.id, digest);
+    masks.set(layer.id, own);
+    return own;
+  };
+  const read = (document: Document) => {
+    if (answer?.document === document) return answer;
+    const free = layersAskMayChangeV1(document, left, id => maskIsAsks(document.layers.find(layer => layer.id === id)!));
+    const known = new Set(looks.map(look => look.effectId));
+    const saved = readSavedLooksV1(document, new Set([...free].filter(id => !left.has(id)))).filter(look => !known.has(look.effectId))
+      .map(({ operation, effectId, maskedLayerId }): CreativePartnerKeptLookV1 => ({ operation, effectId, edge: longEdge(document),
+        area: maskedLayerId === null ? null : { product: true, maskDigests: [] } }));
+    const within = new Set(document.layers.flatMap(layer => free.has(layer.id) ? layer.effects.map(effect => effect.id) : []));
+    answer = { document, free, looks: Object.freeze([...saved, ...looks.filter(look => within.has(look.effectId))]) };
+    return answer;
+  };
+  return Object.freeze({
+    looksIn: (document: Document) => read(document).looks,
+    /** After a Keep that replaced the photo: `own` are its looks. Layers it added, or carried on untouched, are as Ask left them. */
+    rebase(source: Document, published: Document, own: (prior: readonly CreativePartnerKeptLookV1[]) => readonly CreativePartnerKeptLookV1[]) {
+      const { free, looks: prior } = read(source), before = new Set(source.layers.map(layer => layer.id));
+      looks = own(prior);
+      left = new Map(published.layers.filter(layer => free.has(layer.id) || !before.has(layer.id)).map(layer => [layer.id, structuredClone(layer)]));
+      answer = null;
+    },
+  });
+}
+
+const FRAMING = new Set<string>(['crop', 'straighten', 'frame-subject', 'floor-shadow']);
+/**
+ * Whether a graph's version of a kept look goes where that look is: over the whole photo, over the product Ask found by
+ * itself, or over the very same marked area. A live selection narrows a whole-photo look, and a new frame cuts a mask
+ * or comes before the look; neither says the same thing as the kept one, so the new look goes beside it.
+ */
+export function keptLookFitsV1(look: CreativePartnerKeptLookV1, graph: CreativeAssignmentGraphV1, selected: boolean,
+  automatic: (region: CreativeAssignmentRegionV1) => boolean): boolean {
+  const at = graph.operations.findIndex(value => value.instanceId === look.operation.instanceId), scope = graph.operations[at]?.scope;
+  if (!scope || scope.kind !== 'region') return !!scope && !look.area && !selected
+    && !(graph.operationOrder === 'request' && graph.operations.slice(0, at).some(value => value.kind === 'crop' || value.kind === 'straighten'));
+  const region = graph.regions.find(value => value.regionId === scope.regionId);
+  return !!region && !!look.area && !graph.operations.some(value => FRAMING.has(value.kind))
+    && (look.area.product && automatic(region) || look.area.maskDigests.includes(region.maskDigest));
 }
 
 /** The looks that sit in the photo just published: this draft's own, and earlier ones it left as they were. */
 export function keptLooksAfterV1(input: Readonly<{
   prior: readonly CreativePartnerKeptLookV1[]; graph: CreativeAssignmentGraphV1; ids: CreativeAssignmentNativeIdsV1;
   masks: readonly Readonly<{ region: Readonly<{ regionId: string; maskDigest: string }> }>[]; source: Document; published: Document;
+  automatic: (region: CreativeAssignmentRegionV1) => boolean;
 }>): readonly CreativePartnerKeptLookV1[] {
-  const { prior, graph, ids, masks, source, published } = input;
+  const { prior, graph, ids, masks, source, published, automatic } = input;
   const native = new Map([...ids.globalEffects, ...[...ids.regionAdjustments, ...ids.orderedAdjustments ?? []].flatMap(stage => stage.effects)]
     .map(effect => [effect.instanceId, effect.effectId]));
   const made = graph.operations.filter(operation => CARRIED.has(operation.kind)).map((operation): CreativePartnerKeptLookV1 => {
     const regionId = operation.scope.kind === 'region' ? operation.scope.regionId : null;
     const earlier = prior.find(look => look.operation.instanceId === operation.instanceId);
     return { operation, effectId: native.get(operation.instanceId) ?? '', edge: earlier?.edge ?? longEdge(source),
-      area: regionId === null ? null : { regionId, maskDigests: masks.filter(mask => mask.region.regionId === regionId).map(mask => mask.region.maskDigest) } };
+      area: regionId === null ? null : { product: graph.regions.some(region => region.regionId === regionId && automatic(region)), maskDigests: masks.filter(mask => mask.region.regionId === regionId).map(mask => mask.region.maskDigest) } };
   });
   const present = effectIdsOf(published), own = new Set(made.map(look => look.operation.instanceId));
   return Object.freeze([...prior.filter(look => !own.has(look.operation.instanceId)), ...made].filter(look => present.has(look.effectId)));
 }
 
 /**
- * Compiles a draft that changes a kept look without the copy of that look already in the photo. The photo's own graph
- * is checked first, so nothing but the kept look's own effect, and a layer it leaves empty, can go.
+ * Compiles a draft that changes a kept look with the new value where that look is, so no layer moves or goes. The
+ * graph is compiled as if the look were new, checked as such, and only then is its effect put in the kept one's place;
+ * a new layer that leaves empty is not added. A look that may not be changed, or no longer fits, stays, and the new one
+ * lies on top.
  */
 export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssignmentCompilerPortV1,
-  keptLooks: () => readonly CreativePartnerKeptLookV1[]): CreativeAssignmentCompilerPortV1 {
+  looksIn: (document: Document) => readonly CreativePartnerKeptLookV1[], automatic: (region: CreativeAssignmentRegionV1) => boolean): CreativeAssignmentCompilerPortV1 {
+  /** A compiled draft before its looks were put in place, and where they went. A copy of the draft keeps its resource plan. */
+  const asNew = new WeakMap<object, Readonly<{ compiled: CreativeAssignmentCompiledV1; places: string }>>();
   return Object.freeze<CreativeAssignmentCompilerPortV1>({
     compile(input) {
       const compiled = compiler.compile(input);
-      const replaced = keptLooks().filter(look => input.graph.operations.some(operation => operation.instanceId === look.operation.instanceId));
-      if (compiled.code !== 'compiled' || !replaced.length) return compiled;
-      const gone = new Set(replaced.map(look => look.effectId));
-      const rescale = new Map([...input.ownedIds.globalEffects,
-        ...[...input.ownedIds.regionAdjustments, ...input.ownedIds.orderedAdjustments ?? []].flatMap(stage => stage.effects)].flatMap(effect => {
-        const look = replaced.find(value => value.operation.instanceId === effect.instanceId);
-        return look ? [[effect.effectId, look.edge / longEdge(input.sourceDocument)] as const] : [];
+      if (compiled.code !== 'compiled') return compiled;
+      const changed = looksIn(input.sourceDocument).filter(look => keptLookFitsV1(look, input.graph, compiled.document.selection !== null, automatic));
+      if (!changed.length) return compiled;
+      const { document } = compiled, before = new Set(input.sourceDocument.layers.map(layer => layer.id));
+      const made = new Map([...input.ownedIds.globalEffects,
+        ...[...input.ownedIds.regionAdjustments, ...input.ownedIds.orderedAdjustments ?? []].flatMap(stage => stage.effects)].map(effect => [effect.instanceId, effect.effectId]));
+      const nodes = new Map(document.layers.flatMap(layer => layer.effects.map(effect => [effect.id, effect] as const)));
+      const placed = new Map(changed.flatMap(look => {
+        const node = nodes.get(made.get(look.operation.instanceId) ?? '');
+        if (!node || !nodes.has(look.effectId)) return [];
+        const { selection: _selection, ...next } = structuredClone(node), { selection } = nodes.get(look.effectId)!, scale = look.edge / longEdge(input.sourceDocument);
+        if (scale !== 1) scaleCreativeAssignmentNodeV1(next, scale);
+        return [[look.effectId, { ...next, ...(selection ? { selection } : {}) }] as const];
       }));
-      const layers = compiled.document.layers.flatMap(layer => {
-        const effects = layer.effects.filter(effect => !gone.has(effect.id)).map(effect => {
-          const scale = rescale.get(effect.id);
-          if (scale === undefined || scale === 1) return effect;
-          const node = structuredClone(effect);
-          scaleCreativeAssignmentNodeV1(node, scale);
-          return node;
-        });
-        return layer.type === 'adjustment' && !effects.length && layer.effects.length ? [] : [{ ...layer, effects }];
+      const moved = new Set([...placed.values()].map(node => node.id));
+      const layers = document.layers.flatMap(layer => {
+        const effects = layer.effects.filter(effect => !moved.has(effect.id)).map(effect => placed.get(effect.id) ?? effect);
+        return !effects.length && layer.effects.length && !before.has(layer.id) ? [] : [{ ...layer, effects }];
       });
-      const { activeLayerId } = compiled.document;
-      return Object.freeze({ ...compiled, document: { ...compiled.document, layers,
-        activeLayerId: activeLayerId === null || layers.some(layer => layer.id === activeLayerId) ? activeLayerId : layers[0]!.id } });
+      const kept = new Set(layers.map(layer => layer.id));
+      const touched = layers.filter(layer => layer.effects.some(effect => moved.has(effect.id))).map(layer => layer.id);
+      const resourcePlan = Object.freeze(compiled.resourcePlan.filter(resource => kept.has(resource.targetLayerId)));
+      asNew.set(resourcePlan, { compiled, places: JSON.stringify([...placed.keys()]) });
+      return Object.freeze({ ...compiled, resourcePlan, proofStages: Object.freeze(compiled.proofStages.filter(stage => kept.has(stage.adjustmentLayerId))),
+        affectedLayerIds: Object.freeze([...new Set([...touched, ...compiled.affectedLayerIds.filter(id => kept.has(id))])]),
+        document: { ...document, layers } });
     },
-    matchesPreparedGraph: compiler.matchesPreparedGraph,
+    matchesPreparedGraph(preview, committed, remap) {
+      const from = asNew.get(preview.resourcePlan), to = asNew.get(committed.resourcePlan);
+      if (!from && !to) return compiler.matchesPreparedGraph(preview, committed, remap);
+      return !!from && !!to && from.places === to.places && compiler.matchesPreparedGraph(from.compiled, to.compiled, remap);
+    },
   });
 }
 
@@ -90,7 +159,7 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
  * is read as a whole-photo one, as the automatic product mask always is; a marked area only sees the looks kept through it.
  */
 export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: readonly CreativePartnerKeptLookV1[],
-  productRegionIds: ReadonlySet<string>, marked: Readonly<{ regionId: string; maskDigest: string }> | null): CreativeAssignmentGraphV1 {
+  marked: Readonly<{ regionId: string; maskDigest: string }> | null): CreativeAssignmentGraphV1 {
   // Each operation gets a scope of its own: a graph that shares one object is refused.
   const scope = () => marked ? { kind: 'region' as const, regionId: marked.regionId } : { kind: 'whole-photo' as const };
   const inScope = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'region' ? operation.scope.regionId === marked?.regionId : !marked;
@@ -101,7 +170,7 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
   for (const look of [...looks].reverse()) {
     // One slot stays free for what is being asked.
     if (graph.operations.length + shown.length >= 7) break;
-    const meant = marked ? look.area?.maskDigests.includes(marked.maskDigest) : !look.area || productRegionIds.has(look.area.regionId);
+    const meant = marked ? look.area?.maskDigests.includes(marked.maskDigest) : !look.area || look.area.product;
     if (!meant || taken.has(look.operation.kind) || held.has(look.operation.instanceId)) continue;
     taken.add(look.operation.kind);
     shown.unshift({ ...look.operation, scope: scope() });

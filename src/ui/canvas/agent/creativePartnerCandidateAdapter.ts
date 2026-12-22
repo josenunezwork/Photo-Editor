@@ -22,7 +22,7 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
-import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, savedKeptLooksV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, keptLookFitsV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
 import { keptLookEffectIdV1, keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -174,7 +174,7 @@ export interface CreativePartnerCandidateAdapterV1 {
     target: DraftScopeRegionTargetV1;
     alpha8: Uint8Array;
     within?: CreativeAssignmentRegionV1;
-    /** Ask chose the product by itself; the person did not name or mark an area. */
+    /** Ask chose the product by itself; the person did not name, mark or select an area. */
     automatic?: true;
     forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
@@ -197,8 +197,10 @@ export interface CreativePartnerCandidateAdapterV1 {
   frameCarriesProductLook?(graph: CreativeAssignmentGraphV1): boolean;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
-  /** Looks a Keep left inside the photo along with a change to its pixels or frame. */
+  /** The looks inside the photo that Ask may change where they are. */
   readKeptLooks?(): readonly CreativePartnerKeptLookV1[];
+  /** Whether `graph` has the kept look `instanceId` somewhere other than where it was kept, so it cannot be changed there. */
+  keptLookStaysBeside?(graph: CreativeAssignmentGraphV1, instanceId: string): boolean;
   releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
@@ -299,9 +301,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // MAGIC1 T. The person's selection is context, not photo: shape is judged without it, and it rides
   // along by reference through compile, proof and Keep (see `creativePartnerSelectionContext.ts`).
   const shape = creativePartnerDocumentWithoutSelectionV1(initial.document);
-  /** Looks an earlier session or a Keep left inside the photo (`partner/creativePartnerKeptLooks.ts`). */
-  let keptLooks: readonly CreativePartnerKeptLookV1[] = savedKeptLooksV1(shape);
-  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), () => keptLooks);
+  /** Looks an earlier session or a Keep left inside the photo, and what of it Ask may change (`partner/creativePartnerKeptLooks.ts`). */
+  const keptLooks = createCreativePartnerKeptLookMemoryV1(layer => initial.bridge.readMaskPixels?.(layer) ?? null);
+  /** Areas Ask chose by itself to hold a look to the product. Their layers can be known again after a reload. */
+  const automaticProducts = new Set<string>();
+  const isAutomaticProduct = (region: CreativeAssignmentRegionV1) => automaticProducts.has(region.acceptanceId);
+  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), keptLooks.looksIn, isAutomaticProduct);
   const simpleSource = creativeInitialSourceShapeIsEligibleV1(shape);
   const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(shape);
   if (!simpleSource && (!topology || topology.code !== 'topology-supported'
@@ -466,8 +471,6 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
-  /** Areas Ask chose by itself to hold a look to the product. Their layers can be known again after a reload. */
-  const automaticProducts = new Set<string>();
   const refinedMasks = new WeakMap<Mask, Uint8Array>();
   const previewMaskData = new WeakMap<Mask, Float32Array>();
   let subjectBackgroundCapability: SubjectBackgroundCapabilityV1 | undefined;
@@ -631,7 +634,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
    * installs cropped masks, and a reused id would keep the earlier full-size mask resource.
    */
   const areaLayerId = (region: CreativeAssignmentRegionV1, prefix: string) =>
-    automaticProducts.has(region.acceptanceId) ? keptProductLayerIdV1(region.maskDigest) : createId(prefix);
+    isAutomaticProduct(region) ? keptProductLayerIdV1(region.maskDigest) : createId(prefix);
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
@@ -948,8 +951,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     subjectBackgroundRegions = [];
     subjectBackgroundCapability = undefined;
     epoch += 1;
-    keptLooks = keptLooksAfterV1({ prior: keptLooks, graph: c.split.mappedGraph, ids: commitIds,
-      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, published });
+    keptLooks.rebase(sourceDocument, creativePartnerDocumentWithoutSelectionV1(published), prior => keptLooksAfterV1({ prior, graph: c.split.mappedGraph, ids: commitIds,
+      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, published, automatic: isAutomaticProduct }));
     original = published;
     sourceDocument = structuredClone(creativePartnerDocumentWithoutSelectionV1(published));
     sourceModel = creativePartnerDocumentModelV1(published);
@@ -1582,7 +1585,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return Object.freeze({ code: 'frozen', protection: binding });
       } catch { return refused('proof-unavailable'); }
     },
-    readKeptLooks: () => keptLooks,
+    readKeptLooks: () => keptLooks.looksIn(sourceDocument),
+    keptLookStaysBeside: (graph, instanceId) => keptLooks.looksIn(sourceDocument).some(look => look.operation.instanceId === instanceId
+      && !keptLookFitsV1(look, graph, anchor.document.selection !== null, isAutomaticProduct)),
     releaseProtection(binding) {
       if (!frozenProtection || !same(frozenProtection.binding, binding)) return false;
       frozenProtection = null; return true;

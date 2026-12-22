@@ -29,9 +29,8 @@ import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '
 import { askAreaRefinementRunning, settleAskAreaRefinement } from '@/ui/automation/agentRun/creative/partner/area/askAreaMarkRefinement';
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
-import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { keptProductMaskIsUntouchedV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
-import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1, type CreativePartnerKeptLookV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -340,24 +339,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   // (kept so a later area mask can be intersected with it), and whether an explicit area choice
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
-  /** Automatic product areas whose looks a Keep left inside the photo. */
-  const productRegionIds = new Set<string>();
-  const comparedAreas = new WeakSet<object>();
-  /** A look read back from the photo is on the product only while its mask is exactly the one Ask made. */
-  const recognizeSavedProductLooks = async (looks: readonly CreativePartnerKeptLookV1[], signal: AbortSignal) => {
-    const live = read(), unknown = looks.flatMap(look => look.area && !look.area.maskDigests.length && !comparedAreas.has(look.area) ? [look.area] : []);
-    if (!live) return;
-    for (const layerId of new Set(unknown.map(area => area.regionId))) {
-      const layer = live.document.layers.find(value => value.id === layerId);
-      const saved = layer && live.bridge.readMaskPixels?.(layer);
-      const digest = saved ? await reviewedSelectionAlpha8DigestAsyncV1(saved.width, saved.height,
-        Uint8Array.from({ length: saved.width * saved.height }, (_, index) => saved.data[index * 4]!), signal) : null;
-      if (signal.aborted) return;
-      if (digest && keptProductMaskIsUntouchedV1(layerId, digest)) productRegionIds.add(layerId);
-      else productRegionIds.delete(layerId);
-    }
-    for (const area of unknown) comparedAreas.add(area);
-  };
   /** New looks that answer a kept whole-photo look, so they cover the whole photo as well. */
   const acrossPhoto: CreativeAssignmentOperationV1[] = [];
   const wholePhotoKeptLooks = () => [...(native?.readKeptLooks?.() ?? []).filter(look => !look.area).map(look => look.operation), ...acrossPhoto];
@@ -864,7 +845,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
-    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
+    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, besideKept?: boolean)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>>;
   }> = {
     async observe(request, signal) {
@@ -874,7 +855,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return source.sourceDigest === request.attempt.source.sourceDigest && source.revision === request.attempt.source.revision
         ? { code: 'observed', source } : refused('stale-source');
     },
-    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep)
+    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, besideKept?: boolean)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> {
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
@@ -1654,12 +1635,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
         const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
-        if (sample && !markedAreaRegion && keptLooks.some(look => look.area) && analyseLightBackground(sample.sample)) await recognizeSavedProductLooks(keptLooks, signal);
-        if (signal.aborted) return refused('cancelled');
-        const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, productRegionIds, markedAreaRegion);
+        const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, markedAreaRegion);
         interpreted = interpretIn(withKept);
         if (withKept !== interpretGraph) {
-          const settled = interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
+          const settled = interpreted.code === 'interpreted' && !besideKept ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
           interpreted = settled ?? interpretIn(interpretGraph);
           // Laid over the kept look instead of replacing it: over the product alone, the background would keep that look.
           if (!settled && interpreted.code === 'interpreted' && !markedAreaRegion) {
@@ -1714,7 +1693,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                 : framing && !decided.whole ? null : decided.mask;
               const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
               if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
-                const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', automatic: true, alpha8 }, signal);
+                const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', ...(sample.source.document.selection ? {} : { automatic: true as const }), alpha8 }, signal);
                 if (adopted.code !== 'accepted') return adopted;
                 if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
                 lightBackgroundRegion = adopted.region;
@@ -1735,6 +1714,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.
           if (followed !== sorted.graph && !markedAreaRegion && !briefWhite && interpreted.code === 'interpreted'
             && adapter?.frameNeedsRequestOrder?.(interpreted.graph)) interpreted = { ...sorted, graph: followed };
+          // A kept look the request turned out to want somewhere else stays as it is, and the request is read again without it.
+          const { graph } = interpreted, held = new Set(interpretGraph.operations.map(operation => operation.instanceId));
+          if (!besideKept && graph.operations.some(operation => !held.has(operation.instanceId) && adapter?.keptLookStaysBeside?.(graph, operation.instanceId))) {
+            return stages.interpretPhotoStep(request, signal, briefWhite, stepOffset, exclusion, true);
+          }
         }
       }
       return interpreted;
@@ -2565,7 +2549,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
       subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
-      markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear(); acrossPhoto.length = 0;
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
         starterAudition.transferTo((graph, presentation, mask) => next.audition(graph, presentation, mask));
@@ -2810,7 +2794,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           provider.recordCommitted(outcome.anchor.currentSource);
           // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
           if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
-            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { if (lightBackgroundRegion) productRegionIds.add(lightBackgroundRegion.regionId); lightBackgroundRegion = null; lightBackgroundMask = null; }
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);

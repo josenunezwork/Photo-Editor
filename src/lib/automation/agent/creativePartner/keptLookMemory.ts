@@ -1,7 +1,7 @@
 import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import type { CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { COLOR_RANGES } from './colorTreatments';
@@ -86,68 +86,76 @@ function sameValue(left: unknown, right: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-function readEffect(effect: AdjustmentNode, longEdge: number): CreativeAssignmentOperationValueV1 | null {
-  const read = ASK_EFFECT.test(effect.id) && (effect.opacity ?? 1) === 1 && effect.disabledReason === undefined ? READ[effect.type] : undefined;
+/** The value Ask kept in `effect`, or null when anything at all about it is not as Ask writes it. */
+function readEffect(effect: AdjustmentNode, longEdge: number, onPhoto: boolean): CreativeAssignmentOperationValueV1 | null {
+  const read = ASK_EFFECT.test(effect.id) ? READ[effect.type] : undefined;
   if (!read) return null;
   try {
     const scale = longEdge / 1500;
     const value = parseCreativeAssignmentOperationValueV1(read(effect.params, scale));
     const node = value && mapCreativeAssignmentTreatmentV1(value, effect.id);
-    if (!value || !node || node.type !== effect.type) return null;
+    if (!value || !node || ASK_EFFECT.exec(effect.id)![1] !== keptLookFingerprintV1(value)) return null;
     scaleCreativeAssignmentNodeV1(node, scale);
     const { subjectSafeMask, ...params } = effect.params as Readonly<Record<string, unknown>>;
     if (subjectSafeMask !== undefined && (subjectSafeMask !== true || effect.type !== 'gaussian-blur')) return null;
-    return sameValue(withNewOpVersionedParams(node.type, node.params), params) ? value : null;
+    // On the photo itself, a look that is not marked for all of it follows whatever is selected.
+    const made = { id: effect.id, type: node.type, enabled: true, opacity: 1, params: withNewOpVersionedParams(node.type, node.params),
+      ...(onPhoto ? { selection: 'ignore' } : {}) };
+    return sameValue(present({ opacity: 1, ...effect, params }), made) ? value : null;
   } catch { return null; }
 }
 
 /** Fields in the order a graph lists them: a look the request left alone is told by comparing the two as text. */
 const inGraphOrder = (operation: object) => Object.fromEntries(Object.entries(operation).sort(([a], [b]) => a < b ? -1 : 1)) as unknown as CreativeAssignmentOperationV1;
+const present = (value: object) => Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined));
 
-function maskAsMade(properties: Layer['maskProperties']): boolean {
-  return !properties || !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y;
+/**
+ * All that may differ in a layer Ask left: whether its row is folded, and for the photo its name and where it came
+ * from. Every other property, one added to layers later included, makes a layer the person's as soon as it differs.
+ */
+function sameLayer(layer: Layer, asLeft: Layer, photo: boolean): boolean {
+  const compared = ({ collapsed: _collapsed, name, sourceProvenance, ...rest }: Layer) => present(photo ? rest : { ...rest, name, sourceProvenance });
+  return sameValue(compared(layer), compared(asLeft));
 }
 
-/** Whether every setting of an adjustment layer is still the one it was made with. */
-function layerAsMade(layer: Layer, document: Document): boolean {
-  if (!ASK_LAYER.test(layer.id) || layer.hasMask !== ASK_PRODUCT.test(layer.id) || !maskAsMade(layer.maskProperties)) return false;
-  const { effects: _effects, hasMask: _hasMask, maskProperties: _maskProperties, collapsed: _collapsed, ...settings } = layer;
-  const { effects: _madeEffects, hasMask: _madeMask, collapsed: _madeCollapsed, ...made } = createAdjustmentLayer({
-    id: layer.id, name: document.name, width: document.width, height: document.height, effects: [], adjustmentSelection: 'ignore' });
-  const present = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
-  return sameValue(present, made);
+/** The layer as Ask would have made it, whatever effects of its own it holds. */
+function asMade(layer: Layer, document: Document, photo: boolean): Layer | null {
+  const { width, height } = document;
+  if (photo) return { ...createRasterLayer({ id: layer.id, name: layer.name, width, height }), effects: layer.effects };
+  return ASK_LAYER.test(layer.id) ? { ...createAdjustmentLayer({ id: layer.id, name: document.name, width, height, effects: layer.effects,
+    adjustmentSelection: 'ignore' }), hasMask: ASK_PRODUCT.test(layer.id) } : null;
 }
 
 /**
- * The looks a request can still change after the photo is reopened, oldest first. Only looks with nothing but Ask's own
- * looks above them: a changed look is laid on top again, and must not move over something the person put there.
- * Whatever the person changed by hand ends the search, so the next look goes beside it. A masked layer is offered with
- * its mask unread; `keptProductMaskIsUntouchedV1` settles that.
+ * The one rule for what Ask may change: a layer that is in every property as Ask left it, with a mask Ask alone made,
+ * under nothing but layers like it. The photo counts while it is unlocked and otherwise plain. Anything else, and all
+ * that lies under it, is the person's. `left` holds layers this session's own Keep wrote; the rest are judged by what
+ * their ids say of them. `maskIsAsks` reads the mask of a layer whose id carries its fingerprint.
  */
-export function readSavedLooksV1(document: Document): readonly CreativeAssignmentSavedLookV1[] {
-  const looks: CreativeAssignmentSavedLookV1[] = [];
+export function layersAskMayChangeV1(document: Document, left: ReadonlyMap<string, Layer>, maskIsAsks: (layerId: string) => boolean): ReadonlySet<string> {
+  const free = new Set<string>();
   const longEdge = Math.max(document.width, document.height);
   for (let index = document.layers.length - 1; index >= 0; index--) {
     const layer = document.layers[index]!, photo = index === 0 && layer.type === 'raster';
-    if (photo ? !layer.visible || layer.opacity !== 1 || layer.blendMode !== 'normal' : !layerAsMade(layer, document)) break;
-    const maskedLayerId = !photo && layer.hasMask ? layer.id : null, own: CreativeAssignmentSavedLookV1[] = [];
-    let whole = true;
-    for (const effect of [...layer.effects].reverse()) {
-      const value = readEffect(effect, longEdge);
-      // On the photo itself, a look that is not marked for all of it follows whatever is selected.
-      whole = value !== null && ASK_EFFECT.exec(effect.id)?.[1] === keptLookFingerprintV1(value) && (!photo || effect.selection === 'ignore');
-      if (!whole || !value) break;
-      const amounts = value as unknown as Readonly<Record<string, number>>;
-      // At nothing it changes no pixel and there is nothing to adjust.
-      if (!CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[value.kind].some(field => amounts[field])) continue;
-      whole = effect.enabled;
-      if (!whole) break;
-      own.push(Object.freeze({ effectId: effect.id, maskedLayerId, operation: inGraphOrder({ ...value, instanceId: effect.id,
-        scope: maskedLayerId === null ? { kind: 'whole-photo' } : { kind: 'region', regionId: maskedLayerId } }) }));
-    }
-    // A layer changed in part is the person's as a whole; on the photo, only what lies under their change is.
-    if (whole || photo) looks.push(...own);
-    if (!whole) break;
+    if (!photo && layer.type !== 'adjustment') break;
+    const known = left.get(layer.id), asLeft = known ?? asMade(layer, document, photo);
+    if (!asLeft || !sameLayer(layer, asLeft, photo)
+      || !known && (layer.effects.some(effect => !readEffect(effect, longEdge, photo)) || layer.hasMask && !maskIsAsks(layer.id))) break;
+    free.add(layer.id);
   }
-  return Object.freeze(looks.reverse());
+  return free;
+}
+
+/** The looks an earlier session kept in layers Ask may change (`layersAskMayChangeV1`), oldest first. */
+export function readSavedLooksV1(document: Document, free: ReadonlySet<string>): readonly CreativeAssignmentSavedLookV1[] {
+  const longEdge = Math.max(document.width, document.height);
+  return Object.freeze(document.layers.flatMap((layer, index) => !free.has(layer.id) ? [] : layer.effects.flatMap(effect => {
+    const value = readEffect(effect, longEdge, index === 0 && layer.type === 'raster');
+    const amounts = value as unknown as Readonly<Record<string, number>> | null;
+    // At nothing it changes no pixel and there is nothing to adjust.
+    if (!value || !CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[value.kind].some(field => amounts![field])) return [];
+    const maskedLayerId = layer.hasMask ? layer.id : null;
+    return [Object.freeze({ effectId: effect.id, maskedLayerId, operation: inGraphOrder({ ...value, instanceId: effect.id,
+      scope: maskedLayerId === null ? { kind: 'whole-photo' } : { kind: 'region', regionId: maskedLayerId } }) })];
+  })));
 }
