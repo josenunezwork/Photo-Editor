@@ -28,7 +28,10 @@ that layer's mask when a mask edit target is active. The rules are:
   pixels.** They refuse while a mask edit target is active.
 - If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
   the selection value, so feathered selection edges produce feathered paint edges.
-- Painting outside the document bounds does nothing; the gesture is ignored before any work starts.
+- Brush, Pencil, Eraser, Dodge / Burn, Sponge, Blur / Sharpen, Smudge and Gradient drags may start beside
+  the photo or beside a smaller layer: they work from where they enter it. A stroke that never reaches the
+  layer changes nothing and adds no Undo step. A layer with a perspective shape must be pressed on directly.
+  Bucket Fill, Clone, Healing Brush and Liquify ignore a press beside the photo.
 - A layer converted with **Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Search Commands in Essentials) refuses every one of
   these tools — Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn,
   Sponge, Blur / Sharpen, Smudge, and Liquify — and the hint says why. Its **mask** stays paintable;
@@ -37,7 +40,7 @@ that layer's mask when a mask edit target is active. The rules are:
 ### Connecting straight strokes
 
 With Brush, Pencil or Eraser, finish a normal mouse or pen stroke to establish an endpoint.
-Hold **Shift** and point inside the drawable to preview a connection, then **Shift-click** to paint
+Hold **Shift** and point to preview a connection, then **Shift-click** to paint
 the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
 spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
 The line preview is only a guide; the native stroke produces the pixels and its Undo step.
@@ -45,7 +48,8 @@ The line preview is only a guide; the native stroke produces the pixels and its 
 Panning and zooming preserve an eligible endpoint. Space-pan hides the guide. Changing the editing
 context, showing a comparison, leaving the document or switching away from the browser retires the
 connection; make a fresh normal stroke before connecting again. A refused or known unchanged stroke
-does not advance the endpoint. Both ends must fall within the drawable after its transform.
+does not advance the endpoint. Either end may fall beside the photo; on a layer with a perspective
+shape both must fall on the layer.
 
 This gesture uses a mouse or pen. Touch and Quick Mask keep their existing painting behavior.
 Arbitrary segment placement has no keyboard-only equivalent. The local implementation has been

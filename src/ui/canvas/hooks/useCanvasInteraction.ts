@@ -323,6 +323,23 @@ const RULER_LEFT_WIDTH = 28;
 /** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
+/** Tools whose drag may start beside the photo and work from where it enters. */
+const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient',
+]);
+
+/**
+ * Where a stroke starts on its drawable, which may be beside it. A perspective
+ * layer must be pressed on: past its vanishing line a point maps to nowhere useful.
+ */
+function strokeStartPoint(target: DrawableTarget, docPoint: LocalPoint): LocalPoint | null {
+  const point = tryDocumentToSourcePoint(target.layer, docPoint);
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  if (target.layer.quad
+    && (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height)) return null;
+  return point;
+}
+
 /**
  * Pointer Events reports 0.5 for an active pointer whose device cannot measure
  * pressure. A mouse therefore always paints at the configured size/flow, while
@@ -1779,8 +1796,8 @@ const convolveSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const point = strokeStartPoint(target, docPoint);
+    if (!point) return null;
     const useGpu = canUseGpuConvolve(currentDocument, target);
     const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
@@ -1868,8 +1885,8 @@ const smudgeSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const point = strokeStartPoint(target, docPoint);
+    if (!point) return null;
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
     const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
@@ -2877,8 +2894,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       // A move that did not stamp any new coverage has no GPU work unless a
-      // style/identity change above selected the permanent footprint.
-      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback) {
+      // style/identity change above selected the permanent footprint. Nor has a
+      // stroke that is still beside the drawable and has stamped nothing on it.
+      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback || !strokeHasCoverage(primary)) {
         return;
       }
 
@@ -3038,22 +3056,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      const layerPoint = segmentStart
-        ? tryDocumentToSourcePoint(target.layer, segmentStart)
-        : documentToSourcePoint(target.layer, docPoint);
-
-      if (!layerPoint || !Number.isFinite(layerPoint.x) || !Number.isFinite(layerPoint.y)
-        || layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      if (segmentStart) {
-        const endpoint = tryDocumentToSourcePoint(target.layer, docPoint);
-        if (!endpoint || !Number.isFinite(endpoint.x) || !Number.isFinite(endpoint.y)
-          || endpoint.x < 0 || endpoint.y < 0 || endpoint.x >= target.width || endpoint.y >= target.height) {
-          return false;
-        }
-      }
+      const layerPoint = strokeStartPoint(target, segmentStart ?? docPoint);
+      if (!layerPoint || (segmentStart && !strokeStartPoint(target, docPoint))) return false;
 
       const backupId = createId('paint-backup');
       copyTarget(target, backupId);
@@ -7011,7 +7015,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
     // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
-    if (outsideDocument && !transformHandle && activeTool !== 'zoom') {
+    // Paint and Gradient drags may start there and work from where they enter;
+    // an Alt press there has no colour to pick.
+    const dragsInFromOutside = OFF_PHOTO_DRAG_TOOLS.has(activeTool)
+      && !(event.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !useEditorStore.getState().quickMaskActive);
+    if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
     }
 
