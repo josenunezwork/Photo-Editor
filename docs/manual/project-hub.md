@@ -114,7 +114,12 @@ visible document tab, even if other documents are already open.
 draws six product photos on this device and makes them into a project, so you can try the project
 flow without your own photos. Once you have it, the same tile opens it again. When you have recent files
 of your own, a **Recent** row with your three newest takes this place (**Show All** opens Recents) and
-the two samples move under **More ways to start**.
+the two samples move under **More ways to start**. With no recent files, a **Recent projects** row with the
+three projects you last worked in stands there instead.
+
+The sample project's suggested look works without downloading the look model, because its six photos have plain
+backgrounds. Two short tips show on it, one after the drafts are ready (**See Them Together** opens Review with the most
+different first) and one after the export. Each goes away for good once you use or dismiss it.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
 Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
