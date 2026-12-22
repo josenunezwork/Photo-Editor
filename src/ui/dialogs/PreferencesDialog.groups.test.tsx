@@ -67,25 +67,26 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the settings sections in two columns on desktop, Editor and Ask across both', () => {
-    renderPreferences();
-    const workspace = screen.getByRole('region', { name: 'Editor' });
-    expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
-    expect(workspace.className).toContain('sm:col-span-2');
-    expect(screen.getByRole('region', { name: 'Ask' }).className).toContain('sm:col-span-2');
-  });
-
-  it('exposes the four visible groups as named regions in reading order, Editor before Ask', () => {
+  it('exposes the visible groups as named regions in reading order', () => {
     renderPreferences();
 
-    const regions = screen.getAllByRole('region');
-    expect(regions).toHaveLength(4);
-    expect(regions).toEqual([
-      screen.getByRole('region', { name: 'Workspace' }),
-      screen.getByRole('region', { name: 'Appearance' }),
+    expect(screen.getAllByRole('region')).toEqual([
+      screen.getByRole('region', { name: 'General' }),
       screen.getByRole('region', { name: 'Editor' }),
       screen.getByRole('region', { name: 'Ask' }),
     ]);
+  });
+
+  it('puts the workspace, the appearance and Reset Workspace in one General box, each named at the left', () => {
+    renderPreferences();
+    const general = screen.getByRole('region', { name: 'General' });
+    for (const [name, control] of [
+      ['Workspace', within(general).getByRole('radio', { name: 'Use Pro workspace' }).closest('.control-segmented')!],
+      ['Appearance', within(general).getByRole('radio', { name: 'Dark' }).closest('.control-segmented')!],
+      ['Panels and view', within(general).getByRole('button', { name: 'Reset Workspace' })],
+    ] as const) {
+      expect(within(control.parentElement!).getByText(name)).toBeTruthy();
+    }
   });
 
   it('keeps pixel grid, Ask on open, paid images and Reset Workspace; drops rulers, panels and colours', () => {
@@ -128,11 +129,8 @@ describe('PreferencesDialog groups', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('keeps Reset Workspace in the Editor box beside the name of what it resets, and leaves Close alone in the footer', () => {
+  it('leaves Close alone in the footer', () => {
     renderPreferences();
-    const editor = screen.getByRole('region', { name: 'Editor' });
-    const reset = within(editor).getByRole('button', { name: 'Reset Workspace' });
-    expect(within(reset.parentElement!).getByText('Panels and view')).toBeTruthy();
     const close = screen.getByRole('button', { name: 'Close' });
     expect([...close.parentElement!.querySelectorAll('button')]).toEqual([close]);
   });
@@ -173,18 +171,16 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByText(/^Dark · /)).toBeNull();
   });
 
-  it('carries the workspace-experience note inside the region that names it', () => {
+  it('shows one line under Workspace and reads what stays the same with each option', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace' });
-    expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
-    expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
-    // Printed once under the choice, and read with each option as its accessible description.
-    const note = within(experience).getByText('Your photos, history and shortcuts are the same in both.');
-    expect(note.className).not.toContain('sr-only');
-    expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
-    // The region replaces the old inner role="group": one name for one thing.
-    expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
+    const general = screen.getByRole('region', { name: 'General' });
+    const pro = within(general).getByRole('radio', { name: 'Use Pro workspace' });
+    const essentials = within(general).getByRole('radio', { name: 'Use Essentials workspace' });
+    const note = within(general).getByText('Your photos, history and shortcuts are the same in both.');
+    expect(note.className).toContain('sr-only');
+    expect(pro.getAttribute('aria-describedby')).toBe(note.id);
+    expect(essentials.getAttribute('aria-describedby')).toBe(note.id);
   });
 
   it('opens straight into the first section, with nothing restating the dialog above it', () => {
@@ -194,24 +190,24 @@ describe('PreferencesDialog groups', () => {
     // first section, so any future restatement of the dialog fails here too.
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace' });
+    const experience = screen.getByRole('region', { name: 'General' });
     const body = experience.parentElement;
 
     expect(body).not.toBeNull();
     expect(body?.firstElementChild).toBe(experience);
   });
 
-  it('keeps the kit ToggleGroup theme inside the Appearance region', () => {
+  it('offers System, Light and Dark in the Appearance row, in View ▸ Appearance order', () => {
     const onThemeChange = vi.fn();
     renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), onThemeChange);
 
-    const appearance = screen.getByRole('region', { name: 'Appearance' });
+    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
     const dark = within(appearance).getByRole('radio', { name: 'Dark' });
     const light = within(appearance).getByRole('radio', { name: 'Light' });
     const system = within(appearance).getByRole('radio', { name: 'System' });
     expect(dark.closest('.control-segmented')).toBeTruthy();
     // Same order as View ▸ Appearance.
-    expect(within(appearance).getAllByRole('radio').slice(0, 3).map((radio) => radio.textContent)).toEqual(['System', 'Light', 'Dark']);
+    expect(within(appearance).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['System', 'Light', 'Dark']);
     expect(system.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(light);
     expect(onThemeChange).toHaveBeenCalledWith('light');
@@ -224,7 +220,7 @@ describe('PreferencesDialog workspace choice', () => {
   it('is a segmented control with the current workspace selected and its description shown', () => {
     const onChange = vi.fn();
     renderPreferences(true, onChange);
-    const experience = screen.getByRole('region', { name: 'Workspace' });
+    const experience = screen.getByRole('region', { name: 'General' });
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
     expect(within(experience).getByText('Shows every tool, panel and automation.')).toBeTruthy();
@@ -243,10 +239,10 @@ describe('PreferencesDialog dialogParts language', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Preferences' });
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    // The three headings below say it; a subtitle repeating them was removed.
+    // The headings below say it; a subtitle repeating them was removed.
     expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
-    for (const name of ['Workspace', 'Appearance', 'Editor', 'Ask']) {
+    for (const name of ['General', 'Editor', 'Ask']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).toContain('text-[11px]');
       expect(heading.className).toContain('font-semibold');
@@ -260,7 +256,7 @@ describe('PreferencesDialog dialogParts language', () => {
   it('keeps the workspace choice from drawing a focus box through its heading', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace' });
+    const experience = screen.getByRole('region', { name: 'General' });
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 
@@ -283,7 +279,7 @@ describe('PreferencesDialog dialogParts language', () => {
 
   it('shows what System theme resolves to and describes Show Ask when a photo opens', () => {
     const view = renderPreferences();
-    const appearance = screen.getByRole('region', { name: 'Appearance' });
+    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
     expect(within(appearance).getByText(PREFERENCES_COPY.themeFollowing('dark'))).toBeTruthy();
 
     act(() => {
@@ -303,7 +299,7 @@ describe('PreferencesDialog dialogParts language', () => {
 
   it('offers no accent choice: Appearance is the theme alone', () => {
     renderPreferences();
-    const appearance = screen.getByRole('region', { name: 'Appearance' });
+    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
     expect(within(appearance).queryByText(/accent|custom/i)).toBeNull();
     expect(within(appearance).queryByRole('button', { name: /accent/i })).toBeNull();
   });

@@ -1,10 +1,11 @@
 export const PREFERENCES_COPY = Object.freeze({
   title: 'Preferences',
-  modeHeading: 'Workspace',
-  /** Ends both workspace descriptions elsewhere; here it is one fixed line, so switching changes only the line above. */
+  generalHeading: 'General',
+  workspace: 'Workspace',
+  /** Ends both workspace descriptions elsewhere; here it is only each option's spoken description, so the row keeps one line. */
   modeParity: 'Your photos, history and shortcuts are the same in both.',
-  appearanceHeading: 'Appearance',
-  theme: 'Theme',
+  /** The same name as View ▸ Appearance. */
+  appearance: 'Appearance',
   themes: Object.freeze({ dark: 'Dark', light: 'Light', system: 'System' } as const),
   themeFollowing: (resolved: 'dark' | 'light') =>
     resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
