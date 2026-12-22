@@ -3563,7 +3563,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (mode === 'photoshop') {
         const photoshop = await loadPhotoshop();
         assertSource();
-        const result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+        let result: ReturnType<typeof photoshop.createPhotoshopDocument>;
+        try {
+          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+        } catch (error) {
+          if (photoshop.isPhotoshopExportSizeRefusal(error)) throw new LayeredExportPreflightRefusal(error.message, 'error');
+          throw error;
+        }
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
         encoded = { data: result.data, fileName: photoshop.photoshopDownloadName({ name: requestedBaseName || sourceDocument.name }),
           mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };

@@ -7,6 +7,7 @@ import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
+import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -1008,6 +1009,28 @@ describe('useDocumentLifecycle close ordering', () => {
     } finally { load.mockRestore(); }
   });
 
+  it('says why a PSD is too large, and keeps any other writer failure general', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = { isContextLost: () => false } as never;
+    const photoshop = await import('@/lib/project/photoshop');
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockResolvedValue({
+      ...photoshop,
+      createPhotoshopDocument: options => photoshop.createPhotoshopDocument({ ...options, maxWorkingSetBytes: 1024 }),
+    });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const refused = await result.current.exportPhotoshop();
+      const reason = refused.status === 'not-requested' ? refused.reason : '';
+      expect(reason).toMatch(/^This document is too large to export as PSD\. It needs about .+ of memory, above the 1\.0 KB limit\. No download was requested\./);
+      expect(showToast).toHaveBeenLastCalledWith(reason, 'error');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      load.mockResolvedValue({ ...photoshop, createPhotoshopDocument: () => { throw new Error('raw writer text'); } });
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: LAYERED_EXPORT_COPY.failed });
+    } finally { load.mockRestore(); }
+  });
 
   it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
     const source = createBlankDocument(8, 8, 'Source');

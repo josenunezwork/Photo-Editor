@@ -1129,7 +1129,7 @@ export function createPhotoshopDocument({
 
   if (data.byteLength > outputLimit) {
     const [size, sizeLimit] = byteSizeAndLimit(data.byteLength, outputLimit);
-    throw new Error(`PSD export is ${size}, above the ${sizeLimit} output limit.`);
+    throw exportSizeRefusal(`The finished PSD would be ${size}, above the ${sizeLimit} output limit.`);
   }
 
   return { data, fidelity: fidelityFromWarnings(warnings), warnings };
@@ -1228,10 +1228,7 @@ function assertPhotoshopExportWorkingSet(
 
   if (estimatedBytes > limit) {
     const [size, sizeLimit] = byteSizeAndLimit(estimatedBytes, limit);
-    throw new Error(
-      `PSD export requires an estimated ${size} browser working set, above the ${sizeLimit} limit. `
-      + 'Reduce the canvas dimensions, layer count, or masks before exporting.',
-    );
+    throw exportSizeRefusal(`This document is too large to export as PSD. It needs about ${size} of memory, above the ${sizeLimit} limit.`);
   }
 }
 
@@ -3496,6 +3493,17 @@ function addWarning(
     severity,
   });
 }
+
+const exportSizeRefusals = new WeakSet<object>();
+
+function exportSizeRefusal(what: string): Error {
+  const refusal = new Error(`${what} No download was requested. Use a smaller canvas or fewer layers, then try again.`);
+  exportSizeRefusals.add(refusal);
+  return refusal;
+}
+
+/** True when `createPhotoshopDocument` refused a document for its size, with a message written for the person. */
+export const isPhotoshopExportSizeRefusal = (error: unknown): error is Error => error instanceof Error && exportSizeRefusals.has(error);
 
 function fidelityFromWarnings(warnings: readonly PhotoshopWarning[]): PhotoshopFidelity {
   return warnings.some((warning) => warning.severity === 'lossy') ? 'lossy' : 'full';
