@@ -87,6 +87,15 @@ export function strokeAxisPoint(
   if (!lock.axis) return lock.origin;
   return lock.axis === 'x' ? { x: point.x, y: lock.origin.y } : { x: lock.origin.x, y: point.y };
 }
+/**
+ * Where a Polygon Lasso's next vertex lands: Shift turns the edge to the nearest
+ * 45° step, except over the close target, where the line meets the pointer.
+ */
+export function polygonLassoPoint(points: readonly PointShape[], pointer: LocalPoint, shiftKey: boolean, zoom: number): LocalPoint {
+  const previous = points[points.length - 1];
+  if (!previous || (points.length >= 3 && lassoStartVertexClose(points[0], pointer, zoom))) return pointer;
+  return snapAngleEndpoint(previous, pointer, shiftKey);
+}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];
