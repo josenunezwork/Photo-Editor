@@ -108,7 +108,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -3131,7 +3131,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = {
         straightSegment: segmentStart !== undefined,
         straightPaintPointer: straightPaintGesture !== undefined
-          && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
           && (event.pointerType === 'mouse' || event.pointerType === 'pen'),
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -4121,7 +4120,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
-          tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null,
+          tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null, endpoint: docPoint,
           pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, rect) ?? null),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
@@ -4153,24 +4152,47 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const continueClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => cloneSessionMachine.continue(
-      cloneRef, getDrawableTarget,
-      { applyImage, applyImageRegion, document, restoreTarget, toolOptions },
-      event, docPoint,
-    ),
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, admitSegment = false) => {
+      const line = cloneRef.current?.straightSegment === true;
+      if (line && !admitSegment) return cloneRef.current?.pointerId === event.pointerId;
+      return cloneSessionMachine.continue(
+        cloneRef, getDrawableTarget,
+        { applyImage, applyImageRegion, document, restoreTarget, toolOptions: line ? { ...toolOptions, brushSmoothing: 0 } : toolOptions },
+        event, docPoint,
+      );
+    },
     [applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const finishClone = useCallback(
-    (pointerId: number) => cloneSessionMachine.finish(
-      cloneRef, getDrawableTarget,
-      {
-        applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget,
-        commitRegionTileCommand, commitCompletedResourceCommand, planTileHistory,
-      },
-      pointerId,
-    ),
-    [applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
+    (pointerId: number) => {
+      const session = cloneRef.current;
+      const target = getDrawableTarget();
+      const endpoint = session?.pointerId === pointerId && target ? sourceToDocumentPoint(target.layer, session.lastRaw) : null;
+      let published = false;
+      // The save may finish after this call (a large layer reads back later), so the
+      // line's start point moves inside the commit itself, whenever that runs.
+      const publish = <Witness extends DocumentCommitWitness | null>(commit: () => Witness): Witness => {
+        published = true;
+        if (endpoint) straightPaintGesture?.publishing(pointerId);
+        const witness = commit();
+        if (endpoint) straightPaintGesture?.settle(pointerId, witness, endpoint);
+        return witness;
+      };
+      const handled = cloneSessionMachine.finish(
+        cloneRef, getDrawableTarget,
+        {
+          applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget,
+          commitRegionTileCommand: (...args) => publish(() => commitRegionTileCommand(...args)),
+          commitCompletedResourceCommand: (...args) => publish(() => commitCompletedResourceCommand(...args)),
+          planTileHistory,
+        },
+        pointerId,
+      );
+      if (endpoint && !published && !pendingAsyncCommitRef.current) straightPaintGesture?.settle(pointerId, null, endpoint);
+      return handled;
+    },
+    [applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, toolOptions],
   );
 
   const brushOptionsForEffect = useCallback((): BrushOptions => brushOptionsForRasterEffect(toolOptions), [toolOptions]);
@@ -7174,7 +7196,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'dodgeBurn' || activeTool === 'sponge') {
       const participates = straightPaintGesture !== undefined
-        && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
         && event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
       if (participates && strokeRef.current !== null) {
         event.preventDefault();
@@ -7262,12 +7283,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (beginClone(event, docPoint, activeTool === 'heal' ? 'heal' : 'clone')) {
+      const participates = event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
+      const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? null : null;
+      if (beginClone(event, segmentStart ?? docPoint, activeTool === 'heal' ? 'heal' : 'clone')) {
+        const healing = healStrokeRef.current;
+        if (segmentStart && cloneRef.current) {
+          cloneRef.current.straightSegment = true;
+          continueClone(event, docPoint, true);
+        } else if (segmentStart && healing) {
+          healing.straightSegment = true;
+          healing.endpoint = docPoint;
+          healing.spacing.extend(docPoint, (dab) => healing.dabs.append(dab));
+        }
         clearHealEdgeReadout();
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
-      } else if (activeTool === 'heal' && event.pointerType !== 'touch') {
-        updateHealEdgeReadout(point);
+      } else {
+        straightPaintGesture?.retire();
+        if (activeTool === 'heal' && event.pointerType !== 'touch') updateHealEdgeReadout(point);
       }
       return;
     }
@@ -7936,7 +7969,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const healing = healStrokeRef.current;
     if (healing?.pointerId === event.pointerId) {
-      if (!healing.retirePending) {
+      if (!healing.retirePending && !healing.straightSegment) {
+        healing.endpoint = docPoint;
         for (const item of coalescedDocSamples.get(event) ?? [{ docPoint }]) {
           healing.spacing.extend(item.docPoint, (point) => healing.dabs.append(point));
         }
@@ -8550,7 +8584,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           healStrokeRef.current = null;
           if (diff.before.length) {
             try {
+              straightPaintGesture?.publishing(event.pointerId);
               const witness = commitRegionTileCommand('Healing brush', healing.target, diff, { consumesFreshCanvas: true });
+              straightPaintGesture?.settle(event.pointerId, witness, healing.endpoint);
               if (!witness) healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
             } catch (error) {
               if (useEditorStore.getState().document === healing.document) {
@@ -8558,7 +8594,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               }
               throw error;
             }
-          }
+          } else straightPaintGesture?.settle(event.pointerId, null, healing.endpoint);
         };
         if (healing.dabs.pending) {
           const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };

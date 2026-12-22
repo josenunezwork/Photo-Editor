@@ -356,7 +356,7 @@ Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on th
 temporary Eyedropper to sample the foreground colour without changing tools, mutating pixels, or
 writing History.
 
-Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
+Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn and Sponge also support **Shift-click** with a mouse or pen to connect from the last
 confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. It does not supply keyboard-only segment placement. See
 [Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
 acceptance limits.

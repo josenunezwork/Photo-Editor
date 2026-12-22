@@ -57,8 +57,10 @@ interface Owner {
   cleanup: () => void;
 }
 
-function basicPaint(tool: EditorState['activeTool']): boolean {
-  return tool === 'brush' || tool === 'pencil' || tool === 'eraser';
+/** Tools whose next Shift-click paints a straight line from the last stroke's end. */
+export function drawsStraightLines(tool: EditorState['activeTool']): boolean {
+  return tool === 'brush' || tool === 'pencil' || tool === 'eraser' || tool === 'dodgeBurn' || tool === 'sponge'
+    || tool === 'clone' || tool === 'heal';
 }
 
 function channels(state: EditorState): string {
@@ -73,7 +75,7 @@ function ownerMatches(owner: Owner, state: EditorState, target: HTMLElement | nu
     && layer?.hasMask ? 'mask' : 'layer';
   return !!state.document && state.documentReplacementEpoch === owner.epoch
     && state.resourceBridge === owner.bridge.deref()
-    && state.activeTool === owner.tool && basicPaint(state.activeTool)
+    && state.activeTool === owner.tool && drawsStraightLines(state.activeTool)
     && layer?.id === owner.layerId && (kind === 'mask' || layer.type === 'raster') && !layer.locked && kind === owner.targetKind
     && channels(state) === owner.channels && !state.quickMaskActive && !state.hubOpen
     && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
@@ -135,14 +137,14 @@ export function useStraightPaintGesture(ports: {
     }
     let live = useEditorStore.getState();
     if (!lifecycleRef.current.mounted || !lifecycleRef.current.enabled || tabOperationBusyRef.current
-      || !live.document || !basicPaint(live.activeTool) || !Number.isFinite(point.x)
+      || !live.document || !drawsStraightLines(live.activeTool) || !Number.isFinite(point.x)
       || !Number.isFinite(point.y) || event.currentTarget !== containerRef.current) { retire(); return null; }
     // Paint owns keyboard modifiers only after native intake has settled any
     // inline text draft. Focus without scrolling before sampling live ownership.
     event.currentTarget.focus(CANVAS_PRESS_FOCUS);
     live = useEditorStore.getState();
     const layer = activeLayerOf(live.document);
-    if (!live.document || !live.resourceBridge || !layer || !basicPaint(live.activeTool)) { retire(); return null; }
+    if (!live.document || !live.resourceBridge || !layer || !drawsStraightLines(live.activeTool)) { retire(); return null; }
     let owner = ownerRef.current;
     if (owner && (!ownerMatches(owner, live, containerRef.current) || live.document !== owner.source.deref()
       || live.history !== owner.history.deref())) { retire(); owner = null; }

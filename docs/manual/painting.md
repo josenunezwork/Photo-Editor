@@ -36,7 +36,7 @@ that layer's mask when a mask edit target is active. The rules are:
 
 ### Connecting straight strokes
 
-With Brush, Pencil or Eraser, finish a normal mouse or pen stroke to establish an endpoint.
+With Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn or Sponge, finish a normal mouse or pen stroke to establish an endpoint.
 Hold **Shift** and point inside the drawable to preview a connection, then **Shift-click** to paint
 the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
 spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
