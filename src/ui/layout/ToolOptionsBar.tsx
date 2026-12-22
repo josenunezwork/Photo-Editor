@@ -12,6 +12,8 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOM
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
+import { useCropSession } from '@/tools/cropSession';
+import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
@@ -152,6 +154,7 @@ export function ToolOptionsBar() {
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
+  const customCropRatio = useCropSession((session) => session.custom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
@@ -975,9 +978,10 @@ export function ToolOptionsBar() {
       ) : null}
 
       {/* When the fields can edit the layer they already show its
-          position, so only the size is left, as a quiet label; otherwise the
+          position, so only the size is left, as a quiet label (Transform has
+          W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
-      {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
+      {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">
             <span className="text-[11px] text-secondary">{toolOptionsBarCopy.geometrySizeCaption}</span>
@@ -1114,8 +1118,12 @@ export function ToolOptionsBar() {
           <AspectRatioSelect
             label={toolOptionsBarCopy.cropAspectRatio}
             crop
-            onChange={(cropAspectRatio) => { selectCropPreset(cropAspectRatio, actions?.startCropPreview); }}
-            value={options.cropAspectRatio}
+            onChange={(cropAspectRatio) => {
+              if (cropAspectRatio !== 'custom') { selectCropPreset(cropAspectRatio, actions?.startCropPreview); return; }
+              useCropSession.setState({ custom: true });
+              actions?.startCropPreview?.('canvas', undefined, true);
+            }}
+            value={customCropRatio ? 'custom' : options.cropAspectRatio}
           />
           <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
           <Separator orientation="vertical" />
@@ -1925,7 +1933,7 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
 // ── 5. Layer Geometry ────────────────────────────────────────────────────────
 
-function AspectRatioSelect<T extends CropAspectRatioPreset>({
+function AspectRatioSelect<T extends CropAspectRatioPreset | 'custom'>({
   label,
   onChange,
   value,
@@ -1954,7 +1962,7 @@ function AspectRatioSelect<T extends CropAspectRatioPreset>({
             // Crop entry requires a visible canvas; the popup hides it until its exit completes.
             if (pending && live.activeTool === 'crop' && live.document === pending.source) onChange(pending.value);
           }}
-          options={crop ? [...CROP_PRESETS] : CROP_PRESETS.filter(preset => preset.value !== 'original' && preset.value !== '4:5' && preset.value !== '9:16')}
+          options={crop ? [...CROP_PRESETS, { value: 'custom', label: cropActionStripCopy.custom }] : CROP_PRESETS.filter(preset => preset.value !== 'original' && preset.value !== '4:5' && preset.value !== '9:16')}
           value={value}
         />
       </div>

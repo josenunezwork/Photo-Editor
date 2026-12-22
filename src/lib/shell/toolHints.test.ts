@@ -214,7 +214,8 @@ describe('idle hints fit the status line', () => {
     expect(toolHintText('picker', rasterContext, 'MacIntel')).toBe('Click to sample the active color target; Option-click samples the opposite one.');
     expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
     expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
-    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Alt scales from the centre');
+    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
+    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
   });
 
   it('leads crop with the drag', () => {

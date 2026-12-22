@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { canvasHudZoomActionLabel } from '@/lib/shell/canvasHud';
 import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
+import { BUTTON_GHOST, BUTTON_PRIMARY } from '@/ui/primitives/buttonStyles';
 
 /**
  * Invariants about the canvas's own chrome, pinned on source: the controls live
@@ -253,8 +254,11 @@ describe('crop commit controls', () => {
   it('leaves fine-pointer density and the overflow route unchanged', () => {
     const strip = cropActionStrip();
 
-    // Keep the 28 px height for a fine pointer.
-    expect(strip.match(/className="btn btn-quiet focus-ring mo-press h-7 shrink-0/gu) ?? []).toHaveLength(2);
+    // The kit's 28 px row buttons: Apply is the strip's one solid action, Cancel is quiet beside it.
+    expect(strip.match(/className=\{BUTTON_PRIMARY\}/gu) ?? []).toHaveLength(1);
+    expect(strip.match(/className=\{BUTTON_GHOST\}/gu) ?? []).toHaveLength(1);
+    expect(BUTTON_PRIMARY).toContain('min-h-7');
+    expect(BUTTON_GHOST).toContain('min-h-7');
     // Geometry scrolls while the crop exits remain outside that scroller.
     expect(strip).toContain('min-w-0 flex-1 overflow-x-auto');
     expect(strip).toContain('overflow-x-auto');

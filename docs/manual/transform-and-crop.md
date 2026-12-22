@@ -192,12 +192,15 @@ button, or **Reset layer transform** in the Layers-panel row context menu. All t
 Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
-Transform adds a rotation control. Beside them a quiet label shows the one fact the fields do not:
-the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
-`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. When the target
+Transform adds **Angle**, **W**, **H** and scale fields. With Move, a quiet label shows the one fact the fields
+do not: the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
+`Move · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px`. When the target
 cannot take numeric geometry, a pill says why instead, naming the layer's kind from the same type
 ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
 `Group layer · numeric controls unavailable`.
+
+With Free Transform the bar also has four buttons: rotate the layer 90° left or right, and flip it
+horizontally or vertically. Each press is one undoable step.
 
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
@@ -293,10 +296,10 @@ Both require an unlocked raster layer.
 3. Apply.
 
 **Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `4:5`,
-`3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+`3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or
+**Straighten** in the crop strip turns the crop up to 45° either way. Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
 strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.

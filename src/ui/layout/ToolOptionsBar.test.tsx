@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
 import { centeredCropRect } from '@/tools/cropPresets';
+import { useCropSession } from '@/tools/cropSession';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
@@ -1337,7 +1338,7 @@ describe('paint controls', () => {
     expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).not.toContain('No preset');
   });
 
-  // Crop's five equal-weight text controls: Ratio, Custom, Flip, then one "Start from" pair in photo words.
+  // Crop's equal-weight text controls: Ratio, Flip, then one "Start from" pair in photo words.
   it('puts the crop start buttons behind a Start from caption in photo words, keeping full accessible names', () => {
     renderReadyBar('crop');
     const whole = screen.getByRole('button', { name: 'Start from whole photo' });
@@ -2495,6 +2496,34 @@ it('choosing Square by hand and running its command prepare the same frame witho
     expect(useEditorStore.getState().history).toBe(before.history);
   } finally {
     canvasActionsMock.startCropPreview = undefined;
+  }
+});
+
+it('leaves the size to the W and H fields in Free Transform', () => {
+  renderReadyBar('transform');
+  const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Free Transform') });
+  expect(within(region).getByRole('spinbutton', { name: 'Layer width' })).not.toBeNull();
+  expect(within(region).queryByText(toolOptionsBarCopy.geometrySizeCaption)).toBeNull();
+});
+
+it('offers Custom in the crop Ratio list, which shows it and opens the two side fields', async () => {
+  const user = userEvent.setup();
+  const start = vi.fn(() => true);
+  canvasActionsMock.startCropPreview = start;
+  try {
+    renderReadyBar('crop');
+    const ratio = () => screen.getByRole('combobox', { name: toolOptionsBarCopy.cropAspectRatio });
+    ratio().focus();
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{End}{Enter}');
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(useCropSession.getState().custom).toBe(true);
+    expect(ratio().textContent).toContain('Custom');
+    expect(screen.getByRole('spinbutton', { name: 'Custom aspect width' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+  } finally {
+    canvasActionsMock.startCropPreview = undefined;
+    act(() => { useCropSession.setState({ custom: false }); });
   }
 });
 

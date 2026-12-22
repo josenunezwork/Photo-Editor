@@ -436,6 +436,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine, FRAME_CASING } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -4400,9 +4401,11 @@ export function CanvasView() {
       context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
       context.fillStyle = '#ececf0';
       context.fillText(label, x + padX, y + height / 2);
+      // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
+      context.textBaseline = 'alphabetic';
     };
 
-    const drawCropShield = (rect: RectShape) => {
+    const drawCropShield = (rect: RectShape, dragging: boolean) => {
       if (!document) {
         return;
       }
@@ -4421,7 +4424,7 @@ export function CanvasView() {
       const cropHeight = crop.h * viewport.zoom;
 
       context.save();
-      context.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      context.fillStyle = cropShadeFill(dragging);
       context.beginPath();
       context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
       context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
@@ -4432,8 +4435,12 @@ export function CanvasView() {
     // Draws the general transform quad: a rotated box and a perspective quad are
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
-      accent = lightHandleInk ?? accent;
+    // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
+      const accent = lightHandleInk ?? '#5a98ff';
+      const handleFill = (kind: 'corner' | 'edge', index: number) => (
+        drag?.mode === kind && drag.handleIndex === index ? accent : '#1f1f22'
+      );
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -4441,8 +4448,7 @@ export function CanvasView() {
         return;
       }
 
-      context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      const outlineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4456,26 +4462,32 @@ export function CanvasView() {
       }
 
       context.closePath();
+      context.strokeStyle = FRAME_CASING;
+      context.lineWidth = outlineWidth + 2;
+      context.stroke();
+      context.strokeStyle = accent;
+      context.lineWidth = outlineWidth;
       context.stroke();
 
-      for (const midpoint of transformEdgeMidpoints(quadCorners).map(toScreen)) {
+      for (const [index, midpoint] of transformEdgeMidpoints(quadCorners).map(toScreen).entries()) {
         context.save();
         context.translate(midpoint.x, midpoint.y);
         context.rotate(Math.PI / 4);
-        context.fillStyle = '#1f1f22';
+        context.fillStyle = handleFill('edge', index);
         context.strokeStyle = accent;
         context.fillRect(-3, -3, 6, 6);
         context.strokeRect(-3, -3, 6, 6);
         context.restore();
       }
 
-      for (const corner of corners) {
-        context.fillStyle = '#1f1f22';
+      for (const [index, corner] of corners.entries()) {
+        context.fillStyle = handleFill('corner', index);
         context.strokeStyle = accent;
         context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
         context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
       }
 
+      if (drag && drag.mode !== 'rotate') return;
       for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
         context.beginPath();
         context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
@@ -5090,13 +5102,12 @@ export function CanvasView() {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect);
-          drawRect(cropRect, '#5a98ff');
+          drawCropShield(cropRect, interaction.drag !== undefined);
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
           const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = 'rgba(236,236,240,0.45)';
+          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
           context.beginPath();
           context.moveTo(a.x + w / 3, a.y);
           context.lineTo(a.x + w / 3, a.y + h);
@@ -5107,13 +5118,11 @@ export function CanvasView() {
           context.moveTo(a.x, a.y + (h * 2) / 3);
           context.lineTo(a.x + w, a.y + (h * 2) / 3);
           context.stroke();
+          drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
-            context.strokeStyle = '#ffd60a';
-            context.beginPath();
-            context.moveTo(start.x, start.y);
-            context.lineTo(end.x, end.y);
-            context.stroke();
+            drawHorizonLine(context, start, end);
+            drawHudPill(rotationAngleText(interaction.angle ?? 0), end);
           }
         }
       } else if (interaction?.type === 'transform') {
@@ -5125,7 +5134,7 @@ export function CanvasView() {
           offset: { x: interaction.rect.x, y: interaction.rect.y },
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), '#5a98ff');
+        }), interaction);
         const measured = corners ? transformMeasurement(corners) : null;
         drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
@@ -5136,7 +5145,7 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer), '#5a98ff');
+          drawTransformQuad(transformCorners(layer));
           const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
           drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }

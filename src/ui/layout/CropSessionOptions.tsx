@@ -80,38 +80,51 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
   />;
 }
 
+/** Free has no ratio to turn and equal sides read the same turned, so Flip refuses both and its tooltip says so. */
+function ratioCanFlip(session: { custom: boolean; width: number; height: number }, preset: CropAspectRatioPreset): boolean {
+  return session.custom ? session.width !== session.height : preset !== 'free' && preset !== '1:1';
+}
+
+/** Mounted only while Ratio reads Custom, so a stale out-of-range reason cannot come back with it. */
+function CustomAspectFields({ width, height, onCommit }: {
+  width: number;
+  height: number;
+  onCommit: (patch: { width: number } | { height: number }) => void;
+}) {
+  const [invalid, setInvalid] = useState({ width: false, height: false });
+  const errorId = useId();
+  return <>
+    <CustomAspectInput
+      errorId={errorId}
+      invalid={invalid.width}
+      label={COPY.customWidth}
+      onCommit={next => onCommit({ width: next })}
+      onInvalidChange={next => setInvalid(current => ({ ...current, width: next }))}
+      value={width}
+    />
+    <span aria-hidden="true" className="text-[12px] text-secondary">:</span>
+    <CustomAspectInput
+      errorId={errorId}
+      invalid={invalid.height}
+      label={COPY.customHeight}
+      onCommit={next => onCommit({ height: next })}
+      onInvalidChange={next => setInvalid(current => ({ ...current, height: next }))}
+      value={height}
+    />
+    {invalid.width || invalid.height ? <span className="whitespace-nowrap text-[11px] leading-none text-ai-error-raised" id={errorId} role="alert">{WORDS.outOfRange}</span> : null}
+  </>;
+}
+
+/** Follows the Ratio list, whose Custom choice opens the two side fields. */
 export function CropSessionOptions({ restart }: { restart: () => void }) {
   const session = useCropSession();
   const preset = useEditorStore((state) => state.toolOptions.cropAspectRatio);
-  const [invalid, setInvalid] = useState({ width: false, height: false });
-  const errorId = useId();
+  const canFlip = ratioCanFlip(session, preset);
   const update = (patch: Partial<typeof session>) => { useCropSession.setState(patch); restart(); };
-  const button = GHOST_OPTION_BUTTON_CLASS;
-  const showReason = session.custom && (invalid.width || invalid.height);
   return <div className="flex shrink-0 items-center gap-2">
-    <button aria-pressed={session.custom} className={button} onClick={() => { setInvalid({ width: false, height: false }); update({ custom: !session.custom }); }} type="button">{COPY.custom}</button>
-    {session.custom ? <>
-      <CustomAspectInput
-        errorId={errorId}
-        invalid={invalid.width}
-        label={COPY.customWidth}
-        onCommit={width => update({ width })}
-        onInvalidChange={width => setInvalid(current => ({ ...current, width }))}
-        value={session.width}
-      />
-      <span aria-hidden="true">:</span>
-      <CustomAspectInput
-        errorId={errorId}
-        invalid={invalid.height}
-        label={COPY.customHeight}
-        onCommit={height => update({ height })}
-        onInvalidChange={height => setInvalid(current => ({ ...current, height }))}
-        value={session.height}
-      />
-    </> : null}
-    {showReason ? <span className="whitespace-nowrap text-[11px] leading-none text-ai-error-raised" id={errorId} role="alert">{WORDS.outOfRange}</span> : null}
+    {session.custom ? <CustomAspectFields height={session.height} onCommit={update} width={session.width} /> : null}
     <Tooltip content={cropOrientationLabel(session, preset)} side="bottom">
-      <button aria-pressed={session.flipped} className={button} onClick={() => update({ flipped: !session.flipped })} type="button">{COPY.flip}</button>
+      <button aria-disabled={!canFlip || undefined} aria-pressed={canFlip && session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (canFlip) update({ flipped: !session.flipped }); }} type="button">{COPY.flip}</button>
     </Tooltip>
   </div>;
 }

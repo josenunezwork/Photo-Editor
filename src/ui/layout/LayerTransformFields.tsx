@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Link2, Unlink2 } from 'lucide-react';
+import { FlipHorizontal, FlipVertical, Link2, RotateCcw, RotateCw, Unlink2 } from 'lucide-react';
 
 import { layerQuadFromCorners, layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
@@ -85,6 +85,14 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };
   const common = { disabled, disabledTooltip: disabledReason ?? undefined, onFocus: focus };
+  // A press does not always focus a button first (Safari), so each turn reads the live document itself before the guard.
+  const turn = (apply: () => void) => () => { focus(); guard(apply); };
+  const turns = [
+    { ...copy.rotateLeft, Icon: RotateCcw, run: turn(() => useEditorStore.getState().rotateLayerByDegrees(layer.id, -90)) },
+    { ...copy.rotateRight, Icon: RotateCw, run: turn(() => useEditorStore.getState().rotateLayerByDegrees(layer.id, 90)) },
+    { ...copy.flipHorizontal, Icon: FlipHorizontal, run: turn(() => useEditorStore.getState().flipLayer(layer.id, 'horizontal')) },
+    { ...copy.flipVertical, Icon: FlipVertical, run: turn(() => useEditorStore.getState().flipLayer(layer.id, 'vertical')) },
+  ];
   const cornerFields = (
     <div className="space-y-2">
       {layer.quad && !inline ? <p className="text-[11px] text-secondary">{copy.perspectiveActive}</p> : null}
@@ -144,6 +152,13 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(value) * Math.PI / 180))}
           value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
         />
+      </div> : null}
+      {inline ? <div aria-label={copy.turnGroup} className="flex items-center" role="group">
+        {turns.map(({ label, tooltip, Icon, run }) => (
+          <TooltipIconButton disabled={disabled} key={label} label={label} onClick={run} side="bottom" size="sm" tooltip={disabledReason ?? tooltip}>
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        ))}
       </div> : null}
       <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1.3fr_24px_1.3fr_0.9fr] items-center gap-1'}>
         {(['w', 'h'] as const).map((axis) => {
@@ -212,7 +227,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       <p
         aria-atomic="true"
         aria-live="polite"
-        className={refusal ? 'whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+        className={refusal ? 'text-[11px] text-ai-error-raised' + (inline ? ' whitespace-nowrap' : '') : 'sr-only'}
         id={reasonId}
         role="status"
       >{refusal}</p>
