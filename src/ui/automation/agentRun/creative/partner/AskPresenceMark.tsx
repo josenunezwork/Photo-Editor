@@ -28,7 +28,7 @@ const DONE_EDGE_GRACE_MS = 600;
 const COMPOSER = 'textarea[data-ask-composer="true"]';
 const PANEL = '[data-ask-experience]';
 const PAUSED = '[data-ask-engine-paused]';
-const NEEDS = '[data-ask-question], [data-ask-waiting], [data-ask-outcome] [data-ask-outcome-mark="needs-you"]';
+const NEEDS = '[data-ask-question], [data-object-model-ask="ask"], [data-ask-waiting], [data-ask-outcome] [data-ask-outcome-mark="needs-you"]';
 const REFUSED = '[data-ask-outcome] [data-ask-outcome-mark="cannot"]';
 
 type PanelFacts = Pick<AskPresenceFacts, 'listening' | 'held' | 'needs' | 'refused'>;

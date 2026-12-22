@@ -138,6 +138,15 @@ describe('guide tools', () => {
     expect(store().document!.guides[0]!.position).toBe(0);
   });
 
+  it('adds another guide while some are listed, and focuses its position', () => {
+    store().addGuide('horizontal', 20);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: COPY.addVertical }));
+    expect(store().document!.guides.at(-1)).toMatchObject({ orientation: 'vertical', position: 200 });
+    expect(store().history.undoStack).toHaveLength(2);
+    expect(document.activeElement).toHaveProperty('value', '200');
+  });
+
   it('refuses adding after the reviewed source is replaced', () => {
     open();
     store().newDocument(400, 300, 'white');
