@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { History, Image as ImageIcon, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
+import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
 
 import {
   projectExportReceiptStatus,
@@ -26,6 +26,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { Tooltip } from '@/ui/primitives';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
+import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -178,6 +179,7 @@ export function RecentsSection({
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
+          const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
           const isRovingActive = entry.id === rovingRecentId;
           const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
 
@@ -213,7 +215,7 @@ export function RecentsSection({
                       <img alt="" className="block h-full w-full object-contain" draggable={false} src={thumbnail} />
                     ) : (
                       <span className="grid h-full w-full place-items-center text-muted">
-                        <ImageIcon aria-hidden="true" className="h-8 w-8" />
+                        <KindIcon aria-hidden="true" className="h-8 w-8" />
                       </span>
                     )}
                   </span>

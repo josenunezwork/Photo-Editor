@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Box, Clock, FileUp, FolderOpen, Search } from 'lucide-react';
+import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -25,6 +25,7 @@ import {
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
+import { RECENT_FILE_KIND_ICON } from '@/ui/hub/recentFileKindIcon';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
@@ -212,6 +213,7 @@ export function RecentFilesDialog({
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
               const thumbnail = asset?.thumbnail;
+              const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
               // Resolved as the Hub's openRecentEntry does: a captured handle,
               // then the Library photo's handle, then its folder link. A handle
               // reopens only where this browser can re-grant permission on it.
@@ -258,7 +260,7 @@ export function RecentFilesDialog({
                       {thumbnail ? (
                         <img alt="" className="h-full w-full object-cover" src={thumbnail} />
                       ) : (
-                        <Box className="h-4 w-4 text-muted" />
+                        <KindIcon className="h-4 w-4 text-muted" />
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
