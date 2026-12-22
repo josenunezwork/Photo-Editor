@@ -822,6 +822,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
+  // Times canvas drafts against the store's History; a shared shell chunk would import the store back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/canvasDraftUndo.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.

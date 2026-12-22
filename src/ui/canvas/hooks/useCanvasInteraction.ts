@@ -9536,9 +9536,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
-        if (interaction.type === 'transform') cancelActiveTransform(interaction);
-        else dropDrag(interaction);
-
+        if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
+          circleItRingRef.current?.onRingCleared();
+          circleItRingRef.current?.onRingCancelled?.();
+        }
+        if (interaction.type === 'transform') {
+          cancelActiveTransform(interaction);
+        } else {
+          if (interaction.type === 'lasso') {
+            cancelledSelectionPointerIdRef.current = lassoGestureRef.current?.pointerId ?? null;
+            lassoGestureRef.current = null;
+            interactionRef.current = null;
+          }
+          setInteraction(null);
+        }
         event.preventDefault();
         return;
       }
