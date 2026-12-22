@@ -55,7 +55,7 @@ describe('cropToSelectionSummary', () => {
       title: 'Crop to Selection',
     });
     const body = cropToSelectionSummary(doc)?.body;
-    for (const fact of ['x 2, y 1', '3 × 2 px', '2 raster layers', '1 raster mask', 'pixels and masks stay intact', 'selection coverage shift', 'undone from History']) {
+    for (const fact of ['6 × 5 px', '3 × 2 px', 'pixels and masks stay intact', 'one Undo brings the canvas back']) {
       expect(body).toContain(fact);
     }
   });
@@ -76,9 +76,8 @@ describe('cropToSelectionSummary', () => {
 
     expect(cropToSelectionSummary(doc)?.selectionBounds).toEqual({ x: 0, y: 2, w: 10, h: 3 });
     const body = cropToSelectionSummary(doc)?.body;
-    for (const fact of ['10 × 8 px', 'x 0, y 2', '10 × 3 px', '1 raster layer', 'pixels and masks stay intact', 'undone from History']) {
+    for (const fact of ['10 × 8 px', '10 × 3 px', 'pixels and masks stay intact', 'one Undo brings the canvas back']) {
       expect(body).toContain(fact);
     }
-    expect(body).not.toContain('raster mask');
   });
 });

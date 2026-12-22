@@ -51,9 +51,21 @@ it('seeds the largest centered preset frame, replaces it on an explicit preset c
     expect(result.current.start('canvas', undefined, true)).toBe(true);
   });
   expect(interactionRef.current).toMatchObject({ angle: .1, rect: { x: 280, y: 0, w: 640, h: 800 } });
-  const frame = interactionRef.current;
+  // Another ratio reshapes a box that was moved and made smaller where it is; Free leaves it alone.
+  Object.assign(interactionRef.current as object, { rect: { x: 40, y: 0, w: 320, h: 400 } });
+  act(() => {
+    useEditorStore.getState().updateToolOptions({ cropAspectRatio: '1:1' });
+    result.current.start('canvas', undefined, true);
+  });
+  expect(interactionRef.current).toMatchObject({ angle: .1, rect: { x: 0, y: 0, w: 400, h: 400 } });
+  act(() => {
+    useEditorStore.getState().updateToolOptions({ cropAspectRatio: 'free' });
+    result.current.start('canvas', undefined, true);
+  });
+  expect(interactionRef.current).toMatchObject({ rect: { x: 0, y: 0, w: 400, h: 400 } });
+  // Start from Whole photo does what it says over an open box, and keeps the angle.
   act(() => { result.current.start('canvas'); });
-  expect(interactionRef.current).toBe(frame);
+  expect(interactionRef.current).toMatchObject({ angle: .1, rect: { x: 0, y: 0, w: 1200, h: 800 } });
   ports.otherWorkIsActive = () => true;
   act(() => { expect(result.current.start('canvas', undefined, true)).toBe(false); });
   expect(interactionRef.current).toBeNull();

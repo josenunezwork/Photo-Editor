@@ -531,9 +531,8 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 - **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
-  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact while
-  layer positions, guides and selection coverage shift into the cropped canvas. It can be undone from
-  History.
+  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact. Layer
+  positions, guides and selection coverage shift into the cropped canvas. One Undo brings it back.
 - **Layer ▸ Masks ▸ Reveal Selection** (or **Hide Selection**) turns the selection into a layer mask, which is the
   reversible way to hide part of a layer instead of deleting it.
 - **Layer geometry commands** — Center Layer in Selection, Align Layer to Selection …, Snap Layer to

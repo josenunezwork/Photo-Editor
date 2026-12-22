@@ -113,9 +113,9 @@ export const toolOptionsBarCopy = {
   cropStartCanvasAria: 'Start from whole photo',
   cropStartSelection: 'Selection',
   cropStartSelectionAria: 'Start from selection',
-  cropStartCanvasHint: 'Start a crop preview from the whole photo, or return to the existing preview',
-  cropStartSelectionHint: 'Start a crop preview from the current selection’s rectangular bounds; selection stays unchanged until Apply',
-  cropSelectionUnavailableHint: 'Make a selection to start from its rectangular bounds',
+  cropStartCanvasHint: 'Frame the whole photo, or as much as the ratio allows',
+  cropStartSelectionHint: 'Frame the box around the selection; the selection itself stays unchanged until Apply',
+  cropSelectionUnavailableHint: 'Make a selection to frame the box around it',
   cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
 
   /**

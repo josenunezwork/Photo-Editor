@@ -268,8 +268,9 @@ export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint,
  * The crop box an Escape-cancelled drag goes back to: the box the drag started
  * from, or none when the drag was drawing the first box (nothing to keep).
  */
-export function cancelledCropDragRect(drag: { baseRect: RectShape }): RectShape | null {
-  return drag.baseRect.w >= 1 && drag.baseRect.h >= 1 ? { ...drag.baseRect } : null;
+export function cancelledCropDragRect(drag: { baseRect: RectShape; priorRect?: RectShape }): RectShape | null {
+  const rect = drag.priorRect ?? drag.baseRect;
+  return rect.w >= 1 && rect.h >= 1 ? { ...rect } : null;
 }
 
 /** CSS px one wheel "line" moves: a 3-line notch then moves about what a pixel-mode notch does (~100 px). */

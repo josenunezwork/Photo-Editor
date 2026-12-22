@@ -22,7 +22,7 @@ import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import {
   clampRectToDocument,
   type LocalPoint,
-  type RectDragKind,
+  type CropHoverTarget,
 } from '@/ui/canvas/geometry/rectTransform';
 
 import type {
@@ -55,8 +55,8 @@ export interface CanvasInteractionState {
   readonly setIsPanning: Dispatch<SetStateAction<boolean>>;
   readonly spacePanning: boolean;
   readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
-  readonly cropHoverTarget: RectDragKind | null;
-  readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
+  readonly cropHoverTarget: CropHoverTarget | null;
+  readonly setCropHoverTarget: Dispatch<SetStateAction<CropHoverTarget | null>>;
   /** Cursor class for the Free Transform handle under an idle pointer; null before the first move. */
   readonly transformHoverCursor: string | null;
   readonly setTransformHoverCursor: Dispatch<SetStateAction<string | null>>;
@@ -131,7 +131,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
-  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [cropHoverTarget, setCropHoverTarget] = useState<CropHoverTarget | null>(null);
   const [transformHoverCursor, setTransformHoverCursor] = useState<string | null>(null);
   const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
   const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);

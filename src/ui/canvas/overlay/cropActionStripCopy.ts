@@ -31,7 +31,9 @@ export const cropActionStripCopy = {
   heightField: 'Height',
   /** A typed number the box cannot hold: "Width must be 1 px or more." The crop is left as it was. */
   belowMinimum: (field: string, minimum: number) => `${field} must be ${minimum} px or more.`,
-  liveHint: 'Arrows move the box 1 px, Shift+arrows 10 px · Enter applies · Esc cancels',
+  liveHint: 'Drag outside a corner to turn · Arrows nudge · Enter applies · Esc cancels',
+  /** Goes before the hint while the box keeps a ratio. */
+  locked: (ratio: string) => `Locked to ${ratio}`,
   analysing: 'Looking for a horizon…',
   apply: 'Apply crop',
   applyText: 'Apply',

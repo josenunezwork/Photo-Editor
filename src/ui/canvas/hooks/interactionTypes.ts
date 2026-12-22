@@ -314,6 +314,11 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
+  /**
+   * Crop only: the box as it was before the press. It can be larger than `baseRect`, which is already fitted to the
+   * straighten angle; a click or an Escape puts this one back so returning to 0° still restores the full box.
+   */
+  priorRect?: RectShape;
 }
 
 interface RectInteraction {
@@ -321,8 +326,15 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
+  /**
+   * baseAngle is the straighten angle before this line, which Escape puts back. `proposed` is what the release will set:
+   * the photo keeps still until then, or the edge being traced would turn away from the pointer. Unset while too short.
+   */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; proposed?: number };
+  /** The straighten slider is held, which shows the fine grid. */
+  turning?: boolean;
+  /** A drag beside the crop box that turns the photo; Escape puts baseAngle back. */
+  turn?: { pointerId: number; start: LocalPoint; baseAngle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

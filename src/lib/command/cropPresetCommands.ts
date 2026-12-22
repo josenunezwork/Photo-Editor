@@ -8,12 +8,13 @@ import type { PaletteCommand } from './commandPaletteCore';
 /** The command-alias lookup, which callers load on first palette use; the alias tables stay out of boot. */
 type AliasKeywords = (title: string) => string | undefined;
 
-type StartPreview = (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
+type StartPreview = (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
 
 export function selectCropPreset(preset: CropAspectRatioPreset, start: StartPreview | undefined, opener?: HTMLElement): boolean {
   const state = useEditorStore.getState();
   if (!state.document || !start) return false;
-  useCropSession.setState({ custom: false });
+  // The ratio chosen is the ratio given: a Flip left over from the last one would make 9:16 landscape.
+  useCropSession.setState({ custom: false, flipped: false });
   state.updateToolOptions({ cropAspectRatio: preset });
   state.setActiveTool('crop');
   return start('canvas', opener, true);

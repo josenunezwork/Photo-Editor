@@ -458,7 +458,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
@@ -5207,30 +5207,21 @@ export function CanvasView() {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect, interaction.drag !== undefined);
-          const a = toScreen({ x: cropRect.x, y: cropRect.y });
-          const w = cropRect.w * viewport.zoom;
-          const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
-          context.beginPath();
-          context.moveTo(a.x + w / 3, a.y);
-          context.lineTo(a.x + w / 3, a.y + h);
-          context.moveTo(a.x + (w * 2) / 3, a.y);
-          context.lineTo(a.x + (w * 2) / 3, a.y + h);
-          context.moveTo(a.x, a.y + h / 3);
-          context.lineTo(a.x + w, a.y + h / 3);
-          context.moveTo(a.x, a.y + (h * 2) / 3);
-          context.lineTo(a.x + w, a.y + (h * 2) / 3);
-          context.stroke();
-          const box = { x: a.x, y: a.y, w, h };
+          const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
+          drawCropShield(cropRect, turning || interaction.drag !== undefined);
+          const origin = toScreen({ x: cropRect.x, y: cropRect.y });
+          const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
+          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
           drawCropFrame(context, box, interaction.drag?.kind ?? null);
-          const held = interaction.horizon?.current ?? (interaction.drag ? interaction.current : null);
-          const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
+          const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
+          const zones = cropHandleZones(box);
+          const avoid = claimHandles({ zones, drag: held && toScreen(held) });
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), end, cropHandleZones(box)));
+            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, zones));
           }
+          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), zones));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -11418,6 +11409,9 @@ export function CanvasView() {
         onConstrainChange={(constrain) => {
           useCropSession.setState({ constrain });
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onTurning={(turning) => {
+          setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
         }}
         onDrawHorizon={() => {
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);

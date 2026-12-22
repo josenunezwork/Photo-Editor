@@ -18,9 +18,10 @@ import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, rulers = guides, snap = false, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, guides = false, initialInteraction = null, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
+  readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
   readonly rulers?: boolean;
@@ -49,6 +50,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
     executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
+    cropPreviewCompletionRef: cropCompletion,
   };
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
@@ -576,11 +578,12 @@ describe('Presses on the rulers', () => {
 
 describe('Crop Draw Horizon and a straightened crop', () => {
   const box = { x: 20, y: 20, w: 60, h: 60 };
+  const apply = vi.fn(() => true);
   function openCrop(initial: { angle?: number; drawHorizon?: boolean; rect?: { x: number; y: number; w: number; h: number } }) {
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Crop keys'));
     useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
     const interaction: CanvasInteraction = { type: 'crop', start: { x: 20, y: 20 }, current: { x: 80, y: 80 }, rect: box, ...initial };
-    render(<Canvas initialInteraction={interaction} />);
+    render(<Canvas cropCompletion={{ current: { apply } }} initialInteraction={interaction} />);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     canvas.setPointerCapture = vi.fn();
     canvas.hasPointerCapture = () => true;
@@ -596,7 +599,8 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
     expect(crop(canvas)?.horizon).toBe(true);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    // The photo keeps still while the line is traced.
+    expect(crop(canvas)?.angle).toBe(0.05);
 
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
     expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
@@ -624,11 +628,91 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    expect(crop(canvas)?.horizon).toBe(true);
     interrupt(canvas);
     expect(crop(canvas)?.angle).toBe(0.05);
     expect(crop(canvas)?.horizon).toBe(false);
     expect(crop(canvas)?.rect).toEqual(box);
+  });
+
+  it('a click keeps the crop whole: beside the box, on it, and with the browser taking the pointer away', () => {
+    const raw = { x: 0, y: 0, w: 100, h: 100 };
+    const canvas = openCrop({ angle: 0.2, rect: raw });
+    const before = crop(canvas);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointerup', [50, 50]);
+    expect(crop(canvas)).toEqual(before);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [55, 50]);
+    key({ key: 'Escape' });
+    expect(crop(canvas)).toEqual(before);
+    cleanup();
+
+    const small = openCrop({ angle: 0.05 });
+    pointer(small, 'pointerdown', [50, 5]);
+    pointer(small, 'pointerup', [51, 6]);
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+    pointer(small, 'pointerdown', [50, 50]);
+    pointer(small, 'pointermove', [55, 50]);
+    fireEvent(small, Object.assign(new MouseEvent('pointercancel', { bubbles: true, cancelable: true, clientX: 55, clientY: 50 }), { pointerId: 1, pointerType: 'mouse' }));
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+  });
+
+  it('a traced line corrects the photo as it is turned now, on release; a click leaves Draw Horizon on', () => {
+    const canvas = openCrop({ angle: 0.05, drawHorizon: true });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointerup', [31, 50]);
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: true, horizon: false });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(crop(canvas)?.angle).toBeCloseTo(0.05 - Math.atan2(10, 40));
+    expect(crop(canvas)).toMatchObject({ rect: box, drawHorizon: false, horizon: false });
+  });
+
+  it('turns the photo from outside a corner or off the photo, keeps the box, and Escape puts the angle back', () => {
+    const canvas = openCrop({ rect: box });
+    pointer(canvas, 'pointermove', [50, 5]);
+    expect(canvas.dataset.cursor).not.toContain('cursor-transform-rotate');
+    for (const start of [[95, 90], [120, 50]] as const) {
+      pointer(canvas, 'pointermove', start);
+      expect(canvas.dataset.cursor).toContain('cursor-transform-rotate');
+      pointer(canvas, 'pointerdown', start);
+      pointer(canvas, 'pointermove', [start[0], start[1] + 8]);
+      const turned = crop(canvas)!;
+      expect(turned.angle).toBeGreaterThan(0.05);
+      expect(turned.rect).toEqual(box);
+      key({ key: 'Escape' });
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+      pointer(canvas, 'pointerup', [start[0], start[1] + 8]);
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+    }
+    pointer(canvas, 'pointerdown', [120, 50]);
+    pointer(canvas, 'pointermove', [120, 90]);
+    pointer(canvas, 'pointerup', [120, 90]);
+    expect(crop(canvas)?.angle).toBeCloseTo(29.7 * Math.PI / 180);
+  });
+
+  it('applies on a double-click inside the box only, and never while Draw Horizon is on', () => {
+    const canvas = openCrop({});
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 5 });
+    fireEvent.doubleClick(canvas, { clientX: 140, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 50 });
+    expect(apply).toHaveBeenCalledOnce();
+    cleanup();
+    apply.mockClear();
+    fireEvent.doubleClick(openCrop({ drawHorizon: true }), { clientX: 50, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('drawing a new box keeps the photo as turned as it was', () => {
+    const canvas = openCrop({ angle: 0.05 });
+    pointer(canvas, 'pointerdown', [50, 10]);
+    pointer(canvas, 'pointermove', [90, 40]);
+    pointer(canvas, 'pointerup', [90, 40]);
+    expect(crop(canvas)?.angle).toBe(0.05);
+    expect(crop(canvas)?.rect).not.toEqual(box);
   });
 
   it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {

@@ -304,15 +304,19 @@ Both require an unlocked raster layer.
 `3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
-strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
+The strip's bottom line names the ratio the box is locked to.
+
+**Straighten** in the crop strip turns the crop up to 45° either way. Dragging just outside a corner of the box, or
+anywhere off the photo, turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
+strong verticals on this device, **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
 For precise entry without drawing first, choose **Start from → Whole photo** or **Start from → Selection**.
-The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
-box. Starting from the whole photo again focuses the existing fields and preserves unfinished text. Starting
-from Selection requires an active selection and does not replace an existing preview. Starting a
+Over an open box, either one replaces it: Whole photo keeps the straighten angle, and Selection, which
+frames the box around an active selection, starts unturned. Choosing another ratio reshapes the open box
+where it is, and **Free** lets go of the ratio without changing the box. **Flip** turns the ratio on its
+side; choosing a ratio from the list always gives it the way it is written. Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
 
 ### Crop presets from Ask or Search Commands
@@ -320,18 +324,17 @@ preview changes no document pixels or History; **Apply crop** remains the commit
 Type “crop to square” or “crop 16:9” in Ask or **Search Commands** (`Cmd/Ctrl+K`), then choose
 the offered crop command. The available commands are **Crop: Square (1:1)**, **Crop: 4:3**,
 **Crop: 4:5**, **Crop: 3:2**, **Crop: 16:9**, **Crop: 9:16** and **Crop: Original Ratio**.
-They select Crop and start a centred frame fitted inside the current canvas. Adjust the frame
+They select Crop and start a centred frame fitted inside the current canvas, or reshape the open one. Adjust the frame
 before choosing **Apply crop**; starting a preset changes no document pixels or History.
-**Cancel crop** leaves the document as it was. This differs from **Start from → Whole photo**, which
-uses the exact canvas bounds instead of fitting them to the chosen ratio.
+**Cancel crop** leaves the document as it was.
 
 **Modifiers and keys:**
 
-- **Shift** while drawing, or while dragging a handle, forces a square box — it overrides the aspect
-  preset for that gesture.
-- **Alt** while drawing draws from the centre outward.
+- With **Free**, **Shift** while drawing makes a square, and while dragging a handle keeps the box's
+  shape. A chosen ratio always holds: Shift does not break it.
+- **Alt** while drawing or dragging a handle works from the centre outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
-- **Enter** on the Canvas applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
+- **Enter** on the Canvas, or a double-click inside the box, applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
 **The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
@@ -372,10 +375,9 @@ A crop box that exactly matches the current document is a no-op, preserving its 
 **Menu:** Image ▸ Crop to Selection. Requires an active selection.
 
 This crops the canvas to the selection's **bounding box** — not to its shape. A confirmation dialog
-titled **Crop to Selection** appears first, stating the before and after dimensions, the crop origin,
-how many raster layers and raster masks the document contains, and that layer pixels and masks stay
-intact while layer positions, guides and selection coverage shift into the cropped canvas. The confirm
-button is labelled **Crop to Selection**.
+titled **Crop to Selection** appears first, stating the before and after dimensions, that layer pixels
+and masks stay intact, and that one Undo brings the canvas back. Layer positions, guides and selection
+coverage shift into the cropped canvas. The confirm button is labelled **Crop to Selection**.
 
 Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no
 selection, it reports **No active selection to crop.** and does nothing.

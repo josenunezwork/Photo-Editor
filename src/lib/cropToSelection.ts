@@ -1,7 +1,7 @@
 import { clampNumber } from '@/lib/mathUtils';
 import type { Document } from '@/model/Document';
 import type { SelectionBounds } from '@/model/Selection';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export interface CropToSelectionSummary {
   body: string;
@@ -51,22 +51,14 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
   const cropHeight = Math.max(1, Math.round(crop.h));
   const rasterLayers = document.layers.filter((layer) => layer.type === 'raster');
   const maskCount = rasterLayers.filter((layer) => layer.hasMask).length;
-  const maskSentence = maskCount > 0 ? ' and ' + countNoun(maskCount, 'raster mask') : '';
 
   return {
     body:
-      'Crop the document from ' +
+      'The canvas goes from ' +
       dimensionLabel(document.width, document.height) +
-      ' to the active selection at x ' +
-      Math.round(crop.x).toString() +
-      ', y ' +
-      Math.round(crop.y).toString() +
-      ' (' +
+      ' to ' +
       dimensionLabel(cropWidth, cropHeight) +
-      ')? The document contains ' +
-      countNoun(rasterLayers.length, 'raster layer') +
-      maskSentence +
-      '. Layer pixels and masks stay intact. Layer positions, guides and selection coverage shift into the cropped canvas. Changes can be undone from History.',
+      ', the box around your selection. Layer pixels and masks stay intact, and one Undo brings the canvas back.',
     confirmLabel: 'Crop to Selection',
     cropHeight,
     cropWidth,
