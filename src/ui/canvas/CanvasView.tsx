@@ -682,6 +682,7 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
+const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review', 'dialog', { title: RECOVERY_REVIEW_COPY.label, rows: 4 });
@@ -11121,6 +11122,8 @@ export function CanvasView() {
     commitCrop,
     cursorClass,
     endPointer,
+    gradientControls,
+    gradientLine,
     healEdgeReadoutRef,
     onCanvasClick,
     onCanvasContextMenu,
@@ -11679,6 +11682,19 @@ export function CanvasView() {
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
+      {document && gradientLine && !hubOpen ? (
+        <Suspense fallback={null}><GradientLineOverlayLazy
+          backgroundColor={backgroundColor}
+          controls={gradientControls}
+          foregroundColor={foregroundColor}
+          line={gradientLine}
+          onBackgroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setBackgroundColor(color, false)}
+          onForegroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setForegroundColor(color, false)}
+          onStops={(gradientStops) => useEditorStore.getState().updateToolOptions({ gradientStops })}
+          options={toolOptions}
+          viewport={viewport}
+        /></Suspense>
+      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
