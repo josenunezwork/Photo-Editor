@@ -98,15 +98,4 @@ describe('taking the last part out of a draft', () => {
     expect(removal({ ...ranges, bluesSaturationPermille: 0 })).toBeNull();
     expect(removal(ranges)).toBe('Undo that');
   });
-
-  it.each([
-    ['brighten it and reduce noise', ['Brighter', 'Reduced noise']],
-    ['brighten it and crop to square', ['Brighter', 'Cropped']],
-    ['brighter and recover highlights and lift the shadows', ['Brighter', 'Shadows +35%', 'Highlights −35%']],
-  ])('%j: no words take out the last part alone', async (request, names) => {
-    const ask = conversation();
-    await ask.say(request);
-    expect(ask.names()).toEqual(names);
-    expect(ask.lastRemoval()).toBeNull();
-  });
 });

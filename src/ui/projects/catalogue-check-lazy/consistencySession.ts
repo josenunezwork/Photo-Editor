@@ -7,8 +7,9 @@ import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import {
   readConsistencyRows, removeConsistencyRows, writeConsistencyRows,
-  type ConsistencyMeasurement, type ConsistencyPhotoRow, type ConsistencyProjectKey,
+  type ConsistencyMeasurement, type ConsistencyPhotoRow,
 } from '@/lib/library/projectConsistencyStore';
+import type { ConsistencyProjectKey } from '@/lib/library/projectConsistencyDatabase';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { WORKSPACE_ERASE_EVENT } from '@/lib/hosted/localPrivacy';
 import { useLibraryStore } from '@/state/libraryStore';

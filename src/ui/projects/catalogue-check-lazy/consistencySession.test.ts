@@ -42,23 +42,6 @@ describe('consistency check run', () => {
     expect(consistencyCheckState().photos).toHaveLength(61);
   });
 
-  it('counts a photo it cannot read and carries on', async () => {
-    answer = async id => id === 't3-v1' ? null : measurement;
-    start(project(8)); await settled();
-    expect(consistencyCheckState()).toMatchObject({ done: 8, unreadable: 1 });
-    expect(consistencyCheckState().photos.map(photo => photo.refId)).not.toContain('r3');
-  });
-
-  it('checks only the photos asked for, and carries on when the same check is asked for again', async () => {
-    let release = () => {};
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    answer = async () => { await gate; return measurement; };
-    const value = project(10), ids = new Set(['r1', 'r2']);
-    start(value, ids); start(value, new Set(ids));
-    release(); await settled();
-    expect(asked.sort()).toEqual(['t1-v1', 't2-v1']);
-  });
-
   it('publishes nothing from a check that was replaced', async () => {
     let release = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });

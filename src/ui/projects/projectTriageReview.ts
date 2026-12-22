@@ -60,6 +60,12 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   finally { finishTriageReview(abort); }
 }
 
+/** The photos of `ids` that look dark, bright or soft beside each other, measured on this device; the page is left as it is. */
+export async function photosThatLook(projectId: string, kind: 'dark' | 'bright' | 'blur', ids: readonly string[]): Promise<{ readonly ids: readonly string[]; readonly measured: number }> {
+  const photos = await readProjectPhotoEvidence(projectId, { ids });
+  return { ids: triageProjectPhotos(photos, { kind }).photos.map(photo => photo.id), measured: photos.filter(photo => photo.evidence !== null).length };
+}
+
 /** Undo waits for the flags to be decided, so the check ends once storage has not answered for this long. A slow drive that still answers may finish. */
 const LONGEST_SILENCE_MS = 10_000;
 const PARALLEL_READS = 8;

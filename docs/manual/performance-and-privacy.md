@@ -257,9 +257,9 @@ silently sweeps these stores.
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
-| `gimpshop-project-consistency` | Check Consistency measurements (numbers and a background color per photo) and what you chose to leave alone. No pixels or file names. Deleted with the project. | No — deleted. |
 | `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
 | `gimpshop-project-deliveries` | Each project's **Destinations**: their names and export settings, which version of each photo was last exported to them and when, and photos you left out. No file names, folder names or pictures. | No — deleted. |
+| `gimpshop-project-consistency` | Check Consistency measurements (numbers and a background color per photo) and what you chose to leave alone. No pixels or file names. Deleted with the project. | No — deleted. |
 
 ### Library budgets
 
@@ -594,7 +594,7 @@ family and major version when available, rather than the raw user-agent string.
   choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
 
   Erase removes, in the app's own words: "the in-memory editor, recovery snapshots, automation
-  history, Check Consistency results, presets, recents (including their thumbnails and remembered file access), and GIMPshop
+  history, Check Consistency results, presets, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop
   preferences from this browser. Saved Library projects are kept — delete those from the Library if
   you also want them gone. Export anything you need first; this cannot be undone."
 

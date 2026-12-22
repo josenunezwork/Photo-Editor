@@ -292,7 +292,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       return null;
     }
     void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
-    void import('./projectConsistencyStore').then(({ deleteProjectConsistency }) => deleteProjectConsistency(project)).catch(() => undefined);
+    void import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency(project)).catch(() => undefined);
     // Its destinations and what each was sent go with it; a removal that fails is queued by the store.
     try {
       await (await import('./deliverables/deliveryStore')).removeProjectDeliveries({ projectId: project.id, projectCreatedAt: project.createdAt });

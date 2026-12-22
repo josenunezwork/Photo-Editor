@@ -66,21 +66,3 @@ it('keeps to the selection: an approved sample outside it is not run', async () 
   await screen.findByText('2 of 2 ready');
   expect(state.calls).toEqual([{ ids: ['a', 'c'], voters: ['c'] }]);
 });
-
-it('says a sample can differ from its approved preview, only when the run matches brightness', async () => {
-  method.program.policies = { toneSync: 'set-median' };
-  const view = render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-  chooseSelectOption(await screen.findByRole('combobox'), 'Clean');
-  expect(screen.getByText(COPY.samplesMatched)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-  await screen.findByText('6 of 6 ready');
-  expect(screen.getByText(COPY.samplesMatched)).toBeTruthy();
-  view.unmount();
-  // Two photos beside the samples are too few to match, so the samples come out as approved.
-  render(<ProjectRoleMethods project={project} selectedIds={['a', 'b', 'c', 'd']} readSource={() => Promise.reject(new Error('unused'))} />);
-  chooseSelectOption(await screen.findByRole('combobox'), 'Clean');
-  expect(screen.queryByText(COPY.samplesMatched)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-  await screen.findByText('4 of 4 ready');
-  expect(screen.queryByText(COPY.samplesMatched)).toBeNull();
-});

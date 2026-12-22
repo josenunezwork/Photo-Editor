@@ -4108,6 +4108,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           fixBlocked={askResults && askResults.drafts > 0 ? 'drafts' : working || ingestBusy ? 'busy' : null} onClose={() => setConsistencyCheck(null)}
           onShow={ids => {
             setConsistencyCheck(null);
+            setProductsOpenFor(null);
             photoQuery.clear();
             selectProjectReviewPhotos(project.id, ids);
             if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });

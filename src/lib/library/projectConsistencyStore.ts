@@ -5,18 +5,17 @@
  * rule, so a kept edit is measured again and nothing else is. Rows go when their project is deleted for good.
  */
 import { isRecord } from '@/lib/guards';
-import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import {
+  CONSISTENCY_FAILED as FAILED, CONSISTENCY_PHOTOS as PHOTOS, CONSISTENCY_SETTINGS as SETTINGS, consistencyDatabase as database,
+  consistencyRequest as request, consistencyRowsOf as rowsOf, type ConsistencyProjectKey,
+} from './projectConsistencyDatabase';
 
-export const CONSISTENCY_DATABASE = 'gimpshop-project-consistency';
-const PHOTOS = 'photos';
-const SETTINGS = 'settings';
 /** Bump when a measurement means something new: older rows are then measured again. */
 export const CONSISTENCY_RULE = 1;
 /** About 12 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
 const MAX_LEFT_ALONE_KINDS = 32;
-const FAILED = 'Consistency results are unavailable.';
 
 /** `plain`: one quiet backdrop. `scene`: a room or a busy surround. `cutout`: a transparent surround. */
 export type ConsistencyBackdropKind = 'plain' | 'scene' | 'cutout';
@@ -64,21 +63,6 @@ export interface ConsistencySettings {
 }
 
 export const DEFAULT_CONSISTENCY_SETTINGS: ConsistencySettings = { target: { kind: 'set' }, leftAlone: new Map() };
-
-export interface ConsistencyProjectKey { readonly id: string; readonly createdAt: number }
-
-const database = createIndexedDbEnvelope({
-  databaseName: CONSISTENCY_DATABASE,
-  version: 1,
-  messages: { unavailable: FAILED, openFailed: FAILED, blocked: FAILED, timeout: FAILED, transactionAborted: FAILED, transactionFailed: FAILED },
-  upgrade(db) {
-    const photos = db.createObjectStore(PHOTOS, { keyPath: ['projectId', 'projectCreatedAt', 'refId'] });
-    photos.createIndex('byMeasuredAt', 'measuredAt');
-    db.createObjectStore(SETTINGS, { keyPath: ['projectId', 'projectCreatedAt'] });
-  },
-});
-const request = <T>(value: IDBRequest<T>) => idbRequestResult(value, FAILED);
-const rowsOf = ({ id, createdAt }: ConsistencyProjectKey) => IDBKeyRange.bound([id, createdAt], [id, createdAt, []]);
 
 const number = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
@@ -175,13 +159,5 @@ export async function writeConsistencySettings(project: ConsistencyProjectKey, s
     const store = tx.objectStore(SETTINGS), kept = await request(store.get([project.id, project.createdAt]) as IDBRequest<unknown>);
     if (newer(kept)) throw new Error(FAILED);
     store.put({ ...(isRecord(kept) ? kept : {}), v: 1, projectId: project.id, projectCreatedAt: project.createdAt, target: settings.target, leftAlone, updatedAt: now });
-  });
-}
-
-/** Everything kept here for one project, when the project is deleted for good. */
-export async function deleteProjectConsistency(project: ConsistencyProjectKey): Promise<void> {
-  await database.transact([PHOTOS, SETTINGS], 'readwrite', async tx => {
-    tx.objectStore(PHOTOS).delete(rowsOf(project));
-    tx.objectStore(SETTINGS).delete([project.id, project.createdAt]);
   });
 }

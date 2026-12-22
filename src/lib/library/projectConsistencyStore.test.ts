@@ -2,9 +2,10 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  CONSISTENCY_DATABASE, deleteProjectConsistency, readConsistencyRows, readConsistencySettings, removeConsistencyRows,
+  readConsistencyRows, readConsistencySettings, removeConsistencyRows,
   writeConsistencyRows, writeConsistencySettings, type ConsistencyMeasurement,
 } from './projectConsistencyStore';
+import { CONSISTENCY_DATABASE, deleteProjectConsistency } from './projectConsistencyDatabase';
 
 const measurement: ConsistencyMeasurement = {
   width: 1800, height: 1200, kind: 'plain', backdrop: [246, 246, 245], uneven: 0.02, mean: 0.7, highlight: 0.97, shadow: 0.1,

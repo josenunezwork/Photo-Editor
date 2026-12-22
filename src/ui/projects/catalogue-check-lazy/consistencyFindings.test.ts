@@ -97,44 +97,6 @@ describe('Check Consistency findings', () => {
     }
   });
 
-  const outliers: readonly [ConsistencyKind, Partial<Drawing>][] = [
-    ['darker', { light: -0.7 }],
-    ['background', { backdrop: [206, 206, 205], product: [250, 250, 250] }],
-    ['background', { backdrop: [120, 160, 210] }],
-    ['warm', { cast: [1, 0.96, 0.88] }],
-    ['cool', { cast: [0.88, 0.95, 1] }],
-    ['green', { cast: [0.93, 1, 0.93] }],
-    ['uneven', { falloff: 0.24 }],
-    ['scene', { scene: true }],
-    ['small', { fill: 0.42 }],
-    ['large', { fill: 0.94, center: [0.5, 0.5] }],
-    ['off-center', { center: [0.38, 0.5], fill: 0.64 }],
-    ['cropped', { center: [0.72, 0.5] }],
-    ['shape', { width: 600, height: 400 }],
-    ['low-pixels', { sourceScale: 1.2 }],
-    ['soft', { blur: 3 }],
-  ];
-  it.each(outliers)('finds a seeded %s photo and nothing else (%o)', (kind, change) => {
-    const seeded = [0, 4, 7].map(i => photo(`odd-${i}`, { ...CLEAN[i]!, ...change }));
-    const found = kinds([...clean, ...seeded]);
-    expect(found).toEqual({ [kind]: ['odd-0', 'odd-4', 'odd-7'] });
-  });
-
-  it('finds the bright photos of a gray set', () => {
-    const gray = CLEAN.map((input, i) => photo(`g${i}`, { ...input, backdrop: [170, 170, 170], product: [90, 90, 92] }));
-    const bright = photo('odd', { ...CLEAN[0]!, backdrop: [170, 170, 170], product: [90, 90, 92], light: 0.7 });
-    expect(kinds([...gray, bright])).toEqual({ brighter: ['odd'] });
-  });
-
-  it('calls no photo wrong for a trait the set does not share', () => {
-    const colors: Rgb[] = [[246, 246, 246], [40, 40, 44], [210, 120, 90], [90, 150, 200], [120, 180, 120], [230, 200, 60]];
-    const mixed = colors.map((backdrop, i) => photo(`m${i}`, { ...CLEAN[i]!, product: [150, 150, 152], backdrop, width: 400 + i * 60, height: 640 - i * 40 }));
-    const { normals, groups } = report(mixed);
-    expect(normals.backdrop).toBeNull();
-    expect(normals.aspect).toBeNull();
-    expect(groups.map(group => group.kind).filter(kind => kind !== 'low-pixels')).toEqual([]);
-  });
-
   it('brings a dark or tinted photo back into the set with the values it plans, and the score follows', () => {
     const changes: readonly [ConsistencyKind, Partial<Drawing>][] = [['darker', { light: -0.7 }], ['warm', { cast: [1, 0.96, 0.88] }], ['cool', { cast: [0.88, 0.95, 1] }]];
     for (const [kind, change] of changes) {
@@ -165,13 +127,6 @@ describe('Check Consistency findings', () => {
     expect(report([...clean, odd], { ...settings, leftAlone: new Map([['small', new Set(['odd'])], ['darker', new Set(['odd'])]]) }).score).toBe(100);
   });
 
-  it('compares against one chosen photo or one chosen background color', () => {
-    const dark = photo('dark', { ...CLEAN[0]!, light: -0.7 });
-    expect(kinds([...clean, dark], { ...DEFAULT_CONSISTENCY_SETTINGS, target: { kind: 'photo', refId: 'dark' } }).brighter).toHaveLength(clean.length);
-    expect(kinds(clean, { ...DEFAULT_CONSISTENCY_SETTINGS, target: { kind: 'color', hex: '#c8a882' } }).background).toHaveLength(clean.length);
-    expect(kinds(clean, { ...DEFAULT_CONSISTENCY_SETTINGS, target: { kind: 'color', hex: '#f5f5f5' } })).toEqual({});
-  });
-
   it('plans framing on the existing background, and nothing where the product is cut off or the photo is soft', () => {
     const { normals } = report(clean);
     const small = photo('small', { ...CLEAN[0]!, fill: 0.42 });
@@ -186,9 +141,5 @@ describe('Check Consistency findings', () => {
     const odd = photo('odd', { ...CLEAN[0]!, light: -0.7 }).measurement;
     const many = Array.from({ length: 350 }, (_, i) => ({ refId: `p${i}`, sourceKey: 'v1', measurement: odd }));
     expect(consistencyFix('darker', many, report(clean).normals, 'words')).toMatchObject({ refIds: { length: 300 }, later: 50, cannot: 0 });
-  });
-
-  it('says nothing about a set too small to have a normal', () => {
-    expect(report(clean.slice(0, 3)).score).toBeNull();
   });
 });

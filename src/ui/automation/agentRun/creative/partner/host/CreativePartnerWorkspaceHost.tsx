@@ -2323,7 +2323,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!photosProject) { reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
     const turn = conversation.generation;
     reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
-    void import('@/ui/projects/projectTriageActions').then(module => module.photosThatLook(photosProject.id, looks, photos.map(photo => photo.id))).then(found => {
+    void import('@/ui/projects/projectTriageReview').then(module => module.photosThatLook(photosProject.id, looks, photos.map(photo => photo.id))).then(found => {
       if (!mounted.current) return;
       if (conversation.generation !== turn) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
       if (found.ids.length === 0) { reply(PHOTO_TRIAGE_COPY.answer(looks, [], found.measured)!, false); return; }

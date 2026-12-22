@@ -30,13 +30,6 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   return answer?.line ?? null;
 }
 
-/** The photos of `ids` that look dark, bright or soft beside each other, measured on this device; the page is left as it is. */
-export async function photosThatLook(projectId: string, kind: 'dark' | 'bright' | 'blur', ids: readonly string[]): Promise<{ readonly ids: readonly string[]; readonly measured: number }> {
-  const [{ readProjectPhotoEvidence }, { triageProjectPhotos }] = await Promise.all([import('./projectPhotoSubjectEvidence'), import('@/lib/library/projectPhotoTriage')]);
-  const photos = await readProjectPhotoEvidence(projectId, { ids });
-  return { ids: triageProjectPhotos(photos, { kind }).photos.map(photo => photo.id), measured: photos.filter(photo => photo.evidence !== null).length };
-}
-
 /** Runs the shown review's request again on the same photos. Like the first run it measures on this device only. */
 export async function reviewProjectPhotosAgain(): Promise<void> {
   const view = useProjectTriageStore.getState().view;
