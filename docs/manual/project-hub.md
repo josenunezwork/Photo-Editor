@@ -298,8 +298,8 @@ are the subject.
 **Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
 open **Looks…**.
 To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It deletes every version of the look, and the question
-says how many photos in this project were made with it. Kept photos stay as they are, Undo still works on them, and
-drafts can still be kept unless it says otherwise. Deleting a look cannot be undone.
+says how many photos in this project were made with it. Kept photos stay as they are, Undo works on them as before, and
+drafts can still be kept. While a run uses the look it cannot be deleted. Deleting a look cannot be undone.
 
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,

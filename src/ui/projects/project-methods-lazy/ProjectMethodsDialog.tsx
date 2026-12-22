@@ -2327,8 +2327,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div>
     </Dialog> : null}
     {deletingLook ? <DeleteLookDialog key={deletingLook.methodId} look={deletingLook} onClose={() => setDeletingLook(null)}
-      onDeleted={() => { onLooksChanged?.(); void reload(); }} projectId={project.id}
-      returnFocus={() => savedLookMenuTrigger(deletingLook.methodId) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
+      onDeleted={() => { onLooksChanged?.(); void reload(); }} project={project}
+      returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
         onClose={() => setProofSheetMethod(null)}

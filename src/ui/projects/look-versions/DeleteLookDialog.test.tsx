@@ -2,6 +2,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
 import type { SavedProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { DeleteLookDialog } from './DeleteLookDialog';
@@ -9,27 +10,28 @@ import { DELETE_LOOK_COPY as COPY } from './lookVersionCopy';
 import type { LookVersionUse } from './lookVersionUse';
 
 const ports = vi.hoisted(() => ({ use: vi.fn(), remove: vi.fn() }));
-vi.mock('./lookVersionUse', () => ({ readLookVersionUse: ports.use }));
+vi.mock('./wholeLookUse', () => ({ readWholeLookUse: ports.use }));
 vi.mock('./deleteSavedLook', () => ({ deleteSavedLook: ports.remove }));
 
 const version = (n: number) => ({ version: { methodId: 'look', version: n, contentDigest: `digest-${n}` }, stale: false });
 const look = { methodId: 'look', name: 'Studio Grey', versions: [version(1), version(2)] } as unknown as SavedProjectMethod;
-const used = (running = false): ReadonlyMap<string, LookVersionUse> => new Map([['digest-1', { kept: 1, drafts: 0, running }], ['digest-2', { kept: 1, drafts: 2, running: false }]]);
+const used = (running = false): LookVersionUse => ({ kept: 2, drafts: 2, running });
+const project = { id: 'shop' } as unknown as LibraryProject;
 
 beforeEach(() => { ports.remove.mockResolvedValue(true); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-function open(answer: Promise<ReadonlyMap<string, LookVersionUse> | null>) {
+function open(answer: Promise<LookVersionUse | null>) {
   ports.use.mockReturnValue(answer);
   const onClose = vi.fn();
   const onDeleted = vi.fn();
-  render(<TooltipProvider><DeleteLookDialog look={look} onClose={onClose} onDeleted={onDeleted} projectId="shop" returnFocus={() => null} /></TooltipProvider>);
+  render(<TooltipProvider><DeleteLookDialog look={look} onClose={onClose} onDeleted={onDeleted} project={project} returnFocus={() => null} /></TooltipProvider>);
   return { user: userEvent.setup(), onClose, onDeleted, dialog: screen.getByRole('alertdialog', { name: COPY.title }),
     confirm: screen.getByRole<HTMLButtonElement>('button', { name: COPY.action }) };
 }
 
 it('holds Delete until the runs are read, starts on Cancel, then deletes the versions it asked about', async () => {
-  let answer: (value: ReadonlyMap<string, LookVersionUse>) => void = () => {};
+  let answer: (value: LookVersionUse) => void = () => {};
   const { user, onClose, onDeleted, dialog, confirm } = open(new Promise(resolve => { answer = resolve; }));
   expect(dialog.textContent).toContain(COPY.checking);
   expect(confirm.getAttribute('aria-disabled') === 'true').toBe(true);

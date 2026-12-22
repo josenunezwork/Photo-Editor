@@ -28,7 +28,7 @@ function keptSentence(subject: 'they' | 'it' | 'the-kept', one: boolean, undo: b
   const head = subject === 'the-kept' ? (one ? 'The kept photo stays as it is' : 'The kept photos stay as they are')
     : one ? 'It stays as it is' : 'They stay as they are';
   const pronoun = one ? 'it' : 'them';
-  return undo ? `${head}, and Undo still works on ${pronoun}.` : `${head}. Undo will no longer work on ${pronoun}.`;
+  return undo ? `${head}, and Undo works on ${pronoun} as before.` : `${head}. Undo will no longer work on ${pronoun}.`;
 }
 
 /** Null when nothing true can be said: see `newestContent` on `lookVersionDeleteText`. */
@@ -75,28 +75,14 @@ export const DELETE_LOOK_COPY = Object.freeze({
   failed: 'The look could not be deleted. It is still in the list; try again.',
 });
 
-/** What was made with every version of a look together; null when the runs could not be read. */
-export function wholeLookUse(use: ReadonlyMap<string, LookVersionUse> | null, digests: readonly string[]): LookVersionUse | null {
-  if (!use) return null;
-  const total = { kept: 0, drafts: 0, running: false };
-  for (const digest of digests) {
-    const entry = use.get(digest);
-    if (!entry) continue;
-    total.kept += entry.kept;
-    total.drafts += entry.drafts;
-    total.running ||= entry.running;
-  }
-  return total;
-}
-
 /**
  * The Looks dialog's confirmation before a whole look is deleted. The kept photos and the drafts read as they do for
- * one version: once every version is gone no newer one is left to refuse a draft. `draftsKeepable` is false when an
- * editor update already refuses the look's drafts, and the sentence then leaves keeping them out. `unattended` adds
- * what a watched folder or a scheduled run does without the look, for the builds that have them.
+ * one version: once every version is gone no newer one is left to refuse a draft, and `readWholeLookUse` counts only
+ * drafts Keep accepts. `unattended` adds what a watched folder or a scheduled run does without the look, for the
+ * builds that have them.
  */
 export function lookDeleteText(name: string, versions: number, use: LookVersionUse | null,
-  options: { readonly draftsKeepable: boolean; readonly unattended: boolean }): { readonly text: string; readonly blocked: boolean } {
+  options: { readonly unattended: boolean }): { readonly text: string; readonly blocked: boolean } {
   if (use?.running) return { text: `A run is using “${name}” now. Delete it after the run finishes.`, blocked: true };
   const parts: (string | null)[] = [versions > 1 ? `Delete “${name}” and all ${count(versions)} of its versions?` : `Delete “${name}”?`];
   if (use === null) parts.push('This device could not read which photos were made with it.');
@@ -105,7 +91,7 @@ export function lookDeleteText(name: string, versions: number, use: LookVersionU
     const made = [use.kept > 0 ? keptPhotos(use.kept) : '', use.drafts > 0 ? drafts(use.drafts) : ''].filter(Boolean).join(' and ');
     parts.push(`${made} ${use.kept + use.drafts === 1 ? 'was' : 'were'} made with it.`);
     if (use.kept > 0) parts.push(keptSentence('the-kept', use.kept === 1, LOOK_VERSION_FACTS.undoStillWorks));
-    if (use.drafts > 0) parts.push(draftSentence('the-drafts', use.drafts === 1, LOOK_VERSION_FACTS.draftsStillKeepable, options.draftsKeepable));
+    if (use.drafts > 0) parts.push(draftSentence('the-drafts', use.drafts === 1, LOOK_VERSION_FACTS.draftsStillKeepable, true));
   }
   if (options.unattended) parts.push('A watched folder or scheduled run set to use it will not run.');
   parts.push(END);
