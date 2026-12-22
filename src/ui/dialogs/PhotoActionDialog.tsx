@@ -24,9 +24,9 @@ import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { ParamControlList } from '@/ui/panels/properties/ParamControl';
-import { EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { Dialog, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -101,7 +101,7 @@ function seedSpec(method: string, table: WholeLayerFilterParamTable, spec: Edito
 }
 
 /**
- * Gesture factory for the seed control and the draggable row names, writing through the dialog's own values. A drag previews live (the
+ * Gesture factory for the seed control, the draggable row names and the tracks, writing through the dialog's own values. A drag previews live (the
  * preview host reads `values`), commit keeps what the drag reached and cancel puts back what it started from, so
  * Escape mid-drag undoes the drag without closing the dialog.
  */
@@ -169,7 +169,7 @@ function ParamControl({
   spec,
   value,
 }: {
-  /** Drives the name of a number row: drag it to scrub, double-click it to reset. */
+  /** Drives a number row's name (drag to scrub, double-click to reset) and its track; Escape puts either drag back. */
   readonly createGesture: EffectGestureFactory<AdjustmentParamValue>;
   readonly defaultValue: boolean | number | string | undefined;
   readonly label: string;
@@ -219,13 +219,12 @@ function ParamControl({
             ) : null}
           </div>
         </div>
-        <Slider
+        <EffectDraftSlider
+          createGesture={createGesture}
           eased={hasEasedTrack(spec, defaultValue)}
-          fineDrag
           label={label}
           max={spec.max}
           min={spec.min}
-          onChange={(next) => onChange(spec.name, next)}
           onThumbDoubleClick={() => {
             if (typeof defaultValue === 'number') {
               onChange(spec.name, defaultValue);

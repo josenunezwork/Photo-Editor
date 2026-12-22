@@ -51,6 +51,9 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
   const cropHeight = Math.max(1, Math.round(crop.h));
   const rasterLayers = document.layers.filter((layer) => layer.type === 'raster');
   const maskCount = rasterLayers.filter((layer) => layer.hasMask).length;
+  // A photo layer carries its mask along whole; a look's or group's mask is the size of the canvas, so the crop cuts it.
+  const cutMasks = document.layers.some((layer) => layer.type !== 'raster' && layer.hasMask)
+    ? ', except that the masks of looks and groups are cut to the new canvas' : '';
 
   return {
     body:
@@ -58,7 +61,7 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
       dimensionLabel(document.width, document.height) +
       ' to ' +
       dimensionLabel(cropWidth, cropHeight) +
-      ', the box around your selection. Layer pixels and masks stay intact, and one Undo brings the canvas back.',
+      ', the box around your selection. Layer pixels and masks stay intact' + cutMasks + ', and one Undo brings the canvas back.',
     confirmLabel: 'Crop to Selection',
     cropHeight,
     cropWidth,

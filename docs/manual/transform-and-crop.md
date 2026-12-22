@@ -376,7 +376,8 @@ A crop box that exactly matches the current document is a no-op, preserving its 
 
 This crops the canvas to the selection's **bounding box** — not to its shape. A confirmation dialog
 titled **Crop to Selection** appears first, stating the before and after dimensions, that layer pixels
-and masks stay intact, and that one Undo brings the canvas back. Layer positions, guides and selection
+and masks stay intact (the masks of looks and groups are cut to the new canvas, and the dialog says so
+when there are any), and that one Undo brings the canvas back. Layer positions, guides and selection
 coverage shift into the cropped canvas. The confirm button is labelled **Crop to Selection**.
 
 Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no

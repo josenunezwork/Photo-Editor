@@ -60,6 +60,17 @@ describe('cropToSelectionSummary', () => {
     }
   });
 
+  it('says a look mask is cut, since only photo layers keep theirs whole', () => {
+    const photo = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }), hasMask: true };
+    const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 4, height: 4 });
+    const body = (hasMask: boolean) => cropToSelectionSummary({
+      ...createDocument({ name: 'Test', width: 4, height: 4, layers: [photo, { ...look, hasMask }] }),
+      selection: { id: 's', width: 4, height: 4, data: new Float32Array(16), bounds: { x: 1, y: 1, w: 2, h: 2 }, feather: 0 },
+    })?.body;
+    expect(body(false)).not.toContain('are cut');
+    expect(body(true)).toContain('masks stay intact, except that the masks of looks and groups are cut to the new canvas, and one Undo');
+  });
+
   it('clamps selection bounds to the document before reporting the crop', () => {
     const layer = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 8 });
     const doc = {

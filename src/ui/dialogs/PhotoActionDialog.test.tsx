@@ -316,6 +316,44 @@ describe('PhotoActionDialog', () => {
     expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 5, rangeSigma: 30 });
   });
 
+  it.each([
+    ['a held arrow key', (slider: HTMLElement) => { fireEvent.keyDown(slider, { key: 'ArrowRight' }); }, (slider: HTMLElement) => { fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
+    ['a drag on its track', (slider: HTMLElement) => {
+      const root = slider.closest<HTMLElement>('[data-orientation]')!.parentElement!.closest<HTMLElement>('[data-orientation]') ?? slider.closest<HTMLElement>('[data-orientation]')!;
+      fireEvent.pointerDown(root, { button: 0, clientX: 0 });
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    }, (slider: HTMLElement) => { fireEvent.lostPointerCapture(slider); fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
+  ])('puts a track value back on the first Escape during %s, and closes only on the second', (_name, move, release) => {
+    vi.stubGlobal('PointerEvent', class extends MouseEvent { readonly pointerId = 1; });
+    try {
+      const onOpenChange = vi.fn();
+      let latest: EditorCommandParameters = {};
+      const Host = () => {
+        const [values, setValues] = useState<EditorCommandParameters>({ radius: 4, rangeSigma: 30 });
+        latest = values;
+        return <TooltipProvider><PhotoActionDialog label="Filter" method="surfaceBlur" onOpenChange={onOpenChange} onSubmit={vi.fn()} onValuesChange={setValues} open values={values} /></TooltipProvider>;
+      };
+      render(<Host />);
+      const undoSteps = useEditorStore.getState().history.undoStack.length;
+      const radius = () => screen.getByRole('slider', { name: 'Radius' });
+      move(radius());
+      expect(latest.radius).not.toBe(4);
+      fireEvent.keyDown(radius(), { key: 'Escape' });
+      expect(latest).toEqual({ radius: 4, rangeSigma: 30 });
+      expect(onOpenChange).not.toHaveBeenCalled();
+      // The key is still down and repeating: a cancelled gesture stays cancelled until its release.
+      fireEvent.keyDown(radius(), { key: 'ArrowRight', repeat: true });
+      expect(latest).toEqual({ radius: 4, rangeSigma: 30 });
+      release(radius());
+      expect(latest).toEqual({ radius: 4, rangeSigma: 30 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(undoSteps);
+      fireEvent.keyDown(radius(), { key: 'Escape' });
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('puts a value back when a drag on its name is cancelled with Escape', () => {
     vi.stubGlobal('PointerEvent', class extends MouseEvent {
       readonly pointerId = 1;

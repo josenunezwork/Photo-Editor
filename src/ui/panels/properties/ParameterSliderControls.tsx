@@ -27,12 +27,14 @@ interface EffectDraftSliderProps {
   origin?: number;
   /** The softer range the track spans; typed values keep `min`/`max`. */
   trackSpan?: readonly [number, number];
+  /** Gives the low end of a wide range most of the track (see `Slider`). */
+  eased?: boolean;
   /** Double-click on the thumb, e.g. reset to the default. */
   onThumbDoubleClick?: () => void;
 }
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, onThumbDoubleClick }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, onThumbDoubleClick }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
   // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
   // slider's own token; a committed or refused gesture already dropped its handle.
@@ -41,9 +43,18 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     gesture.current.handle = null; gesture.current.keys.clear(); gesture.current.pointer = null;
     handle?.cancel();
   }, []);
+  // On window, in capture: an open Radix dialog listens for Escape on document in capture, ahead of any React handler
+  // here, and would close instead of putting the value back.
+  const escape = useRef<((event: globalThis.KeyboardEvent) => void) | null>(null);
+  const retireEscape = () => {
+    if (escape.current) window.removeEventListener('keydown', escape.current, true);
+    escape.current = null;
+  };
+  useEffect(() => retireEscape, []);
   const finish = (cancel = false): boolean => {
     const handle = gesture.current.handle;
     gesture.current.handle = null;
+    retireEscape();
     const result = handle ? (cancel ? handle.cancel() : handle.commit()) : !gesture.current.refused;
     gesture.current.refused = !result;
     return result;
@@ -56,11 +67,6 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
 
   return <div
     onKeyDownCapture={event => {
-      if (event.key === 'Escape' && gesture.current.handle) {
-        event.preventDefault(); event.stopPropagation();
-        finish(true);
-        return;
-      }
       // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
       if (!event.defaultPrevented && !event.nativeEvent.isComposing && !documentHistoryShortcut(event)
         && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
@@ -102,7 +108,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
     <Slider deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
-      origin={origin} trackSpan={trackSpan} onThumbDoubleClick={onThumbDoubleClick}
+      origin={origin} trackSpan={trackSpan} eased={eased} onThumbDoubleClick={onThumbDoubleClick}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;
         if (constrained === value) return;
@@ -110,6 +116,16 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
           gesture.current.attempted = true;
           gesture.current.handle = createGesture();
           gesture.current.refused = gesture.current.handle === null;
+          retireEscape();
+          if (gesture.current.handle) {
+            escape.current = (event) => {
+              if (event.key !== 'Escape' || event.isComposing || !gesture.current.handle) return;
+              event.preventDefault(); event.stopImmediatePropagation();
+              // The held pointer or key stays known, so what it still sends before its release changes nothing.
+              finish(true);
+            };
+            window.addEventListener('keydown', escape.current, true);
+          }
         }
         const handle = gesture.current.handle;
         if (handle && !handle.preview(constrained)) { gesture.current.handle = null; gesture.current.refused = true; }
