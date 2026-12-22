@@ -557,7 +557,7 @@ you do not accept that risk. Retrying a surface does not require accepting that 
 
 ### Ask provider routes
 
-Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. See [Ask](ask.md).
+Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. Paid images start switched on when a service is available; nothing is sent until you press Send or Start. See [Ask](ask.md).
 
 ### The diagnostic log
 
