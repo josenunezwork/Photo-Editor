@@ -175,9 +175,8 @@ export function ToolOptionsBar() {
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
-  const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
-    ? activeLayer.locked ? 'locked' : 'available'
-    : 'missing';
+  // A lock stops edits, not reading: the pick works on a locked layer.
+  const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
@@ -844,13 +843,15 @@ export function ToolOptionsBar() {
 
       {activeTool === 'bucket' ? (
         <>
-          <CompactNumber
-            {...compactToolNumberMeta('bucket-threshold')}
-            max={255}
-            min={0}
-            onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
-            value={options.bucketThreshold}
-          />
+          <div data-wand-preview-control="threshold">
+            <CompactNumber
+              {...compactToolNumberMeta('bucket-threshold')}
+              max={255}
+              min={0}
+              onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
+              value={options.bucketThreshold}
+            />
+          </div>
           <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="w-[124px]">
             <Select

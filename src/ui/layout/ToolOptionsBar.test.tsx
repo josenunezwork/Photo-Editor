@@ -16,7 +16,7 @@ import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
-import { activeLayerOf, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
@@ -643,7 +643,7 @@ describe('ToolOptionsBar accessible names', () => {
   });
 
   // Five pills in this bar expand an abbreviated readout -- "Hard edge",
-  // "FG/BG", a swatch, "Layer sample locked" -- into the sentence that says
+  // "FG/BG", a swatch, "No pixel layer selected" -- into the sentence that says
   // what it means, and all five used to carry that sentence as an aria-label on
   // a bare div, where a browser drops it. The visible text is unchanged; only
   // the host of the sentence moved.
@@ -684,6 +684,18 @@ describe('ToolOptionsBar accessible names', () => {
   });
 
   it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
+    const base = createBlankDocument(128, 96, 'Group sampling');
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 128, height: 96 });
+    act(() => { useEditorStore.getState().setDocument({ ...base, layers: [...base.layers, group], activeLayerId: group.id }); });
+    setTool('picker');
+    setOptions({ pickerSampleMerged: false });
+    renderBar();
+
+    expectPillSentence('Nothing to sample: the selected layer has no pixels');
+    expect(screen.getByRole('button', { name: 'Use All layers for the Color Picker' })).not.toBeNull();
+  });
+
+  it('gives no sampling warning on a locked layer, which a pick can read', () => {
     const document = createBlankDocument(128, 96, 'Locked sampling');
     const layer = activeLayerOf(document);
     if (!layer) throw new Error('Expected the blank document to have a background layer.');
@@ -693,8 +705,8 @@ describe('ToolOptionsBar accessible names', () => {
     setOptions({ pickerSampleMerged: false });
     renderBar();
 
-    expectPillSentence('Color picker layer sampling is unavailable because the active raster layer is locked');
-    expect(screen.getByRole('button', { name: 'Switch Color Picker source to Merged composite' })).not.toBeNull();
+    expect(screen.queryByText('No pixel layer selected')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use All layers/ })).toBeNull();
   });
 });
 

@@ -359,6 +359,10 @@ luminance, so a white foreground reveals and a black foreground hides.
 
 Tool hint: *"Click to fill similar pixels with the foreground color."*
 
+Before you click, an outline under the pointer shows the area a click would fill, already cut to the
+selection. Drag the threshold to see that area grow or shrink. On large photos the outline is a close
+estimate; the fill itself is exact. There is no outline while painting a mask.
+
 **Options:**
 
 - **Threshold** (0–255) — *How far a color may differ from the one you click; higher fills
@@ -658,8 +662,8 @@ on* above, and the Selections chapter for the full workflow.
 | Search Commands | `Cmd+K` |
 
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
-is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the
-foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
+is active temporarily previews the Eyedropper cursor and colour loupe; a click, or a drag and
+release, samples the foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their sample source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
