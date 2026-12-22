@@ -7,7 +7,7 @@
  * useRecentFileReopenWorkflow owns retirement and truthful native-open outcomes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
@@ -74,6 +74,7 @@ export function RecentFilesDialog({
   // throws away the reason the dialog was opened.
   const searchRef = useRef<HTMLInputElement>(null);
   const newestRowRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const openActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const projects = useLibraryStore((state) => state.projects);
@@ -124,6 +125,40 @@ export function RecentFilesDialog({
       openActionRef.current?.focus();
     }
   }, [entries.length, clearPresentation]);
+
+  // The match Enter opens; a retained row outside the search stays on top of the list but is not a match.
+  const topMatchId = recentSearch.trim() ? filteredEntries[0]?.id ?? null : null;
+  const rowButtons = (): HTMLButtonElement[] =>
+    Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-recent-row]') ?? []);
+
+  const plainKey = (event: ReactKeyboardEvent): boolean =>
+    !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing;
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (!plainKey(event)) return;
+    const row = event.key === 'ArrowDown' ? rowButtons()[0]
+      : event.key === 'Enter' && topMatchId !== null ? rowButtons().find((button) => button.dataset.recentRow === topMatchId)
+      : undefined;
+    if (!row) return;
+    event.preventDefault();
+    if (event.key === 'Enter') row.click();
+    else row.focus();
+  };
+
+  const handleListKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    if (!plainKey(event)) return;
+    const rows = rowButtons();
+    const index = rows.findIndex((button) => button === event.target);
+    if (index < 0) return;
+    const next = event.key === 'ArrowDown' ? rows[index + 1]
+      : event.key === 'ArrowUp' ? rows[index - 1] ?? searchRef.current
+      : event.key === 'Home' ? rows[0]
+      : event.key === 'End' ? rows[rows.length - 1]
+      : undefined;
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
 
   // Clear Recent shows only when there is something to clear.
   const footer = (
@@ -193,6 +228,7 @@ export function RecentFilesDialog({
               label="Search recent files"
               onChange={setRecentSearch}
               onClear={() => setRecentSearch('')}
+              onKeyDown={handleSearchKeyDown}
               placeholder="Search recent files"
               value={recentSearch}
             />
@@ -217,6 +253,8 @@ export function RecentFilesDialog({
           <ul
             className="divide-y divide-hairline rounded-floating bg-control-fill"
             data-recent-files-list="true"
+            onKeyDown={handleListKeyDown}
+            ref={listRef}
           >
             {reviewEntries.map((entry, index) => {
               const pickMeta = recentFilePickAgainMeta(entry);
@@ -260,6 +298,7 @@ export function RecentFilesDialog({
                     aria-label={canReopen ? reopenMeta.ariaLabel : pickMeta.ariaLabel}
                     className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                     data-recent-action={canReopen ? 'reopen' : 'pick'}
+                    data-recent-row={entry.id}
                     onClick={activateRow}
                     ref={index === 0 ? newestRowRef : undefined}
                     type="button"
@@ -298,7 +337,7 @@ export function RecentFilesDialog({
                     </span>
                     {/* Every row reopens, so that word waits for the pointer or focus; a row that asks for more says so at rest. */}
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-[color,opacity] duration-150 ease-pro group-hover:text-primary ${canReopen && !retained ? 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100' : ''}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-[color,opacity] duration-150 ease-pro group-hover:text-primary ${canReopen && !retained && entry.id !== topMatchId ? 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100' : ''}`}
                       data-recent-row-action="true"
                     >
                       {canReopen ? (

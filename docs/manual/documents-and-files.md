@@ -135,6 +135,10 @@ the attempt is pending or needs attention. **Retry Reopen** deliberately retries
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.
 
+A list of five or more files has a search field. **↓** moves from it into the rows, **↑** and **↓**
+move between rows, and **Enter** in the field opens the first match. A shorter list has no search and
+starts on the newest file.
+
 The dialog closes after a confirmed document open. An unconfirmed open does not prove that a
 portable Library project import failed; inspect the native result before retrying. Closing the
 dialog retires its feedback, but an already admitted native open can still finish.
