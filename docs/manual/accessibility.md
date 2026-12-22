@@ -335,9 +335,9 @@ operable:
 
 The canvas publishes its own guide instructions to screen readers as hidden text: *When rulers and
 guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical
-guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold
-Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide
-snapping.*
+guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a
+guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold
+Alt while moving a layer or a guide to turn off snapping.*
 
 That description is published only while a document is on the canvas. On the Project Hub, where
 there is no ruler, no guide and no Move tool, the canvas workspace has no description, so a screen
