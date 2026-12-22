@@ -111,6 +111,8 @@ describe('RecoveryReviewDialog', () => {
     const { dialog } = renderReview([row('only')]);
     const about = dialog.querySelector('details');
     expect(about?.open).toBe(false);
+    // The copies come first; the small print follows them.
+    expect(within(dialog).getByRole('list', { name: copy.identities }).compareDocumentPosition(about!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(about?.querySelector('summary')?.textContent).toBe(copy.about);
     for (const fact of [...copy.aboutFacts, recoveryDismissalNote]) expect(about?.textContent).toContain(fact);
     expect(within(dialog).getByRole('status').textContent).toBe('');

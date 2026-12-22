@@ -34,7 +34,7 @@ opens the dialog at any time from the Hub menu bar. A list that could not be rea
 too, with **Review…**. While the notice shows it stands in for the **Review Recovery
 Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
-that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
+that a restore brings back visible pixels, masks and selection; **How it works** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
 or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
 review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now** closes the review.

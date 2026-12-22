@@ -759,7 +759,7 @@ the Project Hub rail's **Recovery Copies…** button, including while another do
 
 Each row names its saved document state and age. The footer is **Delete… · Not Now · Restore**, left to right;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
-pixels, masks and the active selection; its **About recovery** disclosure states the rest: pixels are
+pixels, masks and the active selection; its **How it works** disclosure, below the list, states the rest: pixels are
 8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
 named selections while older checkpoints may omit them.
 The complete named collection must fit native capacity when restored. Malformed or oversized

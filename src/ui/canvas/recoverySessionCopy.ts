@@ -81,7 +81,7 @@ export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery copies…';
 export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
 /** The post-restore toast's caveat; the 8-bit and float-precision facts live only under How it works. */
 export const RECOVERY_REVIEW_BOUNDARY = 'Undo history starts empty.';
-export const RECOVERY_REVIEW_EXCLUSION = 'Recovery copies belonging to currently open tabs are excluded.';
+export const RECOVERY_REVIEW_EXCLUSION = 'Documents already open in a tab are not listed.';
 
 export function recoveryReviewCount(count: number): string {
   return recoveryCopies(count);
@@ -142,11 +142,11 @@ export const RECOVERY_REVIEW_COPY = {
   subtitle: 'Bring back work from an earlier session.',
   about: 'How it works',
   aboutFacts: [
-    'Recovery copies keep 8-bit pixels; full float precision is not preserved.',
-    'New tiled recovery copies also keep named selections; older ones may omit them.',
-    'Recovery starts with empty undo history.',
+    'Pixels come back at 8 bits per channel; full float precision is not kept.',
+    'Named selections come back too, though older recovery copies may lack them.',
+    'Undo history starts empty.',
     RECOVERY_REVIEW_EXCLUSION,
-    'A listed recovery copy can still fail to restore if its saved data is damaged.',
+    'A recovery copy can still fail to restore if its data is damaged.',
   ],
   notNow: 'Not Now',
   loading: RECOVERY_REVIEW_LOADING,
