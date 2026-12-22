@@ -42,7 +42,13 @@ const otherWindow = () => {
 
 type Disk = { bytes: number[] };
 function handleOn(disk: Disk, name = 'shared.gimpshop', write?: () => Promise<void>, read?: () => Promise<void>): FileSystemFileHandle {
-  return { kind: 'file', name, disk, isSameEntry: async (other: unknown) => (other as { disk: unknown }).disk === disk, queryPermission: async () => 'granted',
+  return { kind: 'file', name, disk,
+    isSameEntry: async (other: unknown) => {
+      // As in Chrome: only a real handle can be compared.
+      if (typeof (other as FileSystemFileHandle).isSameEntry !== 'function') throw new TypeError('not a handle');
+      return (other as { disk: unknown }).disk === disk;
+    },
+    queryPermission: async () => 'granted',
     getFile: async () => { await read?.(); return new File([new Uint8Array(disk.bytes)], name); },
     createWritable: async () => ({ write: async (bytes: ArrayBuffer) => { await write?.(); disk.bytes = [...new Uint8Array(bytes)]; }, close: async () => {}, abort: async () => {} }),
   } as unknown as FileSystemFileHandle;
