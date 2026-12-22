@@ -1,4 +1,4 @@
-import type { ParamSpec, SliderParamSpec } from '@/engine/ops/registry';
+import type { ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 /**

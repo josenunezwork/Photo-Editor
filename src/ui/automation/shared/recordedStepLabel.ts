@@ -1,6 +1,6 @@
 import { getLayerStylePreset } from '@/engine/layerStylePresets';
 import { getPreset } from '@/engine/ops/presets';
-import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 

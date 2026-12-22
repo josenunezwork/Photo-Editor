@@ -1,4 +1,4 @@
-import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run on a project appear here.';
 
