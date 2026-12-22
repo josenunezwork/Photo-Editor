@@ -1,0 +1,6 @@
+{
+  "lane": "mb-s19-c",
+  "files": ["src/lib/image/open.ts", "src/lib/library/projectDocuments.ts"],
+  "kind": "equivalent",
+  "reason": "open.ts reads 16-bit values only when a caller passes deepSource or uploadDeepToLayer. Only the editor's Open, Revert and display-reset paths and the hub's warm-up of a file about to open do; no project, method or bulk-ingest reader does, and without them the request, the decoder order and the returned 8-bit pixels are the same. projectDocuments.ts drops the bitDepth label when it reads a stored version; the stored pixels and how they are read are unchanged."
+}
