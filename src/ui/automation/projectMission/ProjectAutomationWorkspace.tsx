@@ -10,8 +10,9 @@ import {
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, Info, Play, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Info, ListChecks, Play, X } from 'lucide-react';
 
 import {
   BUILT_IN_AUTOMATION_RECIPES,
@@ -19,9 +20,11 @@ import {
   loadCustomAutomationRecipes,
   type AutomationRecipe,
 } from '@/lib/automation/recipe/recipes';
+import { HISTORY_RECIPE_DEFAULT_DESCRIPTION } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { projectAutomationSelection } from './projectAutomationSelection';
-import { PROJECT_AUTOMATION_LOCAL_COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
+import { clearRecordedStepsSource, recordedStepsSource } from './recordedStepsSource';
+import { PROJECT_AUTOMATION_APPLY_COPY, PROJECT_AUTOMATION_LOCAL_COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
@@ -29,10 +32,12 @@ import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun'
 import {
   projectAutomationDefaultVariables,
   projectAutomationInvocationId,
+  projectAutomationReviewedSteps,
   projectAutomationSubmission,
   summarizeProjectAutomationSources,
   validateProjectAutomationPlan,
   type ProjectAutomationJobReceipt,
+  type ProjectAutomationSourceSummary,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -55,9 +60,10 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<ProjectAutomationJobReceipt>;
 }
 
+const QUIET_ACTION_CLASS = 'focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-45';
+
 interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;
-  readonly next: string;
   readonly title: string;
   readonly tone: 'neutral' | 'positive';
 }
@@ -69,7 +75,6 @@ function projectAutomationQueuedReceiptPresentation(
   if (receipt.status === 'created') {
     return Object.freeze({
       body: PROJECT_AUTOMATION_LOCAL_COPY.submitted,
-      next: PROJECT_AUTOMATION_LOCAL_COPY.next,
       title: PROJECT_AUTOMATION_LOCAL_COPY.queued,
       tone: 'positive',
     });
@@ -79,7 +84,6 @@ function projectAutomationQueuedReceiptPresentation(
     receipt.durableStatus[0]!.toUpperCase() + receipt.durableStatus.slice(1);
   return Object.freeze({
     body: PROJECT_AUTOMATION_LOCAL_COPY.existingStatus(statusLabel),
-    next: PROJECT_AUTOMATION_LOCAL_COPY.next,
     title: PROJECT_AUTOMATION_LOCAL_COPY.existing,
     tone: 'neutral',
   });
@@ -121,27 +125,9 @@ export function projectAutomationZoomCappedHeight(options: {
   return cappedHeight > 0 && cappedHeight < offsetHeight ? cappedHeight : null;
 }
 
-function sourceBadgeClass(
-  status: 'ready' | 'skipped' | 'verification-needed',
-): string {
-  // `sourceLabel` renders a different word per status, so the badge never
-  // depends on hue. Colour rides the frame and the wash; the word stays on a
-  // text token. The literal palette classes this replaced were one fixed hue
-  // across both themes — `text-primary` measured 1.05:1 on the light panel.
-  if (status === 'skipped') return 'bg-danger-surface text-primary';
-  if (status === 'verification-needed')
-    return 'bg-warn-surface text-primary';
-  return 'bg-success-surface text-primary';
-}
-
-function sourceLabel(
-  status: 'ready' | 'skipped' | 'verification-needed',
-): string {
-  return status === 'ready'
-    ? 'Ready'
-    : status === 'skipped'
-      ? 'Skipped'
-      : 'Permission at run';
+/** The person's own saved steps, newest first, then the built-in ones. */
+function loadStepChoices(): { readonly own: readonly AutomationRecipe[]; readonly builtIn: readonly AutomationRecipe[] } {
+  return { own: loadCustomAutomationRecipes().reverse(), builtIn: BUILT_IN_AUTOMATION_RECIPES };
 }
 
 /**
@@ -162,10 +148,8 @@ export function ProjectAutomationWorkspace({
       state.projects.find((candidate) => candidate.id === projectId) ?? null,
   );
   const execution = automationExecutionGate.getCapability();
-  const [recipes, setRecipes] = useState<AutomationRecipe[]>(() => [
-    ...BUILT_IN_AUTOMATION_RECIPES,
-    ...loadCustomAutomationRecipes(),
-  ]);
+  const [choices, setChoices] = useState(loadStepChoices);
+  const recipes = useMemo(() => [...choices.own, ...choices.builtIn], [choices]);
   const [recipeId, setRecipeId] = useState(() => recipes[0]?.id ?? '');
   const [variables, setVariables] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<ProjectAutomationJobReceipt | null>(
@@ -191,20 +175,42 @@ export function ProjectAutomationWorkspace({
     [recipeId, recipes],
   );
 
-  const planValidation = useMemo(
-    () =>
-      // Recipe planning reads no thumbnails, so it works from the project as read.
-      storeProject
-        ? validateProjectAutomationPlan(storeProject, selectedRecipe, variables, projectAutomationSelection(storeProject, selectedPhotoIds))
-        : { errors: ['This project is no longer available.'], plan: null },
-    [storeProject, selectedRecipe, variables, selectedPhotoIds],
-  );
+  /** The photos listed: the project's selection when it opened, or every photo. */
+  const [scopeIds, setScopeIds] = useState(selectedPhotoIds);
+  /** `null` until the person ticks or unticks a photo; then exactly the photos they left ticked. */
+  const [pickedIds, setPickedIds] = useState<readonly string[] | null>(null);
+  const sources = useMemo(() => {
+    if (!storeProject) return [];
+    const scope = new Set(projectAutomationSelection(storeProject, scopeIds));
+    return summarizeProjectAutomationSources(storeProject.documents.filter(ref => scope.has(ref.id)));
+  }, [storeProject, scopeIds]);
+  const usableIds = useMemo(() => sources.filter(source => source.status !== 'skipped').map(source => source.refId), [sources]);
+  const [recordedOnId] = useState(() => recordedStepsSource(projectId));
+  useEffect(() => clearRecordedStepsSource(), []);
+  const chosenIds = useMemo(() => {
+    if (!storeProject) return [];
+    if (pickedIds !== null) return usableIds.filter(id => pickedIds.includes(id));
+    // A stale selection keeps its missing ids, so the plan refuses instead of running on fewer photos unasked.
+    const scope = projectAutomationSelection(storeProject, scopeIds);
+    const unusable = new Set(sources.filter(source => source.status === 'skipped').map(source => source.refId));
+    const usable = scope.filter(id => !unusable.has(id));
+    return usable.length > 0 ? usable.filter(id => id !== recordedOnId) : scope;
+  }, [storeProject, pickedIds, usableIds, scopeIds, sources, recordedOnId]);
+  const chosen = new Set(chosenIds.filter(id => usableIds.includes(id)));
+
+  const planValidation = useMemo(() => {
+    if (!storeProject) return { errors: [PROJECT_AUTOMATION_LOCAL_COPY.projectGone], plan: null };
+    if (storeProject.documents.length === 0) return { errors: [PROJECT_AUTOMATION_LOCAL_COPY.noPhotos], plan: null };
+    const missing = selectedRecipe?.parameters?.find(parameter => parameter.required && (variables[parameter.id] ?? '').trim() === '');
+    if (missing) return { errors: [PROJECT_AUTOMATION_APPLY_COPY.missingValue(missing.label)], plan: null };
+    // Planning reads no thumbnails, so it works from the project as read.
+    return validateProjectAutomationPlan(storeProject, selectedRecipe, variables, chosenIds);
+  }, [storeProject, selectedRecipe, variables, chosenIds]);
   const plan = planValidation.plan;
-  const reviewStageNumber = selectedRecipe?.parameters?.length ? 4 : 3;
-  const sourceSummary = storeProject
-    ? summarizeProjectAutomationSources(storeProject.documents.filter(ref => projectAutomationSelection(storeProject, selectedPhotoIds).includes(ref.id)))
-    : [];
+  const reviewedSteps = plan?.reviewedSteps ?? (selectedRecipe ? projectAutomationReviewedSteps(selectedRecipe) : []);
+  const downloads = selectedRecipe?.steps.filter(step => step.type === 'export').length ?? 0;
   const queuedHeadingRef = useRef<HTMLHeadingElement>(null);
+  const photosHeadingRef = useRef<HTMLHeadingElement>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -247,11 +253,7 @@ export function ProjectAutomationWorkspace({
   }, [contentNode]);
 
   useEffect(() => {
-    const refresh = () =>
-      setRecipes([
-        ...BUILT_IN_AUTOMATION_RECIPES,
-        ...loadCustomAutomationRecipes(),
-      ]);
+    const refresh = () => setChoices(loadStepChoices());
     window.addEventListener(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, refresh);
     return () =>
       window.removeEventListener(
@@ -296,7 +298,22 @@ export function ProjectAutomationWorkspace({
     setRecipeId(nextRecipeId);
     setError(null);
     setEnqueueInvocationId(null);
-    announce('Recorded steps changed. Review the plan before running.');
+    announce(PROJECT_AUTOMATION_LOCAL_COPY.stepsChanged);
+  };
+
+  const pickPhotos = (ids: readonly string[] | null) => {
+    if (enqueueInFlight.current) return;
+    setPickedIds(ids);
+    setError(null);
+    setEnqueueInvocationId(null);
+  };
+
+  const showAllPhotos = () => {
+    if (enqueueInFlight.current) return;
+    setScopeIds([]);
+    pickPhotos(null);
+    // The button leaves with the narrower list it belonged to.
+    photosHeadingRef.current?.focus();
   };
 
   const updateVariable = (id: string, value: string) => {
@@ -343,6 +360,8 @@ export function ProjectAutomationWorkspace({
       enqueueInFlight.current = false;
     }
   };
+  const noteFor = (source: ProjectAutomationSourceSummary): string | null => source.status !== 'ready' ? source.detail
+    : source.refId === recordedOnId ? PROJECT_AUTOMATION_APPLY_COPY.recordedHere : null;
   const queuedReceiptPresentation = receipt
     ? projectAutomationQueuedReceiptPresentation(receipt)
     : null;
@@ -380,7 +399,7 @@ export function ProjectAutomationWorkspace({
           }
         >
           <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-hairline bg-elevated px-4 sm:px-5">
-            <DialogIconTile icon={Sparkles} tone="tool" />
+            <DialogIconTile icon={ListChecks} tone="tool" />
             <div className="ml-3 min-w-0 flex-1">
               <Dialog.Title className="truncate text-sm font-semibold">
                 {PROJECT_AUTOMATION_LOCAL_COPY.title}
@@ -453,123 +472,41 @@ export function ProjectAutomationWorkspace({
                   </div>
                 </div>
                 <AutomationCurrentRun jobId={receipt.jobId} />
-                <section
-                  className="rounded-floating bg-control-fill p-4"
-                  aria-labelledby="project-automation-receipt-title"
-                >
-                  <h2
-                    className="text-sm font-semibold"
-                    id="project-automation-receipt-title"
-                  >
-                    What Happens Next
-                  </h2>
-                  <p className="mt-2 text-[12px] leading-5 text-secondary">
-                    {queuedReceiptPresentation.next}
-                  </p>
-                  <details className="mt-3 text-[12px]">
-                    <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">
-                      Technical Details
-                    </summary>
-                    <dl className="mt-3 grid gap-2 sm:grid-cols-[120px_1fr]">
-                      <dt className="text-muted">Activity ID</dt>
-                      <dd className="break-all text-secondary">
-                        {receipt.jobId}
-                      </dd>
-                    </dl>
-                    <p className="mt-2 text-[11px] leading-4 text-muted">
-                      Internal dedupe and plan-correlation markers stay hidden.
-                    </p>
-                  </details>
-                </section>
               </section>
             </main>
           ) : (
             <main className="min-h-0 flex-auto overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-6">
-                <section aria-labelledby="project-automation-sources-title">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div>
-                      <h2
-                        className="text-sm font-semibold"
-                        id="project-automation-sources-title"
-                      >
-                        1. Sources
-                      </h2>
-                      <p className="mt-1 text-[12px] text-secondary">
-                        Nothing is opened or changed until you add the steps to the queue.
-                      </p>
-                    </div>
-                    {plan && (plan.sourceCounts.readySnapshots + plan.sourceCounts.permissionCheck + plan.sourceCounts.unavailable) > 0 ? (
-                      <span className="text-[11px] text-muted">
-                        {[
-                          [plan.sourceCounts.readySnapshots, 'ready snapshots'],
-                          [plan.sourceCounts.permissionCheck, 'permission checks'],
-                          [plan.sourceCounts.unavailable, 'unavailable'],
-                        ]
-                          .filter(([count]) => (count as number) > 0)
-                          .map(([count, label]) => `${count} ${label}`)
-                          .join(' · ')}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mb-3 text-[12px] text-secondary" role="status">{PROJECT_AUTOMATION_SCOPE_COPY.scope(selectedPhotoIds.length, sourceSummary.length)}</p>
-                  <p className="mb-3 text-[12px] text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
-                  <ul className="mt-3 max-h-40 overflow-y-auto divide-y divide-hairline rounded-floating bg-control-fill">
-                    {sourceSummary.map((source) => (
-                      <li
-                        className="flex items-start justify-between gap-3 px-3 py-3"
-                        key={source.refId}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-[12px] font-medium">
-                            {source.title}
-                          </p>
-                          <p className="mt-0.5 text-[11px] leading-4 text-muted">
-                            {source.detail}
-                          </p>
-                        </div>
-                        <span
-                          className={
-                            'shrink-0 rounded px-2 py-1 text-[11px] font-medium ' +
-                            sourceBadgeClass(source.status)
-                          }
-                        >
-                          {sourceLabel(source.status)}
-                        </span>
-                      </li>
-                    ))}
-                    {sourceSummary.length === 0 ? (
-                      <li className="px-3 py-4 text-[12px] text-muted">
-                        This project has no document references yet.
-                      </li>
-                    ) : null}
-                  </ul>
-                </section>
-
                 <section aria-labelledby="project-automation-recipe-title">
-                  <h2
-                    className="text-sm font-semibold"
-                    id="project-automation-recipe-title"
-                  >
-                    2. Recorded Steps
+                  <h2 className="text-sm font-semibold" id="project-automation-recipe-title">
+                    {PROJECT_AUTOMATION_LOCAL_COPY.steps}
                   </h2>
-                  <div className="mt-3 block text-[12px] text-secondary">Choose recorded steps</div>
                   <Select
-                    className={`mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full`}
-                    label="Choose recorded steps"
+                    className={`mt-2 ${DIALOG_ACTION_HEIGHT_CLASS} w-full`}
+                    describedBy="project-automation-steps-about"
+                    groups={[
+                      { label: PROJECT_AUTOMATION_LOCAL_COPY.yourSteps, options: choices.own.map((recipe) => ({ value: recipe.id, label: recipe.name })) },
+                      { label: PROJECT_AUTOMATION_LOCAL_COPY.builtInSteps, options: choices.builtIn.map((recipe) => ({ value: recipe.id, label: recipe.name })) },
+                    ].filter((group) => group.options.length > 0)}
+                    label={PROJECT_AUTOMATION_LOCAL_COPY.stepsLabel}
                     onChange={(next) => selectRecipe(next)}
-                    options={recipes.map((recipe) => ({ value: recipe.id, label: `${recipe.name} — ${recipe.description}` }))}
                     value={selectedRecipe?.id ?? ''}
                   />
-                  {selectedRecipe ? (
-                    <p className="mt-2 text-[11px] text-muted">
-                      {selectedRecipe.tags.join(' · ')}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-[12px] text-secondary">
-                      No recorded steps are available.
-                    </p>
-                  )}
+                  <p className="mt-2 text-[12px] leading-5 text-secondary" id="project-automation-steps-about">
+                    {selectedRecipe?.description.startsWith(PROJECT_AUTOMATION_APPLY_COPY.oldHistoryDescription) ? HISTORY_RECIPE_DEFAULT_DESCRIPTION : selectedRecipe?.description}
+                  </p>
+                  <ol className="mt-3 divide-y divide-hairline rounded-floating bg-control-fill">
+                    {reviewedSteps.map((step) => (
+                      <li className="px-3 py-2 text-[12px]" key={step.index}>
+                        <span className="mr-2 tabular-nums text-muted">{step.index}.</span>
+                        <span className="text-primary">{step.label}</span>
+                        {step.detail ? <span className="ml-2 text-[11px] text-secondary">{step.detail}</span> : null}
+                      </li>
+                    ))}
+                  </ol>
+                  {choices.own.length === 0 ? (
+                    <p className="mt-2 text-[11px] leading-4 text-muted">{PROJECT_AUTOMATION_LOCAL_COPY.noOwnSteps}</p>
+                  ) : null}
                 </section>
 
                 {selectedRecipe?.parameters?.length ? (
@@ -578,7 +515,7 @@ export function ProjectAutomationWorkspace({
                       className="text-sm font-semibold"
                       id="project-automation-variables-title"
                     >
-                      3. Variables
+                      {PROJECT_AUTOMATION_LOCAL_COPY.values}
                     </h2>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {selectedRecipe.parameters.map((parameter) => (
@@ -635,72 +572,55 @@ export function ProjectAutomationWorkspace({
                   </section>
                 ) : null}
 
-                <section
-                  aria-labelledby="project-automation-review-title"
-                >
-                  <h2
-                    className="text-sm font-semibold"
-                    id="project-automation-review-title"
-                  >
-                    {reviewStageNumber}. Review Plan
-                  </h2>
-                  {plan ? (
-                    <>
-                      <div className="mt-3 grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-4">
-                        <span>
-                          <b className="block text-base text-primary">
-                            {plan.sourceCounts.readySnapshots +
-                              plan.sourceCounts.permissionCheck}
-                          </b>
-                          <span className="text-muted">potential inputs</span>
-                        </span>
-                        <span>
-                          <b className="block text-base text-primary">
-                            {plan.stats.totalStepCount}
-                          </b>
-                          <span className="text-muted">steps per source</span>
-                        </span>
-                        <span>
-                          <b className="block text-base text-primary">
-                            {plan.stats.exportStepCount}
-                          </b>
-                          <span className="text-muted">exports per source</span>
-                        </span>
-                        {plan.stats.noteCount > 0 ? (
-                          <span>
-                            <b className="block text-base text-primary">
-                              {plan.stats.noteCount}
-                            </b>
-                            <span className="text-muted">operator notes</span>
-                          </span>
-                        ) : null}
-                      </div>
-                      <ol className="mt-4 divide-y divide-hairline rounded-floating bg-control-fill">
-                        {plan.reviewedSteps.map((step) => (
-                          <li
-                            className="px-3 py-2.5 text-[12px]"
-                            key={step.index}
-                          >
-                            <span className="mr-2 text-muted">
-                              {step.index}.
-                            </span>
-                            <span className="text-primary">{step.label}</span>
-                            {step.detail ? (
-                              <p className="mt-1 pl-5 text-[11px] leading-4 text-secondary">
-                                {step.detail}
-                              </p>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ol>
-                    </>
-                  ) : (
-                    <div className="mt-3 space-y-1 text-[12px] text-primary">
-                      {planValidation.errors.map((validationError) => (
-                        <p key={validationError}>{validationError}</p>
-                      ))}
+                <section aria-labelledby="project-automation-sources-title">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold outline-none" id="project-automation-sources-title" ref={photosHeadingRef} tabIndex={-1}>
+                      {PROJECT_AUTOMATION_LOCAL_COPY.photos}
+                      <span className="ml-2 text-[12px] font-normal tabular-nums text-secondary" role="status">
+                        {PROJECT_AUTOMATION_APPLY_COPY.chosen(chosen.size, sources.length)}
+                      </span>
+                    </h2>
+                    <div className="flex gap-1">
+                      {storeProject && scopeIds.length > 0 && storeProject.documents.length > sources.length ? (
+                        <button className={QUIET_ACTION_CLASS} aria-disabled={running || undefined} onClick={showAllPhotos} type="button">
+                          {PROJECT_AUTOMATION_APPLY_COPY.allPhotos(storeProject.documents.length)}
+                        </button>
+                      ) : null}
+                      {usableIds.length > 1 ? (
+                        <button className={QUIET_ACTION_CLASS} aria-disabled={running || undefined} onClick={() => pickPhotos(chosen.size === usableIds.length ? [] : usableIds)} type="button">
+                          {chosen.size === usableIds.length ? PROJECT_AUTOMATION_LOCAL_COPY.selectNone : PROJECT_AUTOMATION_LOCAL_COPY.selectAll}
+                        </button>
+                      ) : null}
                     </div>
-                  )}
+                  </div>
+                  <p className="mt-1 text-[12px] leading-5 text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
+                  {downloads > 0 ? (
+                    <p className="text-[12px] leading-5 text-secondary">{PROJECT_AUTOMATION_APPLY_COPY.downloads(downloads)}</p>
+                  ) : null}
+                  {sources.length > 0 ? (
+                    <ul className="mt-3 max-h-60 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+                      {sources.map((source) => (
+                        <li className="py-1" key={source.refId}>
+                          <Checkbox
+                            aria-describedby={noteFor(source) === null ? undefined : `project-automation-photo-${source.refId}`}
+                            checked={chosen.has(source.refId)}
+                            className="w-full"
+                            disabled={source.status === 'skipped'}
+                            label={<span className="block truncate">{source.title}</span>}
+                            onChange={(event) => pickPhotos(event.target.checked
+                              ? usableIds.filter((id) => id === source.refId || chosen.has(id))
+                              : usableIds.filter((id) => id !== source.refId && chosen.has(id)))}
+                            rowClassName="min-h-8 min-w-0 [@media(pointer:coarse)]:min-h-11"
+                          />
+                          {noteFor(source) === null ? null : (
+                            <p className="pb-1 pl-6 text-[11px] leading-4 text-secondary" id={`project-automation-photo-${source.refId}`}>
+                              {noteFor(source)}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </section>
                 {error ? (
                   <p
@@ -722,7 +642,7 @@ export function ProjectAutomationWorkspace({
               {running
                 ? PROJECT_AUTOMATION_LOCAL_COPY.queueingStatus
                 : receipt
-                  ? PROJECT_AUTOMATION_LOCAL_COPY.queuedStatus
+                  ? null
                   : planValidation.errors[0]}
             </span>
             <div className="flex flex-wrap justify-end gap-2">
@@ -757,7 +677,7 @@ export function ProjectAutomationWorkspace({
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
-                  {running ? PROJECT_AUTOMATION_LOCAL_COPY.queueing : PROJECT_AUTOMATION_LOCAL_COPY.queue}
+                  {running ? PROJECT_AUTOMATION_LOCAL_COPY.queueing : PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)}
                 </button>
               ) : (
                 <>
@@ -769,7 +689,6 @@ export function ProjectAutomationWorkspace({
                     }}
                     type="button"
                   >
-                    <Sparkles aria-hidden="true" className="h-4 w-4" />
                     {PROJECT_AUTOMATION_LOCAL_COPY.another}
                   </button>
                   {onOpenJobs ? (
@@ -795,8 +714,7 @@ export function ProjectAutomationWorkspace({
               id="project-automation-disabled-reason"
             >
               {execution.available
-                ? (planValidation.errors[0] ??
-                  PROJECT_AUTOMATION_LOCAL_COPY.incomplete)
+                ? planValidation.errors[0]
                 : AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}
             </p>
           ) : null}

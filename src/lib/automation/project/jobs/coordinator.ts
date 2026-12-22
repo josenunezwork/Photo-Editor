@@ -1247,7 +1247,7 @@ export class AutomationJobCoordinator {
                   fence,
                   item.ordinal,
                   unavailableReason,
-                  Boolean(needsCheck),
+                  Boolean(needsCheck) && !run.result.files[0]?.result.leftAlone,
                 ),
                 'record a skipped target',
               );

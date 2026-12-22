@@ -138,7 +138,7 @@ describe('automationCurrentRunPresentation', () => {
       jobName: 'Treatment',
       status: 'running',
       statusLabel: 'Running',
-      liveStatus: 'Running. 2 of 3 photos settled: 1 processed · 1 skipped. Working on photo 3.',
+      liveStatus: 'Running. 2 of 3 photos done · 1 skipped · 1 file exported.',
       selected: 3,
       completed: 2,
       total: 3,
@@ -201,8 +201,9 @@ it('refers to Activity rather than Jobs in current-run copy', () => {
   try {
     useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [projectBatch('running')], refreshError: null });
     const running = render(createElement(AutomationCurrentRun, { jobId: 'batch-job' }));
-    expect(running.container.textContent).toContain('remain in Activity.');
-    expect(running.container.textContent).not.toContain('remain in Jobs.');
+    expect(running.container.textContent).toContain('Pause, resume or cancel it in Activity.');
+    // The plain run says nothing of targets, recipes or a treatment rail it does not have.
+    expect(running.container.textContent).not.toMatch(/in Jobs|target|recipe|batch|treatment/iu);
     running.unmount();
 
     useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [] });

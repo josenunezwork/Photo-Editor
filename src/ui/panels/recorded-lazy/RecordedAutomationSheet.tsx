@@ -460,11 +460,13 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         </div>
       ) : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
-      {linkedProjectId !== null && appSaved ? (
-        <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
-      ) : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+      {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
+      {linkedProjectId !== null && appSaved ? (
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
+      ) : (
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+      )}
     </>
   );
 

@@ -50,6 +50,8 @@ it('project photo: the button appears only after the app save, and hands the pro
   expect(runButton()).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save as Automation' }));
   await waitFor(() => expect(runButton()).not.toBeNull());
+  // Saved: running it is now the one primary action.
+  expect(screen.queryByRole('button', { name: 'Save as Automation' })).toBeNull();
   const inventory = readRecordedAutomationInventory();
   if (inventory.status !== 'readable') throw new Error('inventory');
   const savedId = inventory.automations[0]!.id;

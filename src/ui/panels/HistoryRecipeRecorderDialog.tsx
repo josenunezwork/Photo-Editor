@@ -3,16 +3,19 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ListChecks, TriangleAlert } from 'lucide-react';
 
 import { historyRecipeMintBlockerCopy } from '@/lib/automation/recipe/historyRecipeRecorder';
+import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { HistoryRecorderDetails } from '@/ui/panels/history-recorder-lazy/HistoryRecorderDetails';
 import {
   HISTORY_RECORDER_COPY,
   historyRecorderAttempt,
   historyRecorderCounts,
+  historyRecorderDefaultName,
   historyRecorderRangeRow,
   historyRecorderSaved,
 } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 import { useHistoryRecorderRange } from '@/ui/panels/history-recorder-lazy/useHistoryRecorderRange';
+import { useApplySavedSteps } from '@/ui/panels/history-recorder-lazy/useApplySavedSteps';
 import { useHistoryRecorderSave } from '@/ui/panels/history-recorder-lazy/useHistoryRecorderSave';
 import { Dialog, Select } from '@/ui/primitives';
 import {
@@ -46,7 +49,7 @@ function endpointTitle(rows: readonly { index: number; label: string }[], curren
 
 /** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
 export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderProps) {
-  const [name, setName] = useState<string>(HISTORY_RECORDER_COPY.defaultName);
+  const [name, setName] = useState<string>(() => historyRecorderDefaultName(loadCustomAutomationRecipes().map((recipe) => recipe.name)));
   const [description, setDescription] = useState('');
   const [presentedVisit, setPresentedVisit] = useState<object | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -59,13 +62,14 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const save = useHistoryRecorderSave(range.admittedRecipe);
   const fromTitle = endpointTitle(range.rows, range.from);
   const throughTitle = endpointTitle(range.rows, range.through);
+  const status = save.outcome?.status;
+  const savedComplete = status === 'saved' || status === 'readable';
+  const close = () => { if (review) workflow.close(review.visit); };
+  const applyToPhotos = useApplySavedSteps(savedComplete, review?.documentId ?? null, close);
   if (!review || presentedVisit !== review.visit) return null;
-  const close = () => workflow.close(review.visit);
   const stale = review.phase !== 'reviewed';
   const selected = range.from !== null && range.through !== null && range.through >= range.from
     ? range.through - range.from + 1 : 0;
-  const status = save.outcome?.status;
-  const savedComplete = status === 'saved' || status === 'readable';
   const savedSummary = status === 'saved' && save.outcome?.name
     ? `Saved “${save.outcome.name}” on this device · ${countNoun(save.outcome.stepCount, 'step')}.`
     : null;
@@ -86,7 +90,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const blockerByIndex = new Map(blockers.map((blocker) => [blocker.historyIndex, blocker]));
   const dialogSubtitle = `From “${review.name}” · ${countNoun(selected, 'step')} selected`;
   const showRetry = save.attempted && status !== 'saved' && status !== 'readable' && status !== 'conflict';
-  const hasPrimaryAction = !save.attempted || showRetry;
+  const hasPrimaryAction = !save.attempted || showRetry || applyToPhotos !== null;
 
   const footer = (
     <div className="flex w-full items-center justify-between gap-2">
@@ -122,6 +126,11 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
             type="button"
           >
             {HISTORY_RECORDER_COPY.retry}
+          </button>
+        ) : null}
+        {applyToPhotos ? (
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={applyToPhotos} type="button">
+            {HISTORY_RECORDER_COPY.apply}
           </button>
         ) : null}
         {!save.attempted ? (
@@ -244,7 +253,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
               className={`${FIELD_CLASS} min-h-[52px] resize-y py-1.5 leading-5`}
               maxLength={320}
               onChange={(event) => setDescription(event.currentTarget.value)}
-              placeholder="Optional note about when to use this recipe"
+              placeholder={HISTORY_RECORDER_COPY.descriptionHint}
               rows={2}
               value={description}
             />
@@ -295,7 +304,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
                 <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
                 <p className="min-w-0 flex-1 break-words font-medium">{savedSummary}</p>
               </div>
-              <DialogDetails summary="Recipe details">
+              <DialogDetails summary="Details">
                 <p className="break-words text-[11px] leading-4 text-secondary">{notice}</p>
               </DialogDetails>
             </div>
@@ -311,6 +320,8 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
           ) : null}
         </div>
 
+        {savedComplete && !applyToPhotos ? <p className="text-[12px] leading-5 text-secondary">{HISTORY_RECORDER_COPY.where}</p> : null}
+
         <div className="space-y-1.5">
           {save.attempted && status !== 'saved' && save.outcome?.name && save.outcome.id ? (
             <DialogDetails summary="Attempt details">
@@ -322,11 +333,12 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
               </div>
             </DialogDetails>
           ) : null}
-          <DialogDetails summary="How recorded recipes run">
+          <DialogDetails summary={HISTORY_RECORDER_COPY.how}>
             <div className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary">
               <p>{HISTORY_RECORDER_COPY.body}</p>
               <p>{HISTORY_RECORDER_COPY.boundary}</p>
               <p>{HISTORY_RECORDER_COPY.libraryBoundary}</p>
+              {savedComplete ? null : <p>{HISTORY_RECORDER_COPY.where}</p>}
             </div>
           </DialogDetails>
         </div>

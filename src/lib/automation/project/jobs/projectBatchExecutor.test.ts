@@ -15,6 +15,10 @@ import {
 import type { AutomationCriticEvidencePortV1, AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 import { PROJECT_BATCH_ACTION_POLICY_ERROR } from '@/lib/automation/project/projectBatchActionPolicy';
+import { STEP_DOES_NOT_FIT_COPY } from '@/lib/automation/recipe/mintedSteps';
+import { AUTOMATION_MINTED_RECIPE_TAG } from '@/lib/automation/recipe/recipeValidation';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { AUTOMATION_JOB_CRITIC_IDS } from './types';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
@@ -84,6 +88,89 @@ describe('project batch executor', () => {
     expect(retainProjectResult).toHaveBeenCalledWith('project-1', prepared.project.documents[0], expect.objectContaining({ documentId: 'd' }), undefined);
     expect(events).toEqual(['export', 'saved', 'closed']);
     expect(result.retainedResult).toEqual({ tileDocumentId: 'result-a', projectUpdatedAt: 43 });
+  });
+
+  it('saves a version for steps that never export, the shape History saves', async () => {
+    const retainProjectResult = vi.fn(async () => ({ tileDocumentId: 'result-a', projectUpdatedAt: 43 }));
+    const exportComposite = vi.fn();
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite, isolateSubject: async () => ({ status: 'applied', outcome: { status: 'applied', sideEffect: 'document', documentRevisionBefore: 1, documentRevisionAfter: 2 } }),
+        withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) =>
+          callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }),
+      },
+      editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'steps-only', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, steps: [{ type: 'isolate-subject' }] } }, current).plan;
+    const result = await executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
+    expect(result.retainedResult).toEqual({ tileDocumentId: 'result-a', projectUpdatedAt: 43 });
+    expect(retainProjectResult).toHaveBeenCalledTimes(1);
+    expect(exportComposite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a locked layer', { locked: true }, { type: 'minted-layer-property' as const, opacityBps: 4_000 }, STEP_DOES_NOT_FIT_COPY.layer],
+    ['a change it already has', {}, { type: 'minted-layer-property' as const, visible: true }, STEP_DOES_NOT_FIT_COPY.already],
+  ])('skips a photo with %s and says why, instead of stopping the run', async (_name, layer, step, reason) => {
+    const retainProjectResult = vi.fn();
+    const blank = createBlankDocument(8, 8, 'a.png');
+    useEditorStore.getState().setDocument({ ...blank, layers: blank.layers.map(entry => ({ ...entry, ...layer })) });
+    const authority = { assertActive: () => undefined, isolationToken: undefined as never };
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite: vi.fn(),
+        withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) =>
+          callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: authority, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }),
+      },
+      editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'unfit', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, tags: [AUTOMATION_MINTED_RECIPE_TAG], steps: [step] } }, current).plan;
+    const result = await executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
+    expect(result.run.result.files[0]?.result).toMatchObject({ needsCheck: reason, leftAlone: true });
+    expect(retainProjectResult).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['saves a photo changed only by a layer style', false],
+    ['skips a photo a layer style could not change, never reporting it as done', true],
+  ])('%s', async (_name, refused) => {
+    let revision = 1;
+    const retainProjectResult = vi.fn(async () => ({ tileDocumentId: 'result-a', projectUpdatedAt: 43 }));
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite: vi.fn(),
+        withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) =>
+          callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }),
+      },
+      editor: { getDocumentName: () => 'photo.png', hasDocument: () => true, getDocumentWitness: () => ({ documentId: 'd', revision }),
+        applyLayerStylePreset: () => { if (!refused) revision += 1; } },
+    } as unknown as AutomationRuntime;
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'style-only', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, steps: [{ type: 'apply-layer-style-preset', presetId: 'soft-shadow' }] } }, current).plan;
+    const result = await executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
+    expect(retainProjectResult).toHaveBeenCalledTimes(refused ? 0 : 1);
+    expect(result.run.result.files[0]?.result.needsCheck).toBe(refused ? STEP_DOES_NOT_FIT_COPY.unchanged : undefined);
+  });
+
+  it('stops instead of skipping when a later step fails after a file may have downloaded', async () => {
+    const runtime = {
+      retainProjectResult: vi.fn(),
+      actions: { exportComposite: vi.fn(), fitToWindow: () => { throw new TextureLimitError('Too large'); },
+        withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) =>
+          callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }),
+      },
+      editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'late-limit', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, steps: [recipe.steps[1]!, { type: 'fit-to-window' }] } }, current).plan;
+    await expect(executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } }))
+      .rejects.toThrow('Too large');
   });
 
   it.each([false, true])('writes no project version for a needs-check target (snapshot lease: %s)', async native => {

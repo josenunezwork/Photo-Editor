@@ -222,7 +222,22 @@ export async function executeMintedRecipeStep(
       status: 'no-op',
     };
   }
-  throw new Error(mintedStepFailureReason(exact.code, label));
+  const reason = mintedStepFailureReason(exact.code, label);
+  throw exact.code === 'target-incompatible' ? new StepDoesNotFitPhotoError(reason, STEP_DOES_NOT_FIT_COPY.layer) : new Error(reason);
+}
+
+export const STEP_DOES_NOT_FIT_COPY = Object.freeze({
+  layer: 'The selected layer in this photo is locked or can’t take these steps.',
+  already: 'This photo already has one of these changes, so it was left alone.',
+  unchanged: 'These steps changed nothing in this photo, so it was left alone.',
+});
+
+/** One photo cannot take a step, proven before anything was committed: a project run skips that photo and goes on. */
+export class StepDoesNotFitPhotoError extends Error {
+  constructor(message: string, readonly skipReason: string) {
+    super(message);
+    this.name = 'StepDoesNotFitPhotoError';
+  }
 }
 
 function mintedStepFailureReason(code: string, label: string): string {

@@ -2,7 +2,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_AUTOMATION_SCOPE_COPY = {
   retained: 'Each photo the steps change is saved as an editable version in this project. A photo that stays the same or needs a check gets no new version. Existing versions and original files stay available. A photo with no free version slots cannot be saved.',
-  scope: (selected: number, total: number) => selected > 0 ? `Selected photos only: ${countNoun(total, 'photo')}.` : `Entire project: ${countNoun(total, 'photo')}.`,
 };
 
 export function projectAutomationDiscardLocalWorkCopy(options: {
@@ -29,25 +28,46 @@ export function projectAutomationDiscardLocalWorkCopy(options: {
 export const PROJECT_AUTOMATION_LOCAL_COPY = {
   title: 'Apply Recorded Steps',
   close: 'Close Apply Recorded Steps',
-  description: 'Choose recorded steps and review them before applying them to these photos.',
-  opening: 'Choose recorded steps, review the selected photos, then apply them on this device.',
+  description: 'Do the same steps on many photos.',
+  opening: 'Choose steps, then the photos to apply them to.',
   projectUnavailable: 'Project unavailable',
-  queue: 'Add to Queue',
-  queueing: 'Adding to Queue…',
-  queueingStatus: 'Wait for the recorded steps to be queued before closing.',
-  queued: 'Added to Queue',
-  submitted: 'Your recorded steps are queued.',
-  queuedDescription: 'See the status and results in Activity.',
-  queuedStatus: 'The recorded steps keep running after you close this window.',
-  queuedAnnouncement: 'Recorded steps queued.',
-  next: 'Open Activity to see the progress and results.',
+  steps: 'Steps',
+  stepsLabel: 'Choose steps',
+  yourSteps: 'Your Steps',
+  builtInSteps: 'Built In',
+  noOwnSteps: 'To add your own, edit a photo, then choose Save These Steps… in the History panel’s ⋯ menu. Steps saved with Record are in this project’s ⋯ menu, under Run Automation….',
+  stepsChanged: 'Steps changed.',
+  values: 'Fill In',
+  photos: 'Photos',
+  selectAll: 'Select All',
+  selectNone: 'Select None',
+  choosePhotos: 'Choose at least one photo.',
+  noPhotos: 'This project has no photos yet.',
+  projectGone: 'This project is no longer available.',
+  queueing: 'Starting…',
+  queueingStatus: 'One moment. This window can close once the run is added.',
+  queued: 'Run Added',
+  submitted: 'You can close this window. The run continues while GIMPshop Web stays open.',
+  queuedDescription: 'See progress and results in Activity.',
+  queuedAnnouncement: 'Run added.',
   viewActivity: 'View Activity',
-  existing: 'Already in the Queue',
-  existingStatus: (status: string) => `These recorded steps were already in Activity. Their status when you added them was ${status}.`,
-  matchingStatus: (status: string) => `The matching recorded steps are ${status}.`,
-  preparing: 'Preparing the recorded steps.',
-  failed: 'Could not queue the recorded steps.',
-  needsAttention: 'Check the recorded steps before trying again.',
-  incomplete: 'Complete the required fields before adding to the queue.',
-  another: 'Choose Other Recorded Steps',
+  existing: 'Already Added',
+  existingStatus: (status: string) => `This run was already in Activity. Status: ${status}.`,
+  matchingStatus: (status: string) => `This run was already added. Status: ${status}.`,
+  preparing: 'Starting the run.',
+  failed: 'Couldn’t start the run. Nothing was changed. Try again.',
+  needsAttention: 'The run didn’t start.',
+  another: 'Apply Other Steps',
+};
+
+export const PROJECT_AUTOMATION_APPLY_COPY = {
+  action: (photos: number) => `Apply to ${countNoun(photos, 'Photo')}`,
+  chosen: (chosen: number, total: number) => chosen === total ? countNoun(total, 'photo') : `${chosen} of ${countNoun(total, 'photo')}`,
+  /** A selection made in the project grid is the starting scope; this widens it to the project. */
+  allPhotos: (total: number) => `Use All ${countNoun(total, 'Photo')}`,
+  downloads: (files: number) => `These steps also download ${countNoun(files, 'file')} for each photo.`,
+  recordedHere: 'You recorded these steps on this photo.',
+  /** The start of the description History used to store; it promised steps that no longer exist. */
+  oldHistoryDescription: 'Recorded locally from selected editor history steps.',
+  missingValue: (label: string) => `Fill in “${label}” first.`,
 };

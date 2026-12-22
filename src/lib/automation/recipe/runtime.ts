@@ -16,7 +16,7 @@ import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
-import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
+import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT_FIT_COPY, StepDoesNotFitPhotoError } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
 import type {
@@ -182,6 +182,8 @@ export interface AutomationDocumentWitness {
 
 export interface AutomationRunResult {
   needsCheck?: string;
+  /** `needsCheck` only says why this photo was skipped untouched; nothing waits on the person. */
+  leftAlone?: true;
   documentName: string | null;
   exportFiles: string[];
   notes: string[];
@@ -635,7 +637,8 @@ async function runAutomationStep(
 
   const documentWitnessAfter = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
   if (failClosedOnWitnessedMutationNoop && outcome?.status === 'no-op' && step.type !== 'resize-canvas') {
-    throw new Error(outcome.reason ?? `${outcome.historyLabel} did not change the editor before export.`);
+    const reason = outcome.reason ?? `${outcome.historyLabel} did not change the editor before export.`;
+    throw isAutomationMintedRecipeStep(step) ? new StepDoesNotFitPhotoError(reason, STEP_DOES_NOT_FIT_COPY.already) : new Error(reason);
   }
   return {
     ...(mutationStep ? { documentWitnessAfter, documentWitnessBefore } : {}),
@@ -915,10 +918,13 @@ async function runAutomationBatchUnlocked(
   }
 
   const results: AutomationBatchRunResult['files'] = [];
+  // The saved copy is this run's one output, so a photo with nothing to save must not be reported as done.
+  const savesOnly = Boolean(projectTarget?.retainResult) && !recipe.steps.some(step => step.type === 'export');
 
   for (const [index, file] of files.entries()) {
     guard?.assertActive();
-    const result = await withTransientImageDocument(file, async (lease) => {
+    let downloaded = false;
+    const result = await withTransientImageDocument(file, async (lease): Promise<AutomationRunResult> => {
       const mutationAuthority = lease.mutationAuthority;
       if (!mutationAuthority) {
         throw new Error('Automation transient mutation authority is unavailable.');
@@ -931,24 +937,33 @@ async function runAutomationBatchUnlocked(
       // hooks are total by contract; neither may fail the target.
       await projectTarget?.transientLeaseObserver?.onOpened?.(lease);
       recipeGuard?.assertActive();
+      const witnessBefore = runtime.editor.getDocumentWitness?.();
       const recipeResult = await runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
+        if (step.artifact) downloaded = true;
         await stepObserver?.({ file, index, step });
       }, capturedLookPresets, projectTarget !== undefined, mutationAuthority);
       await projectTarget?.transientLeaseObserver?.onBeforeClose?.(lease);
       recipeGuard?.assertActive();
       // A needs-check result is discarded with its lease, even if an earlier
       // step changed it. Versions retain only completed, witnessed edits.
-      const changed = recipeResult.steps.some(step => step.outcome?.sideEffect === 'document'
+      // Layer and text style steps report no outcome; only the document's own revision shows their change.
+      const witnessAfter = runtime.editor.getDocumentWitness?.();
+      const changed = (witnessBefore && witnessAfter && witnessBefore.documentId === witnessAfter.documentId
+        && witnessBefore.revision !== witnessAfter.revision) || recipeResult.steps.some(step => step.outcome?.sideEffect === 'document'
         && step.outcome.status === 'applied'
         && typeof step.outcome.documentRevisionBefore === 'number'
         && typeof step.outcome.documentRevisionAfter === 'number'
         && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
       if (!recipeResult.needsCheck && changed) await projectTarget?.retainResult?.(lease);
+      if (savesOnly && !recipeResult.needsCheck && !changed) return { ...recipeResult, needsCheck: STEP_DOES_NOT_FIT_COPY.unchanged, leftAlone: true };
       return recipeResult;
     }, openOptions).catch((error: unknown): AutomationRunResult => {
-      if (!(error instanceof TextureLimitError)) throw error;
+      // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
+      const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
+      const skipReason = leftAlone ? error.skipReason : error instanceof TextureLimitError && !downloaded ? error.message : null;
+      if (skipReason === null) throw error;
       guard?.assertActive();
-      return { needsCheck: error.message, documentName: file.name, exportFiles: [], notes: [error.message],
+      return { needsCheck: skipReason, ...(leftAlone ? { leftAlone } : {}), documentName: file.name, exportFiles: [], notes: [skipReason],
         parameters: {}, recipeId: recipe.id, recipeName: recipe.name, steps: [] };
     });
     guard?.assertActive();
@@ -1150,7 +1165,8 @@ async function runAutomationProjectBatchUnlocked(
   lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
   options?: AutomationProjectTargetExecutionOptions,
 ): Promise<AutomationProjectBatchRunResult> {
-  if (!recipe.steps.some(step => step.type === 'export')) throw new Error(PROJECT_RECIPE_OUTPUT_COPY.required);
+  // A run needs somewhere to put its result: a saved version per photo (retainResult) or an export step.
+  if (!options?.retainResult && !recipe.steps.some(step => step.type === 'export')) throw new Error(PROJECT_RECIPE_OUTPUT_COPY.required);
   // Validate/materialize before source I/O so a stale, tampered, or
   // incompatible reviewed snapshot cannot open a transient editor document.
   const capturedLookPresets = capturedLookPresetMap(recipe, lookPresetSnapshots);
