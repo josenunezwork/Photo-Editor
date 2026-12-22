@@ -452,6 +452,7 @@ function VectorColorField({
   onChange: (color: string, gesture: VectorStyleGesture) => void;
 }) {
   const gesture = useRef<(VectorStyleGesture & { lastDocument: Document | null }) | null>(null);
+  const [picking, setPicking] = useState(false);
   const pickColors = useRef<{ start: string; latest: string } | null>(null);
   // A remount must not reuse the previous mount's first key.
   const [instanceId] = useState(() => createId('vector-color-gesture'));
@@ -490,14 +491,15 @@ function VectorColorField({
   };
 
   return (
-    <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
+    // Focus inside the picker reaches this trigger through the portal; an open tooltip would then take the first Escape.
+    <Tooltip content={vectorStyleColorLabel(label, color)} open={picking ? false : undefined} side="bottom">
       <div
         className={clsx(
           'flex h-7 items-center gap-2 rounded bg-panel px-2 text-[12px] text-secondary',
           disabled && 'cursor-default text-muted',
         )}
       >
-        <ColorSwatch disabled={disabled} hideLabel label={label} onCancel={cancelPick} onChange={write} onOpenChange={(open) => { if (!open) settlePick(); }} value={color} />
+        <ColorSwatch disabled={disabled} hideLabel label={label} onCancel={cancelPick} onChange={write} onOpenChange={(open) => { setPicking(open); if (!open) settlePick(); }} value={color} />
         <span className="numeric truncate">{color.toUpperCase()}</span>
       </div>
     </Tooltip>

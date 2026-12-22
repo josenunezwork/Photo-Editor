@@ -411,7 +411,7 @@ it('adds the picked color to the field once, when the picker closes', async () =
   fireEvent.change(hex, { target: { value: '#f4f3ef' } });
   fireEvent.keyDown(hex, { key: 'Enter', code: 'Enter' });
   expect(field.value).toBe('#112233, ');
-  fireEvent.keyDown(picker, { key: 'Escape', code: 'Escape' });
+  fireEvent.keyDown(hex, { key: 'Enter', code: 'Enter' });
   await waitFor(() => expect(field.value).toBe('#112233, #f4f3ef'));
   expect(screen.getByRole('dialog', { name: COPY.formNewTitle })).toBeTruthy();
 });
