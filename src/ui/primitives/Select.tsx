@@ -16,6 +16,7 @@ import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 import { Tooltip } from './Tooltip';
+import { MENU_GROUP_LABEL_CLASS, MENU_SEPARATOR_CLASS } from './menuStyles';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
@@ -378,9 +379,9 @@ export function Select({
                 ? groups.map((group, groupIndex) => (
                     <SelectPrimitive.Group key={group.label}>
                       {groupIndex > 0 ? (
-                        <SelectPrimitive.Separator className="my-1 h-px bg-border" />
+                        <SelectPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
                       ) : null}
-                      <SelectPrimitive.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      <SelectPrimitive.Label className={MENU_GROUP_LABEL_CLASS}>
                         {group.label}
                       </SelectPrimitive.Label>
                       {group.options.map((option) => (
@@ -441,16 +442,16 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}
     >
       <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
-        <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+        <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
       </SelectPrimitive.ItemIndicator>
       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-      {option.shortcut ? <span aria-hidden="true" className="numeric shrink-0 text-right text-[11px] text-muted" data-select-shortcut="true">{shortcutGlyphLabel(option.shortcut)}</span> : null}
+      {option.shortcut ? <span aria-hidden="true" className="numeric shrink-0 text-right text-[11px] text-secondary" data-select-shortcut="true">{shortcutGlyphLabel(option.shortcut)}</span> : null}
     </SelectPrimitive.Item>
   );
 }

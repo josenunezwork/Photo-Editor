@@ -1,6 +1,7 @@
-import { createContext, useContext, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react';
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { flushSync } from 'react-dom';
 
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
@@ -68,6 +69,17 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
     return () => observer.disconnect();
   }, [trigger]);
 
+  const shown = !silent && !menuExpanded && (open ?? internalOpen);
+  const inMenu = trigger?.closest('[role="menu"]') != null;
+  // An open tooltip is Radix's topmost dismissable layer, so a menu row's reason would take the Escape meant for the
+  // menu. Window capture runs before Radix's document listener, and flushSync has the layer gone by then.
+  useEffect(() => {
+    if (!shown || !inMenu) return;
+    const yieldEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') flushSync(() => setInternalOpen(false)); };
+    window.addEventListener('keydown', yieldEscape, true);
+    return () => window.removeEventListener('keydown', yieldEscape, true);
+  }, [inMenu, shown]);
+
   return (
     <TooltipPrimitive.Root
       delayDuration={TOOLTIP_DELAY_MS}
@@ -80,10 +92,17 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
         setInternalOpen(allowed && open !== false);
         onOpenChange?.(allowed);
       }}
-      open={!silent && !menuExpanded && (open ?? internalOpen)}
+      open={shown}
     >
-      <TooltipPrimitive.Trigger asChild ref={setTrigger}>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Trigger
+        asChild
+        // A menu focuses the row under the pointer, and focus opens a tooltip at once: sweeping down a menu would flash
+        // every reason. Preventing Radix's focus handler leaves the hovered row to the ordinary delay.
+        onFocus={(event) => { if (inMenu && event.currentTarget.matches(':hover')) event.preventDefault(); }}
+        ref={setTrigger}
+      >{children}</TooltipPrimitive.Trigger>
+      {/* In a menu it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
+      {inMenu && !shown ? null : <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
           className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
@@ -102,7 +121,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
             </span>
           ) : content}
         </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Portal>}
     </TooltipPrimitive.Root>
   );
 }

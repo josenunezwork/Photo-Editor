@@ -3,16 +3,19 @@ import { resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+import { MENU_GROUP_LABEL_CLASS } from './menuStyles';
+
 const source = (name: string) => readFileSync(resolve(process.cwd(), 'src/ui/primitives', name), 'utf8');
 const HEADING = 'px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted';
 
 it('sets menu group headings in one 11 px semibold label, in Select and in Dropdown', () => {
-  expect(source('Select.tsx')).toContain(`<SelectPrimitive.Label className="${HEADING}">`);
-  expect(source('Dropdown.tsx')).toContain(`<DropdownMenu.Label className="${HEADING}">`);
+  expect(MENU_GROUP_LABEL_CLASS).toBe(HEADING);
+  expect(source('Select.tsx')).toContain('<SelectPrimitive.Label className={MENU_GROUP_LABEL_CLASS}>');
+  expect(source('Dropdown.tsx')).toContain('<DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>');
 });
 
 it('keeps the menu footnote and the number-field unit at 11 px, the smallest size on the scale', () => {
   expect(source('Select.tsx')).toContain('border-t border-border px-2 py-1.5 text-[11px] text-secondary');
   expect(source('NumberInput.tsx')).toContain('select-none text-[11px] text-muted" data-number-unit');
-  for (const name of ['Select.tsx', 'Dropdown.tsx', 'NumberInput.tsx']) expect(source(name), name).not.toContain('text-[10px]');
+  for (const name of ['Select.tsx', 'Dropdown.tsx', 'menuStyles.ts', 'NumberInput.tsx']) expect(source(name), name).not.toContain('text-[10px]');
 });

@@ -41,7 +41,7 @@ describe('Dropdown menu surface height', () => {
     const menu = await openMenu([{ label: 'Canvas Size…' }]);
 
     expect(menu.className).toContain(
-      'max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))]',
+      'max-h-[var(--radix-popper-available-height,calc(100vh-24px))]',
     );
     expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
     // The cap only helps if the overflow is reachable once the box is bounded.
