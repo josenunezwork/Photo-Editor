@@ -171,6 +171,8 @@ export interface ProjectArchiveManifest {
     colorTag?: ProjectColorTag;
     createdAt: number;
     updatedAt: number;
+    /** Some saved looks could not be put in the file. */
+    looksLeftOut?: boolean;
   };
   documents: ProjectArchiveDocumentEntry[];
   excluded: ProjectArchiveExclusion[];
@@ -195,7 +197,7 @@ export interface BuildProjectArchiveOptions {
   /** Limits that the resulting archive must also pass when opened; defaults to {@link PROJECT_ARCHIVE_LIMITS}. */
   limits?: Partial<ArchiveLimits>;
   /** Parts of the project kept outside its Library record. */
-  details?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  details?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
   /** Called with the photos finished so far, included or left out. */
   onProgress?: (done: number, total: number) => void;
   /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
@@ -367,6 +369,7 @@ export async function buildProjectArchiveWithManifest(
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     ...projectDetailsForArchive(project, options.details),
+    ...(options.details?.looksLeftOut ? { looksLeftOut: true } : {}),
   }, documents, excluded);
 }
 

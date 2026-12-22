@@ -6,7 +6,7 @@ import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImag
 import type { PixelBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
-import { loadProjectStrict, loadProjectsStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, loadProjectsStrict, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { PROJECT_BACKUP_LOOKS_PREFIX, readProjectBackupLooks } from '@/lib/library/projectBackupLooks';
 import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
 import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
@@ -19,6 +19,7 @@ import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useLibraryStore } from '@/state/libraryStore';
+import { notRestoredLines } from './projectBackupCopy';
 import { readProjectBackupExtras, saveRestoredProjectDetails } from './projectBackupDetails';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
@@ -325,6 +326,20 @@ describe('backup files this build did not write', () => {
     const result = await restore(newer);
     expect(result).toMatchObject({ added: 5, details: { products: 2, families: 5, unread: { source: 'newer', products: 0, families: 0 } } });
     expect((await loadProjectStrict(result.projectId))?.documents[0]?.product).toEqual(PRODUCT);
+  });
+
+  it('says on restore that the backup was made without some saved looks', async () => {
+    const project = await richProject();
+    expect((await listProjectMethods(project.id)).status).toBe('ready');
+    await runImageMethodTransaction(project.id, 'readwrite', (_incarnation, _rows, store) => {
+      store.put({ id: JSON.stringify(['image-method', project.id, 'newer-look', 'a'.repeat(64)]), projectId: project.id, later: true });
+    });
+    const { archive, extras } = await backUp(project);
+    expect(extras.unreadableLooks).toBe(1);
+    freshDevice();
+    const { details } = await restore(archive);
+    expect(details.unread.looksLeftOut).toBe(true);
+    expect(notRestoredLines(details)).toHaveLength(1);
   });
 
   it('leaves out each damaged part by itself and counts it', async () => {

@@ -111,6 +111,7 @@ export function notRestoredLines({ unread, unsaved }: RestoredProjectDetails): s
     ...(unread.brief ? ['Instructions for Ask could not be read from the file'] : []),
     ...damaged(unread.decisions, 'saved decision'),
     ...damaged(unread.looks, 'look'),
+    ...(unread.looksLeftOut ? ['Some saved looks were left out when this backup was made. Check the original project for them'] : []),
     ...(unread.families > 0 ? [`Product groups on ${countNoun(unread.families, 'photo')} could not be read from the file`] : []),
     ...(unread.products > 0 ? [`Product details on ${countNoun(unread.products, 'photo')} could not be read from the file`] : []),
     ...(unread.marks > 0 ? [`Ratings or flags on ${countNoun(unread.marks, 'photo')} could not be read from the file`] : []),
