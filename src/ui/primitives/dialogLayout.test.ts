@@ -181,7 +181,7 @@ describe('dialog layout classes', () => {
 
   it('types the scrim once: no Overlay spells the shared 55% scrim by hand', () => {
     const typed = productSources(resolve(__dirname, '../..')).filter((path) =>
-      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55 data-\[state=open\]/u.test(readFileSync(path, 'utf8')));
+      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55[ "]/u.test(readFileSync(path, 'utf8')));
     expect(typed.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
