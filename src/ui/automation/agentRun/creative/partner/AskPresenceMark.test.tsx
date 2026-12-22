@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { energyView, ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { AskOutcomeMark } from './AskOutcomeMark';
 import { AskPresenceMark } from './AskPresenceMark';
 
 afterEach(() => {
@@ -23,11 +25,12 @@ function stubMotion(reduced: boolean) {
 }
 
 /** The panel as the mark sees it: the experience root, the composer field, and optionally work and a paused request. */
-function Panel({ working = false, paused = false }: { working?: boolean; paused?: boolean }) {
+function Panel({ working = false, paused = false, thread }: { working?: boolean; paused?: boolean; thread?: ReactNode }) {
   return <section data-ask-experience="true">
     <AskPresenceMark />
     <EnergyMark view={working ? energyView('working') : ENERGY_REST} />
     {paused ? <div data-ask-engine-paused="true" /> : null}
+    {thread}
     <textarea data-ask-composer="true" defaultValue="" />
     <input data-other="true" />
   </section>;
@@ -79,6 +82,31 @@ describe('AskPresenceMark', () => {
     act(() => { other.focus(); });
     fireEvent.input(other, { target: { value: 'not the Ask box' } });
     expect(pose(), 'another field').toBe('idle');
+  });
+
+  it('says by shape that Ask needs the person or cannot do it, and nothing moves for either', async () => {
+    stubMotion(true);
+    const ended = (kind: 'needs-you' | 'cannot' | 'stopped') => <div data-ask-outcome="true"><AskOutcomeMark kind={kind} /></div>;
+    const view = render(<Panel thread={<div data-ask-question="true" />} />);
+    expect(pose()).toBe('needs');
+    expect(has('needs')).toBe(true);
+    view.rerender(<Panel thread={ended('needs-you')} />);
+    await settle();
+    expect(pose()).toBe('needs');
+    view.rerender(<Panel thread={ended('cannot')} />);
+    await settle();
+    expect(pose()).toBe('refused');
+    expect(has('refused')).toBe(true);
+    expect(has('needs') || has('satellite') || has('ring')).toBe(false);
+    expect(mark().outerHTML).not.toContain('var(--ask)');
+    expect(animated()).toBe(0);
+    // A refusal in an older step, without the outcome row, is history and says nothing about now.
+    view.rerender(<Panel thread={<AskOutcomeMark kind="cannot" />} />);
+    await settle();
+    expect(pose()).toBe('idle');
+    view.rerender(<Panel thread={ended('stopped')} />);
+    await settle();
+    expect(pose()).toBe('idle');
   });
 
   it('pulses once per 240 ms of typing', () => {
