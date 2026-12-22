@@ -1127,6 +1127,27 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
   });
 
+  it('keeps the painting ring on a mask that is off, and marks the mask shown on the canvas', () => {
+    const { hero } = installStandardDocument();
+    act(() => {
+      if (layerById(hero.id).maskEnabled) useEditorStore.getState().toggleLayerMaskEnabled(hero.id);
+      useEditorStore.getState().setActiveLayer(hero.id);
+      useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: hero.id });
+    });
+    renderPanel();
+    const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Layer mask selected for Hero Glow\./ });
+    expect(maskButton.className).toContain('ring-accent');
+    expect(maskButton.className).not.toContain('ring-danger');
+    expect(maskButton.querySelector('.text-danger')).not.toBeNull();
+    expect(maskButton.querySelector('[data-mask-viewed]')).toBeNull();
+    try {
+      act(() => useMaskViewStore.getState().toggle(useEditorStore.getState().document!.id, hero.id, 'alone'));
+      expect(maskButton.querySelector('[data-mask-viewed]')).not.toBeNull();
+    } finally {
+      act(() => useMaskViewStore.getState().clear());
+    }
+  });
+
   it('leaves another layer’s mask view when painting moves to this mask, and keeps this mask’s own view', () => {
     const { base, hero } = installStandardDocument();
     const documentId = useEditorStore.getState().document!.id;

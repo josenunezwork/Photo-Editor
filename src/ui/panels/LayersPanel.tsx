@@ -3456,6 +3456,7 @@ const LayerRow = memo(function LayerRow({
     : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
+  const maskViewed = useMaskViewStore((state) => state.mode !== null && state.layerId === layer.id);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
     : pixelActive && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
 
@@ -3714,10 +3715,8 @@ const LayerRow = memo(function LayerRow({
                 <button
                   aria-label={maskMeta.ariaLabel}
                   className={clsx(
-                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset',
-                    maskActive && 'ring-accent shadow-[0_0_0_1px_var(--accent)]',
-                    !maskActive && layer.maskEnabled && 'ring-border',
-                    !layer.maskEnabled && 'ring-danger opacity-55',
+                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent motion-reduce:transition-none',
+                    maskActive ? 'ring-accent shadow-[0_0_0_1px_var(--accent)]' : 'ring-border',
                   )}
                   aria-pressed={maskActive}
                   draggable
@@ -3740,7 +3739,15 @@ const LayerRow = memo(function LayerRow({
                   type="button"
                 >
                   {!layer.maskEnabled ? <X aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" strokeWidth={1.75} /> : null}
-                  {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                  {/* Off fades the picture only: the ring still says whether strokes land here, and the cross stays crisp. */}
+                  <span className={clsx('grid h-full w-full place-items-center', !layer.maskEnabled && 'opacity-40')}>
+                    {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                  </span>
+                  {maskViewed ? (
+                    <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 z-10 grid h-3.5 w-3.5 place-items-center rounded-tl bg-elevated text-accent" data-mask-viewed="">
+                      <Eye className="h-2.5 w-2.5" />
+                    </span>
+                  ) : null}
                 </button>
               </Tooltip>
             ) : null}
