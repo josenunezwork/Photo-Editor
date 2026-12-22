@@ -277,8 +277,8 @@ The **New Guide** dialog stays open and explains a rejection rather than closing
 - *A guide already exists at that position.*
 - *The guide could not be added.*
 
-A successful add reports *Added vertical guide.* or *Added horizontal guide.* If guides were hidden, they are
-shown again so the new one can be seen.
+A successful add closes the dialog and draws the guide. If guides were hidden, they are shown again so the new
+one can be seen.
 
 ### Moving, nudging, and deleting
 

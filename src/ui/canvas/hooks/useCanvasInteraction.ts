@@ -15,7 +15,7 @@ import {
   type MutableRefObject,
   type PointerEvent,
 } from 'react';
-import { pinchWheelFactor, useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
+import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
 import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 import type { SelectionCombineMode } from '@/model/Selection';
 import {
@@ -80,6 +80,8 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { snapZoomStep } from '@/lib/shell/viewportZoom';
+import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
@@ -253,9 +255,6 @@ import {
   pressMovesSelection,
   selectionMoveDelta,
   translateSelectionMask,
-  normalizeWheelDeltaPx,
-  wheelLooksLikeMouseNotch,
-  wheelSidewaysPan,
   documentGuideSnapTargets,
   guideCoordinate,
   joinMagneticSegments,
@@ -273,6 +272,7 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
@@ -2454,6 +2454,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchPointersRef,
   } = state;
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
+  const wheelRunRef = useRef<WheelRun | null>(null);
+  const wheelQueueRef = useRef<readonly WheelStep[]>([]);
+  const wheelFrameRef = useRef(0);
   /**
    * One run of Direct Selection arrow-key nudges. `key` matches the coalesce
    * key of the History entry the run keeps replacing; `undoDocument` is the
@@ -6810,8 +6813,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return true;
   };
 
+  /**
+   * Zoom about a canvas point, stopping on 100 % and Fit. Reads the live view, not this render's: more steps can
+   * arrive before React commits, and the readout names the zoom reached after the limits.
+   */
+  const zoomByAt = (factor: number, at: LocalPoint) => {
+    const live = useEditorStore.getState();
+    const fitZoom = live.document && hasMeasuredCanvas(live.canvasSize) ? fitToWindowViewport(live).zoom : null;
+    zoomAtPoint(at.x, at.y, snapZoomStep(live.viewport.zoom, live.viewport.zoom * factor, fitZoom));
+    showZoomReadout(useEditorStore.getState().viewport.zoom);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     lassoTracePressRef.current = null;
+    // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
+    wheelQueueRef.current = [];
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
@@ -6980,6 +6996,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         startY: point.y,
         panX: viewport.panX,
         panY: viewport.panY,
+        lastX: point.x,
+        lastY: point.y,
+        written: viewport,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       setIsPanning(true);
@@ -7415,9 +7434,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'zoom') {
       // Live zoom, not this render's: rapid clicks step from the latest view,
       // and the readout names the zoom reached after the limits.
-      const nextZoom = useEditorStore.getState().viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
-      zoomAtPoint(point.x, point.y, nextZoom);
-      showZoomReadout(useEditorStore.getState().viewport.zoom);
+      zoomByAt(event.altKey ? 1 / 1.25 : 1.25, point);
       event.preventDefault();
       return;
     }
@@ -7764,10 +7781,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
-      setViewport({
-        panX: pan.panX + point.x - pan.startX,
-        panY: pan.panY + point.y - pan.startY,
-      });
+      const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
+      if (live !== pan.written) {
+        // A wheel zoom or a resized canvas moved the view mid-drag: carry on from there, not from the press.
+        pan.panX = live.panX;
+        pan.panY = live.panY;
+        pan.startX = pan.lastX;
+        pan.startY = pan.lastY;
+      }
+      const wanted = { panX: pan.panX + point.x - pan.startX, panY: pan.panY + point.y - pan.startY };
+      setViewport(liveDocument ? panWithinReach(live, wanted, liveDocument, canvasSize) : wanted);
+      pan.lastX = point.x;
+      pan.lastY = point.y;
+      pan.written = useEditorStore.getState().viewport;
       event.preventDefault();
       return;
     }
@@ -8274,9 +8300,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // in as a click always has. A frame Escape already retired stays retired.
       if (event.type === 'pointerup' && isZoomClick(zoomPress, released) && zoomRegionGesture?.cancel(event.pointerId)) {
         zoomRegionGesture.end(event, screenToDocument(released), false);
-        const nextZoom = useEditorStore.getState().viewport.zoom * 1.25;
-        zoomAtPoint(zoomPress.x, zoomPress.y, nextZoom);
-        showZoomReadout(useEditorStore.getState().viewport.zoom);
+        zoomByAt(1.25, zoomPress);
         event.preventDefault();
         return;
       }
@@ -9288,28 +9312,52 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
+  const applyWheelStep = (step: WheelStep) => {
+    if (step.kind === 'zoom') {
+      zoomByAt(step.factor, step);
+      return;
+    }
+    const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
+    if (liveDocument) {
+      setViewport(panWithinReach(live, { panX: live.panX + step.dx, panY: live.panY + step.dy }, liveDocument, canvasSize));
+    }
+  };
+  // Each view change re-renders the canvas. The first step shows at once; the rest of a burst share one change per frame.
+  const drawWheelFrame = (documentId: string) => {
+    wheelFrameRef.current = window.requestAnimationFrame(() => {
+      wheelFrameRef.current = 0;
+      const queue = wheelQueueRef.current;
+      wheelQueueRef.current = [];
+      const live = useEditorStore.getState();
+      // Fit pressed, another photo opened or a tab switch under way: the steps were aimed at a view that is gone.
+      if (!queue.length || tabOperationBusyRef.current || live.viewportFollowsCanvas || live.document?.id !== documentId) return;
+      queue.forEach(applyWheelStep);
+      drawWheelFrame(documentId);
+    });
+  };
+  useEffect(() => () => {
+    window.cancelAnimationFrame(wheelFrameRef.current);
+    wheelFrameRef.current = 0;
+    wheelQueueRef.current = [];
+  }, []);
+
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
     const zoomsPhoto = document && workspace && isCanvasToolTarget({ target: event.target, currentTarget: workspace });
     if (!zoomsPhoto && !event.ctrlKey) return;
     event.preventDefault();
-    if (!zoomsPhoto || (event.ctrlKey && event.deltaY === 0)) return;
+    if (!zoomsPhoto) return;
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) wheelRunRef.current = nextWheelRun(event, wheelRunRef.current);
+    const step = wheelStep(event, wheelRunRef.current, getLocalPoint(event.clientX, event.clientY),
+      { width: workspace.clientWidth, height: workspace.clientHeight });
+    if (!step) return;
     zoomRegionGesture?.cancel();
-    // Line- and page-mode wheels (Firefox) report notches, not pixels.
-    const { deltaX, deltaY } = normalizeWheelDeltaPx(event, { width: workspace.clientWidth, height: workspace.clientHeight });
-    const sidewaysPan = wheelSidewaysPan({ deltaX, deltaY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
-    if (sidewaysPan !== null) {
-      // Shift+wheel and a sideways wheel or trackpad swipe slide the view;
-      // a plain up/down wheel and a pinch keep zooming at the pointer below.
-      if (sidewaysPan !== 0) setViewport({ panX: useEditorStore.getState().viewport.panX - sidewaysPan });
+    if (wheelFrameRef.current) {
+      wheelQueueRef.current = queueWheelStep(wheelQueueRef.current, step);
       return;
     }
-    const point = getLocalPoint(event.clientX, event.clientY);
-    const factor = event.ctrlKey && !wheelLooksLikeMouseNotch(event) ? pinchWheelFactor(deltaY) : Math.exp(-deltaY * 0.0015);
-    // More wheel events can arrive before React commits the new viewport.
-    const nextZoom = useEditorStore.getState().viewport.zoom * factor;
-    zoomAtPoint(point.x, point.y, nextZoom);
-    showZoomReadout(useEditorStore.getState().viewport.zoom);
+    applyWheelStep(step);
+    drawWheelFrame(document.id);
   });
   useEffect(() => {
     setWheelTarget(containerRef.current);

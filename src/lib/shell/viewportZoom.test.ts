@@ -7,6 +7,7 @@ import {
   nextZoomPercent,
   parseZoomPercentInput,
   parseZoomPercentRaw,
+  snapZoomStep,
   ZOOM_PERCENT_MAX,
   ZOOM_PERCENT_MIN,
   viewportActualSizeButtonLabel,
@@ -84,6 +85,12 @@ describe('nextZoomPercent', () => {
     expect(nextZoomPercent(1, 'out')).toBe(83);
   });
 
+  it('stops on 100% instead of stepping over it', () => {
+    // 84 × 1.2 rounds to 101 and 115 ÷ 1.2 to 96: after a few steps down, no step up ever showed real pixels.
+    expect(nextZoomPercent(0.84, 'in')).toBe(100);
+    expect(nextZoomPercent(1.15, 'out')).toBe(100);
+  });
+
   it('clamps to the editor zoom bounds', () => {
     expect(nextZoomPercent(64, 'in')).toBe(6400);
     expect(nextZoomPercent(0.02, 'out')).toBe(2);
@@ -112,6 +119,32 @@ describe('nextZoomPercent', () => {
   it('falls back to actual size when the current zoom is not finite', () => {
     expect(nextZoomPercent(Number.NaN, 'in')).toBe(120);
     expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(83);
+  });
+});
+
+describe('snapZoomStep', () => {
+  it('lands on 100% or Fit when a step would pass it, the nearer one first', () => {
+    expect(snapZoomStep(0.9, 1.045)).toBe(1);
+    expect(snapZoomStep(1.1, 0.95)).toBe(1);
+    expect(snapZoomStep(0.5, 0.4, 0.43)).toBe(0.43);
+    expect(snapZoomStep(1.2, 0.4, 0.5)).toBe(1);
+    expect(snapZoomStep(0.4, 1.2, 0.5)).toBe(0.5);
+  });
+
+  it('lands on a mark when a step stops a hair short of it', () => {
+    expect(snapZoomStep(0.858, 0.9968)).toBe(1);
+    expect(snapZoomStep(0.858, 0.99)).toBe(0.99);
+  });
+
+  it('never holds a slow pinch on the mark', () => {
+    expect(snapZoomStep(1, 1.001)).toBe(1.001);
+    expect(snapZoomStep(1.001, 1.002)).toBe(1.002);
+    expect(snapZoomStep(0.43, 0.4299, 0.43)).toBe(0.4299);
+  });
+
+  it('leaves other steps alone', () => {
+    expect(snapZoomStep(2, 2.3, 0.4)).toBe(2.3);
+    expect(snapZoomStep(0.5, 0.45, null)).toBe(0.45);
   });
 });
 

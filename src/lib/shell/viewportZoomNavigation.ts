@@ -37,8 +37,10 @@ function applyCenterZoom(
   const nextZoom = clampViewportZoom(zoom);
   const centerX = canvasSize.width / 2;
   const centerY = canvasSize.height / 2;
-  const panX = centerX - ((centerX - viewport.panX) / viewport.zoom) * nextZoom;
-  const panY = centerY - ((centerY - viewport.panY) / viewport.zoom) * nextZoom;
+  // The store leaves the pan alone when the zoom does not change.
+  const sameZoom = nextZoom === viewport.zoom;
+  const panX = sameZoom ? viewport.panX : centerX - ((centerX - viewport.panX) / viewport.zoom) * nextZoom;
+  const panY = sameZoom ? viewport.panY : centerY - ((centerY - viewport.panY) / viewport.zoom) * nextZoom;
   if (!Number.isFinite(panX) || !Number.isFinite(panY)) return { status: 'refused' };
 
   let threw = false;
