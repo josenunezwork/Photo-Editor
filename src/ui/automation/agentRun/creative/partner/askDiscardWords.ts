@@ -6,31 +6,42 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 export const ASK_KEEP_WORDS = /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u;
 
 const RESULT = '(?:it|that|this|that one|(?:the|that|this|my) (?:discarded )?(?:result|draft|version|edit|change|last one))';
-/** Asking for the discarded result itself. "Bring back the sky" and "restore the old photo" are edits, so they are not here. */
-const BRING_BACK = new RegExp(`^(?:(?:bring|get|put|give|take|have|want)(?: me)? ${RESULT} back|i want ${RESULT} back|bring back(?: ${RESULT})?`
+/** Said before the request itself ("oops, undo"). Alone they ask for nothing, so they stay. */
+const LEAD_IN = /^(?:(?:oops|whoops|oh|wait|no|sorry|never ?mind)[\s,.!;:]+)+/u;
+/**
+ * Asking for the discarded result itself. "Bring back the sky" and "restore the old photo" are edits, so they are not
+ * here. "I want it back" arrives as "it back": the shared edge words drop its start.
+ */
+const BRING_BACK = new RegExp(`^(?:(?:(?:bring|get|put|give|take|have|want)(?: me)? )?${RESULT} back|(?:bring|get) back(?: ${RESULT})?`
   + `|(?:restore|recover|undelete|undiscard|un-discard)(?: ${RESULT})?|(?:undo|reverse|revert|cancel) (?:the |that |my )?discard(?:ing(?: ${RESULT})?)?`
-  + `|(?:don't|do not|didn't mean to) discard(?: ${RESULT})?)$`, 'u');
+  + `|(?:don't|do not|(?:i )?(?:didn't|did not) mean to) discard(?: ${RESULT})?|show(?: me)? ${RESULT} again|(?:i (?:hit|pressed|clicked) the )?wrong button)$`, 'u');
+/** "Never mind" may also mean leaving it discarded, so like keeping it only says how to bring it back. */
+const KEEP_RESULT = new RegExp(`^(?:keep ${RESULT}|never ?mind)$`, 'u');
 
 /**
  * What words typed while a discarded result still offers Undo say about that result:
  * - `undo`: bring it back;
- * - `keep`: keep it, though it was discarded;
+ * - `keep`: keep it, though it was discarded, or never mind;
  * - `undo-and-more`: bring it back and change something ("undo that but warmer");
  * - `undo-other`: undo something else by name ("undo the crop"), which only the editor's own Undo can do;
  * - null: nothing, so they may be a new request.
  */
 export type AskDiscardWords = 'undo' | 'keep' | 'undo-and-more' | 'undo-other';
 
+const keeps = (words: string) => ASK_KEEP_WORDS.test(words) || KEEP_RESULT.test(words) || isAskKeepConfirmation(words);
 const bringsBack = (words: string) => BRING_BACK.test(words) || creativeAssignmentFollowUpV1(words)?.kind === 'undo';
 
 export function readAskDiscardWords(text: string): AskDiscardWords | null {
-  const words = stripConversationalEdgesV1(text);
+  const said = stripConversationalEdgesV1(text);
+  const words = stripConversationalEdgesV1(said.replace(LEAD_IN, '')) || said;
   if (!words) return null;
-  if (bringsBack(words)) return 'undo';
-  if (ASK_KEEP_WORDS.test(words) || isAskKeepConfirmation(text)) return 'keep';
+  // "Wrong button. Bring it back" asks twice for the same thing.
+  const parts = words.split(/\s*[,;.!]\s*|\s+(?:and|then|but)\s+/u);
+  if (bringsBack(words) || parts.every(bringsBack)) return 'undo';
+  if (keeps(words)) return 'keep';
   // "Not that, put it on a beach" turns the result down again, so only words that ask for it back are held.
-  const first = words.split(/\s*[,;.]\s*|\s+(?:and|then|but)\s+/u, 1)[0]!;
-  if (first !== words && !/^(?:no|not)\b/u.test(first) && bringsBack(first)) return 'undo-and-more';
+  const first = parts[0]!;
+  if (first !== words && !/^(?:no|not)\b/u.test(first) && (bringsBack(first) || keeps(first))) return 'undo-and-more';
   if (/^undo (?:it|that|this)\b/u.test(words)) return 'undo-and-more';
   return /^(?:undo|revert)\b/u.test(words) ? 'undo-other' : null;
 }

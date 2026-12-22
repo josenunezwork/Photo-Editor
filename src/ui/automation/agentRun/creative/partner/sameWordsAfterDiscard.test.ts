@@ -217,7 +217,7 @@ describe('the same words after Discard', () => {
 
   const undoOffered = () => screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.undoDiscard });
 
-  it.each(['keep it', 'Keep', 'apply it'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
+  it.each(['keep it', 'Keep', 'apply it', 'keep the result', 'never mind', 'Nevermind'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();
@@ -231,7 +231,8 @@ describe('the same words after Discard', () => {
     expect(mocks.goals).toEqual([WORDS]);
   });
 
-  it.each(['undo', 'Undo that', 'go back', 'bring it back', 'Bring back', 'please bring that back', 'bring back the result', 'get it back', 'undo the discard', 'restore it', 'Restore the result', 'don’t discard it'])('brings the result back for "%s", as Undo does', async words => {
+  it.each(['undo', 'Undo that', 'go back', 'bring it back', 'Bring back', 'please bring that back', 'bring back the result', 'get it back', 'undo the discard', 'restore it', 'Restore the result', 'don’t discard it',
+    'I want it back', 'I didn’t mean to discard it', 'oops, undo', 'wait, undo', 'no, bring it back', 'get back the result', 'show it again', 'wrong button', 'Oops, wrong button. Bring it back'])('brings the result back for "%s", as Undo does', async words => {
     const first = await discardFirstResult(true);
     type(words);
     enter();
@@ -249,6 +250,7 @@ describe('the same words after Discard', () => {
     ['an undo with a new request behind it', 'undo that and make it warmer', () => ASK_COPY.discardedResult],
     ['an undo with a change behind "but"', 'undo that but warmer', () => ASK_COPY.discardedResult],
     ['asking for it back with a change', 'bring it back but warmer', () => ASK_COPY.discardedResult],
+    ['keeping it with a change', 'keep the result but warmer', () => ASK_COPY.discardedResult],
     ['an undo that names another edit', 'undo the crop', () => ASK_COPY.discardedOtherUndo],
     ['a photo extension, which Ask only answers', 'extend the photo to the left', () => ASK_COPY.discardedExtension],
   ])('leaves Undo waiting for %s', async (_what, words, reason) => {
@@ -292,7 +294,7 @@ describe('the same words after Discard', () => {
     } finally { act(() => engineFailFastGuard.clear()); }
   });
 
-  it.each(['bring back the sky', 'restore the old photo', 'not that, put it on a beach'])('still sends "%s" as a request', async words => {
+  it.each(['bring back the sky', 'restore the old photo', 'not that, put it on a beach', 'I want it brighter', 'no, make it cooler'])('still sends "%s" as a request', async words => {
     const first = await discardFirstResult();
     type(words);
     enter();
