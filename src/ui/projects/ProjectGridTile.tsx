@@ -8,7 +8,7 @@ import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
-import { MOTION_EASE } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
@@ -158,8 +158,8 @@ function ProjectRunWaitingGlyph() {
 
 /** How long the finished check stays in place of the look glyph, and the one-shot ring flash on the photo. */
 const FINISH_MS = 1400;
-const FLASH_MS = 320;
-const DRAW_MS = 220;
+const FLASH_MS = MOTION_MS.arrive;
+const DRAW_MS = MOTION_MS.tick;
 
 /** A check that draws itself once (stroke-dashoffset, 220ms) inside a success ring; still under reduced motion. */
 function ProjectRunDoneGlyph() {

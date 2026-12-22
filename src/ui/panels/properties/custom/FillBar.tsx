@@ -242,8 +242,8 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         {snapMarks && barWidth > 0 ? <>
           {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-30" data-centre-tick=""
             style={{ left: Math.round(originFraction * barWidth) + 'px' }} /> : null}
-          <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 w-0.5', motion === '' ? '' : 'transition-[left] duration-150 ease-pro')} data-marker=""
-            style={{ background: tintColour ?? 'var(--accent)', left: Math.min(barWidth - 2, Math.max(0, Math.round(position * barWidth) - 1)) + 'px' }} />
+          <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 left-0 w-0.5', motion)} data-marker=""
+            style={{ background: tintColour ?? 'var(--accent)', transform: 'translateX(' + Math.min(barWidth - 2, Math.max(0, Math.round(position * barWidth) - 1)) + 'px)' }} />
         </> : <>
           {position > 0 ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 -left-full w-full', motion)}
             data-marker="" style={{ transform: 'translateX(' + position * 100 + '%)' }}>

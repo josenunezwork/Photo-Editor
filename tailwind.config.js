@@ -165,6 +165,8 @@ export default {
         'pop-in': 'pop-in var(--motion-fast) var(--ease-out)',
         'pop-out': 'pop-out var(--motion-fast) var(--ease-in)',
         'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) both',
+        // The tick on finished work, drawn left to right once. index.css owns the keyframes; a checkbox draws the same way.
+        done: 'check-draw var(--motion-slow) var(--ease-out)',
       },
     },
   },

@@ -102,7 +102,7 @@ export function CommandLineCard({ open, onClose, writeClipboard = defaultWriteCl
                 type="button"
               >
                 {state === 'copied' ? (
-                  <Check aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+                  <Check aria-hidden="true" className="h-3.5 w-3.5 animate-done" strokeWidth={2} />
                 ) : (
                   <Copy aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
                 )}

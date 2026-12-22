@@ -101,7 +101,7 @@ export function CommandLineResultsCard({
             type="button"
           >
             {copyState === 'copied' ? (
-              <Check aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+              <Check aria-hidden="true" className="h-3.5 w-3.5 animate-done" strokeWidth={2} />
             ) : (
               <Copy aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
             )}

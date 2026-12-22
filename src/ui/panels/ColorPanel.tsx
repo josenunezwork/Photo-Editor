@@ -2062,7 +2062,7 @@ const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function Col
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
-        'focus-ring h-6 w-full rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105 [@media(pointer:coarse)]:h-11',
+        'focus-ring h-6 w-full rounded border transition-[border-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11',
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
       )}
       onClick={onSelect}

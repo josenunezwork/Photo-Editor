@@ -121,7 +121,7 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!fadeIn || reducedMotion() || typeof host.current?.animate !== 'function') return;
-    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: MOTION_MS.reveal, easing: EASE });
+    host.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.arrive, easing: EASE });
   }, [fadeIn]);
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }

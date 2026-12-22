@@ -48,7 +48,7 @@ describe('BipolarBar', () => {
     expect(document.querySelector<HTMLElement>('[data-centre-tick]')!.style.left).toBe('50px');
     expect(document.querySelectorAll('[data-marker]')).toHaveLength(1);
     const marker = document.querySelector<HTMLElement>('[data-marker]')!;
-    expect(marker.style.left).toBe('49px');
+    expect(marker.style.transform).toBe('translateX(49px)');
     expect(marker.className).toContain('w-0.5');
     expect(document.querySelector('[data-zero-notch]')).toBeNull();
     expect(document.querySelector('[data-bipolar-bar="Brightness"]')).not.toBeNull();
