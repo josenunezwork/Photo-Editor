@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "58fa494b1529c812573f37f17a6b91404716d6b6",
-  "editorRevision": "58fa494b1529c812573f37f17a6b91404716d6b6",
+  "qualifiedBase": "a8be831a61d7d8f52f537d2503a0db5a23dfb3ef",
+  "editorRevision": "a8be831a61d7d8f52f537d2503a0db5a23dfb3ef",
   "files": [
     {
       "path": "index.html",
@@ -8481,8 +8481,8 @@
     },
     {
       "path": "src/lib/bytes.ts",
-      "sha256": "898cbfde1957a4ba21e245599dbc9283d01501b18073aa3d9e0726b520bf8c99",
-      "bytes": 643
+      "sha256": "575333ca2f1f28e26c46254efb81b92553362d231d0c5dd027acfd4443a53f18",
+      "bytes": 2205
     },
     {
       "path": "src/lib/clipboard/clipboardCopy.ts",
@@ -9156,8 +9156,8 @@
     },
     {
       "path": "src/lib/image/colorProfile.ts",
-      "sha256": "90f4efc49b6ef4e42ee2bb80bda66c9448d391df2ff35b0cad2678aff5961170",
-      "bytes": 13734
+      "sha256": "d833ef88f14f8f515eede098c2a547de53be4f27d48a75baf30c1ca00934a6f2",
+      "bytes": 13686
     },
     {
       "path": "src/lib/image/decode.worker.ts",
@@ -10566,8 +10566,8 @@
     },
     {
       "path": "src/lib/platform/archiveLimits.ts",
-      "sha256": "07b8eeece6acace56c035af6b1a7af1471ee89a0e765b88f462f1ef60c067996",
-      "bytes": 21585
+      "sha256": "8700e0ae9485133a1b8636950c59f8e2596fe6b9746f3028cb75e17d02a4f361",
+      "bytes": 21247
     },
     {
       "path": "src/lib/platform/autosaveProtection.ts",
@@ -10578,11 +10578,6 @@
       "path": "src/lib/platform/autosaveStatus.ts",
       "sha256": "a82e3b431e722c55767181ebb35da449b27c815f1d3b2a8e8252188738917a43",
       "bytes": 10514
-    },
-    {
-      "path": "src/lib/platform/boundedInflate.ts",
-      "sha256": "dd7c87ae8bba507f6fb52e4f4e3b517bf66a0af198041d162de4dfe9c520e405",
-      "bytes": 1562
     },
     {
       "path": "src/lib/platform/desktopDragOut.ts",
@@ -10916,8 +10911,8 @@
     },
     {
       "path": "src/lib/project/projectArchive.ts",
-      "sha256": "0e2d74fbf3909847272f56530d3c101a883b617f9797c26ea34de9c699aebc95",
-      "bytes": 42389
+      "sha256": "d4475c27048d6bbfc22c5e90a817bba98a826fdf76462a59e2bdb8dae728f390",
+      "bytes": 42744
     },
     {
       "path": "src/lib/project/projectArchiveDetails.ts",
