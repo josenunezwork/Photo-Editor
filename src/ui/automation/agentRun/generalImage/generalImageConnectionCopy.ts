@@ -65,8 +65,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
-  /** Starts the engine accepting the installed build on the side that refused it, in place of a fixed version in its settings. */
-  acceptInstalledCommand: (side: GeneralImageEnginePinSide) => engineSetupCommand(repositoryFolder, 'engine', undefined, `--${side}-executable-profile installed`),
+  /** Starts the engine accepting the installed build on the side that refused it, in place of a fixed version in its settings, with the typed settings it can repeat. */
+  acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry = '') => engineSetupCommand(repositoryFolder, 'engine', undefined, [`${side}-executable-profile:installed`, ...carry.split(',').filter(Boolean)].map(entry => `--${entry.replace(':', ' ')}`).join(' ')),
   copyStart: 'Copy Start Command',
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',

@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import type { GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
+import { isGeneralImageEngineCarry, type GeneralImageEnginePinFix, type GeneralImageEnginePinSide } from '@/lib/automation/generalImage/engineProblem';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
@@ -222,10 +222,14 @@ export async function resolveInstalledProfiles(args: readonly string[]): Promise
       : [...resolved.slice(0, at + 1), FOLLOWS_INSTALL_PREFIX + profile, ...resolved.slice(at + 2)];
     notes.push(`Using the ${side} build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
   };
-  const plannerInstalled = flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
-  if (plannerInstalled) await accept('planner', flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER);
+  const planner = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, plannerInstalled = flag(args, 'planner-executable-profile') === INSTALLED_PROFILE;
+  if (plannerInstalled) await accept('planner', planner);
   const critic = flag(args, 'critic-provider'), criticProfile = flag(args, 'critic-executable-profile');
-  if (critic !== null && isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
+  if (critic === null || critic === planner) {
+    // One tool does both jobs, from the planner's path and on its version: there is no second tool to look for.
+    const at = criticProfile === INSTALLED_PROFILE ? resolved.indexOf('--critic-executable-profile') : -1;
+    if (at >= 0) resolved.splice(at, 2);
+  } else if (isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
   return { args: resolved, notes };
 }
 
@@ -238,8 +242,26 @@ function modelSideFlags(args: readonly string[], without?: string): string[] {
 }
 
 /**
- * The sides on which `npm run engine -- --<side>-executable-profile installed` starts the same engine with only that
- * side's fixed pin dropped. A side is left out when the running engine was given model choices the saved settings do not
+ * What was typed for this start and is not in the saved settings, apart from the model choices (acceptInstalledSides) and
+ * the page's address (the command names its own). `carry` goes into the copied command: a time limit, reasoning efforts,
+ * or no image service. `omits` is only named: an image service or limit is a spending permission the person did not save,
+ * and paths stay on this computer.
+ */
+function unsavedSettings(running: readonly string[], saved: EngineSettings): Pick<GeneralImageEnginePinFix, 'carry' | 'omits'> {
+  const alone = mergeEngineSettings([], saved), carry: string[] = [], omits = new Set<'image' | 'other'>();
+  running.forEach((entry, at) => {
+    if (!entry.startsWith('--') || MODEL_SIDE_FLAG.test(entry) || entry === '--origin' || entry === '--port') return;
+    const name = entry.slice(2), value = flag(running, name);
+    if (running.indexOf(entry) !== at || (alone.includes(entry) && flag(alone, name) === value)) return;
+    if (isGeneralImageEngineCarry(`${name}:${String(value)}`)) carry.push(`${name}:${String(value)}`);
+    else omits.add(/(?:^|-)image-/.test(name) ? 'image' : 'other');
+  });
+  return { ...(carry.length ? { carry: carry.join(',') } : {}), ...(omits.size ? { omits: [...omits].sort().join(',') as GeneralImageEnginePinFix['omits'] } : {}) };
+}
+
+/**
+ * The sides on which `npm run engine -- --<side>-executable-profile installed` starts the same planner and reviewer with
+ * only that side's fixed pin dropped. A side is left out when the running engine was given model choices the saved settings do not
  * hold, when the engine would not start that way, or when the other side's pin would change with it.
  */
 export function acceptInstalledSides(running: readonly string[], saved: EngineSettings): GeneralImageEnginePinSide[] {
@@ -257,6 +279,14 @@ export function acceptInstalledSides(running: readonly string[], saved: EngineSe
     try { generalImageLauncherBackendConfiguration(parsed); } catch { return false; }
     return true;
   });
+}
+
+/** The worker flags that say what a copied start command surely fixes; none when it would not start the same engine. */
+export function acceptInstalledFlags(running: readonly string[], saved: EngineSettings): string[] {
+  const sides = acceptInstalledSides(running, saved);
+  if (sides.length === 0) return [];
+  const { carry, omits } = unsavedSettings(running, saved);
+  return ['--accept-installed', sides.join(','), ...(carry ? ['--accept-installed-carry', carry] : []), ...(omits ? ['--accept-installed-omits', omits] : [])];
 }
 
 export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }

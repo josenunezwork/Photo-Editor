@@ -1604,7 +1604,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       await closeRemoteSession(server, sess.sessionId, WARM_SESSION_CLOSE_TIMEOUT_MS);
       if (server.broken) {
         server.warmSessions.clear();
-        await retireServer(server, 3000);
+        const torn = await retireServer(server, 3000);
+        if (!torn.groupAbsent || !torn.workspaceRemoved) throw new AgyCliCleanupUncertainError();
       }
     },
 

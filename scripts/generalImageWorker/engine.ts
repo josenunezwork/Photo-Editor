@@ -16,7 +16,7 @@ import { dirname } from 'node:path';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
-  ENGINE_SETTINGS_FLAGS, acceptInstalledSides, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
+  ENGINE_SETTINGS_FLAGS, acceptInstalledFlags, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, resolveInstalledProfiles,
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
   prepareEngineLaunch,
 } from './engineSettings';
@@ -73,8 +73,7 @@ const installed = await resolveInstalledProfiles(args);
 args = installed.args;
 for (const note of installed.notes) process.stdout.write(note + '\n');
 // A copied command reads the usual settings file, so it is offered only when this engine did too.
-const acceptable = process.env.GIMPSHOP_ENGINE_SETTINGS ? [] : acceptInstalledSides(merged, saved);
-if (acceptable.length > 0) args = [...args, '--accept-installed', acceptable.join(',')];
+if (!process.env.GIMPSHOP_ENGINE_SETTINGS) args = [...args, ...acceptInstalledFlags(merged, saved)];
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {
   args = tools.args;

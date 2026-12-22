@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageWorkerClient } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES } from './errors';
 import {
-  GENERAL_IMAGE_ENGINE_PROBLEM_KINDS, GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS, formatGeneralImageEngineProblemHeader, generalImageEngineProblemBlocksSend,
+  GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, GENERAL_IMAGE_ENGINE_PROBLEM_KINDS, GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS, formatGeneralImageEngineProblemHeader, generalImageEngineProblemBlocksSend,
   generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, generalImageEngineProblemResetAt, generalImageNoReplyProblem,
   parseGeneralImageEngineProblemHeader,
 } from './engineProblem';
+import type { GeneralImageModelRequest } from './types';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('engine problem header', () => {
   it('round-trips every kind, with a tool, a reset time and a fresh check', () => {
@@ -121,4 +125,32 @@ describe('whether Send is offered', () => {
     expect(generalImageEngineProblemBlocksSend({ kind: 'usage-limit', until: Date.now() + 3_600_000 })).toBe(false);
     expect(generalImageEngineProblemBlocksSend(null)).toBe(false);
   });
+});
+
+describe('what the copied start command carries', () => {
+  const full = { kind: 'cli-not-accepted', tool: 'agy-cli', pin: 'planner', carry: 'planner-turn-timeout-sec:900,routine-reasoning-effort:medium,repair-reasoning-effort:medium,critic-reasoning-effort:medium,expert-critic-reasoning-effort:medium,image-provider:none', omits: 'image,other', checked: true } as const;
+  it('round-trips with the side that refused', () => {
+    expect(parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader(full))).toEqual(full);
+    const { checked: _checked, ...unchecked } = full;
+    expect(generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: unchecked }, true)).toEqual(full);
+    expect(generalImageEngineProblemForRefusal(unchecked, null, 'agy-cli')).toEqual(unchecked);
+  });
+  it('is never a spending permission, a key, a path or anything a shell would act on', () => {
+    for (const carry of ['image-cost-micros:1500000', 'image-provider:gemini', 'routine-reasoning-effort:low;rm', 'routine-reasoning-effort:$(id)', 'planner-executable:/tmp/x', 'planner-turn-timeout-sec:60,', 'openai-api-key:sk-0000', '']) {
+      expect(parseGeneralImageEngineProblemHeader(`cli-not-accepted;pin=planner;carry=${carry}`), carry).toBeUndefined();
+      expect(() => formatGeneralImageEngineProblemHeader({ kind: 'cli-not-accepted', pin: 'planner', carry }), carry).toThrow();
+    }
+    expect(parseGeneralImageEngineProblemHeader('cli-not-accepted;carry=image-provider:none')).toBeUndefined();
+    expect(parseGeneralImageEngineProblemHeader('cli-updated;omits=image')).toBeUndefined();
+  });
+});
+
+it('a planner that stopped being available during a request says why to the page', async () => {
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  const refuse = (header: string | null) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-provider-unavailable' }), { status: 503, headers: header === null ? undefined : { [GENERAL_IMAGE_ENGINE_PROBLEM_HEADER]: header } })));
+    return createGeneralImageWorkerClient(`http://127.0.0.1:48732#${'a'.repeat(64)}`).propose({} as GeneralImageModelRequest, new AbortController().signal).catch((error: unknown) => error);
+  };
+  expect(await refuse('cli-updated;tool=agy-cli;checked')).toMatchObject({ reason: 'model-provider-unavailable', problem: { kind: 'cli-updated', tool: 'agy-cli', checked: true } });
+  expect(await refuse(null)).toMatchObject({ reason: 'model-provider-unavailable', problem: null });
 });

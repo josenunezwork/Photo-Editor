@@ -29,11 +29,11 @@ afterEach(async () => {
 
 const CONCURRENT = 8;
 const policy = createAgyCliRoutingPolicy({ maxConcurrentModelCalls: CONCURRENT });
-const request = (taskId: string): GeneralImageModelRequest => ({
+const request = (taskId: string, userDirections: readonly string[] = []): GeneralImageModelRequest => ({
   version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId,
   routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true, goal: `Goal <${taskId}>`,
   assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '',
-  shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8,
+  shareEvidence: false, remainingInspections: 4, observations: [], userDirections, previousProgram: null, remainingExperiments: 8,
   imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
 });
 const signal = () => new AbortController().signal;
@@ -47,7 +47,7 @@ interface Entry { readonly t: 'start' | 'frame'; readonly pid: number; readonly 
  * next process remove its own folder, so its cleanup can never be proved; a `refuse` file refuses the next warm-up session,
  * told from a turn's by its folder.
  */
-async function fakeAgy(options: Readonly<{ initializeDelayMs?: number; warmDelayMs?: number; closeDelayMs?: number; promptDelayMs?: number }> = {}) {
+async function fakeAgy(options: Readonly<{ initializeDelayMs?: number; warmDelayMs?: number; closeDelayMs?: number; promptDelayMs?: number; keepsSessions?: boolean }> = {}) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-life-'));
   roots.push(root);
   const path = join(root, 'agy'), log = join(root, 'log'), lose = join(root, 'lose'), refuse = join(root, 'refuse');
@@ -65,7 +65,7 @@ if (lost) { fs.rmdirSync(home); }
 write({ t: 'start', beside, lost });
 const out = value => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\\n');
 const answer = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } });
-let sessions = 0;
+let sessions = 0, turns = 0;
 const lines = require('node:readline').createInterface({ input: process.stdin });
 lines.on('line', line => {
   const m = JSON.parse(line);
@@ -75,8 +75,11 @@ lines.on('line', line => {
     if (m.params.cwd === home) setTimeout(() => take(${JSON.stringify(refuse)}) ? out({ id: m.id, error: { code: -32000, message: 'not now' } }) : out({ id: m.id, result: { sessionId: 's' + (++sessions) } }), ${options.warmDelayMs ?? 0});
     else out({ id: m.id, result: { sessionId: 's' + (++sessions) } });
   }
+  // With keepsSessions a session never closes and the second answer cannot be used, so the engine has to end the process.
+  else if (m.method === 'session/close' && ${options.keepsSessions ?? false}) out({ id: m.id, error: { code: -32000, message: 'not closed' } });
   else if (m.method === 'session/prompt') setTimeout(() => {
-    out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } } } });
+    const text = ${options.keepsSessions ?? false} && (turns += 1) > 1 ? 'no answer' : answer;
+    out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
     out({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 60, outputTokens: 10, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 70 } } });
   }, ${options.promptDelayMs ?? 0});
   else if (m.id !== undefined) out({ id: m.id, result: {} });
@@ -101,8 +104,8 @@ lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs
   };
 }
 type Fake = Awaited<ReturnType<typeof fakeAgy>>;
-function engine(agy: Fake, haltCooldownMs = 60_000) {
-  const backend = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: agy.profile, maxConcurrentModelCalls: CONCURRENT, haltCooldownMs });
+function engine(agy: Fake, haltCooldownMs = 60_000, sessionReuse?: 'task-role') {
+  const backend = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: agy.profile, maxConcurrentModelCalls: CONCURRENT, haltCooldownMs, ...(sessionReuse ? { sessionReuse } : {}) });
   closers.push(() => backend.close?.());
   return backend;
 }
@@ -173,6 +176,29 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
     expect((await backend.status(signal())).providerState).toMatchObject({ kind: 'halted' });
     release();
     for (const result of await Promise.all(pending)) expect(result).toBeInstanceOf(Error);
+    expect(await agy.starts()).toHaveLength(1);
+  });
+
+  it('says it stopped, not ready, when the process it ends after a session that would not close is not proved gone', async () => {
+    const agy = await fakeAgy({ keepsSessions: true });
+    await agy.loseNext();
+    const backend = engine(agy, 1_000, 'task-role');
+    await backend.propose(request('a'), signal());
+    expect(await outcome(backend.propose(request('a', ['Make it darker.']), signal()))).toBeInstanceOf(Error);
+    expect(await backend.status(signal())).toMatchObject({ providerReady: false, providerState: { kind: 'halted' } });
+    expect(await outcome(backend.propose(request('b'), signal()))).toBeInstanceOf(Error);
+    await sleep(1_100);
+    expect(await backend.status(signal())).toMatchObject({ providerReady: true });
+    expect(await outcome(backend.propose(request('b'), signal()))).toBe('ok');
+  });
+
+  it('a warm-up refused while a request is answered does not cut that request off', async () => {
+    const agy = await fakeAgy({ warmDelayMs: 500, promptDelayMs: 900 });
+    await agy.refuseNext();
+    const backend = engine(agy), warming = backend.warmup!();
+    expect(await outcome(backend.propose(request('a'), signal()))).toBe('ok');
+    await warming;
+    expect(await agy.prompts()).toHaveLength(1);
     expect(await agy.starts()).toHaveLength(1);
   });
 
