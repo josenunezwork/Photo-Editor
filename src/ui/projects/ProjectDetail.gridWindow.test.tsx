@@ -153,6 +153,7 @@ function renderLargeProject(documents = photos()): LibraryProject {
 
 const mountedIds = () => [...document.querySelectorAll<HTMLElement>('[data-project-doc-tile]')].map(tile => tile.dataset.projectDocTile);
 const target = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`);
+const tile = (id: string) => document.querySelector<HTMLElement>(`[data-project-doc-tile="${id}"]`);
 const indexOf = (id: string | undefined) => Number(id?.slice('ref-'.length)) - 1;
 
 function scrollPaneTo(top: number): void {
@@ -235,7 +236,7 @@ describe('project grid windowing with 2,000 photos', () => {
       fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
       const id = `ref-${(1 + step * COLUMNS).toString()}`;
       expect(document.activeElement).toBe(target(id));
-      expect(scrolled).toHaveBeenLastCalledWith(target(id), { block: 'nearest' });
+      expect(scrolled).toHaveBeenLastCalledWith(tile(id), { block: 'nearest' });
       expect(mountedIds().length).toBeLessThan(MOUNT_LIMIT);
     }
     expect(pane().scrollTop).toBeGreaterThan(20 * STRIDE);
@@ -291,7 +292,7 @@ describe('project grid windowing with 2,000 photos', () => {
     act(() => useLibraryStore.setState({ hubSearchHitRefId: 'ref-1500' }));
     expect(target('ref-1500')).not.toBeNull();
     expect(document.querySelector('[data-project-doc-tile="ref-1500"]')!.getAttribute('data-doc-search-hit')).toBe('true');
-    expect(scrolled).toHaveBeenLastCalledWith(target('ref-1500'), { block: 'center' });
+    expect(scrolled).toHaveBeenLastCalledWith(tile('ref-1500'), { block: 'center' });
     expect(mountedIds().length).toBeLessThan(MOUNT_LIMIT);
   });
 
@@ -335,6 +336,38 @@ describe('project grid windowing with 2,000 photos', () => {
     scrollPaneTo(0);
     expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
     expect(target('ref-2')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('moves a single selection along with Quick Look, so closing leaves one photo marked', () => {
+    renderLargeProject(photos(300));
+    fireEvent.click(target('ref-1')!);
+    fireEvent.keyDown(target('ref-1')!, { key: ' ' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(document.activeElement).toBe(target('ref-3'));
+    expect([...document.querySelectorAll<HTMLElement>('[data-project-photo-target][aria-pressed="true"]')].map(node => node.dataset.projectPhotoTarget))
+      .toEqual(['ref-3']);
+  });
+
+  it('keeps the photos in view when the thumbnail size changes, the selected one first', async () => {
+    renderLargeProject(photos(600));
+    fireEvent.click(screen.getByRole('button', { name: /^View/u }));
+    const resize = async (name: string) => {
+      const choice = await screen.findByRole('button', { name, hidden: true });
+      scrolled.mockReset();
+      fireEvent.click(choice);
+    };
+    // At the top nothing needs holding in place.
+    await resize('Large');
+    expect(scrolled).not.toHaveBeenCalled();
+
+    scrollPaneTo(GRID_OFFSET + STRIDE * 30);
+    await resize('Small');
+    expect(scrolled.mock.calls.length).toBeGreaterThan(0);
+    const [first, options] = scrolled.mock.calls.at(-1)!;
+    expect(options).toEqual({ block: 'start' });
+    expect(indexOf((first as HTMLElement).dataset.projectDocTile)).toBeGreaterThan(60);
   });
 
   it('closes an open details panel once its tile scrolls out of the mounted window', () => {
