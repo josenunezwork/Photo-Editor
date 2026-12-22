@@ -1,7 +1,7 @@
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -16,7 +16,7 @@ import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
 import type { SelectionCombineMode } from '@/model/Selection';
-import { activeLayerOf, type TextContent } from '@/model/Layer';
+import { activeLayerOf, findLayerById, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
@@ -155,8 +155,6 @@ export function ToolOptionsBar() {
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
-  // A pick for the selected text layer shows in the swatch and reaches the layer once, when the picker closes.
-  const [layerColorDraft, setLayerColorDraft] = useState<{ color: string; layerId: string } | null>(null);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
@@ -336,9 +334,7 @@ export function ToolOptionsBar() {
     if (!selectedTextLayer) return;
     inlineTextDraftAdmission(actions).runEdit(() => setTextContent(selectedTextLayer.id, patch));
   };
-  const displayedTextColor = inlineTextStyle?.color
-    ?? (selectedTextLayer && layerColorDraft?.layerId === selectedTextLayer.id ? layerColorDraft.color : selectedText?.color)
-    ?? foregroundColor;
+  const displayedTextColor = inlineTextStyle?.color ?? selectedText?.color ?? foregroundColor;
   const displayedTextOptions = inlineTextStyle
     ? {
         ...options,
@@ -1006,7 +1002,7 @@ export function ToolOptionsBar() {
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
-          oneStepPerScrub: selectedTextLayer !== null,
+          layerId: selectedTextLayer?.id,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
             applyToSelectedTextLayer({ align: textAlign });
@@ -1021,19 +1017,14 @@ export function ToolOptionsBar() {
             actions?.focusInlineText?.();
           },
           onColorChange: (color) => {
-            if (selectedTextLayer) {
-              setLayerColorDraft({ color, layerId: selectedTextLayer.id });
-              return;
-            }
             actions?.updateInlineTextStyle?.({ color });
             setForegroundColor(color);
           },
-          onColorClose: () => {
-            if (selectedTextLayer && layerColorDraft?.layerId === selectedTextLayer.id && layerColorDraft.color !== selectedText?.color) {
-              setForegroundColor(layerColorDraft.color);
-              applyToSelectedTextLayer({ color: layerColorDraft.color });
-            }
-            setLayerColorDraft(null);
+          onLayerColorPick: (color) => {
+            // The swatch can settle after its layer was deleted or undone away.
+            if (!findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer?.id)?.text) return;
+            setForegroundColor(color);
+            applyToSelectedTextLayer({ color });
           },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
@@ -1680,6 +1671,36 @@ function GradientRampEditor({
 
 // ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
+/**
+ * The swatch of a committed text layer: a pick shows here and reaches the layer once, when the picking ends. Keyed by
+ * layer, so a pick still open when the tool, layer or bar changes settles on its own layer instead of going stale.
+ */
+function LayerColorSwatch({ color, label, onPick }: { color: string; label: string; onPick: (color: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const pickRef = useRef(onPick);
+  useLayoutEffect(() => { pickRef.current = onPick; }, [onPick]);
+  const hold = useCallback((next: string | null) => { draftRef.current = next; setDraft(next); }, []);
+  const settle = useCallback(() => {
+    const next = draftRef.current;
+    hold(null);
+    if (next !== null) pickRef.current(next);
+  }, [hold]);
+  useEffect(() => settle, [settle]);
+  // A press on canvas text opens its edit before the picker hears the press and closes, and an open edit refuses the
+  // pick. Capture on the window settles it first.
+  const picking = draft !== null;
+  useEffect(() => {
+    if (!picking) return undefined;
+    const onPress = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.closest('[data-radix-popper-content-wrapper]'))) settle();
+    };
+    window.addEventListener('pointerdown', onPress, true);
+    return () => window.removeEventListener('pointerdown', onPress, true);
+  }, [picking, settle]);
+  return <ColorSwatch hideLabel label={label} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
+}
+
 function textToolControls({
   align,
   bold,
@@ -1690,17 +1711,17 @@ function textToolControls({
   group,
   italic,
   letterSpacing,
+  layerId,
   lineHeight,
-  oneStepPerScrub,
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
   onColorChange,
-  onColorClose,
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
   onItalicChange,
+  onLayerColorPick,
   onLetterSpacingChange,
   onLineHeightChange,
   onReturnFocus,
@@ -1716,18 +1737,18 @@ function textToolControls({
   group: (id: ToolOptionsGroupId, node: ReactNode) => ReactNode;
   italic: boolean;
   letterSpacing: number;
+  /** The committed layer being edited: it takes a scrub or a colour pick once, at the end, so each is one Undo step. */
+  layerId: string | undefined;
   lineHeight: number;
-  /** A committed layer takes a scrub once, on release, so one drag is one Undo step. */
-  oneStepPerScrub: boolean;
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
   onColorChange: (color: string) => void;
-  onColorClose: () => void;
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
   onItalicChange: (italic: boolean) => void;
+  onLayerColorPick: (color: string) => void;
   onLetterSpacingChange: (letterSpacing: number) => void;
   onLineHeightChange: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
@@ -1770,18 +1791,14 @@ function textToolControls({
         {...compactToolNumberMeta('text-font-size')}
         max={400}
         min={6}
-        commitOnRelease={oneStepPerScrub}
+        holdScrubFor={layerId}
         onValue={onFontSizeChange}
         value={fontSize}
       />
       {group('text-color',
-        <ColorSwatch
-          hideLabel
-          label="Text color"
-          onChange={onColorChange}
-          onOpenChange={(open) => { if (!open) onColorClose(); }}
-          value={color}
-        />,
+        layerId === undefined
+          ? <ColorSwatch hideLabel label="Text color" onChange={onColorChange} value={color} />
+          : <LayerColorSwatch color={color} key={layerId} label="Text color" onPick={onLayerColorPick} />,
       )}
       {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
@@ -1812,7 +1829,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-line-height')}
         max={3}
         min={0.5}
-        commitOnRelease={oneStepPerScrub}
+        holdScrubFor={layerId}
         onValue={onLineHeightChange}
         step={0.05}
         value={lineHeight}
@@ -1821,7 +1838,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-letter-spacing')}
         max={80}
         min={-20}
-        commitOnRelease={oneStepPerScrub}
+        holdScrubFor={layerId}
         onValue={onLetterSpacingChange}
         step={0.5}
         value={letterSpacing}
@@ -2514,7 +2531,7 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
 
 function CompactNumber({
   ariaLabel,
-  commitOnRelease = false,
+  holdScrubFor,
   label,
   tooltip,
   value,
@@ -2527,8 +2544,8 @@ function CompactNumber({
   unit,
 }: {
   ariaLabel: string;
-  /** Hold a scrub in the field and call `onValue` once when it ends, instead of on every tick. */
-  commitOnRelease?: boolean;
+  /** The layer this figure belongs to: a scrub stays in the field and calls `onValue` once, when it ends on that layer. */
+  holdScrubFor?: string;
   label: string;
   tooltip: string;
   value: number;
@@ -2542,15 +2559,27 @@ function CompactNumber({
   /** Unit named in the clamp notice, e.g. "%" for spacing. */
   unit?: string;
 }) {
-  const heldRef = useRef<number | null>(null);
-  const [held, setHeld] = useState<number | null>(null);
-  const hold = (next: number | null) => { heldRef.current = next; setHeld(next); };
+  const rootRef = useRef<HTMLDivElement>(null);
+  const heldRef = useRef<{ layerId: string; value: number } | null>(null);
+  const [held, setHeld] = useState<{ layerId: string; value: number } | null>(null);
+  const hold = (next: { layerId: string; value: number } | null) => { heldRef.current = next; setHeld(next); };
   const releaseHeld = () => {
     const next = heldRef.current;
     hold(null);
-    if (next !== null && next !== value) onValue(next);
+    if (next && next.layerId === holdScrubFor && next.value !== value) onValue(next.value);
   };
-  const shownValue = held ?? value;
+  const shownValue = held && held.layerId === holdScrubFor ? held.value : value;
+  // A press on another canvas text opens its edit before this field blurs, and the typed figure would land there.
+  useEffect(() => {
+    if (holdScrubFor === undefined) return undefined;
+    const settleTyped = (event: Event) => {
+      const root = rootRef.current;
+      const field = root?.querySelector<HTMLInputElement>('input[data-unsettled-number]');
+      if (field && !(event.target instanceof Node && root?.contains(event.target))) field.blur();
+    };
+    window.addEventListener('pointerdown', settleTyped, true);
+    return () => window.removeEventListener('pointerdown', settleTyped, true);
+  }, [holdScrubFor]);
   const displayValue = step < 1 ? Math.round(shownValue * 100) / 100 : Math.round(shownValue);
   const clampToRange = (next: number) => Math.min(max, Math.max(min, next));
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
@@ -2564,7 +2593,7 @@ function CompactNumber({
   const shownNotice = clampNotice !== null && clampNotice.committed === value ? clampNotice.text : null;
 
   return (
-    <div className="relative flex min-w-[96px] items-center gap-2" onInput={() => { if (clampNotice !== null) setClampNotice(null); }}>
+    <div className="relative flex min-w-[96px] items-center gap-2" ref={rootRef} onInput={() => { if (clampNotice !== null) setClampNotice(null); }}>
       {/*
         Scrubby grip fronting the click-to-type input; begin is a no-op (not
         undo-tracked). The grip shows the label while the input owns the figure,
@@ -2582,7 +2611,11 @@ function CompactNumber({
         label={ariaLabel}
         max={max}
         min={min}
-        preview={(next) => (commitOnRelease ? hold : onValue)(clampToRange(next))}
+        preview={(next) => {
+          const clamped = clampToRange(next);
+          if (holdScrubFor === undefined) onValue(clamped);
+          else hold({ layerId: holdScrubFor, value: clamped });
+        }}
         step={step}
         value={shownValue}
       />

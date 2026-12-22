@@ -1867,6 +1867,89 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('Caption');
   });
 
+  function renderTwoTextLayers() {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Two text layers test'));
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Second', fontSize: 24, letterSpacing: 2 }));
+    const other = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'First', fontSize: 24, letterSpacing: 2 }));
+    const picked = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    // As on the canvas: the press on other text selects it before the picker or field hears of the press.
+    const canvas = window.document.body.appendChild(window.document.createElement('div'));
+    canvas.addEventListener('pointerdown', () => act(() => useEditorStore.getState().setActiveLayer(other)));
+    const text = (id: string) => useEditorStore.getState().document?.layers.find((layer) => layer.id === id)?.text;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    return { canvas, other, picked, text, added: () => useEditorStore.getState().history.undoStack.length - depth };
+  }
+
+  async function pickColour(user: ReturnType<typeof userEvent.setup>, value: string) {
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const hex = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+  }
+
+  it('settles a colour pick and a typed figure on their own layer when the next press selects other text', async () => {
+    const user = userEvent.setup();
+    const { added, canvas, other, picked, text } = renderTwoTextLayers();
+    const spacing = screen.getByRole('spinbutton', { name: 'Letter spacing' });
+    act(() => spacing.focus());
+    fireEvent.change(spacing, { target: { value: '7' } });
+    fireEvent.pointerDown(canvas);
+    expect([text(picked)?.letterSpacing, text(other)?.letterSpacing, added()]).toEqual([7, 2, 1]);
+
+    act(() => useEditorStore.getState().setActiveLayer(picked));
+    await pickColour(user, '#111111');
+    fireEvent.pointerDown(canvas);
+    expect([text(picked)?.color, text(other)?.color, added()]).toEqual(['#111111', '#336633', 2]);
+    canvas.remove();
+  });
+
+  it('settles an open colour pick once when a shortcut changes the tool, and Undo and Redo carry it', async () => {
+    const user = userEvent.setup();
+    const { added, picked, text } = renderTwoTextLayers();
+    const before = text(picked);
+    await pickColour(user, '#111111');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    await waitFor(() => expect(text(picked)?.color).toBe('#111111'));
+    expect(added()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(text(picked)).toEqual(before);
+    act(() => useEditorStore.getState().redo());
+    expect(text(picked)?.color).toBe('#111111');
+  });
+
+  it('drops a scrub whose layer stopped being the selected one, and Undo and Redo carry a finished one', () => {
+    const { added, other, picked, text } = renderTwoTextLayers();
+    const grip = () => screen.getByRole('slider', { name: 'Text font size value' });
+    const pointer = (type: string, clientX: number) => {
+      grip().setPointerCapture = vi.fn();
+      grip().hasPointerCapture = vi.fn(() => false);
+      fireEvent(grip(), new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    };
+    const before = useEditorStore.getState().document?.layers;
+    pointer('pointerdown', 0);
+    pointer('pointermove', 40);
+    act(() => useEditorStore.getState().setActiveLayer(other));
+    pointer('pointerup', 40);
+    expect([text(picked)?.fontSize, text(other)?.fontSize, added()]).toEqual([24, 24, 0]);
+
+    act(() => useEditorStore.getState().setActiveLayer(picked));
+    pointer('pointerdown', 0);
+    pointer('pointermove', 20);
+    pointer('pointermove', 40);
+    pointer('pointerup', 40);
+    const size = text(picked)!.fontSize;
+    expect(size).toBeGreaterThan(24);
+    expect(added()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.layers).toEqual(before);
+    act(() => useEditorStore.getState().redo());
+    expect(text(picked)?.fontSize).toBe(size);
+  });
+
   it('only sets the tool default when no text layer is selected', async () => {
     const user = userEvent.setup();
     renderReadyBar('text');
