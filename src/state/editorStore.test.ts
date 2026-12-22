@@ -5226,7 +5226,7 @@ describe('editorStore.duplicateActiveLayer', () => {
 });
 
 describe('editorStore.setAllGroupsCollapsed', () => {
-  it('collapses and expands every group through undoable history', () => {
+  it('collapses and expands every group outside History', () => {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
     const groupA = createGroupLayer({ collapsed: false, id: 'group-a', name: 'Group A', width: 10, height: 10 });
     const groupB = createGroupLayer({ collapsed: true, id: 'group-b', name: 'Group B', width: 10, height: 10 });
@@ -5238,18 +5238,11 @@ describe('editorStore.setAllGroupsCollapsed', () => {
 
     expect(layerByName('Group A').collapsed).toBe(true);
     expect(layerByName('Group B').collapsed).toBe(true);
-    const collapseUndoStack = useEditorStore.getState().history.undoStack;
-    expect(collapseUndoStack[collapseUndoStack.length - 1]?.label).toBe('Collapse all groups');
-
-    useEditorStore.getState().undo();
-    expect(layerByName('Group A').collapsed).toBe(false);
-    expect(layerByName('Group B').collapsed).toBe(true);
 
     useEditorStore.getState().setAllGroupsCollapsed(false);
     expect(layerByName('Group A').collapsed).toBe(false);
     expect(layerByName('Group B').collapsed).toBe(false);
-    const expandUndoStack = useEditorStore.getState().history.undoStack;
-    expect(expandUndoStack[expandUndoStack.length - 1]?.label).toBe('Expand all groups');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('does not push history when every group already matches the requested state', () => {
@@ -5275,7 +5268,7 @@ describe('editorStore.setAllGroupsCollapsed', () => {
     useEditorStore.getState().setAllGroupsCollapsed(true);
     expect(layerByName('Empty').collapsed).toBe(false);
     expect(layerByName('Populated').collapsed).toBe(true);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
 

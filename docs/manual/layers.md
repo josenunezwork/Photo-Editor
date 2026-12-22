@@ -333,7 +333,8 @@ unavailable for a nongroup target, with the explanation “Select a group layer 
 
 **Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
 layer row's context menu) fold or reveal every group
-without touching visibility or compositing. They are disabled with an explicit reason when there
+without touching visibility or compositing. Folding is a view of the list: it adds no History step, Undo and
+Redo leave it as you set it, and it is saved with the project the next time you save. They are disabled with an explicit reason when there
 are no groups ("Add a group first") or when nothing would change ("All groups are already
 collapsed").
 
@@ -998,12 +999,12 @@ printed beside them in a small chip.
 
 ## Undo, history, and the provenance inspector
 
-Every layer action described here is a single, named history command, and Undo/Redo restore the
+Every layer action described here, except folding a group, is a single, named history command, and Undo/Redo restore the
 document, the active layer, and the layer selection together. Named commands you will see in History
 include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
 *Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
 *Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
-*Delete layer mask*, *Group layer*, *Collapse group* / *Expand group*, and *Ungroup layer*. Layer
+*Delete layer mask*, *Group layer*, and *Ungroup layer*. Layer
 style rows name the style: *Add Drop Shadow*, *Hide Drop Shadow*, *Delete Drop Shadow*.
 
 Two related tools help when a stack does not look the way you expect:

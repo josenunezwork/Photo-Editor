@@ -3856,12 +3856,14 @@ export function MenuBar() {
                 ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: collapseAllGroupsMeta.disabled,
                 disabledReason: collapseAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(true),
               },
               {
                 label: expandAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: expandAllGroupsMeta.disabled,
                 disabledReason: expandAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(false),
