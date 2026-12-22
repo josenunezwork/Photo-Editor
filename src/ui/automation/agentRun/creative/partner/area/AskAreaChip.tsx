@@ -100,7 +100,6 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
       data-ask-area-source={source}
       data-ask-area-chip-linked={linked ? 'true' : undefined}
       data-ask-area-chip-hidden={draftShowing ? 'true' : undefined}
-      title={draftShowing ? ASK_AREA_CHIP_COPY.hiddenUnderDraft : undefined}
       className={`inline-flex min-h-6 origin-left items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[var(--mo-exit)] ease-pro motion-reduce:transition-none ${
         shape === null ? 'pl-2.5' : 'pl-1.5'
       } ${linked ? 'shadow-[0_0_0_2px_color-mix(in_srgb,var(--ask)_45%,transparent)]' : ''}`}
@@ -132,6 +131,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
         </svg>
       )}
       <span>{ASK_AREA_COPY.thisArea}</span>
+      {draftShowing ? <span aria-hidden="true" className="font-normal text-secondary">{ASK_AREA_CHIP_COPY.underDraft}</span> : null}
       {draftShowing ? <span className="sr-only">{ASK_AREA_CHIP_COPY.hiddenUnderDraft}</span> : null}
       <button
         type="button"
