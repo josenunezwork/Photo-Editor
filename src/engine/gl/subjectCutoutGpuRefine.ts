@@ -172,6 +172,7 @@ void main() {
   bool hasBgRef = bSpaceW > 0.00001;
   vec3 refBg = hasBgRef ? (bSpaceLin / bSpaceW) : vec3(0.0);
 
+  float spatialTotal = 0.0;
   float weighted = 0.0;
   float total = 0.0;
   float fw = 0.0;
@@ -200,6 +201,7 @@ void main() {
       float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
       float spWeight = exp(-spBin / 3.0);
       float weight = exp(-float(distBin) * 32.0 / 3200.0) * spWeight;
+      spatialTotal += spWeight;
       total += weight;
       weighted += weight * sampleAlpha;
       vec3 cellLin = srgb_to_linear(cellSrgb255 / 255.0);
@@ -271,7 +273,10 @@ void main() {
       }
     }
   }
-  val += (hard * 255.0 - val) * (1.0 - lineWeight) * sideWeight;
+  if (uHold == 1) {
+    float evenColour = clamp((total / spatialTotal - 0.88) / 0.1, 0.0, 1.0);
+    val += (hard * 255.0 - val) * (1.0 - lineWeight) * max(sideWeight, evenColour);
+  }
   int weight = clamp(((maxDistance2 - 36) * 255 + 182) / 364, 0, 255);
   outAlpha = vec4(floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0, float(weight) / 255.0, hard, 0.0);
 }`;

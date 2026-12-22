@@ -192,7 +192,7 @@ function solidFloor(result: Float32Array, solidRadius: number, inset: number): n
 }
 
 it.each([1, 4, 8, 9, 12, 20, 35, 50])('Refine Edge at %i px keeps the whole inside of a solid subject', (radius) => {
-  expect(solidFloor(refineEdge(disc(120), disc(120), radius), 120, 3)).toBeGreaterThan(radius > 8 ? 0.99 : 0.9);
+  expect(solidFloor(refineEdge(disc(120), disc(120), radius), 120, 3)).toBeGreaterThan(0.99);
   const soft = disc(120, 20);
   expect(solidFloor(refineEdge(soft, soft.map(v => Number(v >= 0.5)), radius), 110, 2)).toBeGreaterThan(0.95);
 });

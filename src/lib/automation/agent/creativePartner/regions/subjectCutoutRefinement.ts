@@ -43,9 +43,10 @@ export interface SubjectCutoutImage {
  * On a coarse grid it also says which side each cell is on. The feathered seed alone cannot: at a wide radius
  * a solid subject's own cells read as part background, and the subject is cut out of its own selection. So
  * where the stencil touches the selection, its cells are labelled by this coverage and trusted by how far the
- * seed is from an even split; a stencil wholly inside stays as selected; and where the colours name no line, or
- * the only background is at the stencil's rim, the pixel keeps this coverage instead of the seed blur.
- * All of that fades out by 2 px cells (`heldSideWeight`), where a stencil can lie wholly within a soft edge.
+ * seed is from an even split, and a stencil wholly inside stays as selected. The labels fade out by 2 px cells
+ * (`heldSideWeight`), where a stencil can lie wholly within a soft edge. A pixel whose colours name no line
+ * keeps this coverage instead of the seed blur; on the fine cells only if its surroundings share its colour,
+ * or a soft edge would harden.
  */
 export type SubjectCutoutRefineGrid = SubjectCutoutGrid & { readonly hardCoverage?: Uint8Array };
 
@@ -233,7 +234,7 @@ export function refineSubjectCutout(
         const refBgG = hasBgRef ? bSpaceG / bSpaceW : 0;
         const refBgB = hasBgRef ? bSpaceB / bSpaceW : 0;
 
-        let weighted = 0, total = 0, fw = 0, bw = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+        let spatialTotal = 0, weighted = 0, total = 0, fw = 0, bw = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
         let fTrueW = 0, fTrueR = 0, fTrueG = 0, fTrueB = 0;
         let maxDistance2 = 0;
         for (let yy = yyMin; yy <= yyMax; yy += 1) {
@@ -248,7 +249,7 @@ export function refineSubjectCutout(
             if (distance2 > maxDistance2) maxDistance2 = distance2;
             const weight = rangeWeights[Math.min(6099, distance2 >>> 5)]! * spWeight;
             const sampleAlpha = coarse[sample]!;
-            total += weight; weighted += weight * sampleAlpha;
+            spatialTotal += spWeight; total += weight; weighted += weight * sampleAlpha;
             const lr = coarseLinear[color]!, lg = coarseLinear[color + 1]!, lb = coarseLinear[color + 2]!;
             const fraction = labels[sample]!, trusted = cellTrust[sample]!;
             const foreground = weight * fraction * trusted, background = weight * (1 - fraction) * trusted;
@@ -325,7 +326,10 @@ export function refineSubjectCutout(
             }
           }
         }
-        if (hardCells) value += (hard![index]! - value) * (1 - lineWeight) * sideWeight;
+        if (hard) {
+          const evenColour = Math.max(0, Math.min(1, (total / spatialTotal - 0.88) / 0.1));
+          value += (hard[index]! - value) * (1 - lineWeight) * Math.max(sideWeight, evenColour);
+        }
         output[index] = Math.round(value);
         if (held) held[index] = heldEvidenceWeight(maxDistance2);
       }
