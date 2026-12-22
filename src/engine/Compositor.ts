@@ -7622,24 +7622,35 @@ export class Compositor {
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.
-    const rollback = new Texture(this.gl, {
-      width: destination.width,
-      height: destination.height,
-      internalFormat: destination.internalFormat,
-      format: destination.format,
-      type: destination.type,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    // Photo pixels borrow a pooled target, so stepping back and forth through a filter reuses one allocation.
+    const lease = this.pool && this.formats
+      && destination.internalFormat === this.formats.internalFormat
+      && destination.format === this.formats.format
+      && destination.type === this.formats.type
+      ? this.pool.acquire(destination.width, destination.height)
+      : null;
+    let preserved = false;
+    let rollback = lease?.texture ?? null;
     try {
+      rollback ??= new Texture(this.gl, {
+        width: destination.width,
+        height: destination.height,
+        internalFormat: destination.internalFormat,
+        format: destination.format,
+        type: destination.type,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
       this.copyTexture(destination, rollback);
+      preserved = true;
       this.copyTexture(source, destination);
       const matches = this.textureStorageMatches(source, destination);
       if (!matches) this.copyTexture(rollback, destination);
       return matches;
     } catch (error) {
+      // Until the first copy lands, the rollback holds blank or another pass's pixels and the destination is untouched.
       try {
-        this.copyTexture(rollback, destination);
+        if (preserved && rollback) this.copyTexture(rollback, destination);
       } catch {
         // Preserve the original failure. A context/error fault can make a GL
         // rollback impossible; the caller still fails closed and never bumps
@@ -7647,7 +7658,8 @@ export class Compositor {
       }
       throw error;
     } finally {
-      rollback.destroy();
+      if (lease) this.pool.release(lease);
+      else rollback?.destroy();
     }
   }
 

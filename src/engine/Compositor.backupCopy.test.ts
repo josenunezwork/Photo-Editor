@@ -136,6 +136,65 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
   });
 });
 
+describe('checked copy rollback storage', () => {
+  function harness() {
+    const formats = { internalFormat: 0x881a, format: 0x1908, type: 0x140b };
+    const pooled = { id: 'pooled', setFilter: vi.fn() };
+    const lease = { texture: pooled };
+    const pool = { acquire: vi.fn(() => lease), release: vi.fn() };
+    const createTexture = vi.fn(() => ({}));
+    const deleteTexture = vi.fn();
+    const copyTexture = vi.fn();
+    const matches = vi.fn(() => true);
+    const compositor = Object.assign(Object.create(Compositor.prototype), {
+      gl: { createTexture, deleteTexture, bindTexture: vi.fn(), activeTexture: vi.fn(), texParameteri: vi.fn(), texImage2D: vi.fn() },
+      formats, pool, copyTexture, textureStorageMatches: matches,
+    }) as { copyTextureChecked: (source: Texture, destination: Texture) => boolean };
+    const texture = (type: number, internalFormat: number) => ({ width: 60, height: 40, format: 0x1908, type, internalFormat }) as Texture;
+    return {
+      compositor, copyTexture, createTexture, deleteTexture, lease, matches, pool, pooled,
+      photo: () => texture(formats.type, formats.internalFormat), rgba8: () => texture(0x1401, 0x8058),
+    };
+  }
+
+  it('borrows a pooled target for photo pixels and returns it on success, mismatch and failure', () => {
+    const h = harness();
+    const source = h.photo(), destination = h.photo();
+    expect(h.compositor.copyTextureChecked(source, destination)).toBe(true);
+    expect(h.copyTexture.mock.calls).toEqual([[destination, h.pooled], [source, destination]]);
+
+    h.copyTexture.mockClear();
+    h.matches.mockReturnValueOnce(false);
+    expect(h.compositor.copyTextureChecked(source, destination)).toBe(false);
+    expect(h.copyTexture.mock.calls.at(-1)).toEqual([h.pooled, destination]);
+
+    h.copyTexture.mockClear();
+    h.copyTexture.mockImplementationOnce(() => undefined).mockImplementationOnce(() => { throw new Error('gl'); });
+    expect(() => h.compositor.copyTextureChecked(source, destination)).toThrow('gl');
+    expect(h.copyTexture.mock.calls.at(-1)).toEqual([h.pooled, destination]);
+
+    expect(h.pool.acquire.mock.calls).toEqual([[60, 40], [60, 40], [60, 40]]);
+    expect(h.pool.release.mock.calls).toEqual([[h.lease], [h.lease], [h.lease]]);
+    expect(h.createTexture).not.toHaveBeenCalled();
+  });
+
+  it('never writes the rollback over the layer when saving the layer itself failed', () => {
+    const h = harness();
+    h.copyTexture.mockImplementationOnce(() => { throw new Error('stale gl error'); });
+    expect(() => h.compositor.copyTextureChecked(h.photo(), h.photo())).toThrow('stale gl error');
+    expect(h.copyTexture).toHaveBeenCalledOnce();
+    expect(h.pool.release).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an unpooled rollback for storage the pool does not hold', () => {
+    const h = harness();
+    expect(h.compositor.copyTextureChecked(h.rgba8(), h.rgba8())).toBe(true);
+    expect(h.pool.acquire).not.toHaveBeenCalled();
+    expect(h.createTexture).toHaveBeenCalledOnce();
+    expect(h.deleteTexture).toHaveBeenCalledOnce();
+  });
+});
+
 describe('coalesced multi-tile history readback', () => {
   it('coalesces contiguous zero-waste tile runs into one readPixels call and preserves exact per-tile rows', () => {
     const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
