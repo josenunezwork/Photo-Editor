@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Checkbox, Select } from '@/ui/primitives';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitSummary } from './exportByteLimitCopy';
 import {
   EXPORT_BYTE_LIMIT_DRAFT_LENGTH, exportByteLimitPreviewGuidance,
@@ -54,7 +55,7 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
             value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
             aria-describedby="export-byte-limit-error export-byte-limit-summary export-byte-limit-hint"
             {...{ [DRAFT_ACTIVE_ATTRIBUTE]: draft.editing || draft.composing ? 'true' : undefined }}
-            className="focus-ring numeric h-7 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-11"
+            className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
             onChange={(event) => {
               const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
               onDraftChange((current) => ({ ...current, value, editing: true }));

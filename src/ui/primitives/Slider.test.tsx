@@ -234,11 +234,11 @@ describe('Slider', () => {
     });
   });
 
-  it('grows the dot 1.15x over 120ms on a fine pointer hover or press, with no motion under reduced motion', () => {
+  it('grows the dot by an eighth over 120ms on a fine pointer hover or press, with no motion under reduced motion', () => {
     render(<Slider label="Hue" onChange={() => {}} value={50} />);
     const dot = screen.getByRole('slider', { name: 'Hue' }).querySelector('span') as HTMLElement;
-    expect(dot.className).toContain('[@media(pointer:fine)]:group-hover:[scale:1.15]');
-    expect(dot.className).toContain('[@media(pointer:fine)]:group-active:[scale:1.15]');
+    expect(dot.className).toContain('[@media(pointer:fine)]:group-hover:[scale:1.125]');
+    expect(dot.className).toContain('[@media(pointer:fine)]:group-active:[scale:1.125]');
     expect(dot.className).toContain('duration-150');
     expect(dot.className).toContain('motion-reduce:transition-none');
     // A clearer keyboard focus: a ring around the dot itself, not only the 24px box.

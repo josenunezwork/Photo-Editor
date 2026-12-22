@@ -7,6 +7,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { copyGradientRamp, type GradientRampApplyResult, type GradientRampReviewOwner } from '@/ui/panels/properties/gradientRampReviewOwner';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { RAMP_EDITOR_COPY as COPY } from './gradientRampReviewCopy';
 import { rampNumber, rampPreview, replaceRampStop, reviewedStop, type RampFields } from './gradientRampReviewModel';
 
@@ -50,7 +51,7 @@ function RampField({ name, label, value, valid, disabled, onCommit }: {
     setInvalid(false);
   };
   return <label className="block space-y-1 text-[12px] text-secondary">{label}
-    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+    <input aria-invalid={invalid || undefined} autoComplete="off" className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
       data-draft-active={dirty ? 'true' : undefined} defaultValue={value} disabled={disabled} maxLength={name === 'color' ? 7 : 64} name={name}
       onBlur={settle} onCompositionEnd={(event) => {
         composingRef.current = false;

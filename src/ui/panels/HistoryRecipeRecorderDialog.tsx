@@ -27,15 +27,14 @@ import {
   DIALOG_SECTION_LABEL_CLASS,
   DialogDetails,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import type { HistoryRecipeRecorderProps } from './useHistoryRecipeWorkflow';
 
 const NO_ENDPOINT = 'none';
 const endpointValue = (index: number | null) => index === null ? NO_ENDPOINT : String(index);
 
-const FIELD_CLASS =
-  'focus-ring w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted ' +
-  'selection:bg-action selection:text-on-action transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+const SELECTION_CLASS = ' selection:bg-action selection:text-on-action';
 
 const ENDPOINT_SELECT_CLASS =
   'w-full min-w-0 overflow-hidden [&>span:first-child]:block [&>span:first-child]:min-w-0 ' +
@@ -238,7 +237,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
             {HISTORY_RECORDER_COPY.name}
             <input
               aria-label={HISTORY_RECORDER_COPY.nameLabel}
-              className={`${FIELD_CLASS} h-8`}
+              className={TEXT_FIELD_CLASS.dialog + SELECTION_CLASS}
               maxLength={96}
               onChange={(event) => setName(event.currentTarget.value)}
               placeholder={HISTORY_RECORDER_COPY.defaultName}
@@ -250,7 +249,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
             {HISTORY_RECORDER_COPY.description}
             <textarea
               aria-label={HISTORY_RECORDER_COPY.descriptionLabel}
-              className={`${FIELD_CLASS} min-h-[52px] resize-y py-1.5 leading-5`}
+              className={TEXT_AREA_CLASS.dialog + SELECTION_CLASS + ' min-h-[52px] resize-y'}
               maxLength={320}
               onChange={(event) => setDescription(event.currentTarget.value)}
               placeholder={HISTORY_RECORDER_COPY.descriptionHint}

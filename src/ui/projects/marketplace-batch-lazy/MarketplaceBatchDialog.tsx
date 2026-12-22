@@ -22,6 +22,7 @@ import { exportPlan, resultCards, ruleReasons, setNotes } from './marketplaceBat
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
@@ -279,7 +280,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
           <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span><span className={'text-[11px] tabular-nums ' + (on ? 'text-secondary' : 'text-muted')}>{outputHint(id)}</span>{on && <CheckBadge />}</label>; })}</div>
         {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
-        {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
+        {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-28'} value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
       </fieldset>
       <fieldset disabled={locked} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shadow}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off, true)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />

@@ -5,6 +5,7 @@ import type { CollectionEdition, CollectionEditionSlot, CollectionEditionTaskLin
 import type { CollectionEditionDeliverySummary } from '@/lib/automation/generalImage/collection/collectionEditionDeliveryActions';
 import type { CollectionEditionPixelRecovery } from '@/lib/automation/generalImage/collection/collectionEditionPixels';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { COLLECTION_EDITION_COPY as COPY } from './collectionEditionCopy';
 
 interface Props {
@@ -64,7 +65,7 @@ export function CollectionEditionPanel(props: Readonly<Props>) {
       <nav aria-label={COPY.members} className="flex flex-wrap items-center gap-2"><button type="button" className={button} disabled={page === 0} onClick={() => setPage(value => value - 1)}>{COPY.previous}</button><span className="tabular-nums text-secondary">{COPY.page(page + 1, pages)}</span><button type="button" className={button} disabled={page + 1 >= pages} onClick={() => setPage(value => value + 1)}>{COPY.next}</button></nav>
       {edition.state === 'draft' ? <><p className="text-secondary">{COPY.freezeMeaning}</p><button type="button" className={`${button} w-fit`} disabled={locked || props.workflowLocked} onClick={props.onFreeze}>{COPY.freeze}</button></> : <>
         <p className="text-secondary">{COPY.correctionMeaning}</p><p>{COPY.selection(selected.length)}</p>
-        <label className="grid gap-1">{COPY.correction}<textarea className="control-field focus-ring min-h-20 rounded bg-control-fill p-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" disabled={locked} value={correction} maxLength={300} onChange={event => setCorrection(event.target.value)} /></label>
+        <label className="grid gap-1">{COPY.correction}<textarea className={TEXT_AREA_CLASS.panel + ' min-h-20'} disabled={locked} value={correction} maxLength={300} onChange={event => setCorrection(event.target.value)} /></label>
         <p className="text-secondary">{COPY.subsetMeaning}</p>{unresolvedAdmission ? <p role="status">{COPY.subsetUncertain}</p> : null}<button type="button" className={`${button} w-fit`} disabled={locked || props.workflowLocked || unresolvedAdmission || !selected.length || !correction.trim()} onClick={() => props.onSubset(selected, correction.trim())}>{COPY.subset}</button>
         <p className="text-secondary">{COPY.exportMeaning}</p>
         {props.destinationAccess === 'unsupported' ? <p>{COPY.destinationUnsupported}</p> : <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={locked || props.destinationAccess !== 'missing'} onClick={props.onDestination}>{COPY.destination}</button>{props.destinationAccess && props.destinationAccess !== 'missing' ? <button type="button" className={button} disabled={locked} onClick={props.onRenew}>{COPY.renew}</button> : null}<button type="button" className={button} disabled={locked || !props.destinationReady} onClick={props.onExport}>{COPY.export}</button><button type="button" className={button} disabled={locked || !props.destinationReady} onClick={props.onReconcile}>{COPY.reconcile}</button></div>}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Select } from '@/ui/primitives';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
   type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
@@ -40,9 +41,9 @@ const CAPTURE_OPTIONS = [
   { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
   { value: 'unknown', label: COPY.unknownCapture },
 ];
-const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
-const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const SEARCH_CLASS = TEXT_FIELD_CLASS.panel + ' pl-8 pr-2';
 
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'

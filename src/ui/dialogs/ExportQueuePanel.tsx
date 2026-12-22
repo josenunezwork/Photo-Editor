@@ -16,6 +16,7 @@ import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './expo
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportScaleOverLimit, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -357,7 +358,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                     aria-describedby={descriptionId}
                     aria-invalid={Boolean(row.error)}
                     aria-label={exportQueueSuffixLabel(index)}
-                    className="focus-ring h-7 min-w-0 w-full rounded border-0 bg-elevated px-2 font-mono text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-9"
+                    className={TEXT_FIELD_CLASS.panel + ' font-mono'}
                     disabled={deepColor}
                     maxLength={32}
                     onChange={(event) => onEdit({ type: 'suffix', id: row.id, suffix: event.currentTarget.value })}

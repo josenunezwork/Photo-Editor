@@ -23,6 +23,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { applyChannelMixerReview, type ChannelMixerApply } from './channelMixerReviewApply';
 import { boundedChannelMixerText, channelMixerDraft, channelMixerNumber, CHANNEL_MIXER_ROWS, readChannelMixerDraft,
   resetChannelMixerRow, reviewedChannelMixer, type ChannelMixerDraft, type ChannelMixerOutput } from './channelMixerReviewModel';
@@ -44,8 +45,7 @@ const CHANNEL_DOT_CLASS: Record<ChannelMixerOutput, string> = {
   blue: 'bg-[#3b82f6]',
 };
 
-const FIELD_CLASS =
-  'focus-ring h-8 w-full rounded bg-elevated px-2 text-right text-[12px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-elevated aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
 
 /** The row's weights as one percent figure, so float noise such as 1.0999999999999999 never reaches the screen. */
 const rowTotalText = (values: readonly number[]): string =>

@@ -30,6 +30,8 @@ import {
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SwitchFace } from '@/ui/primitives/Switch';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
 // pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
@@ -42,7 +44,7 @@ const DANGER_BUTTON = `btn btn-solid btn-danger focus-ring-danger mo-press ${DIA
 // answers Keep instead of closing the whole dialog.
 const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
 // Filled, not recessed (docs/design/dialog-language.md): no border at rest, the fill lifts on hover.
-const FIELD = 'focus-ring h-8 min-w-0 flex-1 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+const FIELD = FIELD_CLASS.dialog + ' flex-1';
 // Glyphs sit beside the words, never instead of them: each is hidden from screen readers and the sentence stays visible.
 function Glyph({ icon: Icon, name, className }: Readonly<{ icon: LucideIcon; name: string; className?: string }>) {
   return <Icon aria-hidden="true" focusable="false" data-accounts-icon={name} size={14} strokeWidth={2}
@@ -304,9 +306,9 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
-        className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-[var(--control-edge)]')}
+        className="focus-ring mt-px shrink-0 rounded-full disabled:opacity-40"
         onClick={event => void toggle(event)}>
-        <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
+        <SwitchFace on={allowed} />
       </button>
       <span className="min-w-0 leading-5 text-primary">{COPY.keyUse}<span className="block text-[11px] leading-snug text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-[11px] leading-snug text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}

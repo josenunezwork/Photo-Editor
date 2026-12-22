@@ -23,6 +23,7 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -30,7 +31,7 @@ import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger';
+const INPUT = TEXT_FIELD_CLASS.dialog;
 const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
 /** The form value each field edits. */

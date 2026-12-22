@@ -5,6 +5,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import type { LayerNamingPhase } from '@/ui/panels/useLayerNamingWorkflow';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerNamingReview } from './layerNamingModel';
 import { LAYER_NAMING_COPY as COPY } from './layerNamingCopy';
 
@@ -23,7 +24,7 @@ export interface LayerNamingWorkspaceProps {
 
 const INLINE_CONTROL_BUTTON_CLASS =
   'btn btn-quiet focus-ring mo-press inline-flex h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-const INPUT = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:opacity-70 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--warn)] [@media(pointer:coarse)]:min-h-11';
+const INPUT = TEXT_FIELD_CLASS.dialog;
 const NOTE = 'text-[11px] leading-4 text-secondary';
 
 /** Inert names remain mounted on retirement; only a fresh visit replaces the review. */

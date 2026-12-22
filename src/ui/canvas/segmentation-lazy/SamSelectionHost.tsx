@@ -9,6 +9,7 @@ import { SAM_SELECTION_MAX_DIMENSION, SAM_SELECTION_MAX_PIXELS, SAM_SELECTION_MA
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { createDesktopSamSelectionClient, desktopSamAvailable } from './desktopSamSelectionClient';
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
@@ -42,7 +43,7 @@ type Route = 'web' | 'probing' | 'desktop';
 const MASK_THUMB_MAX_SIDE = 32;
 
 const FIELD_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]`;
+  TEXT_FIELD_CLASS.dialog;
 const NUMERIC_FIELD_CLASS = `${FIELD_CLASS} text-right tabular-nums`;
 const INLINE_ACTION_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;

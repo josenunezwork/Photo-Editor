@@ -95,6 +95,7 @@ import {
 import { EXPORT_FLOW_COPY, exportFillNote, exportQuickPresetLabel } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
+import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -117,7 +118,7 @@ const EXPORT_OTHER_FORMAT_PROMPT = 'choose';
 
 /** dialog-language.md: filled fields, no border, 13 px text. */
 const EXPORT_FIELD_CLASS =
-  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+  TEXT_FIELD_CLASS.dialog;
 
 function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
   const scale = quickExportScale(preset, width, height);
@@ -2230,7 +2231,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Author</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_FIELD_CLASS.dialog}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
                             placeholder="Photographer or creator name"
@@ -2241,7 +2242,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Copyright</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_FIELD_CLASS.dialog}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
                             placeholder="© 2026 Jane Smith"
@@ -2252,7 +2253,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Description</span>
                           <textarea
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring min-h-20 w-full resize-y rounded border-0 bg-elevated px-2.5 py-1.5 text-[13px] leading-4 text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_AREA_CLASS.dialog + ' min-h-20 resize-y'}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
                             placeholder="Describe the exported image"

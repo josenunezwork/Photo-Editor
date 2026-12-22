@@ -10,6 +10,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dial
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { EFFECT_COLOR_EDITOR_COPY as COPY } from './effectColorReviewCopy';
 import { boundedEffectColorText, EFFECT_COLOR_TEXT_LIMIT, reviewedEffectColor } from './effectColorReviewModel';
 
@@ -25,7 +26,7 @@ export interface EffectColorReviewProps {
   readonly dispatch: (owner: EffectColorReviewOwner, candidate: string) => EffectColorApplyResult;
 }
 
-const INPUT = 'focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 font-mono text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11';
+const INPUT = TEXT_FIELD_CLASS.dialog + ' font-mono';
 const CHOICE = 'btn btn-quiet focus-ring mo-press flex min-h-10 min-w-0 items-center gap-2.5 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 const GROUPS = ['working', 'saved', 'captured'] as const;
 

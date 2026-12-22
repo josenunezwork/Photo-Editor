@@ -215,6 +215,7 @@ import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
@@ -2041,7 +2042,7 @@ function HistoryBookmarkNameDialog({
           <input
             aria-label={HISTORY_BOOKMARK_NAME_INPUT_LABEL}
             autoFocus
-            className="focus-ring h-9 w-full rounded bg-control-fill px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted"
+            className={TEXT_FIELD_CLASS.dialog}
             id={nameInputId}
             maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
             onChange={(event) => onNameChange(event.currentTarget.value)}

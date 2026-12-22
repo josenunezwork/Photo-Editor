@@ -17,6 +17,7 @@ import {
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
 } from '@/ui/primitives/menuStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
@@ -254,10 +255,7 @@ export const CARD_RENAME_COPY = {
   unchangedRefusal: 'Type a different name to rename this project.',
 } as const;
 
-const CARD_RENAME_INPUT_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+const CARD_RENAME_INPUT_CLASS = TEXT_FIELD_CLASS.dialog;
 
 const CARD_RENAME_SUBMIT_DISABLED_CLASS =
   'aria-disabled:cursor-default aria-disabled:border-transparent aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:ring-0 aria-disabled:active:scale-100';

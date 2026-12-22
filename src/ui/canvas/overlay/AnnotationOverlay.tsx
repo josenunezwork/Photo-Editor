@@ -5,6 +5,7 @@ import { MessageSquare, Trash2, X } from 'lucide-react';
 import type { Annotation } from '@/model/Annotation';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 export interface AnnotationScreenPoint {
   x: number;
@@ -139,7 +140,7 @@ function AnnotationEditor({
       <textarea
         aria-label="Annotation text"
         autoFocus
-        className="focus-ring block min-h-20 w-full shrink-0 resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary placeholder:text-muted"
+        className={TEXT_AREA_CLASS.panel + ' min-h-20 shrink-0 resize-y'}
         onChange={(event) => onTextChange(annotation.id, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {

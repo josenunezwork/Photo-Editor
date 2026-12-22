@@ -14,6 +14,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 export function HostedAccountButton() {
   const hosted = useHostedAccess();
@@ -126,7 +127,7 @@ export function HostedAccountButton() {
         </label>
         <input
           autoComplete="off"
-          className="focus-ring mt-1.5 h-10 w-full rounded border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted"
+          className={TEXT_FIELD_CLASS.dialog + ' mt-1.5'}
           disabled={hosted.deleteBusy}
           id="hosted-delete-confirmation-email"
           onChange={(event) => setConfirmationEmail(event.target.value)}

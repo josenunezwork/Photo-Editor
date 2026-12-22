@@ -6,6 +6,7 @@ import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { SECONDARY } from './projectButtonStyles';
 import { ProjectUndoButton } from './ProjectUndoButton';
@@ -78,7 +79,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
   return <Dialog open icon={Pencil} title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
     <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
       <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
-        <input autoFocus className="control-field focus-ring mt-1 h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={256}
+        <input autoFocus className={TEXT_FIELD_CLASS.dialog + ' mt-1'} maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
       <p className="mt-2 text-[12px] text-secondary">{RENAME_PATTERN_HELP}</p>

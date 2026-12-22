@@ -80,6 +80,7 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
@@ -113,8 +114,7 @@ import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyle
 // ── 1. Classes and Preview Strip ─────────────────────────────────────────────────────────────────
 
 // dialog-language.md: filled fields (no border, no black well), 11 px section labels, tinted notes.
-const FIELD_CLASS =
-  'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 /** Radix items cannot carry an empty value, so a prompt row has its own; choosing it does nothing. */
 const INSERT_PROMPT = '__insert__';
 /** A value no stored preset id can equal: the row is chosen by this, never by a stored id. */

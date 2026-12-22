@@ -34,6 +34,7 @@ import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { MOTION_EASE } from '@/ui/primitives/motion';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
 
 /**
@@ -131,7 +132,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
+const INPUT = FIELD_CLASS.panel;
 /** The send button's accessible name; it applies the typed description and tries the samples with it. */
 const REQUEST_SEND_LABEL = 'Apply description';
 const REQUEST_LAUNCH_MS = 200;

@@ -4,6 +4,7 @@ import { exportScaleLabel } from '@/lib/export/workspace';
 import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { ExportPresetReplacement, ExportQueueRow, ScopedExportWorkspacePreset } from './exportWorkspaceModel';
 import {
   EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportPresetDeleteLabel, exportSuffixSummary,
@@ -64,7 +65,7 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
       </div> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
         {/* No form owner: composition cannot implicitly submit an export. */}
-        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-8 min-w-0 rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted [@media(pointer:coarse)]:h-11"
+        <input ref={nameInputRef} aria-label={COPY.presetName} className={FIELD_CLASS.dialog}
           form="" maxLength={40} onChange={(event) => actions.name(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

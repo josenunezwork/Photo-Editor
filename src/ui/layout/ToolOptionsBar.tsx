@@ -98,6 +98,7 @@ import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -1892,7 +1893,7 @@ function textToolControls({
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>
         <input
           aria-label={textPlacementCopy.newTextDefaults}
-          className="focus-ring h-7 w-[122px] min-w-0 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={FIELD_CLASS.panel + ' w-[122px]'}
           onChange={(event) => onContentChange(event.currentTarget.value)}
           spellCheck={false}
           value={content}

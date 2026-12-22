@@ -42,6 +42,7 @@ import {
 } from './projectAutomationModel';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -544,7 +545,7 @@ export function ProjectAutomationWorkspace({
                               (variables[parameter.id] ?? '').trim().length ===
                                 0
                             }
-                            className={`focus-ring mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-3 text-[13px] text-primary outline-none transition-colors placeholder:text-muted hover:bg-control-fill-hover`}
+                            className={TEXT_FIELD_CLASS.dialog + ' mt-1'}
                             id={'project-automation-variable-' + parameter.id}
                             onChange={(event) =>
                               updateVariable(parameter.id, event.target.value)

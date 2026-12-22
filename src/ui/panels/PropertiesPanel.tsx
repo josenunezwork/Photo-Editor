@@ -223,6 +223,7 @@ import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -2375,7 +2376,7 @@ function TextEditorSection({
         </div>
       <textarea
         aria-label={textPlacementCopy.layerContent}
-        className="focus-ring h-16 w-full resize-none rounded bg-control-fill px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10"
+        className={TEXT_AREA_CLASS.panel + ' h-16 resize-none [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10'}
         disabled={locked}
         id={contentId}
         readOnly={locked}

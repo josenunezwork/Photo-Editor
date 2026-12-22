@@ -38,6 +38,7 @@ import {
   DialogIconTile,
   DialogStatRow,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
@@ -636,7 +637,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <input
                     aria-describedby={outputName ? undefined : outputReasonId}
                     aria-invalid={outputName ? undefined : true}
-                    className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)]"
+                    className={TEXT_FIELD_CLASS.dialog}
                     onChange={event => setOutput(event.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {

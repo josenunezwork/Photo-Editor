@@ -28,6 +28,7 @@ import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
@@ -1018,7 +1019,7 @@ const SetTileCard = memo(function SetTileCard({
             if (typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, engineQuestion, answer.trim());
           }}>
             <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
-              className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
+              className={FIELD_CLASS.panel + ' flex-1'} />
             <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
           </form>
         </div>

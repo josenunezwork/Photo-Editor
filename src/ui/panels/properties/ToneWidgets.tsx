@@ -13,6 +13,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
@@ -627,7 +628,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('x', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.inputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
               inputMode="decimal"
               maxLength={64}
               type="text"
@@ -639,7 +640,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('y', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.outputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
               inputMode="decimal"
               maxLength={64}
               type="text"

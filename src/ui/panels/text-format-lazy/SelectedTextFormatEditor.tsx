@@ -7,14 +7,14 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { Select } from '@/ui/primitives/Select';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
   EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
 } from './textFormatModel';
 
 const SET_OPTIONS = [{ value: 'unchanged', label: COPY.unchanged }, { value: 'set', label: COPY.set }];
-const FIELD_CLASS =
-  'focus-ring h-8 min-w-0 w-full rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 const PRESET_PILL_BASE =
   'focus-ring inline-flex h-6 items-center justify-center rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-muted [@media(pointer:coarse)]:min-h-11';
 const SUBMIT_REASON_CLASS =

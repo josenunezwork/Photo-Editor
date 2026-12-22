@@ -77,6 +77,7 @@ import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/
 import { loadColorPanelMoreOpen, saveColorPanelMoreOpen } from '@/ui/panels/color/colorPanelMoreState';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPaletteCopy';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
@@ -669,14 +670,9 @@ function ColorPanelBody() {
             aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
-            className={clsx(
-              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-control-fill px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
-              // The invalid state rides the border (3:1 floor), never the typed
-              // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
-              // the 4.5:1 text floor. `aria-invalid` plus the described-by
-              // error line below carry the state without colour at all.
-              hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
-            )}
+            // The invalid state rides the edge (3:1 floor), never the typed value, whose red would miss the 4.5:1 text
+            // floor. `aria-invalid` and the error line below carry it without colour.
+            className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
             id="color-panel-active-hex"
             onBlur={() => commitHexDraft('revert')}
             onChange={(event) => updateHexDraft(event.currentTarget.value)}
@@ -1024,7 +1020,7 @@ function PinnedColorReadoutRow({
         <div className="min-w-0 flex-1">
           <input
             aria-label={'Rename saved pick ' + record.name}
-            className="focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+            className={TEXT_FIELD_CLASS.panel}
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}

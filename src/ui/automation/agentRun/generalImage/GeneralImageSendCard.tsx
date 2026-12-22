@@ -24,6 +24,7 @@ import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -592,7 +593,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               ref={limitInputRef}
               id={`${id}-image-cost`}
               aria-invalid={allowanceTooLow || undefined}
-              className="control-field focus-ring ask-focus-ring h-7 w-[5.5rem] rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' ask-focus-ring w-[5.5rem]'}
               type="text"
               inputMode="decimal"
               value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}

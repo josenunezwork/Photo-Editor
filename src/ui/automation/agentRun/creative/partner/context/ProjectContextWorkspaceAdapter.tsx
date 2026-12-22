@@ -29,6 +29,7 @@ import { useSavedContextWordsReview } from './useSavedContextWordsReview';
 import { SavedContextWordsReview } from './SavedContextWordsReview';
 import { SAVED_CONTEXT_WORDS_COPY } from './savedContextWordsCopy';
 import { exactTimeText } from '@/lib/shell/timeFormat';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -235,7 +236,7 @@ const chooseProjectValue = (ids: readonly string[]) => {
   return value;
 };
 
-const RENAME_FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
+const RENAME_FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {

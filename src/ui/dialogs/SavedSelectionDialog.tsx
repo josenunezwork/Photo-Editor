@@ -25,6 +25,7 @@ import {
   DialogEmptyState,
   type DialogFact,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SavedSelectionLoadWorkflowHost } from './SavedSelectionLoadWorkflowHost';
 import { SavedSelectionManagementHost } from './SavedSelectionManagementHost';
 
@@ -60,9 +61,7 @@ const CHECKER_STYLE: CSSProperties = {
   backgroundSize: '10px 10px',
 };
 
-const FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted '
-  + 'transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 
 const SELECT_SINGLE_LINE_CLASS =
   'w-full min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left [&>svg]:shrink-0';

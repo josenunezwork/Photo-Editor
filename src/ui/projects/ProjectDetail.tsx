@@ -290,6 +290,7 @@ import { useProjectNewPhotos, type ProjectShowPhotosRequest } from './useProject
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 
@@ -4665,7 +4666,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <textarea
               aria-label="Project notes"
               aria-describedby={notesSession?.status === 'failed' ? 'project-notes-status' : undefined}
-              className="focus-ring min-h-[72px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
+              className={TEXT_AREA_CLASS.panel + ' min-h-[72px] resize-y'}
               data-project-notes="true"
               id="project-notes-input"
               maxLength={MAX_LIBRARY_PROJECT_NOTES_CHARS}

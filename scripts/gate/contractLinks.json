@@ -15,6 +15,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/primitives/formControls.contract.test.ts",
+      "reason": "Scans UI sources for text fields that spell out their own look instead of the shared field recipe.",
+      "include": ["^src/ui/.*\\.tsx$", "^src/ui/primitives/textFieldClass\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],

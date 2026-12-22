@@ -20,6 +20,7 @@ import {
   inspectLibraryProjectBriefGoalBlockV1,
   type LibraryProjectBriefGoalFailureV1,
 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
+import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
@@ -427,7 +428,7 @@ export function AgentProjectBriefEditor({
         </span>
         <textarea
           aria-label={`Instructions for Ask ${label.toLocaleLowerCase('en-US')}`}
-          className="focus-ring mt-1 min-h-[78px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' mt-1 min-h-[78px] resize-y'}
           data-project-brief-field={key}
           disabled={draftBusy}
           onBlur={() => void flushBrief()}
@@ -456,7 +457,7 @@ export function AgentProjectBriefEditor({
         </span>
         <textarea
           aria-label="Instructions for Ask goal"
-          className="focus-ring mt-1 min-h-[64px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' mt-1 min-h-[64px] resize-y'}
           data-project-brief-field="objective"
           disabled={draftBusy}
           onBlur={() => void flushBrief()}
@@ -592,7 +593,7 @@ export function AgentProjectBriefEditor({
             </span>
             <input
               aria-label="Project decision note"
-              className="focus-ring mt-1 h-7 w-full rounded bg-control-fill px-2.5 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
+              className={TEXT_FIELD_CLASS.panel + ' mt-1'}
               disabled={decisionBusy || closePending}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
               onChange={(event) => {

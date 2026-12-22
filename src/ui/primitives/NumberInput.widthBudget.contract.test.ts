@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH } from '@/lib/shell/panelDock';
+import { TEXT_FIELD_CLASS } from './textFieldClass';
 
 const HERE = import.meta.dirname ?? __dirname;
 const CSS = readFileSync(join(HERE, '..', '..', 'index.css'), 'utf8');
@@ -153,7 +154,8 @@ describe('a Color channel field can show a three-digit value', () => {
     // The field is `type="text"` on a `px-2` filled well: no spinner, the same padding. The well has no border, so
     // the real content box is 2px wider than this model, which still subtracts one: the bound below stays a floor.
     expect(COLOR_CHANNEL_FIELD).toContain('type="text"');
-    expect(COLOR_CHANNEL_FIELD).toMatch(/numeric h-7 min-w-0 w-full rounded bg-control-fill px-2 /);
+    expect(COLOR_CHANNEL_FIELD).toContain('className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}');
+    expect(TEXT_FIELD_CLASS.panel.split(' ')).toEqual(expect.arrayContaining(['w-full', 'min-w-0', 'h-7', 'px-2', 'border-0']));
     expect(colorChannelLabelFloorPx()).toBe(labelFloorPx());
     const essentials = innerWidth(colorCellWidth('essentials'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);
     const pro = innerWidth(colorCellWidth('pro'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);

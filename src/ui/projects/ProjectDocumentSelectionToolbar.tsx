@@ -13,6 +13,7 @@ import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { matchPhotosFromList } from './projectPhotoQueryModel';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -349,7 +350,7 @@ function SelectFromListDialog({ busy, documents, onClose, onSelect }: {
         <label className="block">
           <span className="text-[12px] text-primary">{SELECTION_TOOLS_COPY.listFieldLabel}</span>
           <textarea
-            className="control-field focus-ring mt-1 min-h-32 w-full rounded bg-control-fill p-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+            className={TEXT_AREA_CLASS.panel + ' mt-1 min-h-32'}
             data-project-selection-list-input="true"
             onChange={event => setText(event.currentTarget.value)}
             placeholder={SELECTION_TOOLS_COPY.listPlaceholder}

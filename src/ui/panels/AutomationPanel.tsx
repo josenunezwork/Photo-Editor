@@ -94,6 +94,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, customRecipeStorageFailure, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -166,7 +167,7 @@ function AutomationLatestReport({
         <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
         <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
       </div>
-      <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
+      <textarea aria-label={report.title + ' report'} className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'} readOnly value={report.text} />
     </div>
   );
 }
@@ -2187,7 +2188,7 @@ export function AutomationPanel() {
           </div>
           <textarea
             aria-label="Automation job parameters"
-            className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
             onChange={(event) => {
               setParameterText(event.currentTarget.value);
               setParameterErrors([]);
@@ -2210,7 +2211,7 @@ export function AutomationPanel() {
           <div className="mb-1.5 text-[11px] leading-4 text-muted">Run one recipe across multiple parameter sets</div>
           <textarea
             aria-label="Automation variant queue"
-            className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            className={TEXT_AREA_CLASS.panel + ' h-28 resize-none'}
             onChange={(event) => {
               setVariantQueueText(event.currentTarget.value);
               setVariantQueueErrors([]);
@@ -2428,7 +2429,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Import recipe JSON"
-          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
           onChange={(event) => {
             setImportText(event.currentTarget.value);
             setImportErrors([]);
@@ -2468,7 +2469,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Automation creative brief"
-          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-32 resize-none'}
           onChange={(event) => {
             setCreativeBriefText(event.currentTarget.value);
             setCreativeBriefErrors([]);
@@ -2536,7 +2537,7 @@ export function AutomationPanel() {
             ) : null}
             <textarea
               aria-label="Automation planned job sheet"
-              className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+              className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-28 resize-none'}
               data-automation-creative-brief-result="ready"
               readOnly
               value={creativeBriefResult}
@@ -2684,7 +2685,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="AI edit instruction"
-          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
           onChange={(event) => {
             setAiInstructionText(event.currentTarget.value);
             setAiHarnessErrors([]);
@@ -2803,7 +2804,7 @@ export function AutomationPanel() {
         {aiHarnessResult ? (
           <textarea
             aria-label="AI edit harness result"
-            className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-28 resize-none'}
             data-automation-openai-harness-result="ready"
             readOnly
             value={aiHarnessResult}
@@ -2912,7 +2913,7 @@ export function AutomationPanel() {
         ) : null}
         <textarea
           aria-label="Automation agent command"
-          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-32 resize-none'}
           onChange={(event) => {
             const nextText = event.currentTarget.value;
 
@@ -2951,7 +2952,7 @@ export function AutomationPanel() {
         {agentCommandResult ? (
           <textarea
             aria-label="Automation agent command result"
-            className="mt-1.5 h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-24 resize-none'}
             data-automation-agent-command-result="ready"
             readOnly
             value={agentCommandResult}
@@ -2981,7 +2982,7 @@ export function AutomationPanel() {
 
       <textarea
         aria-label="Recipe Markdown"
-        className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+        className={TEXT_AREA_CLASS.panel + ' h-28 resize-none'}
         readOnly
         value={automationRecipeMarkdown(selectedRecipe)}
       />

@@ -43,6 +43,7 @@ import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRe
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
@@ -554,7 +555,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <input
                       aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined}
                       aria-invalid={at === null ? true : undefined}
-                      className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
+                      className={TEXT_FIELD_CLASS.dialog + ' tabular-nums [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100'}
                       onChange={(event) => {
                         setWhen(event.currentTarget.value);
                         setMessage(null);

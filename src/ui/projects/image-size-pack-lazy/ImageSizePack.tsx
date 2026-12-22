@@ -14,12 +14,13 @@ import { Switch } from '@/ui/primitives/Switch';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
 const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
-const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
+const input = TEXT_FIELD_CLASS.dialog + ' mt-1';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
 /** A box with the target's aspect ratio, `side` px on its longer side. */

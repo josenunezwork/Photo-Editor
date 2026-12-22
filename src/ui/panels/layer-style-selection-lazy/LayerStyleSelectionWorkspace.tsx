@@ -14,6 +14,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconT
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerStyleSelectionPhase } from '@/ui/panels/useLayerStyleSelectionWorkflow';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerStyleSelectionReview } from './layerStyleSelectionReviewModel';
 import { LAYER_STYLE_SELECTION_REVIEW_COPY as COPY } from './layerStyleSelectionReviewCopy';
 
@@ -177,7 +178,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
             <label className="sr-only" htmlFor={fieldId + '-search'}>{COPY.searchLabel}</label>
             <div className="relative flex items-center gap-2">
               <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted" />
-              <input className="focus-ring h-8 w-full rounded bg-control-fill pl-8 pr-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              <input className={TEXT_FIELD_CLASS.dialog + ' pl-8 pr-3'}
                 id={fieldId + '-search'} onChange={(event) => { setSearch(event.currentTarget.value); setPresetPage(0); }}
                 placeholder={COPY.search} ref={firstChoiceRef} type="search" value={search} />
               {search ? <button className={BUTTON + ' shrink-0'} onClick={() => { if (!composingRef.current) { setSearch(''); setPresetPage(0); firstChoiceRef.current?.focus(); } }} type="button">{COPY.clear}</button> : null}
