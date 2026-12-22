@@ -1402,6 +1402,7 @@ export function AskExperience(props: AskExperienceProps) {
   const deviceRefine: AskDraftRefineControl | null = draftOnPhoto && !showProgressive && view.currentDraft ? {
     hasMark: activeAskArea.hasArea, scopable: false, retryable: !strengthAsAsked, scalable: false,
     draftKey, busy: !wordsSendable || !photoQuiet,
+    previewWords: photo?.previewLocalWords,
     onSend: text => { sendWords(text); }, onScope: () => undefined,
     onTryAgain: () => { if (!strengthAsAsked && view.inputContext && view.actions['set-strength'].enabled) emit({ type: 'set-strength', percent: 100, context: view.inputContext }); },
   } : null;

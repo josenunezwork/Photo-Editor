@@ -267,3 +267,51 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
   }
   return parts;
 }
+
+/** What a person calls each kind of change when they ask to undo it. A kind that is absent has no such words. */
+const CHANGE_WORDS: Readonly<Partial<Record<CreativeAssignmentOperationV1['kind'], readonly string[]>>> = {
+  exposure: ['brightness'],
+  'brightness-contrast': ['brightness', 'contrast'],
+  temperature: ['temperature', 'magenta tint', 'green tint'],
+  vibrance: ['vibrance', 'saturation'],
+  'shadows-highlights': ['shadows', 'highlights'],
+  clarity: ['clarity'],
+  'gaussian-blur': ['blur'],
+  sharpen: ['sharpness'],
+  'film-grain': ['grain'],
+  vignette: ['vignette'],
+  sepia: ['sepia'],
+  glow: ['glow'],
+};
+
+/** A change's own identity without the instance id, which a removal may renumber. */
+const partId = (part: AskDraftPart): string => `${part.kind}:${part.name}`;
+
+/** Every value the graph sets, by control, leaving out changes that do nothing. */
+function activeValues(graph: CreativeAssignmentGraphV1): ReadonlyMap<string, string> {
+  const values = new Map<string, string>();
+  for (const { instanceId: _instanceId, scope, kind, ...fields } of graph.operations.filter(op => !askOperationChangesNothing(op))) {
+    for (const [field, value] of Object.entries(fields)) if (value !== 0) values.set(`${scopeKey(scope)}:${kind}:${field}`, String(value));
+  }
+  return values;
+}
+
+/**
+ * The words that take `parts[index]` out of the draft and leave every other part exactly as it is, or null when no words
+ * do. `preview` reads words without running them, so the answer is what sending them would leave.
+ */
+export function askDraftPartRemovalWords(graph: CreativeAssignmentGraphV1 | null, parts: readonly AskDraftPart[], index: number,
+  preview: (words: string) => CreativeAssignmentGraphV1 | null): string | null {
+  const part = parts[index];
+  if (!graph || !part) return null;
+  const wanted = parts.filter((_, at) => at !== index).map(partId).sort().join('\n');
+  const before = activeValues(graph);
+  const candidates = [COPY.withdrawNewestWords, ...(CHANGE_WORDS[part.kind] ?? []).map(COPY.withdrawNamedWords)];
+  return candidates.find(words => {
+    const after = preview(words);
+    if (!after || askDraftParts(after).map(partId).sort().join('\n') !== wanted) return false;
+    // Nothing may be added or moved to another value; only values that belonged to the removed part may go.
+    const left = activeValues(after);
+    return [...left].every(([key, value]) => before.get(key) === value);
+  }) ?? null;
+}

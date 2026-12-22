@@ -11,8 +11,7 @@ import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './askBeforePlayers';
 import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded, type AskDraftBarSettleBox } from './askDraftBarMotion';
-import { askDraftParts } from './askDraftParts';
-import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
+import { askDraftPartRemovalWords, askDraftParts } from './askDraftParts';
 import type { AskRefineNotDoneChip } from './AskRefineRow';
 import {
   ASK_RESULT_BAR_GHOST_CLASS, AskResultAmountContext, AskResultBar, askResultBarLayout,
@@ -241,6 +240,8 @@ export interface AskDraftRefineControl {
   readonly draftKey?: string | null;
   readonly busy?: boolean;
   readonly blockedReason?: string | null;
+  /** What these words would leave of the draft, read on this device: × is offered only for words that take out one part. */
+  readonly previewWords?: (text: string) => CreativeAssignmentGraphV1 | null;
   readonly onSend: (text: string) => void;
   readonly onNudge?: (delta: -0.25 | 0.25) => void;
   readonly onScope: () => void;
@@ -294,8 +295,6 @@ export interface AskDraftBarProps {
   readonly draftComparison?: AskDraftComparisonControl | null;
   /** Corrections row mounted directly above the bar (`AskRefineRow`). */
   readonly refine?: AskDraftRefineControl | null;
-  /** Withdraws the newest unkept change on a multi-part draft (first cut: only the newest part carries ×). */
-  readonly onWithdrawNewest?: (() => void) | null;
   /** Enter in an empty Ask box keeps: Keep carries a small ↵ cap. */
   readonly enterKeeps?: boolean;
   /** Settled pill (`AskKeptPill`) taking the bar's seat for Kept or Discarded. */
@@ -312,14 +311,18 @@ export interface AskDraftBarProps {
   readonly seamLoupeRef?: Ref<AskSeamLoupeHandle>;
 }
 
+function withoutKeptOperations(graph: CreativeAssignmentGraphV1 | null, kept: ReadonlySet<string> | null): CreativeAssignmentGraphV1 | null {
+  return graph && kept?.size ? { ...graph, operations: graph.operations.filter(op => !kept.has(op.instanceId)) } : graph;
+}
+
 /**
  * An on-device draft on the shared result bar: `[what changed] [amount] · Before · Discard · Keep`. This is only the
  * adapter: it names the draft, says what Keep is doing, and gives the bar its seat. Chrome, not part of the photo: it
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
-  const unkeptGraph = graph && keptOperations?.size ? { ...graph, operations: graph.operations.filter(op => !keptOperations.has(op.instanceId)) } : graph;
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+  const unkeptGraph = withoutKeptOperations(graph, keptOperations);
   const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
   const state = askDraftState(unkeptGraph, name, keptBefore);
   const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
@@ -451,10 +454,13 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, k
     onPickSubject={refine.onPickSubject}
   /></Suspense> : null;
   const aboveContent = versions || refineRow ? <>{versions}{refineRow}</> : null;
-  const withdrawNewest = onWithdrawNewest ?? (refine ? () => refine.onSend(ASK_DRAFT_PARTS_COPY.withdrawNewestWords) : null);
+  // Only the last part carries ×, and only when some words take out that part alone: "Undo that" takes back a whole
+  // request, which can hold several parts.
+  const removeLast = draftParts.length > 1 && refine?.previewWords && !refine.busy
+    ? askDraftPartRemovalWords(unkeptGraph, draftParts, draftParts.length - 1, text => withoutKeptOperations(refine.previewWords?.(text) ?? null, keptOperations)) : null;
   const barParts: readonly AskResultBarPart[] | undefined = draftParts.length > 1
-    ? draftParts.map((part, index) => index === draftParts.length - 1 && withdrawNewest
-      ? { key: part.key, name: part.name, onRemove: withdrawNewest }
+    ? draftParts.map((part, index) => index === draftParts.length - 1 && refine && removeLast
+      ? { key: part.key, name: part.name, onRemove: () => refine.onSend(removeLast) }
       : { key: part.key, name: part.name })
     : undefined;
   const settledPill = settled ? <Suspense fallback={null}><AskKeptPill
