@@ -11,6 +11,7 @@ import {
   type WholeLayerFilterCoverage,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import {
   downsamplePreviewRgba,
@@ -20,6 +21,8 @@ import {
 const REFINED_MAX_EDGE = 640;
 const DRAFT_MAX_EDGE = 256;
 const REFINE_DEBOUNCE_MS = 90;
+/** How long the shown frame may lag the settings before the preview says it is working. */
+const BUSY_NOTICE_DELAY_MS = 400;
 const PREVIEW_UNAVAILABLE_NOTICE = 'Live preview unavailable — applying the filter still works.';
 
 type PreviewTier = 'draft' | 'refined';
@@ -114,10 +117,13 @@ export function PhotoActionPreviewHost({
   const [previewState, setPreviewState] = useState<{
     ready: boolean;
     seq: number;
+    /** The settings the painted frame was made with; null before the first one. */
+    shown: EditorCommandParameters | null;
     tier: PreviewTier | 'pending';
   }>({
     ready: false,
     seq: 0,
+    shown: null,
     tier: 'pending',
   });
 
@@ -238,6 +244,7 @@ export function PhotoActionPreviewHost({
         setPreviewState((prev) => ({
           ready: true,
           seq: prev.seq + 1,
+          shown: nextJob.values,
           tier: nextJob.tier,
         }));
       } else if (outcome.kind === 'failed') {
@@ -299,7 +306,7 @@ export function PhotoActionPreviewHost({
       refinedCoverage: coverageForTier(refined),
     };
     setHasSample(true);
-    setPreviewState({ ready: false, seq: 0, tier: 'pending' });
+    setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
     if (!readyRef.current) {
       paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
     }
@@ -371,10 +378,21 @@ export function PhotoActionPreviewHost({
     };
   }, []);
 
+  // Every painted frame restarts the wait, so a drag whose frames keep arriving never shows the notice.
+  const behind = hasSample && previewError === null && previewState.shown !== values;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!behind) return;
+    const timer = window.setTimeout(() => setSlow(true), BUSY_NOTICE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [behind, previewState.seq]);
+
   if (!hasSample) return null;
 
   return (
     <div
+      aria-busy={behind || undefined}
       className="checkerboard relative overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
@@ -395,6 +413,16 @@ export function PhotoActionPreviewHost({
         >
           {previewError}
         </p>
+      ) : null}
+      {behind && slow ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-2 left-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] px-2.5 text-[11px] font-medium text-secondary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
+          data-photo-action-preview-busy="true"
+        >
+          <BusyMark size={12} />
+          Updating…
+        </span>
       ) : null}
       {previewState.ready && !previewError ? (
         <button
