@@ -22,6 +22,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
+import { ProjectFlagBadge } from '@/ui/projects/ProjectFlagBadge';
 import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
@@ -33,6 +34,7 @@ import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
 import { isGridReviewKey } from '@/ui/projects/useProjectGridInteraction';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
+import { nearestShownPhoto, type ProductFamilyFocusPort } from '@/ui/projects/projectTileSpot';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { Checkbox, Tooltip } from '@/ui/primitives';
@@ -81,6 +83,8 @@ export interface ProjectProductFamiliesGridProps {
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
   /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
   readonly undoPort?: Ref<ProductFamilyUndoPort>;
+  /** Lets the page return focus to a photo in its group after Cull, Quick Look or a rename. */
+  readonly focusPort?: Ref<ProductFamilyFocusPort>;
   /** The page's Undo: it waits for the project's turn, then calls back through `undoPort`. */
   readonly onUndo: (change: ProjectChange) => void;
   readonly onUndoFocusLost: () => void;
@@ -130,6 +134,7 @@ export function ProjectProductFamiliesGrid({
   onFlagPhoto,
   savingMarks,
   undoPort,
+  focusPort,
   onUndo,
   onUndoFocusLost,
   onOrderChange,
@@ -205,6 +210,8 @@ export function ProjectProductFamiliesGrid({
   }, [projectId]);
   const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
   const focusedNode = useRef<HTMLElement | null>(null);
+  /** Photo ids by group as of the last commit, so a photo that leaves still has its neighbours. */
+  const shownGroups = useRef<readonly (readonly string[])[]>([]);
   const savingRef = useRef(false);
   /** The photo the last Undo put back; its button goes a commit later and hands focus there. */
   const undonePhotoIdRef = useRef<string | null>(null);
@@ -396,6 +403,14 @@ export function ProjectProductFamiliesGrid({
 
   };
   const revealPhoto = useCallback<ProductFamilyReveal>((id, block) => revealImplementation.current(id, block), []);
+  useImperativeHandle(focusPort, () => ({
+    focusPhoto: (id, block) => {
+      if (!layout.photoRows.has(id)) return false;
+      revealPhoto(id, block);
+      return true;
+    },
+    groups: () => sections.map(section => section.photos.map(photo => photo.id)),
+  }), [layout.photoRows, revealPhoto, sections]);
   useLayoutEffect(() => { consumedHit.current = null; }, [projectId]);
   useLayoutEffect(() => {
     if (hit === null) consumedHit.current = null;
@@ -452,8 +467,14 @@ export function ProjectProductFamiliesGrid({
         .find(name => previous.hasAttribute(name)) ?? 'data-project-photo-target';
       const replacement = [...(sectionRef.current?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? [])]
         .find(node => node.getAttribute(attribute) === focusedPhotoId);
-      replacement?.focus({ preventScroll: true });
+      if (replacement) replacement.focus({ preventScroll: true });
+      else if (!layout.photoRows.has(focusedPhotoId)) {
+        // The photo has left (a filter no longer shows it, or it was removed): the next one of its group takes its place.
+        const next = nearestShownPhoto(shownGroups.current, focusedPhotoId, id => layout.photoRows.has(id));
+        if (next) revealPhoto(next);
+      }
     }
+    shownGroups.current = sections.map(section => section.photos.map(photo => photo.id));
   });
 
   useEffect(() => {
@@ -734,17 +755,7 @@ export function ProjectProductFamiliesGrid({
             />
           ) : null}
           {flagLabel ? (
-            <span
-              className={
-                'pointer-events-none absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary '
-                + (flag === 'pick'
-                  ? 'bg-accent-surface'
-                  : 'bg-danger-surface')
-              }
-              data-project-doc-flag-badge={flag ?? 'none'}
-            >
-              {flagLabel}
-            </span>
+            <ProjectFlagBadge flag={flag} label={flagLabel} />
           ) : null}
           {rating !== null ? (
             <span
