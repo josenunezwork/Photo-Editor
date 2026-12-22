@@ -6232,7 +6232,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb');
     if (swatch) swatch.style.backgroundColor = hex ?? before;
     if (beforeSwatch) beforeSwatch.style.backgroundColor = before;
-    const text = hex ?? TRANSPARENT_PICK;
+    const text = hex?.toUpperCase() ?? TRANSPARENT_PICK;
     if (label && label.textContent !== text) label.textContent = text;
     if (rgb) rgb.textContent = hex ? rgbReadout(hex) : '';
     loupe.dataset.pickerLoupe = hex ?? '';
