@@ -60,6 +60,18 @@ describe('searchPaletteCommands', () => {
     expect(match!.ranges).toEqual([[0, 8], [9, 13]]);
   });
 
+  it('lights the typed word in the title instead of citing it as an alias', () => {
+    const [first] = search('blur').matches;
+    expect(first!.command.title).toBe('Gaussian Blur');
+    expect(first!.ranges).toEqual([[9, 13]]);
+    expect(first!.matchHint).toBeUndefined();
+    expect(search('resize').matches[0]!.matchHint).toEqual({ kind: 'keyword', label: 'resize' });
+  });
+
+  it('keeps the curated order for "mask"', () => {
+    expect(titles('mask').slice(0, 5)).toEqual(['Layer > Add Mask', 'Layer > Hide All', 'Layer > Reveal Selection', 'Layer > Hide Selection', 'Layer > Show Mask Alone']);
+  });
+
   it('puts a whole-word title before one the word only starts', () => {
     const [first] = titles('select');
     expect(first).toBe('Layer > Select and Mask');

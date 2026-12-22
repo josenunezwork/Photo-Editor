@@ -140,6 +140,17 @@ function nearSpelling(commands: readonly PaletteCommand[], query: string, displa
   return changed ? corrected.join(' ') : null;
 }
 
+/** A phrase such as "blur" ranks Gaussian Blur first; when the title says the word too, light it there instead of citing an alias. */
+function namedByTitle(match: PaletteCommandMatch, query: string, title: string): PaletteCommandMatch {
+  if (match.matchClass !== 0 || match.matchHint?.kind !== 'keyword') return match;
+  const words = wordsOf(query).map((word) => word.text);
+  const titleWords = wordsOf(title);
+  const spelled = words.map((word) => titleWords.find((candidate) => candidate.text === word));
+  if (spelled.length === 0 || spelled.some((word) => word === undefined)) return match;
+  const { matchHint: _alias, ...rest } = match;
+  return { ...rest, ranges: mergedRanges(spelled.flatMap((word) => (word ? [[word.start, word.start + word.text.length] as const] : []))) };
+}
+
 function searchWords(
   commands: readonly PaletteCommand[],
   query: string,
@@ -169,7 +180,7 @@ function searchWords(
       || (a.match.matchClass ?? 2) - (b.match.matchClass ?? 2)
       || Number(b.match.command.enabled) - Number(a.match.command.enabled)
       || b.score - a.score)
-    .map(({ match }) => match);
+    .map(({ match }) => namedByTitle(match, query, displayTitle(match.command)));
 }
 
 export const COMMAND_PALETTE_UNAVAILABLE_SECTION = 'Unavailable';
