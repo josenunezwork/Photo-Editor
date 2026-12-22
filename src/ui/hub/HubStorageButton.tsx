@@ -32,7 +32,8 @@ export function HubStorageButton(props: HubStorageButtonProps) {
   const [open, setOpen] = useState(false);
   const close = (then: () => void) => () => { setOpen(false); then(); };
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Tooltip content={COPY.open} side="bottom">
+    {/* Silent while open, or the bubble covers the first line of the panel. */}
+    <Tooltip content={open ? null : COPY.open} side="bottom">
       <Popover.Trigger asChild>
         <button aria-label={COPY.open} className={BUTTON_ICON} data-hub-storage-open="true" type="button">
           <HardDrive aria-hidden="true" className="h-4 w-4" />
