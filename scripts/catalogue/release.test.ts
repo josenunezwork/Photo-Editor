@@ -879,8 +879,7 @@ describe('release.smaller', () => {
       expect(report).toMatchObject({ count: 4, released: 3, held: 1, releasedSmaller: 2, exitCode: 2 });
       expect(report.rows[1]).toMatchObject({ status: 'released', route: 'method', outputs: [{ path: 'method/b.jpg.png' }],
         smaller: { width: 1200, height: 1200, note: 'released at 1200x1200, smaller than the 2000x2000 frame: source too small' } });
-      expect(report.rows[2]?.smaller).toEqual({ width: 2000, height: 2000,
-        note: 'released in the 2000x2000 frame at native scale, not enlarged (product spans 53% of it): source too small' });
+      expect(report.rows[2]?.smaller).toMatchObject({ width: 2000, height: 2000, fill: 0.534 });
       expect(report.rows[0]).not.toHaveProperty('smaller');
       expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
         'Release complete: 3 of 4 photos released (2 released smaller: source too small), 1 held.',

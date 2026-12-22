@@ -3,6 +3,7 @@ import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
@@ -13,6 +14,7 @@ import type { Options } from './args';
 import type { ImageRow } from './report';
 import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMarkFile';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
+import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
@@ -56,6 +58,9 @@ export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'ce
  * a Look may ask for. A photo that needs more stays held, with the factor it needs in its reason.
  */
 export const RELEASE_MAX_ENLARGEMENT = 1.5;
+
+/** How far under the Look's share of the frame a released product may span before the report asks for a look. */
+const RELEASE_REVIEW_GAP = 0.04;
 
 const MAX_RELEASE_WORKERS = 8;
 const GIB = 1024 ** 3;
@@ -111,6 +116,7 @@ type PrepareRow = Pick<ImageRow, 'sourceImage' | 'listingId' | 'imageId' | 'stat
   holdReason?: ImageRow['holdReason'];
   outputs: readonly { path: string; sha256: string }[];
   exceptions: readonly { reason: string; blocking: boolean }[];
+  marketplace?: ImageRow['marketplace'];
 };
 /** One stderr line per Method photo, in the same shape as `method run --json` progress. */
 export function methodProgressLine(progress: { completed: number; count: number; skipped: boolean; row: MethodRunRow }): void {
@@ -214,6 +220,17 @@ export function heldReleaseSources(rows: readonly PrepareRow[]): string[] {
     .map(row => sourceName(row.sourceImage)).filter(source => !released.has(source)))].sort();
 }
 
+/**
+ * True when Prepare finished a picture that passed every check and handed it on only because its product needs more
+ * enlargement than the Look allows. A paid outline cannot make the photo larger, so it is never sent; and if Method
+ * cannot finish it either, this picture is released for review rather than leaving the photo with no result.
+ */
+function heldForEnlargementOnly(row: PrepareRow): boolean {
+  const blocking = row.exceptions.filter(entry => entry.blocking);
+  return !row.holdReason && row.status === 'held' && row.outputs.length > 0
+    && blocking.length === 1 && blocking[0]!.reason.startsWith('enlargement(');
+}
+
 interface ReleaseRow {
   source: string;
   status: 'released' | 'held';
@@ -228,8 +245,14 @@ interface ReleaseRow {
   advisory?: 'logo kept: removal unsafe';
   /** The product outline came from the paid provider; everything else about the output was made on device. */
   paidOutline?: true;
-  /** Method released the photo on a smaller frame, or at native scale, because the source was too small to fill the frame. */
-  smaller?: { width: number; height: number; note: string };
+  /**
+   * The released picture is on a smaller frame, was enlarged only to the limit or kept at native scale, or shows its
+   * product well under the share the Look asks for. `fill` is the share of the frame the product spans, when it is less than the Look asks;
+   * `review` marks a photo that looks clearly different from its neighbours.
+   */
+  smaller?: { width: number; height: number; note: string; fill?: number; review?: true };
+  /** The released picture enlarges its product past the Look's limit. */
+  overEnlarged?: { note: string; review: true };
   /** The release person check, on a row it held or whose person mask SAM 3.1 set aside. */
   personCheck?: ReleasePersonReading;
 }
@@ -263,22 +286,60 @@ function reasonGroup(reason: string): string {
   return check;
 }
 
-/** The Look's frame, so a smaller-frame release can say what it fell short of. */
-export interface ReleaseFrame { readonly width: number; readonly height: number }
+/** The Look's frame and size rules, so a release can say how a picture differs from them. */
+export interface ReleaseFrame {
+  readonly width: number; readonly height: number;
+  /** The share of the frame the Look's margin leaves. */
+  readonly fill?: number;
+  /** The most the Look allows a product to be enlarged. */
+  readonly limit?: number;
+}
 
-/**
- * A Method release that used a size fallback: a frame smaller than the Look's, or the product kept at native scale
- * (not enlarged), so it shows smaller in the frame than the Look's margin asks for.
- */
-function smallerRelease(row: MethodRunRow | undefined, frame: ReleaseFrame | undefined): ReleaseRow['smaller'] {
-  const width = row?.outputWidth, height = row?.outputHeight;
-  if (!row?.fallback || typeof width !== 'number' || typeof height !== 'number') return undefined;
+/** What the released picture did to its product, read from the record of the picture itself and not from its route. */
+interface ReleasedSize { readonly width?: number; readonly height?: number; readonly scale?: number; readonly fill?: number }
+
+function preparedSize(row: PrepareRow): ReleasedSize {
+  const canvasChoice = row.marketplace?.canvasChoice, metrics = row.marketplace?.metrics;
+  return { ...(canvasChoice ? { width: canvasChoice.width, height: canvasChoice.height, scale: canvasChoice.scale } : {}),
+    ...(metrics ? { fill: metrics.fillLongest } : {}) };
+}
+
+function methodSize(row: MethodRunRow): ReleasedSize {
+  const transform = (row.execution as LocalMethodReceipt | undefined)?.derived?.transform;
+  if (!transform) return { width: row.outputWidth, height: row.outputHeight, fill: row.outputFill };
+  const { canvas: { width, height }, placedBox: box, scale } = transform;
+  return { width, height, scale, fill: Math.max((box.right - box.left) / width, (box.bottom - box.top) / height) };
+}
+
+/** Says how far past the limit the released picture enlarged its product, and what stopped Method from finishing it within. */
+function overEnlargedRelease(size: ReleasedSize, frame: ReleaseFrame | undefined, held: PrepareRow | undefined, methodReasons: readonly string[]): ReleaseRow['overEnlarged'] {
+  const [, needs, most] = /needs=([\d.]+)x,limit=([\d.]+)x/u.exec(held?.exceptions.find(entry => entry.blocking)?.reason ?? '') ?? [];
+  const scale = size.scale ?? Number(needs), limit = frame?.limit ?? Number(most);
+  if (!held && !(scale > limit + 1e-6)) return undefined;
+  return { review: true, note: `enlarged ${scale.toFixed(2)}x, past the ${limit.toFixed(2)}x limit: check that it is sharp enough`
+    + (methodReasons.length ? ` (not finished within the limit: ${methodReasons.join('; ')})` : '') };
+}
+
+/** Says when the released picture has a smaller frame than the Look's, or shows its product smaller than the Look asks. */
+function smallerRelease(size: ReleasedSize, row: MethodRunRow | undefined, frame: ReleaseFrame | undefined): ReleaseRow['smaller'] {
+  const { width, height } = size;
+  if (width === undefined || height === undefined) return undefined;
+  const smallerFrame = frame ? width < frame.width || height < frame.height : row?.fallback === 'smaller-frame';
+  // A product shown well under its neighbours' share, or on a frame cut to its own size, needs a look. The plain
+  // smaller frame of a small original does not: the product keeps its share there.
+  const under = size.fill !== undefined && frame?.fill !== undefined && size.fill < frame.fill - RELEASE_REVIEW_GAP;
+  const tooSmall = row?.fallback !== undefined || row?.keptOwnSize === true;
+  if (!smallerFrame && !under && !tooSmall) return undefined;
   const of = frame ? `the ${frame.width}x${frame.height} frame` : 'the frame';
-  if (frame ? width < frame.width || height < frame.height : row.fallback === 'smaller-frame') {
-    return { width, height, note: `released at ${width}x${height}, smaller than ${of}: source too small` };
-  }
-  const fill = typeof row.outputFill === 'number' ? ` (product spans ${Math.round(row.outputFill * 100)}% of it)` : '';
-  return { width, height, note: `released in ${of} at native scale, not enlarged${fill}: source too small` };
+  const shown = under ? size.fill : row?.outputFill;
+  const fill = shown !== undefined ? { fill: shown } : {};
+  const spans = shown !== undefined ? ` (product spans ${Math.round(shown * 100)}% of it)` : '';
+  const review = under || (smallerFrame && row?.fallback !== 'smaller-frame') ? { review: true as const } : {};
+  // Another rule, such as keeping clear of a corner logo, can also show a product smaller; the source is not to blame there.
+  const why = tooSmall || smallerFrame ? ': source too small' : ': less than the Look asks for';
+  if (smallerFrame) return { width, height, note: `released at ${width}x${height}, smaller than ${of}${spans}${why}`, ...fill, ...review };
+  const how = !tooSmall ? '' : row?.fallback === 'limited-enlargement' ? ' enlarged only to the limit' : ' at native scale, not enlarged';
+  return { width, height, note: `released in ${of}${how}${spans}${why}`, ...fill, ...review };
 }
 
 /**
@@ -312,7 +373,11 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const fallback = method.find(row => sourceName(row.source) === source);
     const outlined = fallback?.status === 'needs-check'
       ? outline?.rows.find(row => row.status === 'written' && sourceName(row.source) === source) : undefined;
-    const written = fallback?.status === 'written' ? fallback : outlined;
+    const made = fallback?.status === 'written' ? fallback : outlined;
+    const enlargedOnly = entries.find(heldForEnlargementOnly);
+    // With --no-smaller a keep-size Look still shrinks the product inside Method and names no fallback. Prepare's
+    // full-size picture is what that option asks for.
+    const written = enlargedOnly && made?.keptOwnSize && !made.fallback ? undefined : made;
     const sent = outlined ? undefined : outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
@@ -323,16 +388,19 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     // Once the check ran, a released row it has no reading for is held, never released unchecked.
-    const reading = approved || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
+    const finished = approved ?? (written ? undefined : enlargedOnly);
+    const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
     // A person or hand in the original: held as a lifestyle photo, whichever stage would have released it.
     const personHold = releasePersonHoldReason(reading);
-    const released = Boolean(approved || written) && !personHold;
-    const smaller = released && !approved ? smallerRelease(written, frame) : undefined;
+    const released = Boolean(finished || written) && !personHold;
+    const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
+    const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
+    const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
     return {
-      source, status: released ? 'released' : 'held', route: !released ? null : approved ? 'prepare' : 'method',
+      source, status: released ? 'released' : 'held', route: !released ? null : finished ? 'prepare' : 'method',
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
-      sourceSha256: approved?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
-      outputs: !released ? [] : approved ? approved.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
+      sourceSha256: finished?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
+      outputs: !released ? [] : finished ? finished.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
         : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
@@ -341,6 +409,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ...(released && !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
       ...(released && !approved && outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),
+      ...(overEnlarged ? { overEnlarged } : {}),
       ...(reading && reading.verdict !== 'clear' ? { personCheck: reading } : {}),
     };
   });
@@ -356,6 +425,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   return { schema: 'catalogue-release-v1', complete: !error, ...provider,
     count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory).length,
     releasedSmaller: rows.filter(row => row.smaller).length,
+    releasedOverEnlarged: rows.filter(row => row.overEnlarged).length,
+    releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
     ...(outline ? { paidOutline: outline.summary } : {}) };
@@ -364,7 +435,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
 export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
-    + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '') + `, ${report.held} held`
+    + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '')
+    + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
     + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
@@ -461,12 +533,16 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const frame = invocation.method.artifact.helpers.find(helper => helper.op === 'frame-subject');
   if (!frame || frame.op !== 'frame-subject') throw new Error('The release Look needs frame-subject.');
   const margin = typeof frame.margin === 'number' ? frame.margin : invocation.parameters[frame.margin.parameter];
+  const limit = invocation.method.artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
   const spec = parseSpec({ version: 1, background: target.background, shadow: target.shadow === 'add' ? 'rebuild' : target.shadow === 'remove' ? 'none' : 'keep',
     sizes: [{ name: 'square', width: target.width, height: target.height }], format: 'jpeg', quality: 95,
     framing: { rule: 'centre', margin,
       ...(options.baseline !== undefined ? { baseline: { fraction: options.baseline, role: 'product', view: 'catalogue' } } : {}) },
     mark: null, filename: '{listingId}-{n}.{ext}',
-    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
+    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' },
+    // One limit for both stages: past it Prepare hands the photo to Method, which finishes it within the limit. Method
+    // cannot do that and keep a ground line, so a baseline release has no limit in Prepare and its report marks what is past it.
+    ...(options.baseline === undefined ? { maxEnlargement: limit } : {}) });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`,
     images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
@@ -478,7 +554,7 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
   return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
-    brandMarksPath, importedMarks, saveBrandMarksPath,
+    brandMarksPath, importedMarks, saveBrandMarksPath, limit,
     frame: { width: target.width, height: target.height },
     look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller,
       ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) } };
@@ -487,6 +563,14 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
 function formatChangedSources(label: string, names: readonly string[]): string {
   const shown = names.slice(0, 3).join(', ');
   return names.length > 3 ? `${label} ${shown} (+${names.length - 3} more)` : `${label} ${shown}`;
+}
+
+/** The Look without the digests that only name the tool version its helpers and checks came from. */
+function withoutImplementationDigests(method: unknown): unknown {
+  const { artifact, ...rest } = (method ?? {}) as { artifact?: Record<string, unknown> };
+  const plain = (entries: unknown) => Array.isArray(entries)
+    ? entries.map(({ digest: _digest, ...entry }: Record<string, unknown>) => entry) : entries;
+  return { ...rest, artifact: { ...artifact, helpers: plain(artifact?.helpers), checks: plain(artifact?.checks) } };
 }
 
 /** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
@@ -509,6 +593,22 @@ function assertSameRelease(
   };
   const savedRecord = (saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}) as Record<string, unknown>;
   const savedSmaller = savedRecord.allowSmaller === true;
+  // Releases saved before Prepare had an enlargement limit carry none; the person changed nothing.
+  const { maxEnlargement: ruleNow, ...specBefore } = (binding.spec ?? {}) as Record<string, unknown>;
+  const savedSpec = (savedRecord.spec && typeof savedRecord.spec === 'object' ? savedRecord.spec : {}) as Record<string, unknown>;
+  const olderRules = ruleNow !== undefined && savedRecord.spec !== undefined && savedSpec.maxEnlargement === undefined;
+  // An older version also carries other digests for the same helpers and checks, which is no change to the Look either.
+  const sameLook = canonical(withoutImplementationDigests(savedRecord.method)) === canonical(withoutImplementationDigests(binding.method));
+  const olderTool = sameLook && canonical(savedRecord.method) !== canonical(binding.method);
+  const unchanged = (spec: unknown) => sameLook && canonical({ ...savedRecord, method: null }) === canonical({ ...binding, method: null, spec });
+  if (olderTool && unchanged(binding.spec)) {
+    throw new Error('This --out was started by an older version of this tool. Your photos and settings have not changed, and nothing in this folder was touched. '
+      + 'Run the same command with a new, empty --out; the old folder stays usable as it is.');
+  }
+  if (olderRules && unchanged(specBefore)) {
+    throw new Error('This --out was started by an older version of this tool, before releases limited how far a small product is enlarged. '
+      + 'Your photos and settings have not changed, and nothing in this folder was touched. Run the same command with a new, empty --out; the old folder stays usable as it is.');
+  }
   if (withoutSmaller(saved) === withoutSmaller(binding)) {
     throw new Error(`This --out was released ${savedSmaller ? 'with' : 'without'} smaller frames; `
       + `${savedSmaller ? 'drop --no-smaller' : 'pass --no-smaller'} to resume it, or use a fresh --out.`);
@@ -539,9 +639,13 @@ function assertSameRelease(
     const { baseline: _baseline, ...framing } = record.framing as Record<string, unknown>;
     return { ...record, framing };
   };
-  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(binding.spec))) {
+  // --baseline and older releases have no enlargement limit; neither is a change to the Look.
+  const comparedSpec = savedSpec.maxEnlargement === undefined ? specBefore : binding.spec;
+  if (!sameLook || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(comparedSpec))) {
     reasons.push('Look or settings changed');
   }
+  if (olderRules && savedRecord.baseline === undefined) reasons.push('it was started by an older version of this tool with different size rules');
+  else if (olderTool) reasons.push('it was started by an older version of this tool');
   if (savedRecord.brandMarksDigest !== binding.brandMarksDigest) reasons.push('--brand-marks changed');
   if (savedRecord.baseline !== binding.baseline) reasons.push('--baseline changed');
   if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
@@ -587,7 +691,8 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
-  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
+  const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
   const baselineOption = options.baseline !== undefined ? { baseline: options.baseline } : {};
@@ -629,7 +734,8 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       }
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
-        const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
+        const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
+        const paid = await ports.outline({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), capMicros: options.paidOutlineCapMicros,
           ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
         outline = { summary: paid.summary, rows: [] };
         // A second Method pass in its own folder, over just the photos with an admitted outline, so the first pass's
@@ -731,6 +837,11 @@ async function planReleaseTree(options: ReleaseOptions) {
 
 async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencies) {
   const tree = await releaseTree(options);
+  // Every folder is checked before any is started, so a refused one never leaves new results beside older ones.
+  for (const folder of tree.folders) {
+    try { await planReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), folder); }
+    catch (error) { throw new Error(`Folder ${folder.folder || '.'}: ${message(error)} No folder was started.`); }
+  }
   await directory(tree.out);
   const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
   for (let index = 0; index < tree.folders.length; index++) {
@@ -759,6 +870,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   return { schema: 'catalogue-release-tree-v1', complete, localOnly: true, providerRequests: 0, providerSpend: 0,
     count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
     logoKeptUnsafe: sum(report => report.logoKeptUnsafe), releasedSmaller: sum(report => report.releasedSmaller),
+    releasedOverEnlarged: sum(report => report.releasedOverEnlarged), releasedForReview: sum(report => report.releasedForReview),
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
     folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
@@ -769,7 +881,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
 export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released in `
     + `${report.folders.length} folder(s)` + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '')
-    + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
+    + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
     + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
