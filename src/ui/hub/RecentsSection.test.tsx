@@ -80,7 +80,7 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hr ago');
+  expect(meta.textContent).toBe('6 hr ago');
   expect(meta.className).not.toContain('uppercase');
   // What a click asks for has its own line, so a narrow card never cuts it off or leaves a trailing dot.
   expect(meta.nextElementSibling?.textContent).toBe(COPY.pickAgainNote);
@@ -165,6 +165,13 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
   expect(document.activeElement).toBe(buttons[0]);
 });
 
+it('names the kind only of a file that is not a photo', () => {
+  const at = Date.now() - 6 * 60 * 60 * 1000;
+  const entries = [{ id: 'p', name: 'Shop.gimpshop', kind: 'project', timestamp: at }, { id: 'e', name: 'Shop.png', kind: 'export', timestamp: at }] as const;
+  const { container } = render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={{}} recentPreview={[...entries]} /></TooltipProvider>);
+  expect([...container.querySelectorAll('[data-recent-card-meta]')].map(node => node.textContent)).toEqual(['Project · 6 hr ago', 'Export · 6 hr ago']);
+});
+
 it('says which project a card reopens from, and stays silent when the card has its own file', () => {
   const handle = { name: 'Shop.jpg' } as FileSystemFileHandle;
   useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: [{
@@ -203,5 +210,5 @@ it('lists the files, and tells a screen reader when each was opened and what a c
   const card = within(within(list).getByRole('listitem')).getByRole('button', { name: COPY.pickAgainLabel(entry.name) });
   // The card's name replaces the words drawn inside it, so they have to come back as its description.
   const words = card.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent);
-  expect(words).toEqual(['Image · 6 hr ago', COPY.pickAgainNote]);
+  expect(words).toEqual(['6 hr ago', COPY.pickAgainNote]);
 });

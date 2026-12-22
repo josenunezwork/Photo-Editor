@@ -145,7 +145,7 @@ a prepared look to a photo.
 ## Recents
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
-shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
+shows a thumbnail when one was captured, the file name, its kind when it is not a photo (**Project**
 or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
 file use **File > Open…**.

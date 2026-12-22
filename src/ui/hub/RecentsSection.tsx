@@ -152,7 +152,9 @@ function RecentCard({ entry, source, id, onOpen, onFocus, onKeyDown, buttonRef, 
   const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
   const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
   const exactTime = formatRecentExactTime(entry.timestamp);
-  const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
+  const when = formatRecentWhen(entry.timestamp);
+  // Most cards are photos and show it; only a project file or an export needs its kind named.
+  const metaLine = entry.kind === 'image' ? when : `${recentFileKindLabel(entry.kind)} · ${when}`;
   const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
 
   return (

@@ -317,8 +317,12 @@ export function RecentFilesDialog({
                         {entry.name}
                       </span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted">
-                        <span className="shrink-0">{recentFileKindLabel(entry.kind)}</span>
-                        <span aria-hidden="true">·</span>
+                        {entry.kind === 'image' ? null : (
+                          <>
+                            <span className="shrink-0">{recentFileKindLabel(entry.kind)}</span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         {fullTime ? (
                           <Tooltip content={fullTime} side="bottom">
                             <time className="numeric shrink-0" dateTime={isoTime}>{relativeTime}</time>
