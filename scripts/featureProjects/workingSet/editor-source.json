@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e6d22117add75292ca10599a3a4cae5d50154643",
-  "editorRevision": "e6d22117add75292ca10599a3a4cae5d50154643",
+  "qualifiedBase": "b547fcc502608478b6b7b7fda3d8e4470ce750ae",
+  "editorRevision": "b547fcc502608478b6b7b7fda3d8e4470ce750ae",
   "files": [
     {
       "path": "index.html",
@@ -3286,8 +3286,8 @@
     },
     {
       "path": "src/engine/gl/subjectCutoutGpuRefine.ts",
-      "sha256": "71b34a64e7c92731eb5387f3956bc000ff143fd1747348ac76b4cedc629df862",
-      "bytes": 35499
+      "sha256": "cf6d9beadba34770d4a285a12822dbffdd9454dbc73c99315337528d45824259",
+      "bytes": 37469
     },
     {
       "path": "src/engine/gl/texture.ts",
@@ -4241,8 +4241,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
-      "sha256": "7a42265ae6e146c695671ab911e5e42e8572efa641405fcaaa302a8da01890e2",
-      "bytes": 46437
+      "sha256": "a584149e815ecfc307971d379c3f0f90509d458ab5797fe00eadd3746bfd1126",
+      "bytes": 49921
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectNouns.ts",
