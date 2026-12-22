@@ -2606,8 +2606,9 @@ export default defineConfig(({ command }) => {
     // dist inspector then proves no provider endpoint string survived.
     __AGENTIC_PROVIDERS__: JSON.stringify(agentRunFlags.__AGENTIC_PROVIDERS__),
     // CI sets the hosted flag to '' to pin the offline build. Left to Vite it ships as `''.trim()…`, which the minifier
-    // does not fold, so the hosted gate and its SDK stay in the artifact; `undefined?.trim()…` folds away.
-    ...(command === 'build' && !hostedBuild ? { 'import.meta.env.VITE_HOSTED_ACCESS_ENABLED': 'undefined' } : {}),
+    // does not fold, so the hosted gate and its SDK stay in the artifact; `undefined?.trim()…` folds away. Only the
+    // empty string: an unset flag may still come from .env.production.local, which only Vite reads.
+    ...(command === 'build' && process.env.VITE_HOSTED_ACCESS_ENABLED === '' ? { 'import.meta.env.VITE_HOSTED_ACCESS_ENABLED': 'undefined' } : {}),
   },
   server: {
     // Script runs never need file watching; `null` is Vite's documented way to switch the watcher off.
