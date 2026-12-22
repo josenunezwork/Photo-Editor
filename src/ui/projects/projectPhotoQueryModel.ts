@@ -127,7 +127,8 @@ function photoSearchText(ref: LibraryDocumentRef): string {
   let text = searchTexts.get(ref);
   if (text === undefined) {
     // Line breaks separate the fields: no search token holds one, so no word can match across two fields.
-    text = [ref.title, documentFileName(ref), ref.product?.sku, ref.product?.handle, ref.product?.title]
+    text = [ref.title, documentFileName(ref), ref.product?.sku, ref.product?.handle, ref.product?.title,
+      ref.productFamily?.kind === 'family' ? ref.productFamily.label : undefined]
       .map(field => foldSearchText(field ?? '')).join('\n');
     searchTexts.set(ref, text);
   }

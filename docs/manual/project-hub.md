@@ -324,6 +324,20 @@ next edit. Editing instructions does not send a model request or change a photo.
 
 **Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
 
+**Products.** **Products**, beside **View** above the photos, shows the project as a table with one row per product: its
+name, code, colour, the shots it has, its number of photos and what it still needs. The rows are the groups **By
+Product** shows, plus products from your list that have no photos yet. Click a name, code or colour to change it. Open a
+row to see its photos; press 1 to 9 or use the menu under a photo to set its shot, 0 to clear it, or drag it onto a shot
+or another product. A dashed shot is only a guess from the file name until you set it or choose **Use These Shots**.
+
+- **Import List…** takes a table pasted from a spreadsheet, or a CSV or TSV file. You say which column is which. Photos whose
+  file name holds a product's code or whole name join it; the ones that could be several products wait for your answer.
+- **Shot List…** sets the shots every product should have. **Missing Shots…** lists what is left to take, to print or save as CSV.
+- **Rename Photos…** names the products shown from their code, name, colour, shot and a number. Files on disk keep their names.
+- **Save Product List…** saves the table as CSV with the photo file names.
+
+Product details and shots stay on this device. Every change here is one step of the project's Undo.
+
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
 **Add Photos…** and **Add Folder…** once the project has photos), **Continue This Project** (when a

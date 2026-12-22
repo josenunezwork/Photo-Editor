@@ -4,7 +4,7 @@ import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
 export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], sizeNames: ['Small', 'Medium', 'Large'], square: 'Square crop',
-  byProduct: 'By Product', groupByProduct: 'Group by product',
+  byProduct: 'By Product', products: 'Products', groupByProduct: 'Group by product',
   /** The View popover's first row: how the photos are laid out. */
   arrange: 'Arrange', arrangeGrid: 'Grid', viewGrouped: 'View: By Product',
   lookStates: {

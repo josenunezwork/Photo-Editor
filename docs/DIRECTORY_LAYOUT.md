@@ -76,6 +76,7 @@ src/
       duplicates-lazy/ # on-device duplicate matching and removal review
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
+      products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
