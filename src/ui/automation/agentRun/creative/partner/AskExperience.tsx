@@ -1417,9 +1417,9 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? (projectSetWords && setJobSize > 1 ? ASK_COPY.readyToAdmitSet : ASK_COPY.readyToAdmit))) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
-    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit
+    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit || stageLine === ASK_COPY.readyToAdmitSet
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.
     || (draftOnPhoto && view.execution === 'awaiting-choice' && view.decision?.kind === 'partial')
     // ASKTOUR: while a Keep settles the decision slot says so; the band saying it too read as two Keeps.

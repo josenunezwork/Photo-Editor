@@ -156,6 +156,7 @@ export const ASK_COPY = Object.freeze({
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
   draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to start on this photo.',
+  readyToAdmitSet: 'Send your request to start on these photos.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',

@@ -1,3 +1,5 @@
+import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { addLayer, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -1708,6 +1710,20 @@ it('routes a project question to triage before a project export claims it', () =
   expect(exportSubmit).toHaveBeenCalledWith('export everything as square 2000 px JPEGs');
 });
 
+
+it('says a request starts on these photos when it covers a set, and on this photo when it covers one', () => {
+  const before = useLibraryStore.getState();
+  const documents = ['a', 'b'].map(id => ({ id, title: id, width: 1, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id } }));
+  const shop = (count: number) => ({ projects: [{ id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: documents.slice(0, count) } as LibraryProject], hubProjectId: 'shop' });
+  try {
+    useLibraryStore.setState(shop(2));
+    render(<AskExperience {...props({ view: noSource(), canAdmitProjectSet: true })} />);
+    expect(screen.getByText('Send your request to start on these photos.').className).toContain('sr-only');
+    act(() => { useLibraryStore.setState(shop(1)); });
+    expect(screen.queryByText('Send your request to start on these photos.')).toBeNull();
+    expect(screen.getByText('Send your request to start on this photo.')).toBeTruthy();
+  } finally { useLibraryStore.setState({ projects: before.projects, hubProjectId: before.hubProjectId }); }
+});
 
 it('replaces the project scope hint with live set progress and a ready count', () => {
   const input = props({ view: noSource() });
