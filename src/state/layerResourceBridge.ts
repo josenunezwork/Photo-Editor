@@ -73,7 +73,8 @@ export interface LayerResourceBridge {
   ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
-  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  /** `within`, in top-left source pixels, mirrors only that part of the pixels in place; for a layer without a mask. */
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean, within?: { x: number; y: number; w: number; h: number }) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;

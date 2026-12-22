@@ -101,7 +101,7 @@ const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
     super(
-      `This .gimpshoproj manifest declares ${countNoun(count, 'document')}, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit.`,
+      `This .gimpshoproj manifest declares ${countNoun(count, 'document')}, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toLocaleString('en-US')}-document limit.`,
     );
     this.name = 'ProjectArchiveDocumentLimitError';
   }

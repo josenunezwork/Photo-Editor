@@ -18,7 +18,7 @@ vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
 } }));
 const keep = vi.hoisted(() => ({ again: null as unknown }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ onComplete, onClose }: GeneralImageTaskHostProps) => <><button type="button" onClick={onClose}>close task</button><button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ onComplete, onClose }: GeneralImageTaskHostProps) => <><button type="button" onClick={() => onClose()}>close task</button><button type="button" onClick={() => {
     const history = useEditorStore.getState().history;
     const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
     useEditorStore.getState().addLayer({ name: 'Engine result' });
