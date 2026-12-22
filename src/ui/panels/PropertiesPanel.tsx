@@ -225,7 +225,6 @@ import {
   adjustmentPickerActiveOptionAnnouncement,
   adjustmentPickerNewLayerActionLabel,
   adjustmentPickerPrimaryActionLabel,
-  ADJUSTMENT_PICKER_NEW_LAYER_TEXT,
   ADJUSTMENT_PICKER_ROUTE_LABEL,
 } from './properties/addPickerCopy';
 import {
@@ -1366,7 +1365,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
                     inputRef={opSearchInputRef}
                     label="Search adjustments"
-                    onChange={setOpSearch}
+                    // Each new query starts at its best match; a row kept from the last one would take Enter instead.
+                    onChange={(next) => { setOpSearch(next); setActiveOpType(null); }}
                     onClear={() => setOpSearch('')}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -1424,16 +1424,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
                             return (
                               <div
-                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_60px] gap-1' : 'grid grid-cols-1'}
+                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_32px] gap-0.5' : 'grid grid-cols-1'}
                                 key={op.type}
                                 onMouseEnter={() => setActiveOpType(op.type)}
                               >
-                                <Popover.Close asChild>
+                                <Tooltip content={description} side="left"><Popover.Close asChild>
                                   <button
                                     aria-current={active ? 'true' : undefined}
                                     aria-label={primaryLabel}
                                     className={clsx(
-                                      'focus-ring min-h-[50px] min-w-0 rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                                      'focus-ring min-h-10 min-w-0 rounded px-2 py-1 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
                                       active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                                     )}
                                     disabled={!canAddToLayer && !canAddAsAdjustment}
@@ -1442,21 +1442,20 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     type="button"
                                   >
                                     <span className="block truncate text-[12px] font-medium">{op.label}</span>
-                                    <span className="mt-0.5 block text-[11px] leading-4 text-secondary">{description}</span>
+                                    <span className="block truncate text-[11px] leading-4 text-secondary">{description}</span>
                                     {!canAddToLayer ? <span className="mt-1 block text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
-                                </Popover.Close>
+                                </Popover.Close></Tooltip>
                                 {canAddToLayer && canAddAsAdjustment ? (
                                   <Tooltip content={addAdjustmentLayerLabel} side="left">
                                     <Popover.Close asChild>
                                       <button
                                         aria-label={addAdjustmentLayerLabel}
-                                        className="focus-ring flex h-full min-h-[50px] w-[60px] flex-col items-center justify-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                                        className="focus-ring flex h-full w-full items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                                         onClick={() => submitOp(op, true)}
                                         type="button"
                                       >
                                         <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-                                        <span className="text-[11px] leading-3">{ADJUSTMENT_PICKER_NEW_LAYER_TEXT}</span>
                                       </button>
                                     </Popover.Close>
                                   </Tooltip>
@@ -1493,7 +1492,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {hasOp(selectedNode.type) && supportsSettingsReuse(selectedNode.type) ? <EffectSettingsReuseLauncher
               active={active}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['settings', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1503,7 +1502,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               active={active}
               browser={effectBrowser}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1513,7 +1512,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
               active={active}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['mixer', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1561,14 +1560,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               ) : <EffectColorReviewLauncher
                 active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
-                key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
                 sectionRef={effectSectionRef}>
                 {(openColorReview) => <LiveNodeEditor
                   active={active}
                   admit={effectBrowser.admit}
                   histogram={histogram}
-                  key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                  key={JSON.stringify(['controls', document?.id, activeLayer.id, selectedNode.id])}
                   layerId={activeLayer.id}
                   lutAssets={document?.lutAssets}
                   node={selectedNode}
