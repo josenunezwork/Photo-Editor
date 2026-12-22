@@ -108,6 +108,7 @@ import {
   formatProjectBytes,
   projectRollup,
 } from '@/lib/library/projectStats';
+import { hasProjectStart } from '@/lib/library/projectsHomePrefs';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import {
@@ -135,6 +136,7 @@ import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
+import { useProjectsHome } from './useProjectsHome';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 
 import { addCurrentDocument } from './addCurrentDocument';
@@ -656,6 +658,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
   const methodsFlowRevision = useRef(0);
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
+  // Templates: the setup dialog, and the look this project was started with (`home-lazy/`).
+  const [setupDialog, setSetupDialog] = useState<'template' | 'project' | null>(null);
+  const [startGoneFor, setStartGoneFor] = useState<string | null>(null);
+  const forgetStart = useCallback(() => setStartGoneFor(project.id), [project.id]);
+  const startKept = startGoneFor !== project.id && hasProjectStart(project);
+  const { home: projectsHome } = useProjectsHome(startKept || setupDialog !== null);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
   // Closing the dialog returns focus to its button; that focus must not reopen the hint over the photos.
   const methodsHintAfterClose = useRef(false);
@@ -3317,6 +3325,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
   ], [
     {
+      key: 'save-template', label: PROJECT_CARD_COPY.saveAsTemplate, dataAttribute: 'data-project-save-template',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setSetupDialog('template'); },
+    },
+    {
+      key: 'duplicate-setup', label: PROJECT_CARD_COPY.duplicateSetup, dataAttribute: 'data-project-duplicate-setup',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setSetupDialog('project'); },
+    },
+  ], [
+    {
       key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
     },
@@ -3883,12 +3900,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onNotThisOne={id => { const ref = projectDocumentsById.get(id); return ref ? setAside.setAside(ref) : false; }}
         onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
         returnFocus={resultWalk.opener} isReady={isResultReady} /></Suspense> : null}
+      {setupDialog && projectsHome ? <projectsHome.ProjectSetupDialog mode={setupDialog} onClose={() => setSetupDialog(null)}
+        onCreated={created => {
+          // This page leaves before the new project's mounts, so nothing it holds for the old one carries over.
+          setSetupDialog(null);
+          onBack();
+          requestAnimationFrame(() => useLibraryStore.getState().selectHubProject(created.id));
+        }}
+        onSaved={message => { setSetupDialog(null); actions?.showToast(message, 'success'); }} project={project} /> : null}
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} startLook={methodsOpen.startLook} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         leftAlone={{ lookId: resultRunJob?.plan.recipeId ?? null, ids: leftAloneIds, onLookUsed: id => { void lookScope.commitPending(id); } }}
@@ -4260,6 +4285,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
+      {startKept && projectsHome ? <projectsHome.ProjectStartStrip key={project.id} canTry={project.documents.length > 0 && methodsRefusal === null} hasLook={Boolean(waitingInputs?.looks?.length)}
+        onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
       {lookProposalShown ? <div hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}

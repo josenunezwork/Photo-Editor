@@ -39,7 +39,7 @@ import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/p
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
+import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection, type ProjectStartLook } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
@@ -59,7 +59,7 @@ import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPrevie
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { ProjectMethodBrandKitBar } from './ProjectMethodBrandKitBar';
-import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook, projectLookFileName, readOtherProjectMethods, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
+import { hasOtherProjectMethods, importOtherProjectLook, openProjectLookFile, projectLookFileName, readOtherProjectMethods, readProjectStartLook, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
@@ -126,6 +126,8 @@ export interface ProjectMethodsDialogProps {
   readonly makeConsistent?: boolean;
   /** Change… on the project page's suggested look: open on the settings step with its samples, size and settings. */
   readonly lookProposal?: ProjectLookProposalHandoff;
+  /** Try Look… on a project started from a template: open on its samples with that look's settings. */
+  readonly startLook?: ProjectStartLook;
   /**
    * Called as the dialog closes without saving, only when the person changed a look setting the suggestion shows (size,
    * margin, background, shadow), so the suggestion can adopt that change. `marginSetByPerson` says whether the margin
@@ -324,7 +326,7 @@ function reviewReturnFocus(): HTMLElement | null {
   return null;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -488,6 +490,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const initialMethodId = useRef(newPhotos?.methodId);
   const initialStaleLookId = useRef(staleLookId);
   const initialLookProposal = useRef(lookProposal);
+  const initialStartLook = useRef(startLook);
   // What the person changed by hand among the settings the page's suggestion shows; only that is handed back on close.
   const lookEdits = useRef({ knobs: false, margin: false });
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
@@ -1018,6 +1021,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const method = result.methods.find(entry => entry.methodId === retryMethodId);
       const latest = method?.versions.at(-1);
       if (method && latest?.stale) await retryStale(method, latest);
+    } else if (initialStartLook.current && !start) {
+      const wanted = initialStartLook.current;
+      initialStartLook.current = undefined;
+      const imported = await readProjectStartLook(wanted).catch(() => null);
+      if (!live.current) return;
+      if (imported) applyImportedLook(imported, 'list'); else setLoadMessage(COPY.retryUnavailable);
     } else if (!result.methods.length && !result.unavailableCount && view === 'list' && !repeatGoal && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
       const proposal = initialLookProposal.current;
       initialLookProposal.current = undefined;
@@ -1156,14 +1165,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (startingReproof.current) return;
     startingReproof.current = true;
     try {
-      const imported = await prepareImportedProjectLook(look.version.definition, {
-        name: look.name,
-        parameters: look.proof.parameters,
-        sourceProjectName: look.projectName,
-        model: look.version.provenance.model,
-        ...(look.capabilityProofs ? { capabilityProofs: look.capabilityProofs } : {}),
-        ...(look.capabilityVerificationBundles ? { capabilityVerificationBundles: look.capabilityVerificationBundles } : {}),
-      });
+      const imported = await importOtherProjectLook(look);
       if (!live.current) return;
       if (!imported) { setMessage(COPY.retryUnavailable); return; }
       applyImportedLook(imported, 'other-projects');

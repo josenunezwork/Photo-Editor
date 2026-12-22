@@ -553,6 +553,7 @@ src/ui/automation/shared/                      cross-lane navigation and present
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
 src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
+src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
 src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep

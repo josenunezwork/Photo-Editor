@@ -788,25 +788,6 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
     expect(cardIds(container)).toEqual(['p-idle']);
     expect(container.querySelector('[data-project-status-chip="review"]')).toBeNull();
   });
-
-  it('leads the empty state with folder import when directory picking exists, and falls back when absent', () => {
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
-    const withPicker = renderSection();
-    const folderButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
-    expect(folderButton.className).toContain('bg-action');
-    // Exactly two buttons: Import Folder… and the sample; New Project… stays in the menu and header.
-    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.createFirstEmpty })).toBeNull();
-    expect(document.querySelector('[data-projects-empty] [data-project-create-first]')).toBeNull();
-    expect(document.querySelectorAll('[data-projects-empty] button')).toHaveLength(2);
-    withPicker.unmount();
-
-    vi.unstubAllGlobals();
-    renderSection();
-    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary })).toBeNull();
-    const fallbackPrimary = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.createFirst });
-    expect(fallbackPrimary.className).toContain('bg-action');
-    expect(fallbackPrimary.getAttribute('data-project-create-first')).toBe('true');
-  });
 });
 
 describe('2D roving keyboard navigation across project cards', () => {

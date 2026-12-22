@@ -67,6 +67,7 @@ import { sameChangeValue, undoneProject, type ProjectChange, type ProjectChangeU
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
+import { projectStartKey, setProjectPinned } from '@/lib/library/projectsHomePrefs';
 import type {
   LibraryDocumentRef,
   LibraryProductFamilyOverride,
@@ -395,7 +396,12 @@ interface LibraryState {
     name: string,
     documents?: readonly LibraryDocumentRef[],
     nameReservation?: ProjectNameReservation,
-    options?: { readonly folderSource?: LibraryProjectFolderSource },
+    options?: {
+      readonly folderSource?: LibraryProjectFolderSource;
+      /** A project started from a template has these from its first save. */
+      readonly brief?: Omit<LibraryProjectBriefV1, 'updatedAt'>;
+      readonly colorTag?: ProjectColorTag;
+    },
   ) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it, recorded for `undoProjectChange`. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
@@ -675,16 +681,18 @@ export function projectSyncAuthorityProjection(
  * What this device keeps beside a project outside the library, removed when the person deletes the project for
  * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
  * the watched folder's re-shot answers, written-file names and last visit (`away/reshot.ts`, `away/keptFiles.ts`,
- * `away/since.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
+ * `away/since.ts`, by id), and its pin and the look it was started with (`projectsHomePrefs.ts`). Exact keys only, so no other project's data is touched. Never throws.
  */
 export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' | 'createdAt'>): void {
   const scoped = `${project.id}:${project.createdAt}`;
   for (const key of [
     `gimpshop.projectMethodReview.holds.v1:${scoped}`, `gimpshop.projectMethodReview.asides.v1:${scoped}`,
     `gimpshop.reshot.v1:${project.id}`, `gimpshop.keptFiles.v1:${project.id}`, `gimpshop.projectLeftAt.v1:${project.id}`,
+    projectStartKey(project),
   ]) {
     try { globalThis.localStorage?.removeItem(key); } catch { /* Storage refused: the keys hold no pictures. */ }
   }
+  setProjectPinned(project, false);
 }
 
 // ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
@@ -991,6 +999,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       updatedAt: now,
       documents: [...documents],
       ...(options?.folderSource ? { folderSource: { ...options.folderSource } } : {}),
+      ...(options?.brief ? { brief: { ...options.brief, updatedAt: now } } : {}),
+      ...(options?.colorTag ? { colorTag: options.colorTag } : {}),
     }, nameReservation);
     set((state) => ({ projects: upsertProject(state.projects, project) }));
     askToKeepProjectsAfterSave();

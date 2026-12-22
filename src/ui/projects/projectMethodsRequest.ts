@@ -67,6 +67,11 @@ export interface ProjectMethodNewPhotoScope {
 }
 export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
 
+/** A look another project owns, or a brand kit's, that this project was started with. */
+export type ProjectStartLook =
+  | { readonly kind: 'project'; readonly projectId: string; readonly projectCreatedAt: number; readonly methodId: string }
+  | { readonly kind: 'brand-kit'; readonly kitId: string };
+
 export interface OpenProjectMethodsFlow {
   readonly repeatGoal?: string;
   /** Run Automation… chose a recipe-batch recorded automation: its id (names are not unique). */
@@ -80,6 +85,8 @@ export interface OpenProjectMethodsFlow {
   readonly targetPhotoIds?: readonly string[];
   /** Change… on the page's suggested look: the dialog opens on its settings step with these samples and settings. */
   readonly lookProposal?: ProjectLookProposalHandoff;
+  /** Try Look… on a project started from a template: the dialog opens on its samples with this look's settings. */
+  readonly startLook?: ProjectStartLook;
   /** Opened from a Make These Consistent entry (selection, Check Set, a product family, Ask): the dialog is titled so. */
   readonly makeConsistent?: true;
 }
