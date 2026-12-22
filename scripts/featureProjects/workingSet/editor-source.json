@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3758366740b10e5e911f86790dbddde6140a3bfa",
-  "editorRevision": "3758366740b10e5e911f86790dbddde6140a3bfa",
+  "qualifiedBase": "c5b291b328d8e7e30a5a384faa79098f7a1de527",
+  "editorRevision": "c5b291b328d8e7e30a5a384faa79098f7a1de527",
   "files": [
     {
       "path": "index.html",
@@ -10,13 +10,13 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "0eea9d9b49b2a8d5b777e35c8191b22da496538621e42efddd3017383670dd22",
-      "bytes": 322449
+      "sha256": "7ba64081652236d6b700a3ae156263b78bf0e5cbd33aa636c7ebe7a761c37ac1",
+      "bytes": 322452
     },
     {
       "path": "package.json",
-      "sha256": "bd5c84295ea5369bed644ee5b2273c8f164f38027a0fb2bdcfb707cdba13e5f9",
-      "bytes": 1589,
+      "sha256": "20be4b798b1e9b6430b0be6e3c509653572a012fcdabadcbed91583e954f58f2",
+      "bytes": 1630,
       "projection": "ordered-non-scripts-v1"
     },
     {
