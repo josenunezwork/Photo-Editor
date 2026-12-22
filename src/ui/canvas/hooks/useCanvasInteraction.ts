@@ -8896,7 +8896,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (event.key === 'Enter') {
-          commitMagneticLasso(liveInteraction);
+          // One anchor encloses nothing: keep it rather than throw the trace away.
+          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
           event.preventDefault();
           return;
         }
@@ -9149,7 +9150,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
-        commitPolygonLasso(liveInteraction.points);
+        // Too few corners to enclose an area: keep them rather than throw the trace away.
+        if (liveInteraction.points.length >= 3) commitPolygonLasso(liveInteraction.points);
         event.preventDefault();
         return;
       }

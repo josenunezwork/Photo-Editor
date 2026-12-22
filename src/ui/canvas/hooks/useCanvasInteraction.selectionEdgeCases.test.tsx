@@ -273,6 +273,20 @@ describe('Polygon Lasso keys', () => {
   });
 });
 
+describe('Enter on an unfinished trace', () => {
+  it('keeps the corners placed so far until there are enough to close', () => {
+    const { canvas } = mountEditor('lasso');
+    act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' }));
+    clickCanvas(canvas, { x: 10, y: 10 });
+    clickCanvas(canvas, { x: 60, y: 10 });
+    act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    clickCanvas(canvas, { x: 60, y: 50 });
+    act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
+  });
+});
+
 describe('Marquee combine-mode modifier gestures', () => {
   it('supports Shift (add), Alt (subtract), and Shift+Alt (intersect) marquee gestures with Undo after each', () => {
     const { canvas } = mountEditor('marquee');
