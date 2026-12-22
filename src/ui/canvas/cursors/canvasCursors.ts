@@ -1,4 +1,4 @@
-import type { ToolId } from '@/model/toolRegistry';
+import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 
 /**
  * Every cursor the canvas shows, drawn as one family: a near-black shape in a white casing, so it reads on any photo.
@@ -172,11 +172,18 @@ const SOURCE: CursorGlyph = {
 
 // ── From a class to a drawing ─────────────────────────────────────────────
 
-const TOOL_GLYPHS: Partial<Record<ToolId, CursorGlyph>> = {
-  lasso: LASSO, magneticLasso: MAGNET, wand: WAND, crop: CROP, bucket: BUCKET, pen: PEN,
-  brush: BRUSH_CENTER, pencil: BRUSH_CENTER, eraser: BRUSH_CENTER, clone: BRUSH_CENTER, heal: BRUSH_CENTER, dodgeBurn: BRUSH_CENTER,
-  sponge: BRUSH_CENTER, blurSharpen: BRUSH_CENTER, smudge: BRUSH_CENTER, liquify: BRUSH_CENTER,
-};
+/** What a tool holds over the photo when it could act there. */
+function heldGlyph(tool: ToolId | null): CursorGlyph {
+  switch (tool) {
+    case 'lasso': return LASSO;
+    case 'magneticLasso': return MAGNET;
+    case 'wand': return WAND;
+    case 'crop': return CROP;
+    case 'bucket': return BUCKET;
+    case 'pen': return PEN;
+    default: return tool && toolHasFamily(tool, 'brush-cursor') ? BRUSH_CENTER : CROSSHAIR;
+  }
+}
 
 const CLASS_GLYPHS: Readonly<Record<string, CursorGlyph>> = {
   'cursor-move': MOVE,
@@ -224,7 +231,7 @@ export function cursorGlyph(cursorClass: string, { tool, pen = null }: CursorSet
     if (cursorClass === 'cursor-default') return ARROW;
     if (cursorClass === 'cursor-move') return badged(ARROW, 'anchor');
   }
-  const held = (tool && TOOL_GLYPHS[tool]) || CROSSHAIR;
+  const held = heldGlyph(tool);
   if (cursorClass === 'cursor-crosshair') {
     if (tool === 'pen' && pen) return pen === 'closing' ? badged(PEN, 'close') : CROSSHAIR;
     return held;
