@@ -1809,7 +1809,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </div>
           {headerStatus.line === headerStatus.full
             ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
-            : (
+            : !headerStatus.line || allKept
+              // The scope line above already says "12 kept", and an empty set has nothing to count: spoken only.
+              ? <p role="status" className="sr-only">{headerStatus.full}</p>
+              : (
               <AskTip content={headerStatus.full} side="bottom">
                 <p role="status" data-ask-set-status-short="true" className="mt-0.5 text-[11px] leading-4 text-secondary">
                   <span aria-hidden="true">{headerStatus.line}</span><span className="sr-only">{headerStatus.full}</span>

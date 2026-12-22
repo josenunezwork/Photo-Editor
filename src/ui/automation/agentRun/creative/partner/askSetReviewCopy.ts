@@ -49,11 +49,13 @@ export const ASK_SET_REVIEW_COPY = {
     const needYou = (counts.waitingOnAnswer ?? 0) + counts.edgeChecks + counts.subjectChoices + counts.scenes
       + counts.unavailable + stopped + notSent;
     const ready = Math.max(0, counts.drafts - counts.edgeChecks);
-    return [
+    const line = [
       ...(ready ? [`${ready} ready`] : []),
       ...(needYou ? [`${needYou} ${needYou === 1 ? 'needs' : 'need'} you`] : []),
       ...(counts.kept ? [`${counts.kept} kept`] : []),
     ].join(' · ');
+    // With every photo skipped nothing above counts, and the line would be blank.
+    return line || (counts.skipped ? `${counts.skipped} skipped` : '');
   },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
