@@ -9,6 +9,7 @@ import {
 import {
   PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
+import type { ProjectGridToolsLayout } from './useProjectTitleRow';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import { PROJECT_PHOTO_QUICK_FILTERS, projectPhotoActiveFilters, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
@@ -76,13 +77,14 @@ interface ProjectPhotoFilterBarProps {
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
-  stackGridControls?: boolean;
+  /** `compact` shortens the search box and the gaps so one row holds them all. */
+  gridControls?: ProjectGridToolsLayout;
   /** Grid controls share the row so there is more room for the photos. */
   children?: ReactNode;
 }
 
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly, countPhotos,
-  titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
+  titleInputRef, onChange, onClear, onExpandedChange, gridControls = 'roomy', children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
@@ -123,8 +125,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
     <div className="min-w-0 space-y-2" data-project-photo-query="true">
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-project-grid-toolbar="true">
-        <label className="relative w-[240px] min-w-[160px] shrink">
+      <div className={`flex flex-wrap items-center gap-y-2 ${gridControls === 'compact' ? 'gap-x-2' : 'gap-x-4'}`} data-project-grid-toolbar="true">
+        <label className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'w-[240px] min-w-[160px] shrink'}`}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <span className="sr-only">{COPY.titleLabel}</span>
           <input className={SEARCH_CLASS} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
@@ -150,7 +152,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             {count}
           </p>
         </div>
-        {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
+        {children ? <div className={gridControls === 'stacked' ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}

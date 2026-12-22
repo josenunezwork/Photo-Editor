@@ -527,6 +527,8 @@ describe('overlay idle fence — pointer moves', () => {
       moveHover: null,
       moveSelection: null,
       pressBlocked: false,
+      brushRingHidden: false,
+      brushHud: null,
       liquifyMark: 'none',
       antsCommittedStep: 0,
       antsPreviewStep: 0,

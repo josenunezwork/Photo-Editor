@@ -760,6 +760,22 @@ it('shows per-photo look state pills, compact dimensions, and middle-truncated t
   expect(titleButton.getAttribute('title')).toContain(kept.title);
 });
 
+it('opens Photo Info from I on a tile', () => {
+  const photo = makePhoto('i1', 'locker', 100, 100);
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+  const onInfoPhoto = vi.fn();
+  render(
+    <ProjectProductFamiliesGrid methodsRefusal={null} onActivatePhoto={vi.fn()} onInfoPhoto={onInfoPhoto} onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()} onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()} onToggleCheckPhoto={vi.fn()} photos={[photo]} projectId="proj"
+      selectedIds={new Set()} selectionMode={false} square tileSize={{ width: 168, height: 168 }} working={false} />,
+  );
+  const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="i1"]')!;
+  fireEvent.keyDown(target, { key: 'i', repeat: true });
+  expect(onInfoPhoto).not.toHaveBeenCalled();
+  fireEvent.keyDown(target, { key: 'i' });
+  expect(onInfoPhoto).toHaveBeenCalledWith(photo);
+});
 
 describe('famwindow', () => {
   beforeEach(() => {

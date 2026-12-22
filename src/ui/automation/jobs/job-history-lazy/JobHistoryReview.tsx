@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { StoredReasonDetails, StoredReasonText } from '@/ui/automation/jobs/StoredReasonText';
 import type { AutomationJobHistoryOwner } from '@/ui/automation/jobs/useAutomationJobHistoryReview';
 
 import {
@@ -81,12 +82,13 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
               <div className="flex flex-wrap justify-between gap-2"><h3 className="font-medium">{jobHistoryEvent(row.sequence)}</h3><span>{jobHistoryEventLabel(row.type)}</span></div>
               <p className="text-secondary">{jobHistoryTime(row.createdAt)}</p>
               <p className="whitespace-pre-wrap break-words text-primary">{row.message}</p>
+              {row.stored === null ? null : <StoredReasonDetails stored={row.stored} />}
             </> : <>
               <div className="flex flex-wrap justify-between gap-2"><h3 className="break-words font-medium">{'number' in row ? jobHistoryAttempt(row.number) : jobHistoryPhase(row.ordinal, row.label)}</h3><span>{jobHistoryStatus(row.status)}</span></div>
               <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
                 <dt className="text-secondary">{copy.started}</dt><dd>{row.startedAt === null ? copy.noStart : jobHistoryTime(row.startedAt)}</dd>
                 <dt className="text-secondary">{copy.ended}</dt><dd>{row.endedAt === null ? copy.noEnd : jobHistoryTime(row.endedAt)}</dd>
-                <dt className="text-secondary">{copy.reason}</dt><dd className="whitespace-pre-wrap break-words">{row.reason ?? copy.noReason}</dd>
+                <dt className="text-secondary">{copy.reason}</dt><dd>{row.reason === null ? copy.noReason : <StoredReasonText keepRecord stored={row.reason} subject="run" />}</dd>
               </dl>
             </>}
             {row.shortened ? <p className="text-secondary">{copy.shortened}</p> : null}

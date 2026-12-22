@@ -39,11 +39,12 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
+import { storedTextForDetails } from '@/ui/automation/jobs/storedRunReason';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
-import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, needCheckStoredReason, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -1385,7 +1386,8 @@ export function ProjectMethodNeedCheckGroups({
         })
       : null;
     const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
-    const extraCardDetails = cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : [];
+    const storedReason = needCheckStoredReason(row, group);
+    const extraCardDetails = [...(cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : []), ...(storedReason === null ? [] : [storedTextForDetails(storedReason)])];
 
     const maskFrame = inspectableMask ? (
       <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>

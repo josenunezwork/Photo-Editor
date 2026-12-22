@@ -7,6 +7,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { noteObjectModelRefusal } from '@/lib/segmentation/objectModelChoice';
 import type { PageResolveOutcome } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // The need-you row's "Too small" choices, its second line, and the person's choices reaching the project record.
@@ -164,4 +165,21 @@ it('draws the page\'s second line under its reason, and its "again" is the row\'
   expect(seen).toContainEqual(['would-enlarge', 2, false]);
   await userEvent.click(again);
   expect(stored()).toEqual([['p0', 'original'], ['p1', 'original']]);
+});
+
+it('a Smaller Result that needed the look model asks for it under the row, and Not Now leaves the row usable', async () => {
+  vi.stubGlobal('caches', { match: async () => undefined });
+  mount();
+  const small = await group('would-enlarge');
+  const press = await within(small).findByRole('button', { name: 'Smaller Result (2)' });
+  await userEvent.click(press);
+  const { watchSubject } = resolve.calls[0] as { watchSubject: (evidence: unknown) => (...args: unknown[]) => Promise<unknown> };
+  await watchSubject(async () => { noteObjectModelRefusal(); return { refusalReason: 'local-object-model-unavailable' }; })();
+  expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+  await act(async () => { resolve.next!({ requested: 2, promoted: [], stillNeedYou: 2 }); });
+  await userEvent.click(await screen.findByRole('button', { name: 'Not Now' }));
+  expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
+  expect(within(small).getByRole('button', { name: 'Smaller Result (2)' }).getAttribute('aria-disabled')).toBeNull();
+  expect(resolve.calls).toHaveLength(1);
+  expect(localStorage.getItem('gimpshop.objectModelAllowed.v1')).toBeNull();
 });

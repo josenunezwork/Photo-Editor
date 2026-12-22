@@ -14,6 +14,10 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { canvasFillCompanion, withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
+import { TRIM_COPY } from './trimCopy';
+import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
+import type { TrimRect } from '@/lib/document/trimScan';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
@@ -60,6 +64,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk, strokeInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
@@ -121,6 +126,7 @@ import {
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
@@ -321,8 +327,9 @@ import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
-import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
@@ -1139,6 +1146,10 @@ export interface OverlayLiveSignature {
   readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
+  readonly brushRingHidden: boolean;
+  /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushHud: BrushHud | null;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
   readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1233,7 +1244,9 @@ export function overlayRepaintIsRedundant(
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover
     && painted.moveSelection === live.moveSelection
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.pressBlocked === live.pressBlocked
+    && painted.brushRingHidden === live.brushRingHidden
+    && painted.brushHud === live.brushHud;
 }
 
 /**
@@ -1907,6 +1920,8 @@ export function CanvasView() {
   const {
     brushCursorRef,
     pressBlockedRef,
+    brushRingHiddenRef,
+    brushHudRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -2951,7 +2966,7 @@ export function CanvasView() {
     }
 
     const currentPreview = lookPresetPreviewRef.current;
-    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset)) {
+    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset, request.strength)) {
       return true;
     }
 
@@ -2962,6 +2977,7 @@ export function CanvasView() {
       request.preset,
       renderRevision,
       measureLookPhoto(() => useEditorStore.getState().resourceBridge?.captureCompositeSample(256)),
+      request.strength,
     );
 
     if (!nextPreview) {
@@ -5013,6 +5029,8 @@ export function CanvasView() {
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
         moveSelection: activeTool === 'move' ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
+        brushRingHidden: brushRingHiddenRef.current,
+        brushHud: brushHudRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
           : 'none',
@@ -5288,19 +5306,8 @@ export function CanvasView() {
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
-        const source = toScreen(sourcePoint);
-        const markerSize = 7;
-
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.beginPath();
-        context.moveTo(source.x - markerSize, source.y);
-        context.lineTo(source.x + markerSize, source.y);
-        context.moveTo(source.x, source.y - markerSize);
-        context.lineTo(source.x, source.y + markerSize);
-        context.rect(source.x - 3, source.y - 3, 6, 6);
-        strokeInk(context, canvasInk);
-
+        // The mark rides on the point the next dab copies: the picked source until the pointer or an Aligned offset moves it.
+        let mark = sourcePoint;
         if (brushCursorRef.current) {
           const layer = activeRasterLayer(document);
           const cursor = brushCursorRef.current;
@@ -5329,6 +5336,7 @@ export function CanvasView() {
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
               : layerContainsDocumentPoint(layer, previewSource);
+            mark = previewSource;
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
@@ -5370,35 +5378,12 @@ export function CanvasView() {
                 );
               }
 
-              if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
-                context.setLineDash([4, 4]);
-                context.beginPath();
-                context.moveTo(cursor.x, cursor.y);
-                context.lineTo(preview.x, preview.y);
-                strokeInk(context, canvasInk, 0.7);
-              }
-
-              context.setLineDash([]);
-              context.beginPath();
-              context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
-              strokeInk(context, canvasInk);
-
-              if (metrics.innerRadius) {
-                context.setLineDash([3, 3]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
-                context.stroke();
-                context.setLineDash([]);
-              }
+              drawSourceRing(context, preview, cursor, metrics, canvasInk);
             }
           }
         }
 
-        // The options bar states the sampling mode; the pill steps aside while the stroke needs a clear view.
-        if (!cloneRef.current && !healStrokeRef.current) {
-          drawHudPill('Source · x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString(), source);
-        }
+        drawSourceMark(context, toScreen(mark), canvasSize, canvasInk);
       } else {
         cloneCursorPreviewRef.current.reset();
       }
@@ -5410,36 +5395,15 @@ export function CanvasView() {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
-        if (metrics) {
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          context.strokeStyle = activeTool === 'eraser'
-            ? 'rgba(239,68,68,0.95)'
-            : activeTool === 'clone' || activeTool === 'heal'
-              ? inkAlpha(canvasInk.ink, 0.95)
-              : 'rgba(236,236,240,0.95)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
-          context.stroke();
-
-          if (metrics.innerRadius) {
-            context.setLineDash([3, 3]);
-            context.strokeStyle = activeTool === 'eraser'
-              ? 'rgba(239,68,68,0.55)'
-              : activeTool === 'clone' || activeTool === 'heal'
-                ? inkAlpha(canvasInk.ink, 0.55)
-                : 'rgba(236,236,240,0.55)';
-            context.beginPath();
-            context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
-            context.stroke();
-            context.setLineDash([]);
-          }
-
-          context.strokeStyle = 'rgba(0,0,0,0.7)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
-          context.stroke();
+        const { adjusting = null, trail = null } = liveSignature.brushHud ?? {};
+        if (metrics && (adjusting || !liveSignature.brushRingHidden)) {
+          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
+          const light = (alpha: number) => inkAlpha(ringInk, alpha);
+          if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
+          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
+          drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
+          if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
         }
       }
 
@@ -6300,6 +6264,7 @@ export function CanvasView() {
             const coveredDocumentIds = tabsBeforeCapture.flatMap((tab) => tab.session?.document ? [tab.session.document.id] : []);
             forgetContextReopenSources(coveredDocumentIds);
             pruneContextReopenSources(new Set(coveredDocumentIds));
+            pruneSavedRevertFiles(new Set(coveredDocumentIds));
             // Read by the context-loss proof to judge the cost of the early first checkpoint.
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
@@ -9306,6 +9271,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
+    companion?: GeometryCompanion,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
@@ -9364,7 +9330,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -9416,7 +9382,7 @@ export function CanvasView() {
         showToast(geometryEditRendererUnavailableMessage, 'error');
         return;
       }
-      const prepared = useEditorStore.getState();
+      const prepared = withGeometryCompanion(useEditorStore.getState(), companion);
       if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
         || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
         showToast(geometryEditDocumentChangedMessage, 'error');
@@ -9605,6 +9571,17 @@ export function CanvasView() {
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );
+
+  const resizeCanvasWithFill = useCallback(({ width, height, anchor, color }: CanvasFillRequest) => {
+    const companion = canvasFillCompanion(color);
+    void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
+      .then(witness => { if (!witness) companion.discard(); });
+  }, [executeManualDocumentGeometry]);
+
+  const trimCanvas = useCallback((rect: TrimRect) => {
+    void executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
+      .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
+  }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
     ({ width, height }: SizeRequest) => {
@@ -10635,6 +10612,13 @@ export function CanvasView() {
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
   const requestDocumentSave = useCallback(() => saveCurrentDocument(projectSavePorts, projectSaveReady), [projectSavePorts, projectSaveReady]);
   saveCurrentDocumentRef.current = requestDocumentSave;
+  const revertDocumentToSaved = useCallback(async () => {
+    try {
+      const { revertToSaved } = await import('./hooks/revertToSaved');
+      await revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
+    } catch { showToast(REVERT_COPY.failed, 'error'); }
+  }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const handleWindowDrop = useCallback((event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const handles = Array.from(event.dataTransfer?.items ?? [])
@@ -10913,6 +10897,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
+      revertToSaved: revertDocumentToSaved,
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
@@ -10940,6 +10925,8 @@ export function CanvasView() {
       cutPixelsToClipboard,
       pasteImageFromClipboard,
       resizeCanvas: resizeCanvasAction,
+      resizeCanvasWithFill,
+      trimCanvas,
       scaleImage,
       contentAwareScale,
       contentAwareFill,
@@ -10990,7 +10977,7 @@ export function CanvasView() {
   });
 
   const straightPaintGesture = useStraightPaintGesture({
-    enabled: (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+    enabled: drawsStraightLines(activeTool)
       && !hubOpen && !annotationPlacementActive && !pixelProvenancePlacementActive && !creativePartnerRegionReview
       && !historyScrubPreview && !transientDocumentPreviewState && !lookPresetPreviewState
       && !effectSoloPreviewState,
@@ -11200,7 +11187,7 @@ export function CanvasView() {
   const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
   const lookPresetPreviewVisible = lookPresetPreviewState !== null && !compareEffectsPeek;
   const lookPresetPreviewNodeLabel = lookPresetPreviewState
-    ? lookPresetPreviewState.nodeCount.toString() + ' editable ' + (lookPresetPreviewState.nodeCount === 1 ? 'node' : 'nodes')
+    ? lookPresetPreviewState.nodeCount.toString() + (lookPresetPreviewState.nodeCount === 1 ? ' effect' : ' effects')
     : '';
   const effectSoloPreviewVisible = effectSoloPreviewState !== null
     && !compareEffectsPeek
@@ -11630,7 +11617,7 @@ export function CanvasView() {
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
-        instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
+        instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

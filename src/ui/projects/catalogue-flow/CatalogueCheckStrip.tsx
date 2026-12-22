@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 import { clearProjectAskFixNote, projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -28,6 +29,8 @@ import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
 import { NEED_YOU_CHOICES_COPY } from '@/ui/projects/remember/needYouChoicesCopy';
@@ -36,6 +39,7 @@ import type { AskAgainOutcome } from '@/ui/projects/remember/rememberCopy';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
 import { useLastGroupSend } from '@/ui/projects/group-engine/useLastGroupSend';
 import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
+import { deliveryUndone } from './deliveryStep';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
@@ -121,6 +125,18 @@ export function CheckPager({ index, total }: { readonly index: number; readonly 
   </span>;
 }
 
+/** The line under the photos. With `press` it is about that press and shows only while it is still true of it. */
+interface PressMessage {
+  readonly text: string;
+  readonly alert?: true;
+  readonly press?: readonly CatalogueCheckDecision[];
+  /** The line says the press was taken back; without it, that it was made. */
+  readonly taken?: boolean;
+}
+/** Cmd+Z and Shift+Cmd+Z on the page can take a press back or make it again after its line was written. */
+const trueNow = (message: PressMessage | null): PressMessage | null =>
+  message?.press && deliveryUndone(message.press) !== Boolean(message.taken) ? null : message;
+
 export type CatalogueCheckCloseReason = 'settled' | 'closed' | 'nothing-here';
 
 export interface CatalogueCheckStripProps {
@@ -151,9 +167,12 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const { entries } = queue;
   const host = useRef<HTMLElement>(null);
   const [currentRefId, setCurrentRefId] = useState<string | null>(initialRefId ?? null);
-  const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  // Decisions made in this visit, one entry per press (a group press holds many), newest last; U takes back the last.
+  const [lastMessage, setMessage] = useState<PressMessage | null>(null);
+  const message = trueNow(lastMessage);
+  // Decisions made in this visit, one entry per press (a group press holds many), newest last. U takes back the last
+  // that still stands; one taken back stays listed, because Shift+Cmd+Z on the page can make it again.
   const made = useRef<(readonly CatalogueCheckDecision[])[]>([]);
+  const lastStanding = useCallback(() => [...made.current].reverse().find(press => !deliveryUndone(press)), []);
   const found = entries?.findIndex(entry => entry.row.documentRefId === currentRefId) ?? -1;
   // A decided photo leaves the list; the strip then shows whichever photo took its place.
   const lastIndex = useRef(0);
@@ -192,9 +211,9 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const [pointerInside, setPointerInside] = useState(false);
   useEffect(() => {
     if (!settled && !live) { setEnded(false); return; }
-    if (!live && shown.current && (made.current.length > 0 || ended)) { setEnded(true); return; }
+    if (!live && shown.current && (lastStanding() || ended)) { setEnded(true); return; }
     onClose(shown.current && !live ? 'settled' : 'nothing-here');
-  }, [ended, live, onClose, settled]);
+  }, [ended, lastStanding, live, onClose, settled]);
   // The button that made the last decision has just left the page; the keys need somewhere to land.
   useEffect(() => { if (ended) host.current?.focus({ preventScroll: true }); }, [ended]);
   useEffect(() => {
@@ -220,7 +239,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     made.current.push([decision]);
     arrival.current = kind === 'original' ? 'pass' : 'fix';
     playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
-    setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind) });
+    setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind), press: [decision] });
     stayInPlace();
   };
   const groupMembers = entry && entries ? catalogueCheckGroupMembers(entries, entry).decidable.length : 0;
@@ -234,18 +253,19 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     made.current.push(result.decisions);
     arrival.current = kind === 'original' ? 'pass' : 'fix';
     playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
-    setMessage({ text: COPY.groupDecided(result.decisions.length, kind, result.skipped) });
+    setMessage({ text: COPY.groupDecided(result.decisions.length, kind, result.skipped), press: result.decisions });
     if (next) setCurrentRefId(next.row.documentRefId);
     else stayInPlace();
   };
   const undo = () => {
-    const decisions = made.current.pop();
+    const decisions = lastStanding();
     if (!decisions?.length) return;
     const taken = queue.undo(decisions);
-    if (taken === 0) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
+    // Still standing after an Undo that took nothing back: storage refused the write.
+    if (taken === 0) { setMessage({ text: queue.undone(decisions) ? COPY.undoChanged : COPY.undoNotSaved, alert: true }); return; }
     const first = decisions[0]!.row.documentRefId;
     setCurrentRefId(first);
-    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(taken, decisions.length - taken) });
+    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(taken, decisions.length - taken), press: decisions, taken: true });
   };
   const askAvailable = Boolean(onOpenInAsk) && connected;
   const askReasonId = `catalogue-check-ask-reason-${jobId}`;
@@ -302,7 +322,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     body = <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2" data-catalogue-check-done="true">
       <p aria-atomic="true" className="min-w-0 flex-1 text-[12px] text-secondary" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
       <button type="button" aria-keyshortcuts={keyLabel('undo')} className={`${SECONDARY_LIFTED} gap-2 pl-1.5`} data-catalogue-check-undo-last="true"
-        disabled={made.current.length === 0} onClick={undo}>
+        disabled={!lastStanding()} onClick={undo}>
         <kbd aria-hidden="true" className={KBD}>{keyLabel('undo')}</kbd>{COPY.undoLast}
       </button>
       <button type="button" className={GHOST} data-catalogue-check-done-close="true" onClick={() => onClose('closed')}>{COPY.close}</button>
@@ -333,6 +353,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
         <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk), clickFixable)}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
+        {entry.storedReason ? <StoredReasonDetails stored={entry.storedReason} /> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
         {/* Every open photo held for this reason, one press: one line, so the strip keeps its height at 720 px. */}
         {groupMembers >= 2 ? <div aria-label={COPY.group} className="-mx-1 flex min-w-0 flex-wrap items-center gap-x-2" data-catalogue-check-group={entry.group.groupKey} role="group">
@@ -468,11 +489,15 @@ export function CatalogueNeedYou({
         : null;
   // What the record says was last sent to the image engine for this run, for the line under the row.
   const lastSend = useLastGroupSend(project, jobId);
-  const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  const [last, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
+  const [lastMessage, setMessage] = useState<PressMessage | null>(null);
+  const [lastMade, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
+  // Cmd+Z took it back: its sentence and its Undo go. The queue renders again on every saved or cleared decision.
+  const message = trueNow(lastMessage);
+  const last = lastMade !== null && queue.undone(lastMade) ? null : lastMade;
   // Keep Own Size / Smaller Result on "Too small": one at a time; every other decision on the row waits for it.
   const [choosing, setChoosing] = useState<PageChoice | null>(null);
   const choosingNow = useRef(false);
+  const modelNeed = useObjectModelNeed();
   const tooSmall = useMemo(() => (entries ?? []).filter(entry => entry.group.kind === 'would-enlarge').map(entry => entry.row), [entries]);
   const keepSize = useMemo(() => pageChoiceOrdinals(tooSmall, 'keep-size', lookDefinition), [lookDefinition, tooSmall]);
   const smaller = useMemo(() => pageChoiceOrdinals(tooSmall, 'smaller-result', lookDefinition), [lookDefinition, tooSmall]);
@@ -492,7 +517,7 @@ export function CatalogueNeedYou({
     const result = queue.decidePhotos(refs.map(ref => ref.id), kind);
     if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
     setLast(result.decisions);
-    setMessage({ text: COPY.needYouDecided(result.decisions.length, kind, result.skipped) });
+    setMessage({ text: COPY.needYouDecided(result.decisions.length, kind, result.skipped), press: result.decisions });
     record(result.decisions.map(({ row }) => ({ ordinal: row.ordinal, refId: row.documentRefId,
       reason: normalizeHoldReason(holdFailureReason(row.failure)), outcome: kind === 'original' ? 'original' : 'omit' })));
   };
@@ -501,8 +526,10 @@ export function CatalogueNeedYou({
     if (ordinals.length === 0 || choosingNow.current) return;
     choosingNow.current = true;
     setChoosing(choice);
+    modelNeed.clear();
+    const needToken = modelNeed.start();
     try {
-      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals });
+      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals, watchSubject: modelNeed.watch, signal: modelNeed.signal() });
       const rows = new Map(tooSmall.map(row => [row.ordinal, row]));
       // Only photos that now hold a draft made with this choice: a press that made nothing records nothing.
       record(outcome.promoted.flatMap(ordinal => {
@@ -514,6 +541,7 @@ export function CatalogueNeedYou({
     } finally {
       choosingNow.current = false;
       setChoosing(null);
+      modelNeed.finish(needToken);
     }
   };
   const extras = (group: NeedYouGroup<LibraryDocumentRef>) => {
@@ -537,8 +565,10 @@ export function CatalogueNeedYou({
   const undo = () => {
     if (!last?.length) return;
     const taken = queue.undo(last);
+    // Still standing after an Undo that took nothing back: storage refused the write, so the button stays.
+    if (taken === 0 && !queue.undone(last)) { setMessage({ text: COPY.undoNotSaved, alert: true }); return; }
     setLast(null);
-    setMessage(taken === 0 ? { text: COPY.undoChanged, alert: true } : { text: COPY.groupUndone(taken, last.length - taken) });
+    setMessage(taken === 0 ? { text: COPY.undoChanged, alert: true } : { text: COPY.groupUndone(taken, last.length - taken), press: last, taken: true });
   };
   const fixWithAsk = (photo: LibraryDocumentRef, reason: NeedYouReasonKind) => {
     if (!onOpenInAsk) { setMessage({ text: COPY.needYouAskUnavailable, alert: true }); return; }
@@ -571,6 +601,7 @@ export function CatalogueNeedYou({
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
+    <ObjectModelNeedLine need={modelNeed} />
   </div>;
 }
 

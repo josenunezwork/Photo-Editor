@@ -139,7 +139,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
+  /** Stored with a method and compared when it is read back, so its spelling stays; the box shows `requestPlaceholder`. */
   requestDefault: 'White background, product centred, same margin on every photo',
+  requestPlaceholder: 'White background, product centered, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
   engineTitle: 'Image Engine',
   engineSends: (count: number, edge: number) => `The image engine shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge and your description with OpenAI. Originals and other photos stay on this device.`,
@@ -336,7 +338,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
   background: 'Background',
   whiteBackgroundBrief: 'This project’s instructions for Ask say to keep the background white.',
-  white: 'White', lightGrey: 'Light grey',
+  white: 'White', lightGrey: 'Light gray',
   pickBackground: 'Pick a background color',
   backgroundHex: 'Hex color',
   backgroundInvalid: 'Enter a six-digit hex color, such as #F2F2F2.',
@@ -430,7 +432,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
-  run: 'Apply Look',
+  /** The count is the photos this press runs on, so nobody starts a batch without seeing its size. */
+  run: (count: number) => count === 0 ? 'Apply Look' : `Apply Look to ${countNoun(count, 'Photo', 'Photos')}`,
   runScopeLabel: 'Apply to',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',

@@ -31,8 +31,8 @@ export function FirstRow<T extends { readonly id: string }>({ view, renderTile, 
   if (view.mode === 'none') return null;
   if (view.mode === 'button') {
     return <section aria-label={COPY.region} className="mt-2" data-first-row="button">
-      {/* The button names only the spot checks; the heading says how many are ready, as the row's own heading does. */}
-      <h3 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">{COPY.heading(view.ready).count}</h3>
+      {/* The button names only the spot checks, so the heading counts them beside the ready results: two numbers, each named. */}
+      <h3 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true"><span>{COPY.heading(view.ready).count}</span>{COPY.picked(view.spotChecks)}</h3>
       <button type="button" className={SECONDARY} data-first-row-look-through="true"
         onClick={event => { onLookThrough(event.currentTarget); }}>{COPY.lookThrough(view.spotChecks)}</button>
     </section>;

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Info, Keyboard, Pin, Star, X } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -12,6 +12,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/libraryStore';
 import { inProjectTurn } from '@/state/projectChangeOrder';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -34,6 +35,8 @@ import {
   CULL_COMPARE_HINT,
   CULL_COMPARE_NEXT,
   CULL_FLAG_GROUP,
+  CULL_INFO,
+  CULL_INFO_HINT,
   CULL_NEXT_PHOTO,
   CULL_PREVIOUS_PHOTO,
   CULL_RATE_GROUP,
@@ -265,6 +268,11 @@ const CULL_DESKTOP_QUERY = '(min-width: 1024px)';
 const CULL_SHORTCUTS_LABEL = 'Keyboard shortcuts';
 const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close';
+const PhotoInfoDialog = retryableSurface(
+  async () => ({ default: (await import('@/ui/dialogs/info/PhotoInfoDialog')).PhotoInfoDialog }),
+  CULL_INFO, 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 },
+);
+
 const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
 // Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
@@ -372,6 +380,8 @@ export function CullMode() {
   const doneRef = useRef<HTMLButtonElement>(null);
   const shortcutsTriggerRef = useRef<HTMLButtonElement>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const closeInfo = useCallback(() => setInfoOpen(false), []);
   const [shortcutsTipQuiet, setShortcutsTipQuiet] = useState(false);
   const hasDocuments = count > 0;
   useDialogFocusRestore(hasDocuments);
@@ -1204,6 +1214,9 @@ export function CullMode() {
       case 'compare':
         toggleCompare();
         break;
+      case 'info':
+        setInfoOpen(true);
+        break;
       case 'lock-zoom':
         toggleZoomLock();
         break;
@@ -1274,7 +1287,7 @@ export function CullMode() {
       event.stopPropagation();
 
       setResumed(false);
-      if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
+      if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom' || action.type === 'info')) return;
 
       if (action.type === 'close') {
         if (shortcutsOpen) {
@@ -1293,7 +1306,8 @@ export function CullMode() {
 
       if (completedRef.current !== null) {
         // At End-of-Cull, allow the ways back to a photo (←, Home, End, Shift+→) and Cmd+Z (undo last slip); ignore marking keys.
-        if (action.type === 'undo' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
+        // Photo Info changes nothing, so it opens here too.
+        if (action.type === 'undo' || action.type === 'info' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
           executeKeyboardAction(action);
         }
         return;
@@ -1384,6 +1398,8 @@ export function CullMode() {
 
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Photo Info is portalled out of the overlay and traps its own Tab.
+    if (event.target instanceof Node && !rootRef.current?.contains(event.target)) return;
     trapModalTabKey(event, rootRef.current);
   };
 
@@ -1637,6 +1653,12 @@ export function CullMode() {
           </div>
         ) : null}
 
+        <Tooltip content={CULL_INFO_HINT} letterKeys side="bottom">
+          <IconButton aria-keyshortcuts="I" className={CULL_ICON_BUTTON_CLASS} label={CULL_INFO} onClick={() => setInfoOpen(true)} size="sm">
+            <Info aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+
         <Popover.Root
           onOpenChange={(next) => {
             if (!next) setShortcutsTipQuiet(true);
@@ -1842,6 +1864,7 @@ export function CullMode() {
         persistencePending={closing}
         selectIndex={selectIndex}
       />
+      {infoOpen ? <Suspense fallback={null}><PhotoInfoDialog onClose={closeInfo} photo={displayDocuments[safeIndex] ?? current} /></Suspense> : null}
     </div>
   );
 }

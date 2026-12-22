@@ -369,6 +369,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   saveProject: (fileName?: string, onRefusal?: (reason: string) => void, onOutcome?: ProjectSaveOutcomeObserver) => Promise<boolean>;
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
+  /** File ▸ Revert to Saved. Human-only: it never enters the automation action interface. */
+  revertToSaved?: () => Promise<void>;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
   readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;
@@ -425,6 +427,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
+  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
+  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
   scaleImage: (request: SizeRequest) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;

@@ -85,6 +85,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const pressedPreview = useRef<HTMLElement | null>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
   const [dragging, setDragging] = useState(false);
+  // null until the person ticks, unticks or clears: every ready copy counts as selected.
   const [selected, setSelected] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<DeliveryReceipt | null>(null);
@@ -288,7 +289,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
           {settled && ready.length ? <>
-            <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => setSelected(null))}>{COPY.clearSelection}</button>
+            <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: [] }); })}>{COPY.clearSelection}</button>
             <button type="button" className={secondary} {...busyRefusal(busy || selectedRows.length === ready.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); })}>{COPY.allReady(ready.length)}</button>
           </> : null}
         </div>
@@ -328,7 +329,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
           {locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : state.running ? COPY.progress(done, state.outcomes.length)
-            : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.counts(ready.length, held)}</p>
+            : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes, held) : COPY.counts(ready.length, held)}</p>
             : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>

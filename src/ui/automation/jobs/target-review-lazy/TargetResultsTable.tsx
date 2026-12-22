@@ -1,6 +1,7 @@
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
-import { automationJobTargetResultReason } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { automationJobTargetResultShownReason } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 
 import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
 
@@ -24,13 +25,14 @@ export function TargetResultsTable({ rows }: { readonly rows: readonly Automatio
         <tbody>
           {rows.map((row) => {
             const needsReview = automationJobTargetResultNeedsReview(row);
+            const reason = automationJobTargetResultShownReason(row);
             return (
               <tr className={`border-t border-hairline first:border-t-0 ${needsReview ? 'bg-warn-surface' : ''}`} key={row.ordinal}>
                 <th className={`p-2 align-top font-normal tabular-nums ${needsReview ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
                 <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
                 <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>
                 <td className="p-2 align-top tabular-nums text-secondary">{row.downloadRequestCount === null ? COPY.unavailable : row.downloadRequestCount.toLocaleString()}</td>
-                <td className="max-w-[320px] break-words p-2 align-top text-secondary">{automationJobTargetResultReason(row)}</td>
+                <td className="max-w-[320px] break-words p-2 align-top text-secondary">{reason.text}{reason.stored === null ? null : <StoredReasonDetails stored={reason.stored} />}</td>
               </tr>
             );
           })}

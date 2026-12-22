@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
 
-import { formatBytes, formatDpi } from '@/lib/document/documentStats';
-import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -21,8 +20,11 @@ import {
   pixelsPerUnit,
   readSizeEntry,
   resampleSentence,
+  SIZE_UNIT_ITEMS,
   SIZE_UNIT_NAMES,
+  sizeResultFacts,
   type SizeSource,
+  type SizeSummaryFact,
   type SizeUnit,
 } from './sizeDialogModel';
 
@@ -38,22 +40,10 @@ const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'bottom-right', label: 'Bottom right' },
 ];
 
-const SIZE_UNIT_ITEMS = [
-  { ariaLabel: 'Pixels', label: 'px', value: 'px' },
-  { ariaLabel: 'Percent', label: '%', value: '%' },
-  { ariaLabel: 'Inches', label: 'in', value: 'in' },
-];
-
 const DIALOG_SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 const UNCHANGED_REASON = 'Change the width or height first.';
-
-interface SizeSummaryFact {
-  label: string;
-  tone: 'muted' | 'warn';
-  value?: string;
-}
 
 function formatSizeTransition(part: string): string {
   // canvasResizeSummary / imageScaleSummary repeat "px" on both sides;
@@ -112,25 +102,6 @@ function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
       tone: 'muted',
     };
   });
-}
-
-/** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
-function uncompressedText(width: number, height: number): string {
-  return formatBytes(width * height * 4);
-}
-
-function sizeResultFacts(source: SizeSource, width: number, height: number): SizeSummaryFact[] {
-  const before = uncompressedText(source.width, source.height);
-  const after = uncompressedText(width, height);
-  const dpi = Math.max(1, source.dpi);
-  return [
-    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
-    {
-      label: 'Print size',
-      tone: 'muted',
-      value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
-    },
-  ];
 }
 
 function CanvasAnchorPreview({

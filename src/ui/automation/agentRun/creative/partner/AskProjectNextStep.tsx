@@ -11,6 +11,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_CONTROL_CLASS } from './askCopy';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskReturnArrow } from './AskProjectArrival';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { AskKeptSeatContext, AskKeptSeatReport } from './askKeptStep';
 import { askProjectNextStep, askProjectStillHeld, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
@@ -238,6 +239,15 @@ function AskProjectBackAfterUndo({ documentId, onLeave }: Readonly<{ documentId:
       <AskProjectBackRow projectId={projectId} onLeave={onLeave} />
     </div>
   ) : null;
+}
+
+/**
+ * "This conversation is not saved on this device.", for a kept photo with nowhere to store its thread. Directly under
+ * the Keep the row's own line already says the edit is only in this tab, so this waits until the thread moves on.
+ */
+export function AskConversationNotSaved() {
+  return useContext(AskKeptSeatContext).seated ? null
+    : <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{ASK_PROJECT_COPY.notSaved}</p>;
 }
 
 /**

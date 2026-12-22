@@ -18,7 +18,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   after: 'After',
   readyBadge: 'Ready',
   white: 'White',
-  lightGrey: 'Light grey',
+  lightGrey: 'Light gray',
   sheetSettings: (
     background: string,
     margin: number,

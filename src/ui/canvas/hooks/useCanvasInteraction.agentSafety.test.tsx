@@ -219,6 +219,11 @@ describe('Clone and guide gesture safety', () => {
     const compositor = {
       createRasterStrokeSource: vi.fn(() => snapshot),
       readLayerPixelsSrgb: vi.fn(() => { throw new Error('Whole-photo readback on press'); }),
+      // One pixel says whether This layer has anything to copy at the source.
+      readLayerRegionPixelsSrgb: vi.fn((_layer: unknown, rect: { w: number; h: number }) => {
+        if (rect.w * rect.h > 1) throw new Error('Large readback on press');
+        return { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) };
+      }),
     } as unknown as Compositor;
     const { result, unmount } = renderHook(() => useHarness({ tool: 'clone', compositor }));
     act(() => result.current.onPointerDown(pointer('pointerdown', 37, 4, 4, true)));
