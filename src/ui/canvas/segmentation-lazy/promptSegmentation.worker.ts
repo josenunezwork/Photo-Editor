@@ -35,11 +35,11 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       post({ id, kind: 'cached', cached: await (runtime ?? new PromptSegmentationRuntime()).isCached() });
       return;
     case 'prepare':
-      await runtimeFor(request.wasmUrl).prepare(signal, onProgress);
+      await runtimeFor(request.wasmUrl).prepare(signal, onProgress, request.download);
       post({ id, kind: 'ready' });
       return;
     case 'encode': {
-      const result = await runtimeFor(request.wasmUrl).encode(request.sampleKey, request.frame, signal, onProgress);
+      const result = await runtimeFor(request.wasmUrl).encode(request.sampleKey, request.frame, signal, onProgress, request.download);
       post({ id, kind: 'encoded', sampleKey: request.sampleKey, ...result });
       return;
     }

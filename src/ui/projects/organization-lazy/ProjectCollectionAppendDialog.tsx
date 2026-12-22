@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Check, CloudOff, FolderOpen, FolderPlus, Search, TriangleAlert } from 'lucide-react';
+import { Check, CloudOff, FolderOpen, TriangleAlert } from 'lucide-react';
 
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { SearchInput } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
@@ -218,7 +219,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
 
       {selecting ? (
         shown.choices.length === 0 ? (
-          <DialogEmptyState icon={FolderPlus} message={COPY.noProjects} />
+          <DialogEmptyState spot="projectFolder" message={COPY.noProjects} />
         ) : (
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -255,7 +256,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             </div>
 
             {matches.length === 0 ? (
-              <DialogEmptyState icon={Search} message={COPY.noMatches} />
+              <DialogEmptyState spot="searchMiss" message={COPY.noMatches} />
             ) : (
               <fieldset className="space-y-2" disabled={!drafting}>
                 <legend className="sr-only">{COPY.destinations}</legend>
@@ -267,13 +268,8 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                       <label
                         className={
                           'relative flex items-start gap-3 rounded-floating p-3 text-[12px] text-primary ' +
-                          'transition-colors duration-[var(--motion-fast)] ease-pro ' +
-                          'focus-ring-has ' +
                           (choice.eligible ? 'cursor-pointer ' : 'cursor-default ') +
-                          (selected
-                            ? 'bg-accent-surface-strong'
-                            : 'bg-control-fill' +
-                              (choice.eligible ? ' hover:bg-control-fill-hover' : ''))
+                          (selected || choice.eligible ? choiceCardLabel(selected) : 'choice-card bg-control-fill')
                         }
                         data-collection-destination={choice.id}
                         data-selected={selected ? 'true' : undefined}

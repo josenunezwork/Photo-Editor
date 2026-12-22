@@ -13,6 +13,9 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+import { passTime, skippableClock } from '@/test/skippableClock';
+
+beforeEach(skippableClock);
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadEngineDoorBody()]));
@@ -95,7 +98,7 @@ function stubWidth() {
 // Long enough for any hover tooltip (350 ms delay) to have opened.
 const hover = async (element: HTMLElement) => {
   fireEvent.pointerMove(element, { pointerType: 'mouse' });
-  await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+  await act(() => passTime(400));
 };
 
 // A pointer user sees Discard's Esc hint in its tooltip (never only in sr-only text).

@@ -95,18 +95,18 @@ describe('statusBarEffectComparisonMeta', () => {
     expect(statusBarEffectComparisonMeta(false, 0.5, false)).toBeNull();
   });
 
-  it('labels the Without effects/With effects split and normalizes its percentage', () => {
+  it('labels the Before and After split and normalizes its percentage', () => {
     expect(statusBarEffectComparisonMeta(true, 1.4, false)).toEqual({
-      ariaLabel: 'Without effects and with effects comparison, split at 100%',
-      label: 'Without effects 100% · With effects',
-      tooltip: 'Without effects on the left, with effects on the right · split at 100%',
+      ariaLabel: 'Before and After comparison, split at 100%',
+      label: 'Before 100% · After',
+      tooltip: 'Before, without effects, on the left; After on the right · split at 100%',
     });
   });
 
   it('gives the momentary Before preview precedence over the retained split', () => {
     expect(statusBarEffectComparisonMeta(true, 0.35, true)).toEqual({
-      ariaLabel: 'Without effects preview is active',
-      label: 'Without effects',
+      ariaLabel: 'Showing Before, without effects',
+      label: 'Before',
       tooltip: 'Showing the photo without effects',
     });
   });
@@ -303,7 +303,7 @@ describe('statusBarPickerMeta', () => {
   it('summarizes the next pick recipe before a color has been sampled', () => {
     expect(statusBarPickerMeta(null, pickerOptions)).toEqual({
       ariaLabel: 'Next pick samples into the foreground swatch from the visible merged composite using a 3 by 3 average',
-      label: 'FG · Merged · 3×3',
+      label: 'FG · All layers · 3×3',
       swatchHex: null,
       tooltip: 'Next pick: foreground swatch · visible merged composite · 3 by 3 average',
     });
@@ -315,7 +315,7 @@ describe('statusBarPickerMeta', () => {
       foregroundColor: '#f2f2f4',
     })).toEqual({
       ariaLabel: 'Next pick samples into the foreground swatch #F2F2F4 from the visible merged composite using a 3 by 3 average',
-      label: 'FG · Merged · 3×3',
+      label: 'FG · All layers · 3×3',
       swatchHex: '#F2F2F4',
       tooltip: 'Next pick: foreground swatch #F2F2F4 · visible merged composite · 3 by 3 average',
     });
@@ -339,7 +339,7 @@ describe('statusBarPickerMeta', () => {
       y: 17,
     }, pickerOptions)).toEqual({
       ariaLabel: 'Last picked color #AABBCC into the background swatch from the active layer using a 5 by 5 average at x 42, y 17',
-      label: '#AABBCC to BG · Layer · 5×5 · x 42, y 17',
+      label: '#AABBCC to BG · This layer · 5×5 · x 42, y 17',
       swatchHex: '#AABBCC',
       tooltip: 'Last pick: #AABBCC · background swatch · active layer · 5 by 5 average · x 42, y 17',
     });

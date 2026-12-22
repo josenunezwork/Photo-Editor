@@ -8,6 +8,7 @@ import {
   navigatorThumb,
   navigatorViewCopyMeta,
   navigatorViewCopyPayload,
+  navigatorViewBox,
   navigatorViewRect,
   navigatorViewSummary,
   navigatorVisibleDocumentRect,
@@ -313,5 +314,21 @@ describe('navigatorFitRectViewport', () => {
     const viewport = navigatorFitRectViewport({ x: 10, y: 10, w: 1, h: 1 }, 1600, 1000, 800, 500);
 
     expect(viewport?.zoom).toBe(64);
+  });
+});
+
+describe('navigatorViewBox', () => {
+  const thumb = navigatorThumb(4000, 2500, 240, 150);
+
+  it('keeps a far-in view big enough to grab, about the same center and inside the map', () => {
+    const at = (panX: number, panY: number) => navigatorViewBox(thumb, 800, 600, { zoom: 32, panX, panY });
+    // Centered on document point (2000, 1250), the middle of the map.
+    expect(at(400 - 2000 * 32, 300 - 1250 * 32)).toEqual({ x: 115, y: 70, w: 10, h: 10 });
+    expect(at(0, 0)).toEqual({ x: 0, y: 0, w: 10, h: 10 });
+  });
+
+  it('leaves a box that is big enough exactly as it is', () => {
+    const view = { zoom: 0.5, panX: -200, panY: -100 };
+    expect(navigatorViewBox(thumb, 800, 600, view)).toEqual(navigatorViewRect(thumb, 800, 600, view));
   });
 });

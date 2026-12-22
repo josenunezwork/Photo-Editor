@@ -7,7 +7,8 @@
  */
 import { useLibraryStore } from '@/state/libraryStore';
 import { requestDropProject } from '@/ui/hub/hubDropProject';
-import { SAMPLE_PRODUCT_FOLDER_NAME, createSampleProductFiles } from '@/ui/hub/hubSampleProducts';
+import { createSampleProductFiles } from '@/ui/hub/hubSampleProducts';
+import { SAMPLE_PRODUCT_FOLDER_NAME } from '@/ui/hub/hubSampleProductSpecs';
 import { useEditorStore } from '@/state/editorStore';
 
 import type { ColorLabelId, DriverFile, DriverPart, DriverSeed } from '@/driver/driverApi';

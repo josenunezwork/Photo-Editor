@@ -54,7 +54,7 @@ it('place menu: short words for where, the full wording kept for anything unreco
   expect(placeChoiceShortV1({ kind: 'role', where: { role: 'subject' } } as never)).toBe('Every photo · product');
   expect(placeChoiceShortV1({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 1, y1: 1 } as never)).toBe('Same spot');
   expect(placeChoiceShortV1({ kind: 'literal' } as never)).toBe('As recorded');
-  expect(placeChoiceShortV1({ kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0, size: 0.2 } as never)).toMatch(/^Bottom centre · /u);
+  expect(placeChoiceShortV1({ kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0, size: 0.2 } as never)).toMatch(/^Bottom center · /u);
 });
 
 it('what is sent: one compact line, the full sentence kept for screen readers and the tooltip', () => {

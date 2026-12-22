@@ -28,5 +28,6 @@ describe('clipboard image scaling', () => {
     expect(clipboardImageSuccessMessage('copy-image', 1)).toBe('Copied image to clipboard.');
     expect(clipboardImageSuccessMessage('copy-image', 0.5)).toBe('Copied image to clipboard at 50%.');
     expect(clipboardImageSuccessMessage('cut-pixels', 0.25)).toBe('Cut pixels to clipboard at 25%.');
+    expect(clipboardImageSuccessMessage('copy-selection', 1)).toBe('Copied selected pixels to clipboard.');
   });
 });

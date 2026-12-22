@@ -85,9 +85,7 @@ describe('Run Automation glyphs', () => {
     try {
       render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
       const caption = await screen.findByText(COPY.empty);
-      const empty = caption.closest('div')!.querySelector('[data-glyph="empty"] svg[aria-hidden="true"]');
-      expect(empty?.getAttribute('viewBox')).toBe('0 0 16 16');
-      expect(empty?.getAttribute('data-ask-glyph')).toBe('photoSpark');
+      expect(caption.closest('div')!.querySelector('[data-spot][aria-hidden="true"]')).not.toBeNull();
     } finally { methods.list.push(method); }
   });
 });

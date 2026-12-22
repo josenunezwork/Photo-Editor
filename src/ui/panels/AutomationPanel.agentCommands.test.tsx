@@ -178,6 +178,16 @@ afterEach(() => {
 });
 
 describe('AutomationPanel read-only Agent Commands', () => {
+  it('lets the result field confirm a command instead of a toast', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    for (const command of ['list-recipes', 'get-manifest', 'get-status', 'list-projects']) {
+      expect((await runCommand({ command })).length, command).toBeGreaterThan(0);
+    }
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('shows an unverified command result with informational feedback', async () => {
     const showToast = vi.fn();
     canvasMock.current = { showToast } as unknown as CanvasActions;
@@ -280,7 +290,7 @@ describe('AutomationPanel read-only Agent Commands', () => {
     expect((screen.getByLabelText('Automation planned job sheet') as HTMLTextAreaElement).value).toContain(
       '"title": "Northstar launch creative queue"',
     );
-    expect(screen.getByText(/4 jobs \/ 4 bundles/)).toBeTruthy();
+    expect(screen.getByText(/4 runs \/ 4 bundles/)).toBeTruthy();
     expect(readOnlyStateWitness()).toBe(stateBefore);
   });
 

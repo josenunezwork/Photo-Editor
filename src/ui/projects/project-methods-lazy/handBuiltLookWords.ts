@@ -75,7 +75,7 @@ const LESS = /\b(?:less|smaller|tighter|narrower|reduce|reduced|decrease|thinner
 function normalise(words: string): string {
   return words.toLowerCase()
     .replace(/[‘’`]/g, "'").replace(/[“”"]/g, ' ')
-    .replace(/\bgr[ae]y(?:ish)?\b/g, 'grey').replace(/\bcolou?rs?\b/g, 'colour').replace(/\bcent(?:re|er)(?:ed)?\b/g, 'centre')
+    .replace(/\bgr[ae]y(?:ish)?\b/g, 'grey').replace(/\bcolou?rs?\b/g, 'colour').replace(/\bcent(?:red?|er(?:ed)?)\b/g, 'centre')
     .replace(/\boff[\s-]+white\b/g, 'offwhite').replace(/\bper\s?cent\b/g, 'percent').replace(/%/g, ' percent ')
     .replace(/×/g, ' x ').replace(/(\d)\s*x\s*(\d)/g, '$1 x $2').replace(/(\d+(?:\.\d+)?)k\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)))
     .replace(/\b(\d+)\s*(?:px|pixels?)\b/g, '$1 px')

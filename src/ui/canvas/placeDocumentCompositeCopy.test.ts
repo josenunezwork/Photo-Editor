@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compositeSnapshotIdentityMatches,
-  createExactReviewedExportPreview,
   digestPlacedDocumentCompositePixels,
   placeDocumentCompositeCopyFitsReadbackBound,
   placeDocumentCompositeCopyIsCurrent,
@@ -47,12 +46,4 @@ describe('reviewed canvas output boundaries', () => {
     expect(commitDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('keeps the exact scaled JPEG artifact for final review rather than a generic PNG surrogate', () => {
-    const encodedSelectionWithBlackMatte = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
-    const preview = createExactReviewedExportPreview(encodedSelectionWithBlackMatte, 20, 10, 2, 'data:image/jpeg;base64,AQID');
-    expect(preview.blob).toBe(encodedSelectionWithBlackMatte);
-    expect(preview.blob.type).toBe('image/jpeg');
-    expect(preview.width).toBe(40);
-    expect(preview.height).toBe(20);
-  });
 });

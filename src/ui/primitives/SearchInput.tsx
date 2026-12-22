@@ -2,6 +2,7 @@ import { useCallback, useRef, type InputHTMLAttributes, type KeyboardEvent, type
 
 import { Search, X } from 'lucide-react';
 
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { Tooltip } from './Tooltip';
 
 interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
@@ -37,9 +38,9 @@ interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
  * `bg-input` / `border-control` well override in `src/index.css`.
  */
 const searchInputFrameBaseClassName =
-  'control-field focus-ring-within flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
+  'control-field focus-ring-within flex h-7 items-center gap-1 rounded bg-control-fill px-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
-const searchInputCountClassName = 'numeric min-w-10 shrink-0 text-right text-[11px] text-muted';
+const searchInputCountClassName = 'numeric min-w-10 shrink-0 pl-1 text-right text-[11px] text-muted';
 
 export function SearchInput({
   'aria-activedescendant': activeDescendant,
@@ -150,7 +151,7 @@ export function SearchInput({
         <Tooltip content={clearLabel} side={tooltipSide}>
           <button
             aria-label={clearLabel}
-            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+            className={BUTTON_ICON_SMALL}
             onClick={clear}
             type="button"
           >

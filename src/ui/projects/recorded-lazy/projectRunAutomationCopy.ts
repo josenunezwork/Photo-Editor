@@ -11,8 +11,12 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   label: PROJECT_RUN_AUTOMATION_MENU_COPY.label,
   title: 'Run Automation',
   description: 'You review the results before anything is kept.',
-  empty: 'No automations yet. Record one from History.',
+  empty: 'No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps….',
   unreadable: 'Your saved automations couldn’t be read.',
+  loading: 'Loading automations…',
+  steps: (count: number) => countNoun(count, 'step'),
+  /** Beside a listed automation the project run refuses; choosing it says why. */
+  cannotRun: 'Can’t run on a project',
   close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in Editor',
@@ -34,7 +38,19 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   /** The recorded needs-the-app sentence, worded to match the button beside it. */
   heldNeedsEditor: 'This step needs the editor',
   recipeRun: 'Run on Photos',
+  /** Runs the first photo through the same runner and keeps its row, so the rest can follow. */
+  recipeTryOne: 'Try on One Photo',
+  recipeRunOthers: (left: number) => left === 1 ? 'Run on the Other Photo' : `Run on the Other ${left}`,
+  recipeAgain: 'Run Again',
+  /** Ends an export. A run going over photos is stopped: the photos it finished stay. */
   recipeCancel: 'Cancel',
+  recipeStop: 'Stop',
+  /**
+   * Both are true because the run and its rows live only in the open window. "No photo", not "nothing": a method and
+   * its review list are kept once the person saves them.
+   */
+  whileRunning: 'Closing this window stops the run.',
+  afterRun: 'No photo is saved until you export. Closing this window clears these results.',
   /** After a stop: runs only the photos that have no result yet; the finished ones stay. */
   recipeContinue: (left: number) => `Continue (${left} left)`,
   /** Under More after a stop: clears the results and runs every photo again. */
@@ -47,7 +63,6 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
  * as screen-reader text and as the tooltip, so no count, reason or promise is lost.
  */
 export const PROJECT_RUN_SHORT_COPY = Object.freeze({
-  photos: (count: number) => countNoun(count, 'photo'),
   ready: (count: number) => `${count} ready`,
   held: (count: number) => `${count} held`,
   readyTitle: 'Ready',

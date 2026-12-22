@@ -9,14 +9,14 @@ import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
+/** Names as people read them: case and accents aside, "2" before "10". One collator, so a 2,000-photo sort stays quick. */
+const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
 /** The hub sort orders for the project grid (`data-project-sort`). */
-export type ProjectSortOrder = 'needs-you' | 'updated' | 'name' | 'created' | 'size';
+export type ProjectSortOrder = 'needs-you' | 'updated' | 'opened' | 'name' | 'created' | 'count' | 'size';
 
 /** The document-grid sort orders (`data-doc-sort`); `capture` is IMP17. */
 export type DocumentSortOrder = 'added' | 'rating' | 'title' | 'capture';
-
-/** The IMP9 cull filter buttons (`data-doc-cull-filter`); numbers are star ratings. */
-export type DocumentCullFilter = 'all' | 'picks' | 'rejects' | 1 | 2 | 3 | 4 | 5;
 
 /**
  * The IMP9 culling fields the `w1-cull-fields-org-mutators` lane adds to
@@ -84,14 +84,10 @@ export function documentCamera(ref: LibraryDocumentRef): string | null {
   return model.toLowerCase().startsWith(firstMakeWord.toLowerCase()) ? model : `${make} ${model}`;
 }
 
-/**
- * The document's EXIF orientation (1–8), or `null` when unknown/invalid. Exposed
- * for display and diagnostics only — decoders already apply orientation when
- * rasterizing, so nothing in the render path may consume this.
- */
-export function documentOrientation(ref: LibraryDocumentRef): number | null {
-  const value = ref.capture?.orientation;
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8 ? value : null;
+/** When one of the project's photos was last opened, or `null` when none was (or the record is damaged). */
+export function projectOpenedAt(project: LibraryProject): number | null {
+  const at = project.lastOpenedAt;
+  return typeof at === 'number' && Number.isFinite(at) ? at : null;
 }
 
 /**
@@ -100,7 +96,9 @@ export function documentOrientation(ref: LibraryDocumentRef): number | null {
  * - `needs-you` — projects ranked in `statusRank` first (lowest rank first),
  *   then unranked projects, breaking ties by newest `updatedAt`;
  * - `updated` / `created` — newest timestamp first (the recency idiom);
- * - `name` — case-insensitive locale ascending (A→Z);
+ * - `opened` — the project whose photo was opened last first; never-opened ones follow by newest `updatedAt`;
+ * - `name` — case-insensitive locale ascending (A→Z, "Shoot 2" before "Shoot 10"), ties by newest `updatedAt`;
+ * - `count` — most photos first, ties by newest `updatedAt`;
  * - `size` — largest first on the known local Library footprint. A legacy
  *   document without `storageBytes` is intentionally unknown rather than
  *   guessed from metadata; complete measurements sort before unknown projects.
@@ -126,7 +124,11 @@ export function sortProjects(
     case 'created':
       return copy.sort((a, b) => b.createdAt - a.createdAt);
     case 'name':
-      return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      return copy.sort((a, b) => NAME_ORDER.compare(a.name, b.name) || b.updatedAt - a.updatedAt);
+    case 'opened':
+      return copy.sort((a, b) => (projectOpenedAt(b) ?? 0) - (projectOpenedAt(a) ?? 0) || b.updatedAt - a.updatedAt);
+    case 'count':
+      return copy.sort((a, b) => b.documents.length - a.documents.length || b.updatedAt - a.updatedAt);
     case 'size': {
       const bytesByProject = new Map(copy.map((project) => [project, projectLocalStorageBytes(project)]));
       return copy.sort((a, b) => {
@@ -183,27 +185,9 @@ export function projectLocalStorageBytes(project: LibraryProject): number | null
 }
 
 /**
- * Client-side name substring filter for the browser's Filter input. Matching is
- * case-insensitive and whitespace-trimmed; an empty query returns every project
- * (a copy, so callers never mutate the store array).
- */
-export function filterProjects(
-  projects: readonly LibraryProject[],
-  query: string,
-): LibraryProject[] {
-  const needle = query.trim().toLowerCase();
-
-  if (needle.length === 0) {
-    return [...projects];
-  }
-
-  return projects.filter((project) => project.name.toLowerCase().includes(needle));
-}
-
-/**
  * IMP9 color-tag filter (`data-project-color-filter`). Keeps projects whose
  * `colorTag` is in `colors`; an empty set means "no filter" and returns every
- * project. Designed to compose (AND) with {@link filterProjects}: run one after
+ * project. Designed to compose (AND) with the name filter: run one after
  * the other. `ReadonlySet<ProjectColorTag>` cannot contain the undefined "none",
  * so a non-empty set always excludes untagged projects. Returns a copy.
  */
@@ -260,7 +244,7 @@ export function sortDocuments(
       });
     case 'title':
       return copy.sort((a, b) => {
-        const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+        const byTitle = NAME_ORDER.compare(a.title, b.title);
         return byTitle !== 0 ? byTitle : b.addedAt - a.addedAt;
       });
     case 'capture':
@@ -276,36 +260,6 @@ export function sortDocuments(
         }
         return capturedA !== capturedB ? capturedA - capturedB : b.addedAt - a.addedAt;
       });
-  }
-}
-
-/**
- * IMP9 cull filter (`data-doc-cull-filter`) over the document grid:
- * - `all` — every document (a copy);
- * - `picks` / `rejects` — documents flagged pick / reject;
- * - `1`–`5` — documents rated at least N stars (Lightroom-style ≥ semantics,
- *   so the ★3 chip keeps 3-, 4-, and 5-star documents).
- *
- * Pure; returns a copy and never mutates the input.
- */
-export function filterDocumentsByCull(
-  refs: readonly LibraryDocumentRef[],
-  cull: DocumentCullFilter,
-): LibraryDocumentRef[] {
-  switch (cull) {
-    case 'all':
-      return [...refs];
-    case 'picks':
-      return refs.filter((ref) => documentFlag(ref) === 'pick');
-    case 'rejects':
-      return refs.filter((ref) => documentFlag(ref) === 'reject');
-    default: {
-      const threshold = cull;
-      return refs.filter((ref) => {
-        const rating = documentRating(ref);
-        return rating !== null && rating >= threshold;
-      });
-    }
   }
 }
 
@@ -365,17 +319,21 @@ const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|bmp|avif|heic|heif|hif
 
 const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
 
-/** One rule for "photo" wherever a project is counted, so the hub card, toolbar and footer use the same word. */
-export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
-  if (ref.capture) return true;
+/** The name of the file a document came from, when it is still known; a rename changes only the title. */
+export function documentFileName(ref: LibraryDocumentRef): string | undefined {
   const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
-  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
-  const firstVersion = ref.versions?.[0];
   // A kept folder photo's original is `originalFolder`; its file name is the path's last segment.
   // A photo still linked live to its folder has its file name only in `source.path`.
   const folderPath = handle ? undefined : ref.originalFolder?.path ?? (ref.source.kind === 'folder' ? ref.source.path : undefined);
-  const folderName = folderPath?.split('/').pop() || undefined;
-  const fileName = handle?.name ?? folderName ?? ref.importedSnapshot?.sourceFilename;
+  return handle?.name ?? (folderPath?.split('/').pop() || undefined) ?? ref.importedSnapshot?.sourceFilename;
+}
+
+/** One rule for "photo" wherever a project is counted, so the hub card, toolbar and footer use the same word. */
+export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
+  if (ref.capture) return true;
+  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
+  const firstVersion = ref.versions?.[0];
+  const fileName = documentFileName(ref);
   const name = fileName ?? firstVersion?.title ?? ref.title;
   // Without an original file name, a version title can shadow a layered title like "Artwork.psd";
   // checking only `name` there lets a real layered document count as a photo and flips a mixed project to photo wording.

@@ -46,7 +46,7 @@ export const HAND_BUILT_LOOK_WORDS_COPY = {
   undo: 'Went back to the look before the last change.',
   /** Example requests offered after a refusal; each one is understood as written. */
   suggestWhite: 'white background',
-  suggestLightGrey: 'light grey background',
+  suggestLightGrey: 'light gray background',
   suggestMoreRoom: 'a bit more room',
   suggestLessRoom: 'a bit less room',
   suggestShadowOn: 'soft shadow',
@@ -56,7 +56,7 @@ export const HAND_BUILT_LOOK_WORDS_COPY = {
 
 /** Names for the background colours a person is likely to say; anything else is shown as its hex code. */
 export const HAND_BUILT_LOOK_COLOUR_NAMES: Readonly<Record<string, string>> = {
-  '#ffffff': 'white', '#f2f2f2': 'light grey', '#e6e6e6': 'pale grey', '#d9d9d9': 'grey', '#bfbfbf': 'mid grey',
-  '#808080': 'dark grey', '#4d4d4d': 'charcoal', '#000000': 'black', '#faf9f6': 'off-white', '#fffff0': 'ivory',
+  '#ffffff': 'white', '#f2f2f2': 'light gray', '#e6e6e6': 'pale gray', '#d9d9d9': 'gray', '#bfbfbf': 'mid gray',
+  '#808080': 'dark gray', '#4d4d4d': 'charcoal', '#000000': 'black', '#faf9f6': 'off-white', '#fffff0': 'ivory',
   '#f5f0e1': 'cream', '#f5f5dc': 'beige', '#c0c0c0': 'silver',
 };

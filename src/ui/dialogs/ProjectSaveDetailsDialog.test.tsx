@@ -33,8 +33,8 @@ function attempt(delivery: 'on-disk' | 'download-requested', folderName?: string
   return { destination, documentRevision: 42, pending: false, nativeResult: true, rejected: false, refusal: null,
     outcome: { fileName: 'Product.gimpshop', delivery, editorCompletion: 'complete', byteSize, savedAt, ...(folderName ? { folderName } : {}) } };
 }
-function mount(onClose = vi.fn()) { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
-  savepointLabel="Saved revision" savedProjectName="Product.gimpshop" />); }
+function mount(onClose = vi.fn(), savedProjectName: string | null = 'Product.gimpshop') { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
+  savepointLabel="Saved revision" savedProjectName={savedProjectName} />); }
 beforeEach(() => { vi.clearAllMocks(); mocks.destination.mockReturnValue(destination); mocks.attempt.mockReturnValue(attempt('on-disk', 'Catalogue')); });
 afterEach(cleanup);
 
@@ -113,11 +113,11 @@ describe('project save details', () => {
     fireEvent.click(summary);
     expect(disclosure.open).toBe(true);
   });
-  it('names your Downloads folder and asks the person to check it for download fallback', () => {
+  it('names your browser downloads and asks the person to check them for download fallback', () => {
     mocks.attempt.mockReturnValue(attempt('download-requested'));
     mount();
     const status = screen.getByRole('status');
-    expect(status.textContent).toContain('your Downloads folder');
+    expect(status.textContent).toContain('your browser downloads');
     expect(status.textContent).toContain(COPY.browserCaveat);
   });
   it.each(['on-disk', 'download-requested'] as const)('never gates Save Again after a confirmed %s save', (delivery) => {
@@ -171,14 +171,65 @@ describe('project save details', () => {
   });
   it('explains how to save when there has been no attempt', () => {
     mocks.attempt.mockReturnValue(null);
-    mount();
+    mount(undefined, null);
     expect(screen.getByText(COPY.noAttempt)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+  });
+  it('never calls an opened project file unsaved before its first save here', () => {
+    mocks.attempt.mockReturnValue(null);
+    mount();
+    expect(screen.queryByText(COPY.noAttempt)).toBeNull();
+    expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
+    expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
+  });
+  it('does not say "not saved since you opened it" after Save Project As, which leaves no attempt here', () => {
+    const previous = useEditorStore.getState().savedProjectDestination;
+    mocks.attempt.mockReturnValue(null);
+    useEditorStore.setState({ savedProjectDestination: 'downloaded' });
+    try {
+      mount();
+      expect(screen.queryByText(COPY.noAttemptOpened)).toBeNull();
+      expect(screen.getByText('Saved revision')).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ savedProjectDestination: previous });
+    }
+  });
+  it.each([
+    ['nothing changed', true, undefined, 'sent to your browser downloads', COPY.saveAgain],
+    ['an edit followed', false, undefined, 'unsaved changes', COPY.save],
+    ['a mask was left out', true, 'The mask was lost.', 'unsaved changes', COPY.save],
+  ] as const)('after a download that leaves the photo dirty and %s, says so', (_label, unchanged, reason, state, button) => {
+    const previousDirty = useEditorStore.getState().dirty;
+    const sent = attempt('download-requested');
+    mocks.attempt.mockReturnValue({ ...sent, documentIsUnchanged: () => unchanged, outcome: { ...sent.outcome!, ...(reason ? { reason } : {}) } });
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText(`Product.gimpshop · ${state}`)).toBeTruthy();
+      expect(screen.getByRole('button', { name: button })).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
+  });
+  it('says unsaved changes, not saved, once edits follow a save', () => {
+    const previousDirty = useEditorStore.getState().dirty;
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText('Product.gimpshop · unsaved changes')).toBeTruthy();
+      expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: COPY.saveAgain })).toBeNull();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
   });
   it('has one filled primary, Save Project As as a footer link, no footer Close, and a header × that closes', () => {
     mocks.attempt.mockReturnValue(null);
     const onClose = vi.fn();
-    const view = mount(onClose);
+    const view = mount(onClose, null);
     expect(screen.getByRole('dialog').getAttribute('data-tone')).toBe('tool');
     expect(screen.getByText(COPY.subtitle(destination.fileName!, 'unsaved'))).toBeTruthy();
     const footerButtons = [...screen.getByRole('button', { name: COPY.save }).parentElement!.querySelectorAll('button')];

@@ -7,6 +7,9 @@ import { clearProjectAskFixNote, projectAskFixNoteFor } from '@/lib/library/proj
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { NEED_YOU_COPY } from './needYouCopy';
 
@@ -89,6 +92,40 @@ it('Use Originals records Review\'s own decision for every photo of the group, a
   expect(stored()).toEqual([['p0', 'original'], ['p2', 'original']]);
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(stored()).toEqual([]);
+});
+
+it('the row’s Undo and Cmd+Z never take one press back twice, in any order, and the row says only what is true', async () => {
+  const user = userEvent.setup();
+  clearProjectChanges(project.id);
+  useLibraryStore.setState({ projects: [project] });
+  try {
+    mount();
+    const own = () => screen.queryByRole('button', { name: 'Undo' });
+    const line = () => document.querySelector('[data-catalogue-need-you-message] p')?.textContent ?? null;
+    const step = () => newestProjectChange(project.id, 1);
+    const cmdZ = () => act(async () => { await undoProjectGridChange(step()!); });
+    const redo = () => act(async () => { await redoProjectGridChange(newestTakenBackChange(project.id, 1)!); });
+    const both = [['p0', 'omit'], ['p2', 'omit']];
+    await user.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Leave Out (2)' }));
+    await waitFor(() => expect(step()).not.toBeNull());
+    const made = line();
+    // Cmd+Z: the row's Undo and its sentence go. Redo: both come back, and that Undo acts on the remade choice.
+    await cmdZ();
+    expect([stored(), own(), line(), step()]).toEqual([[], null, null, null]);
+    await redo();
+    expect([stored(), line()]).toEqual([both, made]);
+    await user.click(own()!);
+    expect([stored(), own(), step()]).toEqual([[], null, null]);
+    expect(line()).toBeTruthy();
+    // Redo after the row's own Undo: "needs you again" would now be false.
+    await redo();
+    expect([stored(), own(), line()]).toEqual([both, null, null]);
+    await cmdZ();
+    expect([stored(), step()]).toEqual([[], null]);
+  } finally {
+    clearProjectChanges(project.id);
+    act(() => useLibraryStore.setState({ projects: [] }));
+  }
 });
 
 it('Leave Out records the left-out decision for that group only', async () => {

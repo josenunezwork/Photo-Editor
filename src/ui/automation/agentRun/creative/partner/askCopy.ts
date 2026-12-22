@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -36,6 +37,7 @@ export const ASK_COPY = Object.freeze({
   starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
+  photoNotEditable: 'I can’t edit this photo on this device yet. Try another photo.',
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
   engineDisconnected: 'Turn on the image engine to try this change.',
@@ -140,11 +142,14 @@ export const ASK_COPY = Object.freeze({
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Try the unfinished part again. This result stays here.',
+  /** Read by screen readers, so the key is spelled out; the Send tooltip shows the glyph. */
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
-  /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
+  /** Shown on Ask's bottom box only while the engine panel's start card (or form) is there to point at. */
   engineIdleComposer: 'Start this request in the card above.',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
+  /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
+  engineOpenComposer: 'Choose Back to Ask to send this.',
+  noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
   findingProduct: 'Finding the product',
@@ -213,16 +218,16 @@ export const ASK_COPY = Object.freeze({
   seamLoupeRegion: '1:1 Before and After loupe',
   seamLoupeLoading: 'Finding edges to inspect…',
   seamLoupeEmpty: 'No edge change to inspect.',
-  seamLoupeBefore: 'Original edge at 1:1',
-  seamLoupeAfter: 'Draft edge at 1:1',
+  seamLoupeBefore: 'Before, edge at 1:1',
+  seamLoupeAfter: 'After, edge at 1:1',
   seamLoupeBeforeTab: 'Before',
   seamLoupeAfterTab: 'After',
   seamLoupeClose: 'Close 1:1 loupe',
   draftVersionGroup: 'Draft version',
   zeroOutsideBadge: '0 pixels changed outside',
-  draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
+  draftBar: 'Draft on your photo', before: 'Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',
-  beforeHeld: 'Showing the photo before this draft. Release to see the draft again.', beforeShown: 'The photo before this draft',
+  beforeHeld: 'Showing Before, the photo without this draft. Go back to After, then keep it.',
   replyUndone: 'Undone.',
   /** Shown once a session, above the kept Next row of a photo with no project (AskNextWords). */
   keptInThisTab: 'Kept in this tab. Export to save a file.',
@@ -295,7 +300,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'Cancelled. Your request is saved.',
+  cancelled: 'Canceled. Your request is saved.',
   busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
@@ -307,8 +312,10 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 };
 
 /** A request refused on an open draft names a reason a person can act on after saying the earlier draft is still there. */
-export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined): string => reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
-  ? `${ASK_COPY.previousDraftStillReady} ${ASK_REFUSAL_COPY[reason]}` : ASK_COPY.previousDraftStillReady;
+export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined, cause: string | null = null): string => {
+  const why = cause ?? (reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop' ? ASK_REFUSAL_COPY[reason] : null);
+  return why ? `${ASK_COPY.previousDraftStillReady} ${why}` : ASK_COPY.previousDraftStillReady;
+};
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
   'revision-choice': 'Try Another Revision',
@@ -424,7 +431,7 @@ export function askCharacterCount(length: number, limit: number): string {
 
 /** The send button's tooltip carries the keyboard hint, so the composer needs no hint line of its own. */
 export function askSendTooltip(keyTitle: string): string {
-  return `${keyTitle}. ${ASK_COPY.shortcut}`;
+  return `${keyTitle}. ${shortcutGlyphLabel('Shift+Enter')} for a new line`;
 }
 
 /**
@@ -477,7 +484,6 @@ export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'set-white-background', label: 'White background', text: 'Put them on a white background', group: 'background' as const }),
   ...ASK_SET_STARTER_IDS.map(id => ASK_STARTERS.find(starter => starter.id === id)!),
 ]);
-export const ASK_SET_TILE_STARTER_COUNT = 3;
 
 /**
  * Shop-relevant starting points for sets of plain-background product photos.
@@ -556,10 +562,13 @@ const ASK_LAYER_REASON_COPY = {
   'effect-parameters': 'effect settings I can’t edit on this device',
 } as const;
 
+/** Past the size this device can read: nothing about the photo's content is known. */
+export const ASK_PHOTO_TOO_LARGE = 'This photo is too large to edit on this device. Make it smaller with Image Size, then ask again.';
+
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
-  if (result.reason === 'capacity' && !result.source) return 'This photo is too large to edit on this device.';
+  if (result.reason === 'capacity' && !result.source) return ASK_PHOTO_TOO_LARGE;
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
   const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure I can’t edit on this device';
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;
