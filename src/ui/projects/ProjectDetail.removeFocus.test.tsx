@@ -110,3 +110,15 @@ it('hands focus to the project list, not the canvas behind it, after Delete Proj
   await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('project-1'));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Other' })));
 });
+
+it('says that a linked photo’s own file stays on the device', async () => {
+  const linked: LibraryDocumentRef = { ...photo('ref-a', 'Alpha', 1), source: { kind: 'handle', handle: { kind: 'file', name: 'alpha.jpg' } as FileSystemFileHandle } };
+  useLibraryStore.setState({ projects: [project('project-1', [linked])] });
+  const user = userEvent.setup();
+  render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+  await user.click(await screen.findByRole('button', { name: PROJECT_GRID_COPY.details('Alpha') }));
+  await user.click(screen.getByRole('button', { name: 'Remove Alpha from project' }));
+  const dialog = await screen.findByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
+  expect(dialog.textContent).toContain('The linked file stays on your device. Any edits and saved versions this project has of it are deleted.');
+  expect(dialog.textContent).not.toContain('The copy stored in this project is deleted');
+});

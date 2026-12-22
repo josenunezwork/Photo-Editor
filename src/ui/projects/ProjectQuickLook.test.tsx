@@ -58,6 +58,14 @@ function open(subject: LibraryDocumentRef, index = 0) {
   };
 }
 
+it('names the place in the grid of a photo that shares its name', () => {
+  const props = { count: 2, index: 1, onClose: vi.fn(), onNavigate: vi.fn(), photo: photo('a') } satisfies ProjectQuickLookProps;
+  const view = render(<ProjectQuickLook {...props} nameNumber={2} />, { wrapper: TooltipProvider });
+  expect(screen.getByRole('dialog').textContent).toContain(`${props.photo.title} · #2`);
+  view.rerender(<ProjectQuickLook {...props} />);
+  expect(screen.getByRole('dialog').textContent).not.toContain('#2');
+});
+
 describe('ProjectQuickLook before and after', () => {
   const putImageData = vi.fn();
 

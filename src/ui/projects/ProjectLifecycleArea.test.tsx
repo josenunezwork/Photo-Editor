@@ -97,7 +97,7 @@ it('Dismiss closes the Undo bar without touching the project, and moves focus on
   useEditorStore.setState({ hubOpen: true });
   const archived = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
   useLibraryStore.setState({ projects: [archived], hubProjectId: null, lastDeletedProjectId: null, lastArchivedProjectId: 'a', archiveProject: archive });
-  render(<><ProjectDeletionNotice /><button data-project-card="next" tabIndex={0}>Next</button></>);
+  render(<><ProjectDeletionNotice floating /><button data-project-card="next" tabIndex={0}>Next</button></>);
   const dismiss = screen.getByRole('button', { name: COPY.dismissUndo });
   dismiss.focus();
   fireEvent.click(dismiss);
