@@ -77,12 +77,12 @@ it('shows exports instead of the empty state when no runs exist', () => {
   expect(screen.getByRole('heading', { name: 'Exports' })).toBeTruthy();
 });
 
-it('shows a running export as "Exporting 14 of 40" with Stop Export, which calls the export’s own stop', () => {
+it('shows a running export as "Exporting 14 of 40" with only Stop Export, which calls the export’s own stop', () => {
   const stop = vi.fn();
   publishRunningProjectExport({ id: 'running-1', projectId: project.id, projectCreatedAt: project.createdAt, processed: 14, total: 40, stopping: false, stop });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} onOpenProject={vi.fn()} />);
   const row = screen.getByText('Exporting 14 of 40').closest('li')!;
-  expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual(['Open Project', 'Stop Export']);
+  expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual(['Stop Export']);
   fireEvent.click(within(row).getByRole('button', { name: 'Stop Export' }));
   expect(stop).toHaveBeenCalledTimes(1);
   act(() => publishRunningProjectExport({ id: 'running-1', projectId: project.id, projectCreatedAt: project.createdAt, processed: 15, total: 40, stopping: true, stop }));

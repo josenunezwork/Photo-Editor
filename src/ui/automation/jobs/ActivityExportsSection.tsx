@@ -21,9 +21,10 @@ function ExportRow({ row, onOpenProject }: { row: ActivityExportRow; onOpenProje
         {row.kind === 'finished' ? <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(row.at)}</span> : null}
       </div>
       <p className="mt-0.5 break-words text-[11px] text-secondary numeric">{row.line}</p>
-      {(project && onOpenProject) || row.kind === 'running' ? (
+      {(row.kind === 'finished' && project && onOpenProject) || row.kind === 'running' ? (
         <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={ACTIVITY_COPY.exportsHeading}>
-          {project && onOpenProject ? (
+          {/* Not on a running row: leaving the editor or Ask for the hub ends a dock or Ask export there. */}
+          {row.kind === 'finished' && project && onOpenProject ? (
             <button
               className={`${BUTTON} btn-solid border border-action-border bg-action text-on-action hover:bg-action-hover`}
               onClick={() => onOpenProject(project.id)}
