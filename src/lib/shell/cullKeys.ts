@@ -137,9 +137,9 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Flag as reject and go to next photo in single view', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
-  { action: 'Toggle 100% zoom', shortcut: 'Z' },
+  { action: 'Zoom to 100%', shortcut: 'Z' },
   { action: 'Compare photos side by side', shortcut: 'C' },
-  { action: 'Lock 100% zoom while browsing', shortcut: 'L' },
+  { action: 'Keep 100% between photos', shortcut: 'L' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
   { action: 'Close cull mode', shortcut: 'Esc' },
 ];

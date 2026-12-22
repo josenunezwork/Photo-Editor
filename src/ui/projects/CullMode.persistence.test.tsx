@@ -835,7 +835,7 @@ describe('CullMode persistence', () => {
     expect(legend).not.toBeNull();
     expect(legend?.textContent).toContain('Flag as pick and go to next photo in single view');
     expect(legend?.textContent).toContain('Compare photos side by side');
-    expect(legend?.textContent).toContain('Lock 100% zoom while browsing');
+    expect(legend?.textContent).toContain('Keep 100% between photos');
     expect(legend?.textContent).not.toContain('Cmd+Z');
     expect(legend?.textContent).not.toContain('(desktop)');
     expect(legend?.textContent).not.toMatch(/candidate/i);
@@ -938,7 +938,7 @@ describe('CullMode persistence', () => {
     fireEvent.click(compare);
     expect(compare.getAttribute('aria-pressed')).toBe('true');
 
-    const lockZoom = screen.getByRole('button', { name: 'Lock zoom' });
+    const lockZoom = screen.getByRole('button', { name: 'Keep 100%' });
     expect(lockZoom.getAttribute('aria-keyshortcuts')).toBe('L');
     expect(lockZoom.getAttribute('aria-pressed')).toBe('false');
     expect(lockZoom.className).not.toContain('bg-input');

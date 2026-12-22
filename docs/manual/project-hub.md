@@ -716,9 +716,9 @@ Keys:
 | **X** | Flag as reject, then advance |
 | **U** | Clear the flag (stay here) |
 | **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
-| **Z** | Toggle 100% zoom |
+| **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
-| **L** | Lock 100% zoom across photos |
+| **L** | Keep 100% between photos |
 | **Esc** | Close cull mode |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without

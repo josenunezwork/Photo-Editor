@@ -102,8 +102,8 @@ export function cullUndoFailed(title: string): string {
   return `Could not undo the last mark on “${title}”. Its mark is unchanged; mark it again to change it.`;
 }
 
-export const CULL_LOCK_ZOOM = 'Lock zoom';
-export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% while browsing (L)';
+export const CULL_LOCK_ZOOM = 'Keep 100%';
+export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% when you move to another photo (L)';
 export const CULL_COMPARE = 'Compare';
 export const CULL_COMPARE_HINT = 'Compare two photos (C)';
 export const CULL_COMPARE_REFERENCE = 'Reference';

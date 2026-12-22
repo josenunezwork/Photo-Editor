@@ -401,9 +401,9 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Flag as reject and go to next photo in single view | X |
 | Clear flag | U |
 | Undo last mark | Cmd/Ctrl+Z |
-| Toggle 100% zoom | Z |
+| Zoom to 100% | Z |
 | Compare photos side by side | C |
-| Lock 100% zoom while browsing | L |
+| Keep 100% between photos | L |
 | Keyboard shortcuts | ? |
 | Close cull mode | Esc |
 

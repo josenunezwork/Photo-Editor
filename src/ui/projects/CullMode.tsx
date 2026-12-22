@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X, ZoomIn } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -1559,7 +1559,7 @@ export function CullMode() {
         </div>
 
         {desktop ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-2">
             {count > 1 ? (
               <Tooltip content={CULL_COMPARE_HINT} side="bottom">
                 <IconButton
@@ -1578,21 +1578,26 @@ export function CullMode() {
               </Tooltip>
             ) : null}
 
-            <Tooltip content={CULL_LOCK_ZOOM_HINT} side="bottom">
-              <IconButton
-                active={zoomLocked}
-                activeMarkOutside
-                aria-disabled={headerControlsBlocked}
-                aria-keyshortcuts="L"
-                className={`${CULL_ICON_BUTTON_CLASS} ${zoomLocked ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
-                data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-                label={CULL_LOCK_ZOOM}
-                onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
-                size="sm"
-              >
-                <ZoomIn aria-hidden="true" className="h-4 w-4" />
-              </IconButton>
-            </Tooltip>
+            <div className="flex shrink-0 items-center rounded bg-control-fill p-0.5">
+              <Tooltip content={CULL_LOCK_ZOOM_HINT} side="bottom">
+                <button
+                  aria-disabled={headerControlsBlocked}
+                  aria-keyshortcuts="L"
+                  aria-pressed={zoomLocked}
+                  className={
+                    'btn btn-ghost focus-ring inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 '
+                    + (zoomLocked
+                      ? 'bg-accent-surface-strong text-primary'
+                      : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
+                  }
+                  data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
+                  onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
+                  type="button"
+                >
+                  {CULL_LOCK_ZOOM}
+                </button>
+              </Tooltip>
+            </div>
           </div>
         ) : null}
 
