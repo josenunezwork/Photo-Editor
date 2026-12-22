@@ -16,6 +16,8 @@ export interface BackdropEdge {
   readonly gap: number;
   /** Root mean square and largest departure from a smooth fit, in sRGB steps; `swing` is the fit's own steepest change. */
   readonly rms: number; readonly peak: number; readonly swing: number;
+  /** Strongest line running along the edge, in sRGB steps: far fainter than grain, but it shows as a join and repeats. */
+  readonly line: number;
 }
 export interface OneShapeResult {
   readonly verdict: OneShapeVerdict;
@@ -33,7 +35,9 @@ export interface OneShapeResult {
 const ANALYSIS_EDGE = 1000;
 const ENLARGEMENT_HELD = 3;
 const OFF_CENTRE_LOOK = 0.06;
-const EDGE_RMS_MAX = 3.5, EDGE_PEAK_MAX = 16, EDGE_SWING_MAX = 9;
+/** Below this share of the box the shading around the product was measured with it, and the product came out too small. */
+const VISIBLE_SHARE_LOOK = 0.75;
+const EDGE_RMS_MAX = 3.5, EDGE_PEAK_MAX = 16, EDGE_SWING_MAX = 9, EDGE_LINE_MAX = 1;
 
 function analysisCopy(source: DecodedSource): { copy: DecodedSource; step: number } {
   const step = Math.max(1, Math.ceil(Math.max(source.width, source.height) / ANALYSIS_EDGE));
@@ -120,16 +124,21 @@ function fitEdge(raster: Raster, window: Window, side: Side, depth: number) {
 
 function edgeQuality(fit: ReturnType<typeof fitEdge>, depth: number): Omit<BackdropEdge, 'gap'> {
   let squares = 0, count = 0, swing = 0;
-  const off: number[] = [];
+  const off: number[] = [], rows = Array.from({ length: depth }, () => [0, 0, 0]);
   for (let a = 0; a < fit.length; a++) for (let d = 0; d < depth; d++) {
     let worst = 0;
-    for (let c = 0; c < 3; c++) { const r = fit.residual(a, d, c); squares += r * r; worst = Math.max(worst, Math.abs(r)); }
+    for (let c = 0; c < 3; c++) { const r = fit.residual(a, d, c); squares += r * r; rows[d]![c]! += r / fit.length; worst = Math.max(worst, Math.abs(r)); }
     off.push(worst); count += 3;
   }
   off.sort((a, b) => a - b);
   const reach = Math.max(2, Math.round(fit.length * 0.05));
   for (let c = 0; c < 3; c++) for (let a = reach; a < fit.length; a++) swing = Math.max(swing, Math.abs(fit.level[c]![a]! - fit.level[c]![a - reach]!));
-  return { rms: Math.sqrt(squares / count), peak: off[Math.floor(off.length * 0.998)]!, swing };
+  let line = 0;
+  for (let d = 0; d < depth; d++) for (let c = 0; c < 3; c++) {
+    const beside = [d - 3, d - 2, d + 2, d + 3].flatMap(at => rows[at] ? [rows[at]![c]!] : []);
+    if (beside.length) line = Math.max(line, Math.abs(rows[d]![c]! - beside.reduce((sum, value) => sum + value, 0) / beside.length));
+  }
+  return { rms: Math.sqrt(squares / count), peak: off[Math.floor(off.length * 0.998)]!, swing, line };
 }
 
 /** A fixed pattern in [0, 1): rounding a smooth fade with it leaves no bands, and the same photo gives the same bytes. */
@@ -180,9 +189,10 @@ function alphaSubject({ width, height, rgba }: DecodedSource) {
 
 /**
  * How far the clearly visible part of the product sits from the middle of the box, as a share of the box's longer side.
+ * `share` is how much of the box's longer side that part spans.
  * A cast shadow is soft-edged, neutral and paler than most products, so it adds to the box but not to this part.
  */
-function offCentre({ width, height, rgba }: DecodedSource, subject: Uint8Array, box: { x: number; y: number; width: number; height: number }): number {
+function visiblePart({ width, height, rgba }: DecodedSource, subject: Uint8Array, box: { x: number; y: number; width: number; height: number }): { offset: number; share: number } {
   const columns = new Float64Array(width), rows = new Float64Array(height);
   let total = 0;
   for (let y = 1; y < height; y++) for (let x = 1; x < width; x++) {
@@ -193,17 +203,19 @@ function offCentre({ width, height, rgba }: DecodedSource, subject: Uint8Array, 
     const step = Math.abs(at(i, 1) - at(i - 1, 1)) + Math.abs(at(i, 1) - at(i - width, 1));
     if (at(i, 1) < 120 || chroma > 40 || step > 14) { columns[x]!++; rows[y]!++; total++; }
   }
-  if (total < 50) return 0;
-  const middle = (counts: Float64Array) => {
+  if (total < 50) return { offset: 0, share: 1 };
+  const span = (counts: Float64Array) => {
     let sum = 0, low = -1, high = -1;
     for (let i = 0; i < counts.length; i++) {
       sum += counts[i]!;
       if (low < 0 && sum >= total * 0.002) low = i;
       if (high < 0 && sum >= total * 0.998) high = i;
     }
-    return (low + high + 1) / 2;
+    return { middle: (low + high + 1) / 2, length: high - low + 1 };
   };
-  return Math.max(Math.abs(middle(columns) - box.x - box.width / 2), Math.abs(middle(rows) - box.y - box.height / 2)) / Math.max(box.width, box.height);
+  const across = span(columns), down = span(rows), longer = Math.max(box.width, box.height);
+  return { offset: Math.max(Math.abs(across.middle - box.x - box.width / 2), Math.abs(down.middle - box.y - box.height / 2)) / longer,
+    share: Math.max(across.length, down.length) / longer };
 }
 
 export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneShapeResult {
@@ -242,7 +254,7 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
   const depth = (side: Side) => Math.round(Math.max(4, Math.min(room[side] * 0.6, 0.12 * Math.min(canvas.width, canvas.height))));
   const edges: Partial<Record<Side, BackdropEdge>> = {};
   let busyCrop = false;
-  const plain = (quality: Omit<BackdropEdge, 'gap'>) => quality.rms <= EDGE_RMS_MAX && quality.peak <= EDGE_PEAK_MAX && quality.swing <= EDGE_SWING_MAX;
+  const plain = (quality: Omit<BackdropEdge, 'gap'>) => quality.rms <= EDGE_RMS_MAX && quality.peak <= EDGE_PEAK_MAX && quality.swing <= EDGE_SWING_MAX && quality.line <= EDGE_LINE_MAX;
   for (const side of SIDES) {
     if (!gap[side]) {
       // Nothing is invented here, but faint lettering or a prop may be cut by the new edge.
@@ -266,7 +278,9 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
   const doubts: string[] = [];
   if (busyCrop) doubts.push('Something faint at the edge may be cut');
   if (photo.alphaInput) doubts.push('The transparent background was made white');
-  if (!photo.alphaInput && offCentre(copy, sweep.rawSubject!, sweep.subjectBox) > OFF_CENTRE_LOOK) doubts.push('The shadow or a faint part was counted with the product, so the product may sit off centre');
+  const visible = photo.alphaInput ? null : visiblePart(copy, sweep.rawSubject!, sweep.subjectBox);
+  if (visible && visible.share < VISIBLE_SHARE_LOOK) doubts.push('Shading around the product was counted with it, so the product may be too small');
+  else if (visible && visible.offset > OFF_CENTRE_LOOK) doubts.push('The shadow or a faint part was counted with the product, so the product may sit off centre');
   if (scale > CONSISTENCY_ENLARGEMENT_MAX) doubts.push('Enlarged ' + scale.toFixed(1) + ' times, so it may look soft');
   return { image: raster, enlargement: scale, transform, subjectBox: box, addedShare, edges, verdict: doubts.length ? 'look' : 'pass', reason: doubts.join('; ') || null };
 }

@@ -33,6 +33,7 @@ describe('catalogue one shape', () => {
   it.each([
     ['a textured backdrop', photo(200, 140, (x, y) => ((x >> 2) + (y >> 2)) % 2 ? [120, 90, 60] : [190, 160, 120])],
     ['a horizon that would have to be drawn on', photo(200, 140, (_, y) => y > 90 ? [178, 176, 172] : [232, 232, 232])],
+    ['a faint line along the edge that would show as a join', photo(200, 82, (_, y) => y > 78 ? [236, 236, 236] : [240, 240, 240], { x: 60, y: 6, width: 80, height: 60 })],
     ['a product cut by the photo', photo(200, 140, () => [240, 240, 240], { x: 60, y: 80, width: 80, height: 60 })],
     ['a photo with no product', photo(200, 140, () => [240, 240, 240], { x: 0, y: 0, width: 0, height: 0 })],
     ['a photo far too small', photo(60, 42, () => [240, 240, 240], { x: 20, y: 14, width: 20, height: 14 })],
