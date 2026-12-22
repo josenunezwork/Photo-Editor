@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -10,12 +11,16 @@ import { sampleProductPixels } from '@/ui/hub/hubSampleProducts.testFixture';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { closeObjectModelDevice, objectModelDevice, photoThatNeedsTheModel } from './objectModelDevice.testFixture';
-import { everyPhotoIsPlain, lookRunsWithoutObjectModel, type PlainPhotoPorts } from './plainPhotoCheck';
-import { PLAIN_CHECK_MAX_PHOTOS } from './usePlainPhotoCheck';
+import { everyPhotoIsPlain, lookRunsWithoutObjectModel, PLAIN_CHECK_MAX_MS, type PlainPhotoPorts } from './plainPhotoCheck';
+import { PLAIN_CHECK_MAX_PHOTOS, usePlainPhotoCheck } from './usePlainPhotoCheck';
 
 // The look model's question may only be left out when every photo was read and answered without the model. Everything
 // else, from a doubt to an error, keeps the question.
 
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodBrandMarks', async original => ({
+  ...await original<typeof import('@/ui/projects/project-methods-lazy/projectMethodBrandMarks')>(),
+  learnProjectBrandMarks: async () => ({ templates: [], photos: 0 }),
+}));
 vi.mock('@litertjs/core', () => ({ loadLiteRt: async () => undefined, isWebGPUSupported: () => false, loadAndCompile: vi.fn(), Tensor: class {} }));
 
 let made = 0;
@@ -85,6 +90,15 @@ describe('everyPhotoIsPlain', () => {
     await expect(check(projectOf(1), given, ['d0'], page.signal)).resolves.toBe(false);
   });
 
+  it.each(['learnMarks', 'assess'] as const)('says no when %s never answers, so the question is not kept back', async stuck => {
+    vi.useFakeTimers();
+    try {
+      const answer = check(projectOf(2), { ...ports(() => PLAIN), [stuck]: () => new Promise<never>(() => undefined) });
+      await vi.advanceTimersByTimeAsync(PLAIN_CHECK_MAX_MS);
+      await expect(answer).resolves.toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('remembers a stored photo it found plain, and reads it again when its content changes', async () => {
     const project = projectOf(1);
     const stored = (tileDocumentId: string) => ({ ...project,
@@ -115,6 +129,7 @@ describe('lookRunsWithoutObjectModel', () => {
     ['clears logos', d => { d.artifact.logos = { policy: 'remove' }; }],
     ['names its subject', d => { d.artifact.subjectPrompt = 'the mug'; }],
     ['carries a capability', d => { d.artifact.capabilities = [{}]; }],
+    ['leaves out approved margin marks', d => { d.artifact.marginText = { policy: 'leave-out', marks: [{}] }; }],
     ['is of another version', d => { d.schema = 'general-image-method-v5'; }],
   ])('keeps the question for a look that %s, without reading a photo', async (_what, change) => {
     const { plain, given } = await run(change);
@@ -155,4 +170,19 @@ describe('the sample project, with a counted network', () => {
     await expect(check(projectOf(6), withPhotos(mixed))).resolves.toBe(false);
     expect(device.modelRequests()).toBe(0);
   }, 60_000);
+
+  // The card's own path with nothing about the check faked but the worker's thread.
+  it.each([['plain', 'every photo is plain', false], ['needs', 'one photo needs the model', true]] as const)(
+    'tells the card `%s` when %s', async (verdict, _when, mixed) => {
+      const own = new Map<string, unknown>(mixed ? new Map([...photos].map(([id, photo]) => [id, id === 'd5' ? photoThatNeedsTheModel() : photo])) : photos);
+      vi.stubGlobal('Worker', class {
+        onmessage: ((event: { data: unknown }) => void) | null = null;
+        postMessage({ id }: { id: string }) { queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(own.get(id) as LocalMethodSource, true) })); }
+        terminate() { /* Nothing runs. */ }
+      });
+      const project = projectOf(6);
+      const { result } = renderHook(() => usePlainPhotoCheck(project, idsOf(project), project.id, true));
+      expect(result.current).toBe('checking');
+      await waitFor(() => expect(result.current).toBe(verdict), { timeout: 30_000 });
+    }, 60_000);
 });

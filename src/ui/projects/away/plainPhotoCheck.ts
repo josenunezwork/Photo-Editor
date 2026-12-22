@@ -63,13 +63,16 @@ const pagePorts: PlainPhotoPorts = {
   },
 };
 
+/** A check that has not finished by then counts as a no: the question is shown rather than kept back by a slow or stuck read. */
+export const PLAIN_CHECK_MAX_MS = 20_000;
+
 /** Photos already found plain on this visit, by their stored content, so Use This Look does not read them again. */
 const plain = new Set<string>();
 
 /**
  * True only when each photo in `ids` was read and the plain step alone found its product, in a project of at most
  * `PLAIN_CHECK_MAX_PHOTOS` photos with no learned logo or overlay (cleaning one changes the pixels the run separates).
- * Ends at the first photo that says otherwise.
+ * Ends at the first photo that says otherwise, or after `PLAIN_CHECK_MAX_MS`.
  */
 export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly string[], anchorClipped: boolean, signal: AbortSignal,
   ports: PlainPhotoPorts = pagePorts): Promise<boolean> {
@@ -79,7 +82,12 @@ export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly s
   if (photos.some(found => found.length !== 1)) return false;
   const ended = new AbortController();
   const both = AbortSignal.any([signal, ended.signal]);
-  try {
+  const timer = setTimeout(() => ended.abort(), PLAIN_CHECK_MAX_MS);
+  const stopped = new Promise<false>(resolve => {
+    if (both.aborted) resolve(false);
+    else both.addEventListener('abort', () => resolve(false), { once: true });
+  });
+  const read = async (): Promise<boolean> => {
     const marks = await ports.learnMarks(project, both);
     if (both.aborted || marks.templates.length || marks.overlayTemplates?.length || marks.unreadablePhotos) return false;
     const queue = photos.flat();
@@ -97,25 +105,31 @@ export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly s
       }
     };
     await Promise.all(Array.from({ length: sampleSubjectCheckConcurrency(globalThis.navigator?.hardwareConcurrency) }, next));
-    return every && !signal.aborted;
+    return every && !both.aborted;
+  };
+  try {
+    // A read that does not listen to the signal cannot hold the answer back.
+    return await Promise.race([read(), stopped]);
   } catch {
     return false;
   } finally {
+    clearTimeout(timer);
     ended.abort();
   }
 }
 
 /**
  * Whether this saved look, run on `ids`, reaches the plain step's answer unchanged on every photo. A look that clears
- * or replaces logos, names its subject, carries a capability or was proved on learned marks separates the product some
- * other way, so it is asked about as before.
+ * or replaces logos, leaves out approved margin marks, names its subject, carries a capability or was proved on learned
+ * marks separates other pixels or separates them some other way, so it is asked about as before.
  */
 export async function lookRunsWithoutObjectModel(project: LibraryProject, version: Pick<GeneralImageMethodVersion, 'definition'>,
   ids: readonly string[], ports?: PlainPhotoPorts): Promise<boolean> {
   const { definition } = version;
   if (definition.schema !== 'general-image-method-v6') return false;
   const { artifact } = definition;
-  if ((artifact.logos && artifact.logos.policy !== 'keep') || artifact.subjectPrompt || artifact.capabilities?.length) return false;
+  if ((artifact.logos && artifact.logos.policy !== 'keep') || artifact.subjectPrompt || artifact.capabilities?.length
+    || (artifact.marginText !== undefined && artifact.marginText !== 'check')) return false;
   const anchorClipped = artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
   return everyPhotoIsPlain(project, ids, anchorClipped, new AbortController().signal, ports);
 }
