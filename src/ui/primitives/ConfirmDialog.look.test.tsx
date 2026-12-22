@@ -11,7 +11,12 @@ import {
   CONFIRM_DANGER_BUTTON_CLASS,
   ConfirmDialog,
 } from './ConfirmDialog';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_PINNED_FOOTER_CLASS } from './dialogLayout';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from './dialogLayout';
 
 afterEach(cleanup);
 
@@ -19,6 +24,12 @@ const base = { body: 'This cannot be undone.', confirmLabel: 'Delete', onConfirm
 const tokens = (element: HTMLElement) => element.className.split(/\s+/u);
 
 describe('ConfirmDialog look', () => {
+  it('shares the form dialogs\' primary (with its hover ring) and Cancel instead of copies', () => {
+    expect(CONFIRM_ACTION_BUTTON_CLASS).toBe(DIALOG_SUBMIT_BUTTON_CLASS);
+    expect(CONFIRM_CANCEL_BUTTON_CLASS).toBe(DIALOG_CANCEL_BUTTON_CLASS);
+    expect(CONFIRM_ACTION_BUTTON_CLASS).toContain('hover:ring-1');
+  });
+
   it('draws a destructive confirm as a filled danger button with no border or ring', () => {
     render(createElement(ConfirmDialog, base));
     const classes = tokens(screen.getByRole('button', { name: 'Delete' }));
