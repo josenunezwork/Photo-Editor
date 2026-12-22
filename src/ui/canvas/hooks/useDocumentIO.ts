@@ -41,7 +41,7 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
-import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
+import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { announceReplacedFile, onFileReplacedElsewhere } from '@/lib/platform/replacedFiles';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -88,7 +88,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { PROJECT_SAVE_WAITING_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { PROJECT_SAVE_WAITING_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, PROJECT_SAVE_CLOSE_REASON, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -364,6 +364,12 @@ interface LoadedProjectLayer {
   mask: LoadedProjectMask | null;
 }
 
+/** A write to a file, from its first byte until its outcome is published. `lost`: someone else took the file since. */
+interface FileWrite {
+  readonly handle: FileSystemFileHandle;
+  lost: boolean;
+}
+
 /** Waits up to 30 s for a tab change or Ask variant to finish; the caller still checks what it finds. */
 async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
   const busy = () => tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive;
@@ -637,7 +643,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         storesSavedSelections: false,
         stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
-      if (!savedSelections?.length) releaseRecoveryCopy(tab.id);
+      if (!savedSelections?.length) releaseRecoveryCopy(tab.id, 'file-lost');
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
@@ -654,6 +660,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // may be pending globally. Per-tab guards still let a different tab replace
   // its resolver and strand the first caller.
   const closeInFlightRef = useRef(false);
+  /**
+   * What a save or a close must know, with no wait in between, before it calls work saved or deletes its copy:
+   * which files are being written, which reports of a replaced file are still being compared, and how often each
+   * tab lost its file.
+   */
+  const fileWritesRef = useRef(new Map<string, FileWrite>());
+  const fileChecksRef = useRef(new Set<Promise<void>>());
+  const fileLossesRef = useRef(new Map<string, number>());
+  /** Resolves with no comparison left running. Decide in the same turn: the next message may start another. */
+  const waitForFileChecks = useCallback(async (): Promise<void> => {
+    while (fileChecksRef.current.size > 0) await Promise.allSettled(fileChecksRef.current);
+  }, []);
   const layeredExportAttemptRef = useRef<object | null>(null);
   const releaseTabBusy = useCallback(() => {
     // Each facade setter can synchronously notify Zustand subscribers. Attempt
@@ -2715,9 +2733,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (useEditorStore.getState().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
         if (useEditorStore.getState().opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
       };
+      // The browser empties a chosen file before its dialog answers, so until that save ends the file may hold nothing.
+      const refuseWhileSaving = (): boolean => {
+        const saving = saveInFlightRef.current;
+        if (!saving.has(tabId) && !(saving.size > 0 && documentFileHandlesRef.current.has(tabId))) return false;
+        outcome = { disposition: 'refused', code: 'save', reason: PROJECT_SAVE_CLOSE_REASON };
+        showToast(PROJECT_SAVE_CLOSE_REASON, 'info');
+        return true;
+      };
+      if (refuseWhileSaving()) return;
       closeInFlightRef.current = true;
       try {
         let copyVisit: { returnTabId: string; epoch: number } | undefined;
+        // A tab that lost its file after this question was answered, or skipped, must be asked about again.
+        const fileLosses = () => fileLossesRef.current.get(tabId) ?? 0;
+        let lossesKnown = fileLosses();
         let closeChoice = await confirmCloseDocumentTab(closingTab, undefined, storagePressure);
         while (closeChoice.action === 'save-copy') {
           const copy = closeChoice;
@@ -2746,6 +2776,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             });
           const latestTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!latestTab) return;
+          lossesKnown = fileLosses();
           closeChoice = await confirmCloseDocumentTab(latestTab, feedback, storagePressure);
         }
         if (closeChoice.action === 'cancel') {
@@ -2794,6 +2825,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'refused', code: 'busy' };
           return;
         }
+        // No save can start once this close holds the editor, below.
+        if (refuseWhileSaving()) return;
         if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
           outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
           showToast(outcome.reason!, 'info');
@@ -2832,6 +2865,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         assertNoEffectDraft();
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
+        await waitForFileChecks();
+        if (fileLosses() !== lossesKnown) {
+          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
+          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          return;
+        }
 
         if (tabId !== activeId) {
           const remainingTabs = sourceTabs.filter((tab) => tab.id !== tabId);
@@ -2882,7 +2921,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             tabId: finalTargetId, document: targetTab.session?.document ? new WeakRef(targetTab.session.document) : null,
             epoch: source.documentReplacementEpoch + 1,
           } }));
-          if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
+          if (targetTab.session?.document) {
+            await hydratePagedDocument(targetTab.session.document);
+            await waitForFileChecks();
+            if (fileLosses() !== lossesKnown) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
+          }
           publishCloseStep(() => restoreLiveDocumentTab(targetTab, transitionToken ?? undefined), () => {
             const restored = useEditorStore.getState();
             const expectedDraft = targetTab.session?.effectDraft;
@@ -2997,7 +3040,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -3252,8 +3295,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
     const stops = [useEditorStore.subscribe(check), useDocumentTabsStore.subscribe(check)];
   }, [liveTabDocument, tabOperationBusyRef]);
-  /** The document whose "not saved yet" card may still be up; the save's own outcome takes that card's place. */
-  const saveWaitingForRef = useRef<string | null>(null);
+  /** Documents whose "not saved yet" card may still be up; a save's own outcome takes that card's place. */
+  const savesWaitingRef = useRef(new Set<string>());
   const saveAgainRef = useRef<(fileName?: string) => void>(() => undefined);
 
   /** No state of this tab, now or through Undo and Redo, counts as saved any more. */
@@ -3266,9 +3309,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [activeDocumentTabIdRef, documentTabsRef]);
 
   /** Nothing threatens these tabs' files any more, so a saved or closed tab needs no recovery copy. */
-  const dropHeldCopies = useCallback((tabIds: readonly string[]): void => {
+  const dropHeldCopies = useCallback((tabIds: readonly string[], reason: RecoveryHoldReason): void => {
     for (const tabId of tabIds) {
-      releaseRecoveryCopy(tabId);
+      releaseRecoveryCopy(tabId, reason);
       const unneeded = () => !liveTabIsDirty(tabId) || tabStillShowsItsSave(tabId)();
       if (unneeded()) void cleanupRecoveryCheckpoint(tabId, null, unneeded);
     }
@@ -3282,21 +3325,31 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    */
   const findFileOwners = useCallback(async (savingTabId: string, target: FileSystemFileHandle) => {
     const compared = new Map<FileSystemFileHandle, boolean | 'unknown'>();
-    await Promise.all([...documentFileHandlesRef.current.values()].map(async (handle) => {
+    const writing = [...fileWritesRef.current.values()].map((write) => write.handle);
+    await Promise.all([...documentFileHandlesRef.current.values(), ...writing].map(async (handle) => {
       try { compared.set(handle, handle === target || await handle.isSameEntry(target)); }
       catch { compared.set(handle, 'unknown'); }
     }));
-    return (fileName: string, includeSaving: boolean): readonly string[] => {
+    return (fileName: string, includeSaving: boolean): void => {
       const released: string[] = [];
-      for (const [tabId, handle] of [...documentFileHandlesRef.current]) {
-        // A file bound since the comparison is unknown too, and unknown counts as the same file.
-        const same = compared.get(handle) ?? 'unknown';
+      // A file bound since the comparison is unknown too, and unknown counts as the same file.
+      const sameFile = (handle: FileSystemFileHandle) => compared.get(handle) ?? 'unknown';
+      const losing = new Map(documentFileHandlesRef.current);
+      for (const [tabId, write] of fileWritesRef.current) {
+        if (tabId === savingTabId || sameFile(write.handle) === false) continue;
+        write.lost = true;
+        // A first save has no file yet, but its document must not close in silence either.
+        if (!losing.has(tabId)) losing.set(tabId, write.handle);
+      }
+      for (const [tabId, handle] of losing) {
+        const same = sameFile(handle);
         if (same === false || (tabId === savingTabId && !includeSaving)) continue;
         const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
         const document = liveTabDocument(tabId).document;
         documentFileHandlesRef.current.delete(tabId);
         documentFileHandleDocumentsRef.current.delete(tabId);
-        holdRecoveryCopy(tabId);
+        fileLossesRef.current.set(tabId, (fileLossesRef.current.get(tabId) ?? 0) + 1);
+        holdRecoveryCopy(tabId, 'file-lost');
         // Its recovery copy was dropped when it was saved; let the next one be written.
         if (document) {
           noteRecoverySavepoint(tabId, document, { stillSaved: () => false });
@@ -3305,27 +3358,33 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         forgetTabSave(tabId);
         released.push(tabId);
         // The saving tab's own outcome is told by the save itself.
-        if (tab && tabId !== savingTabId) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
+        if (tab && tabId !== savingTabId && !fileWritesRef.current.has(tabId)) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
       }
       if (released.length > 0) {
         const copied = flushRecoveryCheckpoint();
         void (async () => {
           // A tab change that was running may have put the older, saved state back.
           await waitForDocumentIdle(() => tabOperationBusyRef.current);
-          released.filter(recoveryCopyIsHeld).forEach(forgetTabSave);
-          if (!(await copied).ok && released.some(recoveryCopyIsHeld)) await flushRecoveryCheckpoint();
+          const lost = () => released.filter((tabId) => recoveryCopyIsHeld(tabId, 'file-lost'));
+          lost().forEach(forgetTabSave);
+          if (!(await copied).ok && lost().length > 0) await flushRecoveryCheckpoint();
         })();
       }
-      return released;
     };
   }, [documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, forgetTabSave, liveTabDocument, showToast, tabOperationBusyRef]);
 
+  /** The file has just lost its contents: compares and releases as one check that saves and closes wait for. */
+  const releaseLostFile = useCallback((savingTabId: string, handle: FileSystemFileHandle): Promise<void> => {
+    const check = findFileOwners(savingTabId, handle).then((release) => { release(handle.name, true); })
+      .finally(() => { fileChecksRef.current.delete(check); });
+    fileChecksRef.current.add(check);
+    return check;
+  }, [findFileOwners]);
+
   // Another window emptied or wrote a file: any document here that was opened from it is not saved any more.
-  const findFileOwnersRef = useRef(findFileOwners);
-  useEffect(() => { findFileOwnersRef.current = findFileOwners; }, [findFileOwners]);
-  useEffect(() => onFileReplacedElsewhere((handle) => {
-    void findFileOwnersRef.current('', handle).then((release) => { release(handle.name, true); });
-  }), []);
+  const releaseLostFileRef = useRef(releaseLostFile);
+  useEffect(() => { releaseLostFileRef.current = releaseLostFile; }, [releaseLostFile]);
+  useEffect(() => onFileReplacedElsewhere((handle) => { releaseLostFileRef.current('', handle).catch(() => undefined); }), []);
 
   const saveProject = useCallback(async (
     requestedFileName?: string,
@@ -3341,12 +3400,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let archiveByteSize: number | undefined;
     let editorComplete = false;
     let pickedHandle = null as FileSystemFileHandle | null;
-    let releaseOtherOwners = null as Awaited<ReturnType<typeof findFileOwners>> | null;
-    let releasedOnPick: readonly string[] = [];
+    let fileWrite = null as FileWrite | null;
     let refusalReason: string | undefined;
     const showOutcome: ShowNotification = (message, tone = 'info', action) => {
-      if (initialDocument && saveWaitingForRef.current === initialDocument.id) {
-        saveWaitingForRef.current = null;
+      if (initialDocument && savesWaitingRef.current.delete(initialDocument.id)) {
         showToast(message, tone, action, undefined, { ...operationNotificationPolicy(initialDocument.id, tone), replaceKey: 'project-save-waiting' });
       } else if (action) showToast(message, tone, action);
       else showToast(message, tone);
@@ -3494,8 +3551,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         releaseTabBusy();
         editFenceHeld = false;
         // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
-        const copiedAhead = [...documentFileHandlesRef.current.keys()].filter((tabId) => !recoveryCopyIsHeld(tabId));
-        copiedAhead.forEach(holdRecoveryCopy);
+        const copiedAhead = [...documentFileHandlesRef.current.keys()];
+        const thisDialog = Symbol('save dialog');
+        copiedAhead.forEach((tabId) => { holdRecoveryCopy(tabId, thisDialog); });
         try {
           const picking = pickSaveFile(fileName, SAVE_PROJECT_ACCEPT_TYPES);
           if (copiedAhead.length > 0) void flushRecoveryCheckpoint();
@@ -3503,8 +3561,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (pickedHandle) {
             // The browser has emptied the chosen file already: whatever used it is saved nowhere until a write lands.
             announceReplacedFile(pickedHandle);
-            releaseOtherOwners = await findFileOwners(savingTabId, pickedHandle);
-            releasedOnPick = releaseOtherOwners(pickedHandle.name, true);
+            await releaseLostFile(savingTabId, pickedHandle);
           }
           // Dismissing the dialog is a choice, not a failure: no reason, no toast.
           if (!pickedHandle) {
@@ -3519,7 +3576,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (!reused && isFsAccessGestureRefusal(error)) {
             keepReadySave({ tabId: savingTabId, document: currentDocument, savedSelections: savingSavedSelections, stored, archive });
             const documentId = currentDocument.id;
-            saveWaitingForRef.current = documentId;
+            savesWaitingRef.current.add(documentId);
             refusalReason = projectSaveReadyReason(fileName);
             showToast(PROJECT_SAVE_WAITING_COPY.message(fileName), 'info', {
               label: PROJECT_SAVE_WAITING_COPY.save,
@@ -3529,7 +3586,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             return false;
           }
         } finally {
-          dropHeldCopies(copiedAhead.filter((tabId) => !releasedOnPick.includes(tabId)));
+          dropHeldCopies(copiedAhead, thisDialog);
         }
       }
       if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name, liveTabIsDirty(savingTabId)), 'error');
@@ -3546,31 +3603,39 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument)) {
           return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
         }
-        releaseOtherOwners ??= await findFileOwners(savingTabId, targetHandle);
+        // From here a report about this file marks this write, even before the tab is bound to it.
+        fileWrite = { handle: targetHandle, lost: false };
+        fileWritesRef.current.set(savingTabId, fileWrite);
+        const releaseOtherOwners = await findFileOwners(savingTabId, targetHandle);
+        if (writableHandle && fileWrite.lost) {
+          return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
+        }
         saveStage = 'create-writable';
         await writeFileHandle(targetHandle, archive);
         deliveredFileName = fileName;
         delivery = 'on-disk';
         saveStage = 'publish';
         announceReplacedFile(targetHandle);
-        if (writableHandle) {
-          // Another window may have taken the file during this write. These bytes landed, so the tab has its file again.
-          documentFileHandlesRef.current.set(savingTabId, writableHandle);
-          documentFileHandleDocumentsRef.current.set(savingTabId, currentDocument);
-        }
         // Opened files are only replaced now; for a chosen one this catches a tab that took the file since.
-        if (recoveryCopyIsHeld(savingTabId)) dropHeldCopies([savingTabId]);
         releaseOtherOwners(fileName, false);
-        if (!separateCopy) {
-          // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
-          let written: File | null = null;
-          try { written = await targetHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
-          recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
-        }
+        let written: File | null = null;
+        if (!separateCopy) try { written = await targetHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
+        // Nothing was fenced during the dialog, so a tab change or an Ask variant may be running.
+        // The bytes are in the file whatever happens next, so a wait that runs out is not a failed save.
+        let idle = true;
+        do {
+          await waitForFileChecks();
+          if (pickedHandle) idle = await waitForDocumentIdle(() => tabOperationBusyRef.current);
+        } while (fileChecksRef.current.size > 0);
+        // The one decision. From here to the published savepoint nothing may wait: a report that the file was
+        // replaced lands either before this line, and the save is not called saved, or after the tab is bound to
+        // the file, and the report finds it.
+        if (fileWrite.lost) return refuse(projectSaveOvertakenReason(fileName, liveTabIsDirty(savingTabId)), 'error');
+        if (stored.unreadable.length === 0 && recoveryCopyIsHeld(savingTabId, 'file-lost')) dropHeldCopies([savingTabId], 'file-lost');
+        // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
+        if (!separateCopy) recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
+        if (!idle) return refuse(projectSaveTabChangedReason(fileName, destination));
         if (pickedHandle) {
-          // Nothing was fenced during the dialog, so a tab change or an Ask variant may be running.
-          // The bytes are in the file whatever happens next, so a wait that runs out is not a failed save.
-          if (!await waitForDocumentIdle(() => tabOperationBusyRef.current)) return refuse(projectSaveTabChangedReason(fileName, destination));
           const live = liveTabDocument(savingTabId).document;
           if (!separateCopy && live && live !== currentDocument && documentsSharePublishedLineage(currentDocument, live)) {
             // The file holds the version from before the change; the tab keeps it and stays unsaved.
@@ -3668,6 +3733,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } catch (error) {
       cleanupFailureReported = true;
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
+      if (fileWrite?.lost && delivery === 'on-disk') return refuse(projectSaveOvertakenReason(fileWrite.handle.name, liveTabIsDirty(savingTabId)), 'error');
       // The bytes landed before this error, so the save must not read as failed.
       if (pickedHandle && delivery === 'on-disk') return refuse(projectSaveTabChangedReason(deliveredFileName ?? pickedHandle.name, 'on-disk'));
       if (pickedHandle) return refuse(projectSaveChosenFileFailedReason(pickedHandle.name, saveStage, liveTabIsDirty(savingTabId)), 'error');
@@ -3721,6 +3787,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // This is intentionally the outermost local cleanup: an observable
           // busy-store subscriber may throw while releaseTabBusy projects false.
           saveInFlightRef.current.delete(savingTabId);
+          if (fileWritesRef.current.get(savingTabId) === fileWrite) fileWritesRef.current.delete(savingTabId);
           if (onOutcome && delivery && deliveredFileName !== null) {
             const outcome: Readonly<ProjectSaveOutcome> = Object.freeze({
               fileName: deliveredFileName,
@@ -3741,7 +3808,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, dropHeldCopies, findFileOwners, forgetTabSave, keepReadySave, latestRecentCaptureTokensRef, liveTabDocument, liveTabIsDirty, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, dropHeldCopies, findFileOwners, forgetTabSave, keepReadySave, releaseLostFile, waitForFileChecks, latestRecentCaptureTokensRef, liveTabDocument, liveTabIsDirty, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
   useEffect(() => { saveAgainRef.current = (fileName) => { void saveProject(fileName); }; }, [saveProject]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {

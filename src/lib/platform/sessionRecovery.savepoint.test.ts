@@ -63,7 +63,7 @@ describe('recovery checkpoints after a save', () => {
   it('a held tab keeps its copy through every cleanup, and is copied even while its save stands', async () => {
     const tabId = 'tab-held';
     noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
-    holdRecoveryCopy(tabId);
+    holdRecoveryCopy(tabId, 'file-lost');
     try {
       await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
       await expect(settleRecoveryCheckpointAfterSave(tabId, live(base))).resolves.toMatchObject({ outcome: 'superseded' });
@@ -73,7 +73,7 @@ describe('recovery checkpoints after a save', () => {
       await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'superseded' });
       await expect(clearRecoverySession(tabId)).resolves.toBe(false);
       await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
-    } finally { releaseRecoveryCopy(tabId); }
+    } finally { releaseRecoveryCopy(tabId, 'file-lost'); }
     await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'cleared' });
     await expect(loadRecoverySession(tabId)).resolves.toBeNull();
   });

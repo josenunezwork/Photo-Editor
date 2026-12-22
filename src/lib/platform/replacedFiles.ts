@@ -14,7 +14,9 @@ function openChannel(): BroadcastChannel | null {
 
 function isFileHandle(value: unknown): value is FileSystemFileHandle {
   return typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'file'
-    && typeof (value as { name?: unknown }).name === 'string';
+    && typeof (value as { name?: unknown }).name === 'string'
+    // Without this a comparison would throw, and a failed comparison counts as the same file for every document.
+    && typeof (value as { isSameEntry?: unknown }).isSameEntry === 'function';
 }
 
 /** One listener per page. The page's own announcements never come back to it. */

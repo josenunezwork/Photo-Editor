@@ -41,9 +41,9 @@ const otherWindow = () => {
 };
 
 type Disk = { bytes: number[] };
-function handleOn(disk: Disk, name = 'shared.gimpshop', write?: () => Promise<void>): FileSystemFileHandle {
+function handleOn(disk: Disk, name = 'shared.gimpshop', write?: () => Promise<void>, read?: () => Promise<void>): FileSystemFileHandle {
   return { kind: 'file', name, disk, isSameEntry: async (other: unknown) => (other as { disk: unknown }).disk === disk, queryPermission: async () => 'granted',
-    getFile: async () => new File([new Uint8Array(disk.bytes)], name),
+    getFile: async () => { await read?.(); return new File([new Uint8Array(disk.bytes)], name); },
     createWritable: async () => ({ write: async (bytes: ArrayBuffer) => { await write?.(); disk.bytes = [...new Uint8Array(bytes)]; }, close: async () => {}, abort: async () => {} }),
   } as unknown as FileSystemFileHandle;
 }
@@ -99,7 +99,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
-  releaseRecoveryCopy('source');
+  releaseRecoveryCopy('source', 'file-lost');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -194,6 +194,21 @@ describe('when the click expired before the Save dialog could open', () => {
     expect(vi.mocked(createGimpshopArchive).mock.lastCall![0].document.name).toBe('Edited');
   });
 
+  it('takes down each document’s own card when two are waiting', async () => {
+    const { result } = await expired();
+    const first = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Second'), { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', first), sessionTab('second', useEditorStore.getState().captureDocumentSession())], 'second');
+    picker.mockRejectedValueOnce(named('SecurityError'));
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(cards.filter((item) => item.message.includes('is not saved yet'))).toHaveLength(2);
+    useEditorStore.getState().restoreDocumentSession(first);
+    useDocumentTabsStore.getState().publish(useDocumentTabsStore.getState().tabs, 'source');
+    picker.mockResolvedValueOnce(handleOn({ bytes: [] }));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(cards.filter((item) => item.message.includes('is not saved yet')).map((item) => item.message)).toEqual([expect.stringContaining('Second')]);
+  });
+
   it('does nothing for a different document', async () => {
     await expired();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'), { dirty: true });
@@ -253,18 +268,57 @@ describe('when another browser window replaces a file', () => {
     expect(other.heard).toEqual(['shared.gimpshop']);
   });
 
-  it('still hears of a later replacement when the first one arrived during its own save', async () => {
+  it.each([
+    ['an in-place save', 'write', false], ['an in-place save', 'read', false],
+    ['a first save', 'write', true], ['a first save', 'read', true],
+  ] as const)('does not call %s saved when the file is replaced during its %s', async (_name, at, first) => {
     const disk: Disk = { bytes: [] };
-    let during = async () => {};
-    const { ports, result } = await saved(disk, () => during());
     const other = otherWindow();
-    edit('Edited');
-    during = async () => { other.replaces(handleOn(disk)); await settle(); };
-    await expect(result.current.saveProject()).resolves.toBe(true);
-    await settle();
-    expect(ports.documentFileHandlesRef.current.has('source')).toBe(true);
-    other.replaces(handleOn(disk));
-    await vi.waitFor(() => expect(useEditorStore.getState().dirty).toBe(true));
+    let armed = first;
+    const replace = (when: string) => async () => { if (armed && when === at) { await settle(); disk.bytes = []; other.replaces(handleOn(disk)); await settle(); } };
+    const { ports, result } = mount();
+    picker.mockResolvedValueOnce(handleOn(disk, undefined, replace('write'), replace('read')));
+    if (!first) {
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      edit('Edited');
+      armed = true;
+    }
+    const cleanup = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint');
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(useEditorStore.getState().dirty).toBe(true);
     expect(recoveryCopyIsHeld('source')).toBe(true);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+    expect(card('was replaced by another save, so it may not hold your work. Your work is still open and unsaved.')).toBeDefined();
+    expect(card('Saved to')?.message).toBe(first ? undefined : 'Saved to shared.gimpshop · on disk');
+  });
+
+  it.each([['cancelled', true], ['answered with another file', false]])('keeps the copy of a file lost while the Save dialog was open, when the dialog is %s', async (_name, cancel) => {
+    const disk: Disk = { bytes: [] };
+    const { result } = await saved(disk);
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession()), createEmptyDocumentTab('second')], 'second');
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Second'), { dirty: true });
+    useDocumentTabsStore.getState().publish([tab('source'), sessionTab('second', useEditorStore.getState().captureDocumentSession())], 'second');
+    const other = otherWindow();
+    picker.mockImplementationOnce(async () => {
+      disk.bytes = [];
+      other.replaces(handleOn(disk));
+      await settle();
+      expect(tab('source').dirty).toBe(true);
+      if (cancel) throw named('AbortError');
+      return handleOn({ bytes: [] }, 'copy.gimpshop');
+    });
+    await expect(result.current.saveProject('copy.gimpshop')).resolves.toBe(!cancel);
+    await settle();
+    expect(recoveryCopyIsHeld('source')).toBe(true);
+    await expect(sessionRecovery.clearRecoverySession('source')).resolves.toBe(false);
+  });
+
+  it('ignores a message that only looks like a file', async () => {
+    const { ports } = await saved({ bytes: [] });
+    otherWindow().replaces({ kind: 'file', name: 'x.gimpshop' } as never);
+    await settle();
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(true);
   });
 });

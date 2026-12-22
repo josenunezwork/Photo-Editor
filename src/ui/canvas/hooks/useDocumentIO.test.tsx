@@ -3292,8 +3292,8 @@ describe('saving to a file chosen in the browser Save dialog', () => {
   });
   afterEach(() => {
     delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
-    releaseRecoveryCopy('source');
-    releaseRecoveryCopy('b');
+    releaseRecoveryCopy('source', 'file-lost');
+    releaseRecoveryCopy('b', 'file-lost');
     detachedProjectPhotos.clear();
   });
 

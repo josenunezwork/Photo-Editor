@@ -54,11 +54,11 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
       onLostMasks: () => undefined,
       masks: { maskIsGone: () => false, reinstallMask: () => undefined, maskGeometryToken: () => '0' },
     });
-    holdRecoveryCopy(tab.id);
+    holdRecoveryCopy(tab.id, 'file-lost');
     try {
       await write();
       await expect(loadRecoverySession(tab.id)).resolves.not.toBeNull();
-    } finally { releaseRecoveryCopy(tab.id); }
+    } finally { releaseRecoveryCopy(tab.id, 'file-lost'); }
     await write();
     await vi.waitFor(async () => { expect(await loadRecoverySession(tab.id)).toBeNull(); });
   });

@@ -2133,10 +2133,12 @@ export async function cleanupRecoveryCheckpoint(
       const initialRecord = witness ? null : await tileStore.loadDocument<unknown>(tileDocumentId);
       const initialSession = initialRecord ? tiledSessionFromRecord(initialRecord) : null;
       const legacyRetained = await hasRetainedLegacyRecovery(tabId);
+      // Asked again at the delete itself: the tab's file may have been lost during the reads above.
+      const admitted = () => !recoveryCopyIsHeld(tabId) && (!admit || admit());
       if (!witness && initialSession?.checkpointId) {
         witness = { checkpointId: initialSession.checkpointId, tabId, tileDocumentId };
       }
-      if (admit && !admit()) return { outcome: 'superseded', witness };
+      if (!admitted()) return { outcome: 'superseded', witness };
       let cleared = false;
       try {
         if (witness) {
@@ -2145,7 +2147,7 @@ export async function cleanupRecoveryCheckpoint(
             return session?.checkpointId === witness!.checkpointId
               && session.tabId === witness!.tabId
               && session.tileDocumentId === witness!.tileDocumentId
-              && (!admit || admit());
+              && admitted();
           });
         }
       } catch {
@@ -2158,7 +2160,7 @@ export async function cleanupRecoveryCheckpoint(
         return { outcome: 'failed', witness: null };
       }
       if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
-      if (!admit || admit()) {
+      if (admitted()) {
         // The tiled checkpoint is gone, so its live protection state must not
         // linger merely because a separately retained compatibility archive needs
         // an explicit recovery-dialog decision.
@@ -2203,6 +2205,7 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
 
   try {
     return await enqueueRecoveryMutation(async () => {
+      if (recoveryCopyIsHeld(tabId)) return false;
       lastSavedDocumentByTab.delete(tabId);
       const [legacyCleared, tilesCleared] = await Promise.all([
         deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),

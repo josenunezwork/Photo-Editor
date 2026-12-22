@@ -54,6 +54,11 @@ export function projectSaveReplacedNotice(title: string, fileName: string, certa
     : `“${title}” is marked unsaved, because “${fileName}” may be its file.`;
 }
 
+/** Another save took the file before this one could be confirmed, so nobody can say what it holds now. */
+export function projectSaveOvertakenReason(fileName: string, unsaved: boolean): string {
+  return `“${fileName}” was replaced by another save, so it may not hold your work. Your work is still open${unsaved ? ' and unsaved' : ''}. Save again, or choose another place.`;
+}
+
 /** The finish line after Save Project File sends the file as a download. */
 export function projectSaveDownloadedCopy(fileName: string): string {
   return savesGoStraightToDownloads()
@@ -106,3 +111,6 @@ export const MISSING_MASK_COPY = {
   unreadRestored: (names: readonly string[]): string => `${unreadMasks(names)}, so ${names.length === 1 ? 'it isn’t' : 'they aren’t'} shown. The recovery copy was kept.`,
   saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
 };
+
+/** Closing waits for a save, because the chosen file may be empty until the save ends. */
+export const PROJECT_SAVE_CLOSE_REASON = 'A save is still running or its Save dialog is open. Finish or cancel it, then close this document.';
