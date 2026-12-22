@@ -1922,6 +1922,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       live: <GeneralImageThreadLiveLine source={liveLineSource} /> });
     return () => onLiveTurn(null);
   }, [onLiveTurn, runLive, liveLineSource]);
+  const onDiscardWaiting = threadSeat?.onDiscardWaiting;
+  useEffect(() => {
+    if (!onDiscardWaiting || !discardPending) return undefined;
+    // `discardStop` is cleared by Finish and by Undo, so a second call in the same frame does nothing.
+    onDiscardWaiting({ finish: () => { if (discardStop.current) latestFinishDiscard.current?.(); } });
+    return () => onDiscardWaiting(null);
+  }, [onDiscardWaiting, discardPending]);
   const composerHoldsWords = threadSeat?.composerHoldsWords ?? false;
   useLayoutEffect(() => {
     const current = state.view;

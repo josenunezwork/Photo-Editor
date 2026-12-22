@@ -252,6 +252,11 @@ export interface AskExperienceProps {
    * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
    */
   readonly onEngineFollowUp?: (text: string) => boolean;
+  /**
+   * Present while a discarded engine result still offers Undo. A send ends that wait (which closes the engine's turn),
+   * then goes as a new request through Ask's ordinary submit, so its Send card and consent are the usual ones.
+   */
+  readonly onFinishEngineDiscard?: () => void;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];

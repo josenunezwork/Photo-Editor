@@ -637,7 +637,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineColumnShown = active && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   // A paused engine request, which Activity lists under Needs You with the panel's own words.
   const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
+  // A discarded engine result still offering Undo: the next send from Ask's box ends that wait first.
+  const [engineDiscardWaiting, setEngineDiscardWaiting] = useState<Readonly<{ finish: () => void }> | null>(null);
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, onDiscardWaiting: setEngineDiscardWaiting, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
@@ -3097,6 +3099,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp}
+        onFinishEngineDiscard={generalImageOpen ? engineDiscardWaiting?.finish : undefined}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}

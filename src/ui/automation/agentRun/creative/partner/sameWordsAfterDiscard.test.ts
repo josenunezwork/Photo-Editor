@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { createElement, type ComponentProps } from 'react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import type { GeneralImageTaskPanel } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskPanel';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { resetAskAreaState } from './area/askAreaState';
+import { ASK_COPY } from './askCopy';
+import { CreativePartnerWorkspaceHost } from './host/CreativePartnerWorkspaceHost';
+import { renderStrict } from './testing/renderStrict';
+
+// Discard keeps the engine's turn open for ten seconds so it can offer Undo. The box used to refuse every send in that
+// time, so the same words typed again did nothing. Everything here is real except the engine's worker and the photo.
+const mocks = vi.hoisted(() => ({
+  createSession: vi.fn(),
+  /** One controller per engine request, in order. */
+  tasks: [] as { controller: GeneralImageTaskController; finish: () => void }[],
+  goals: [] as string[],
+  pair: (() => { throw new Error('unset'); }) as () => { controller: GeneralImageTaskController; status: GeneralImageWorkerStatus },
+}));
+const asset: GeneralImageAsset = { id: 'source', name: 'photo.png', role: 'source', ...encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))! };
+const status = (paid: boolean): GeneralImageWorkerStatus => ({
+  version: GENERAL_IMAGE_PROTOCOL, workerId: 'same-words', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true,
+  modelRouting: GENERAL_IMAGE_TEST_POLICY,
+  imageService: paid ? { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' } : null,
+});
+vi.mock('./host/afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work() }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
+  const connected = { phase: 'connected', worker: null, needsReconnect: false };
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {}, get: () => connected } };
+});
+vi.mock('@/ui/canvas/CanvasActionsContext', () => {
+  const actions = { createCreativePartnerSession: mocks.createSession, sampleMergedPixels: () => null, generalImage: { capture: async () => null } };
+  return { useCanvasActions: () => actions };
+});
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', async () => {
+  const { GeneralImageTaskPanel: Panel } = await import('@/ui/automation/agentRun/generalImage/GeneralImageTaskPanel');
+  return { GeneralImageTaskHost: (props: ComponentProps<typeof GeneralImageTaskPanel>) => createElement(Panel, {
+    ...props, pairWorker: async () => mocks.pair(), readAsset: async () => asset,
+    captureCurrentPhoto: async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'photo', asset }),
+  }) };
+});
+
+const idle: GeneralImageTaskView = {
+  taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle',
+  pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null,
+  activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [],
+  noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 1_500_000,
+  modelReceipts: [], error: null,
+};
+const result: GeneralImageCandidate = {
+  id: 'result', pixels: asset, summary: 'The beach', measurement: { changedPixels: 1, totalPixels: 4, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 4 },
+  hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [],
+};
+
+function newTask() {
+  let view = idle;
+  const listeners = new Set<() => void>();
+  const set = (next: GeneralImageTaskView) => { view = next; listeners.forEach(listener => listener()); };
+  const controller = {
+    getSnapshot: () => view,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    start: vi.fn(async (request: { goal: string }) => { mocks.goals.push(request.goal); set({ ...idle, taskId: 'task', assignmentId: 'assignment', phase: 'planning', source: asset, goal: request.goal }); }),
+    answer: vi.fn(async () => undefined), correct: vi.fn(async () => undefined), steer: vi.fn(() => 'queued' as const), withdrawDirection: vi.fn(), hold: vi.fn(() => true),
+    resume: vi.fn(async () => undefined), setPace: vi.fn(), selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'invalid' as const })), proceed: vi.fn(async () => undefined),
+    continueAssignment: vi.fn(async () => undefined), stop: vi.fn(), dispose: vi.fn(),
+  } as unknown as GeneralImageTaskController;
+  return { controller, finish: () => act(() => set({ ...view, phase: 'ready', candidates: [result], selectedCandidateId: result.id })) };
+}
+
+function session(): CreativePartnerCanvasSessionV1 {
+  const view = creativeAssignmentViewFixtureV1({ brief: null });
+  const client = { getView: () => view, subscribe: () => () => undefined, getReviewedRegions: () => null, dispatch: () => ({ code: 'accepted' as const }) };
+  const recovery = { retirement: null, busy: false, failure: null, notice: null };
+  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
+  return {
+    client, getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
+    context: {
+      admission: { begin: () => null }, recovery: { getView: () => recovery, subscribe: () => () => undefined, startFresh: async () => false },
+      getConsumed: () => null, install: () => false, invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null,
+    },
+    demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined,
+      reconciled: () => false, assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } } }),
+    provider: { getView: () => provider, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: () => false, cancel: vi.fn() },
+    protection: { getView: () => protection, subscribe: () => () => undefined, protect: async () => false, proposeUpdate: async () => false, acceptUpdate: async () => false, cancelUpdate: vi.fn(), release: () => false },
+    admitSource: async () => ({ code: 'admitted' }), keep: async review => ({ code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' }),
+    createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false, dispose: vi.fn(),
+  };
+}
+
+const WORDS = 'Put it on a beach';
+const box = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')!;
+const type = (words: string) => fireEvent.change(box(), { target: { value: words } });
+const enter = () => fireEvent.keyDown(box(), { key: 'Enter' });
+const sendButton = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+const waiting = () => document.querySelector('[data-general-image-discard-pending]');
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
+const started = () => mocks.tasks.filter(task => vi.mocked(task.controller.start).mock.calls.length > 0);
+
+/** Ask sends WORDS to the engine, a result arrives and the person discards it. */
+async function discardFirstResult(paid = false) {
+  mocks.pair = () => { const task = newTask(); mocks.tasks.push(task); return { controller: task.controller, status: status(paid) }; };
+  generalImageSessionSetup.set({ pairingAddress: `http://127.0.0.1:48732/#${'a'.repeat(64)}`, sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted',
+    allowImageServices: paid, maxImageCostMicros: paid ? 1_500_000 : 0, imageServiceName: paid ? 'gemini / gemini-nano-banana-2.1' : null });
+  mocks.createSession.mockResolvedValue(session());
+  useEditorStore.setState({ document: createBlankDocument(4, 4, 'Photo') });
+  renderStrict(createElement(EditorCommandRegistryProvider, null, createElement(TooltipProvider, null, createElement(CreativePartnerWorkspaceHost, { active: true, presentation: 'column' }))));
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  await settle();
+  type(WORDS);
+  enter();
+  if (paid) await pressSendCard();
+  await waitFor(() => expect(mocks.goals).toEqual([WORDS]));
+  const first = started()[0]!;
+  first.finish();
+  fireEvent.click(await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.discardResult }));
+  await waitFor(() => expect(waiting()).not.toBeNull());
+  return first;
+}
+async function pressSendCard() {
+  const send = await screen.findByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement;
+  await waitFor(() => expect(send.disabled).toBe(false));
+  fireEvent.click(send);
+}
+
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => {
+  cleanup();
+  mocks.tasks.length = 0;
+  mocks.goals.length = 0;
+  generalImageSessionSetup.clear();
+  resetAskAreaState();
+  useEditorStore.setState({ document: null });
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe('the same words after Discard', () => {
+  it.each([
+    ['Enter', () => enter()],
+    ['the Send button', () => fireEvent.click(sendButton())],
+    ['a double Enter', () => { enter(); enter(); }],
+    ['a double press of Send', () => { const button = sendButton(); fireEvent.click(button); fireEvent.click(button); }],
+  ])('runs one new request by %s while Discard still offers Undo', async (_how, send) => {
+    const first = await discardFirstResult();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    type(WORDS);
+    expect(screen.queryByText(ASK_COPY.engineIdleComposer)).toBeNull();
+    send();
+    await waitFor(() => expect(mocks.goals).toEqual([WORDS, WORDS]));
+    await settle();
+    expect(mocks.goals).toEqual([WORDS, WORDS]);
+    expect(started()).toHaveLength(2);
+    expect(started()[1]).not.toBe(first);
+    expect(first.controller.stop).toHaveBeenCalledTimes(1);
+    expect(first.controller.steer).not.toHaveBeenCalled();
+    expect(waiting()).toBeNull();
+    expect(box().value).toBe('');
+  });
+
+  it('asks on the Send card again before anything paid starts', async () => {
+    await discardFirstResult(true);
+    type(WORDS);
+    enter();
+    const send = await screen.findByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto });
+    await settle();
+    expect(mocks.goals).toEqual([WORDS]);
+    expect(send.isConnected).toBe(true);
+    await pressSendCard();
+    await waitFor(() => expect(mocks.goals).toEqual([WORDS, WORDS]));
+  });
+
+  it('keeps the discarded result for Undo while words are only typed', async () => {
+    const first = await discardFirstResult();
+    type(WORDS);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.undoDiscard }));
+    expect(await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.discardResult })).toBeTruthy();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(mocks.goals).toEqual([WORDS]);
+    expect(box().value).toBe(WORDS);
+  });
+});

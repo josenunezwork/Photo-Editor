@@ -30,6 +30,11 @@ export interface GeneralImageThreadSeat {
   /** The run is paused (its own status reads the paused sentence), or null once it is not. */
   readonly onPausedTurn?: (turn: GeneralImagePausedTurn | null) => void;
   /**
+   * A discarded result is waiting out its Undo: `finish` ends the wait now (the request stops and the panel closes), so
+   * Ask's box can send again at once. Null when nothing waits or the person brought the result back.
+   */
+  readonly onDiscardWaiting?: (waiting: Readonly<{ finish: () => void }> | null) => void;
+  /**
    * Ask's box holds words. The turn's one Stop in Ask's column is the send button's seat, which turns back into Send
    * while words wait (AskExperience's `composerStop`); for exactly that time the live row (or the rail) draws a quiet Stop instead, so
    * the column never has zero Stops or two.

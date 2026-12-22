@@ -9,7 +9,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
@@ -151,7 +151,7 @@ export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, photo, keptUndo = null } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, onFinishEngineDiscard, photo, keptUndo = null } = props;
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -824,12 +824,20 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
 
+  const submitAfterDiscard = useRef(() => {});
   const submitComposer = () => {
     // The engine's turn is open: the box never reaches Ask's own input. While its run is live the words join the
     // engine's queue; before the run (its Send card) or after it nothing is sent, so the person's own Start stays the
     // only thing that sends a request, and their words stay in the box.
     if (taskWorkspaceActive) {
       const words = draft.text.trim();
+      if (words && !composingRef.current && onFinishEngineDiscard) {
+        // Both halves run inside this press: a send left to an effect clears the box one render later, and a second
+        // Enter in between would send the words twice.
+        flushSync(onFinishEngineDiscard);
+        submitAfterDiscard.current();
+        return;
+      }
       if (words && !composingRef.current && onEngineFollowUp?.(words)) onDraftChange({ text: '', context: null });
       return;
     }
@@ -843,6 +851,8 @@ export function AskExperience(props: AskExperienceProps) {
     }
     submit();
   };
+  // The send of the newest render, which reads the closed engine turn; the press's own closure still sees it open.
+  submitAfterDiscard.current = () => { if (!taskWorkspaceActive) submitComposer(); };
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
   const draftOnPhoto = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
@@ -1901,11 +1911,11 @@ export function AskExperience(props: AskExperienceProps) {
         placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
           // The engine's open request takes the photo's clicks away, so the box does not offer them.
           : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined}
-        ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
+        ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? (onEngineFollowUp ?? onFinishEngineDiscard) !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        disabledReason={taskWorkspaceActive ? ((onEngineFollowUp ?? onFinishEngineDiscard) === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
         reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
