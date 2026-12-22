@@ -122,7 +122,11 @@ export function createAskSetEngineCanvas(input: {
           try {
             if (!await sourceCurrent() || !isActive() || signal.aborted || stages.get(stagedId) !== restore) return { status: 'stale' as const };
             const publication = await canvas.publishComposition?.({ stagedId: liveStage, signal }) ?? { status: 'unavailable' as const };
-            if (publication.status === 'published' || publication.status === 'uncertain') stages.delete(stagedId);
+            if (publication.status === 'published' || publication.status === 'uncertain') {
+              stages.delete(stagedId);
+              // The newest Keep is this layered one, which cannot be repeated: an older result must not stand in for it.
+              kept = null;
+            }
             return publication;
           } finally {
             await canvas.releaseComposition?.(liveStage);

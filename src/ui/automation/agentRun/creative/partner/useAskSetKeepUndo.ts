@@ -523,14 +523,16 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           // A Keep again whose result could not be confirmed is never offered a third time: it may already be on the photo.
           const spent = internal.engineKept !== undefined && !internal.engineKept.republish.available();
           const smallerVersionAvailable = sizeLimited && internal.projectId !== null;
+          const note = spent && !quota ? COPY.noteKeepUnconfirmed : message;
+          if (spent) internal.errorNote = note;
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
                 ? {
                     ...item,
                     busyAction: null,
-                    note: message,
-                    ...(spent ? { status: 'undone' as const } : {}),
+                    note,
+                    ...(spent ? { status: 'error' as const, checked: false } : {}),
                     smallerVersionAvailable,
                     ...(smallerVersionAvailable ? { checked: false } : {}),
                   }

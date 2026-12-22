@@ -329,7 +329,7 @@ describe('Ask set engine canvas', () => {
       deferComposition: vi.fn(async () => restore),
       releaseComposition: vi.fn(async () => {}),
       publishComposition: vi.fn().mockResolvedValue({ status: 'published' }),
-      publish: vi.fn(),
+      publish: vi.fn().mockResolvedValue({ status: 'published' }),
     };
     const canvas = subject(host);
     const stage = await canvas.stageNativeAdjustmentStep!({ binding: capture.binding, source: capture.asset,
@@ -339,8 +339,12 @@ describe('Ask set engine canvas', () => {
     expect(stage?.stagedId).toBe('preview-stage');
     expect(host.stageNativeAdjustmentStep).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ binding: stagedBinding }));
     expect(host.publishComposition).not.toHaveBeenCalled();
+    await canvas.publish(request);
+    expect(canvas.canPublishAgain()).toBe(true);
     await expect(canvas.publishComposition!({ stagedId: 'preview-stage', signal: request.signal })).resolves.toEqual({ status: 'published' });
-    expect(host.publish).not.toHaveBeenCalled();
+    // The layered Keep is the newest one now: the older result must not be put back in its place.
+    expect(canvas.canPublishAgain()).toBe(false);
+    expect(host.publish).toHaveBeenCalledOnce();
     expect(restore).toHaveBeenCalledExactlyOnceWith(keepBinding, request.signal);
     expect(host.publishComposition).toHaveBeenCalledExactlyOnceWith({ stagedId: 'keep-stage', signal: request.signal });
     expect(host.releaseComposition).toHaveBeenCalledExactlyOnceWith('keep-stage');

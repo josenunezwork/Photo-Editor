@@ -358,10 +358,27 @@ it('engine Keep: a Keep again that cannot be confirmed is not offered a third ti
   await undo(hook);
   publish.mockImplementationOnce(async () => ({ status: 'uncertain' }) as never);
   await act(() => hook.result.current.keepTile('photo-1'));
-  expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'undone', note: REVIEW.noteSaveFailed });
+  expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'error', checked: false, note: REVIEW.noteKeepUnconfirmed });
   await act(() => hook.result.current.keepTile('photo-1'));
   expect(publish).toHaveBeenCalledTimes(2);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('engine Keep: a photo replaced between its Undo and the re-read is not offered the old result', async () => {
+  const { hook, publish } = await engineKeep('none');
+  library.committed = false;
+  const stop = useLibraryStore.subscribe(state => {
+    const project = state.projects[0]!, photo = project.documents[0]!;
+    if (photo.source.kind !== 'snapshot' || photo.source.tileDocumentId !== 'tile-1') return;
+    // The mocked capture answers the same pixels for any photo, as a large photo's reduced capture can.
+    useLibraryStore.setState({ projects: [{ ...project, documents: [{ ...photo, source: { ...photo.source, tileDocumentId: 'replaced' } }] }] });
+  });
+  await undo(hook);
+  stop();
+  expect(useLibraryStore.getState().projects[0]!.documents[0]!.source).toMatchObject({ tileDocumentId: 'replaced' });
+  expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'undone', note: REVIEW.noteUndoneEngine });
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(publish).toHaveBeenCalledOnce();
 });
 
 // ---- Linked photo whose bytes Keep could not read ----

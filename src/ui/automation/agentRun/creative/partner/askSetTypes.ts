@@ -145,7 +145,7 @@ export type AskSetTileSource =
 
 export interface AskSetEngineRepublish {
   readonly available: () => boolean;
-  /** Points the Keep at the photo as its Undo left it; the pixels are still compared before anything is written. */
+  /** Points the Keep at the photo as its Undo left it, or ends it when that is not the source the result was made from. */
   readonly refreshSource: (source: AskSetTileSource) => Promise<void>;
   readonly publish: (signal: AbortSignal) => Promise<GeneralImagePublication>;
 }

@@ -389,6 +389,10 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   act(() => useEditorStore.getState().undo());
   expect(useEditorStore.getState().document).toBe(first);
 
+  // Keep All passes over the undone result.
+  await act(() => result.current.keepAll());
+  expect(publish).toHaveBeenCalledOnce();
+
   for (const round of [2, 3]) {
     const steps = useEditorStore.getState().history.undoStack.length;
     await act(() => Promise.all([result.current.keepTile(tile.id), result.current.keepTile(tile.id)]));
@@ -408,6 +412,12 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   expect(publish).toHaveBeenCalledTimes(3);
   expect(useEditorStore.getState().document?.name).toBe('Later');
   expect(result.current.view.tiles[0]?.status).toBe('ready');
+
+  // Undoing that edit brings the photo back, and the result with it.
+  act(() => useEditorStore.getState().undo());
+  await act(() => result.current.keepTile(tile.id));
+  expect(publish).toHaveBeenCalledTimes(4);
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
 
 it('refuses to mark an engine draft keepable on a mismatched preview URL and stores the exact presented candidate bytes on Keep', async () => {

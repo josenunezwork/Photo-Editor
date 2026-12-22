@@ -76,7 +76,7 @@ export function includedTileNote(tile: AskSetTileView, internal: InternalTileDat
   // An engine draft's note is the engine's own (its summary or question), never the device draft's default, and
   // read from its task: the skip overwrote the tile's note, so a re-included draft never stays labelled skipped.
   if (tile.engineDraft) {
-    if (internal?.engineKept) return COPY.noteUndone;
+    if (internal?.engineKept?.republish.available()) return COPY.noteUndone;
     const task = internal?.engineController?.getSnapshot();
     return (task && (task.question?.text ?? task.error ?? task.summary)) || tile.note;
   }

@@ -294,7 +294,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             const source = await resolveLiveTileSource(internal);
             const documentId = source.kind === 'document' ? source.doc.id : null;
             const hashOf = async (read: AskSetTileSource) => read.kind === 'handle' ? await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) : null;
-            const currentCheck = (source: AskSetTileSource, fileHash: string | null) => async () => {
+            const currentCheck = (source: AskSetTileSource, sha256: string | null) => async () => {
               if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return false;
               if (source.kind === 'document') {
                 const live = await resolveLiveTileSource(internal).catch(() => null);
@@ -311,9 +311,10 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               const file = read.file;
               const digest = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
               return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
-                && askSetLinkedReadUnchanged({ source: source.ref.source, file: source.file, sha256: fileHash }, { source: ref.source, file, sha256: digest });
+                && askSetLinkedReadUnchanged({ source: source.ref.source, file: source.file, sha256 }, { source: ref.source, file, sha256: digest });
             };
-            let sourceCurrent = currentCheck(source, await hashOf(source));
+            const fileHash = await hashOf(source);
+            let sourceCurrent = currentCheck(source, fileHash);
             // A visit to the photo's source, scoped to whoever owns the work: the Run's capture checks the Run
             // (current), and the task's own previews, regions, crops and stages check the task (taskCurrent), so a
             // task kept idle on its paid question through Stop still reaches its source when the person answers.
@@ -420,10 +421,18 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             });
             internal.engineController = controller;
             internal.engineKept = undefined;
+            let sourceLost = false;
             internal.engineRepublish = {
-              available: canvas.canPublishAgain,
+              available: () => !sourceLost && canvas.canPublishAgain(),
               refreshSource: async live => {
-                sourceCurrent = currentCheck(live, await hashOf(live));
+                const liveHash = await hashOf(live);
+                // An edit can land between the Undo and this read. A large photo's reduced capture may not show it, so
+                // the source itself must be the one the result was made from.
+                sourceLost = !(live.kind === 'document' ? source.kind === 'document' && live.doc === source.doc
+                  : live.kind === 'snapshot' ? source.kind === 'snapshot' && live.tileDocumentId === source.tileDocumentId
+                    : source.kind === 'handle' && liveHash === fileHash);
+                if (sourceLost) return;
+                sourceCurrent = currentCheck(live, liveHash);
                 internal.engineDocumentId = live.kind === 'document' ? live.doc.id : undefined;
               },
               publish: canvas.publishAgain,
