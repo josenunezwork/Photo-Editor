@@ -444,7 +444,7 @@ describe('Creative Partner W1 local lifecycle', () => {
   });
 
   // MAGIC1 L2: on the device a request that leaves the graph as it was is answered with a reply hint and
-  // never reaches propose (`assignmentCoordinator.magic1l2.test.ts`); model-routed work keeps its question stage.
+  // never reaches propose (`assignmentCoordinator.magic1.test.ts`); model-routed work keeps its question stage.
   it('leaves a genuinely ambiguous clause to its clarification question', async () => {
     const f = fixture(false, { getOrigin: () => 'model' });
     f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
