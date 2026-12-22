@@ -361,7 +361,7 @@ being added).
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and GIMPshop
 suggests one look for all of them. Your files stay where they are."* with one solid Add Photos… button and quiet text buttons for a folder or Photos;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
-above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
+above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
 
 ## Adding files to a project
