@@ -94,7 +94,10 @@ export const PROJECT_GRID_SIZES = [
   { width: 132, height: 108 }, { width: 172, height: 140 }, { width: 236, height: 188 },
 ] as const;
 
+/** Up in the first row and Down in the last stay put; Down onto a short last row takes its last photo. */
 export function gridArrowIndex(index: number, key: string, columns: number, count: number): number {
+  if (key === 'ArrowUp' && index < columns) return index;
+  if (key === 'ArrowDown' && Math.floor(index / columns) === Math.floor((count - 1) / columns)) return index;
   const delta = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'ArrowDown' ? columns : key === 'ArrowUp' ? -columns : 0;
   return Math.max(0, Math.min(count - 1, index + delta));
 }

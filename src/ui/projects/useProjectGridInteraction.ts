@@ -34,7 +34,7 @@ interface GridPorts {
   /** True while Select is on: bare Arrow/Home/End then move focus only and Space ticks the focused photo. */
   selecting: boolean;
   toggle: (id: string) => void;
-  selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
+  selectRange: (id: string, shown: readonly LibraryDocumentRef[], origin?: string) => void;
   open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   rename: (photos: readonly LibraryDocumentRef[]) => void;
   rate: (photo: LibraryDocumentRef, value: number | null) => void;
@@ -426,10 +426,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
     target.focus({ preventScroll: true });
     return true;
   };
-  const focusPhoto = (allIndex: number, extendRange = false) => {
+  const focusPhoto = (allIndex: number, extendRange: boolean, origin: string) => {
     const photo = allShown[allIndex];
     if (!photo) return;
-    if (extendRange) ports.selectRange(photo.id, allShown);
+    if (extendRange) ports.selectRange(photo.id, allShown, origin);
     else if (!ports.selecting) ports.select(photo.id);
     const windowedIndex = indexById.get(photo.id);
     setFocusedPhoto(photo.id, windowedIndex ?? allIndex);
@@ -582,9 +582,9 @@ export function useProjectGridInteraction(ports: GridPorts) {
     event.preventDefault(); event.stopPropagation();
     const index = allIndexById.get(photo.id) ?? -1;
     if (key.startsWith('Arrow')) {
-      if (index >= 0) focusPhoto(gridArrowIndex(index, key, gridColumns(), allShown.length), event.shiftKey);
+      if (index >= 0) focusPhoto(gridArrowIndex(index, key, gridColumns(), allShown.length), event.shiftKey, photo.id);
     } else if (key === 'Home' || key === 'End') {
-      if (allShown.length > 0) focusPhoto(key === 'Home' ? 0 : allShown.length - 1, event.shiftKey);
+      if (allShown.length > 0) focusPhoto(key === 'Home' ? 0 : allShown.length - 1, event.shiftKey, photo.id);
     } else if (key === ' ') {
       setFocusedPhoto(photo.id, indexById.get(photo.id) ?? index);
       if (ports.selecting) ports.toggle(photo.id);

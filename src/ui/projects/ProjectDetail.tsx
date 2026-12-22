@@ -1239,7 +1239,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
-    select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
+    select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle,
+    selectRange: (id, shown, origin) => selection.selectRange(id, shown, false, origin), selectedPhotos: () => captureSelectedDocuments(),
     focusGrouped: (id, block) => familyFocusPort.current?.focusPhoto(id, block) ?? false,
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
@@ -4424,6 +4425,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);
               else selection.toggle(ref.id);
+            }}
+            onMoveSelection={(ref, from, ordered) => {
+              if (from !== null) selection.selectRange(ref.id, ordered, false, from);
+              else if (!selection.enabled) selection.selectOnly(ref.id);
             }}
             onUndo={change => void selection.undoMarks(change)}
             onUndoFocusLost={selection.focusPhotos}

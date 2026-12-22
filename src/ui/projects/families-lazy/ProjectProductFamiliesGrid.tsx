@@ -50,7 +50,7 @@ import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
-import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
+import { buildProductFamilyLayout, productFamilyArrowTarget, productFamilyPhotosInBox, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
@@ -78,6 +78,8 @@ export interface ProjectProductFamiliesGridProps {
     extendRange: boolean,
     orderedPhotos: readonly LibraryDocumentRef[],
   ) => void;
+  /** An arrow key moved to `photo`; `from` is the photo a Shift range grows from, or null for a plain move. */
+  readonly onMoveSelection?: (photo: LibraryDocumentRef, from: string | null, orderedPhotos: readonly LibraryDocumentRef[]) => void;
   readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
@@ -177,6 +179,7 @@ export function ProjectProductFamiliesGrid({
   methodsRefusal,
   onActivatePhoto,
   onToggleCheckPhoto,
+  onMoveSelection,
   onOpenPhoto,
   onQuickLookPhoto,
   onRenamePhoto,
@@ -783,21 +786,20 @@ export function ProjectProductFamiliesGrid({
       return;
     }
     if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
-      const index = shownPhotos.findIndex(candidate => candidate.id === photo.id);
-      if (index < 0) return;
-      const delta = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
-      const next = shownPhotos[key === 'Home' ? 0 : key === 'End' ? shownPhotos.length - 1 : index + delta];
-      if (!next) return;
       event.preventDefault();
       event.stopPropagation();
+      const nextId = productFamilyArrowTarget(layout, shownPhotos, photo.id, key);
+      const next = nextId === null ? undefined : shownPhotos.find(candidate => candidate.id === nextId);
+      if (!next) return;
       revealPhoto(next.id);
-      if (event.shiftKey) onToggleCheckPhoto(next, true, shownPhotos);
+      onMoveSelection?.(next, event.shiftKey ? photo.id : null, shownPhotos);
       return;
     }
     if (key === ' ') {
       event.preventDefault();
       event.stopPropagation();
-      onQuickLookPhoto(photo);
+      if (selectionMode) onToggleCheckPhoto(photo, false, shownPhotos);
+      else onQuickLookPhoto(photo);
     } else if (key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
