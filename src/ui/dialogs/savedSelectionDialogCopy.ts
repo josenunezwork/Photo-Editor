@@ -15,7 +15,7 @@ export const SAVED_SELECTION_DIALOG_COPY = {
     load: 'Brings a stored selection back, on its own or combined with the current one.',
     delete: 'Deletes a stored selection. Undo restores it; the current selection is unaffected.',
   },
-  empty: 'No selections are stored for this document yet. Make a selection, then use Select → Save Selection….',
+  empty: 'No selections are stored for this document yet. Make a selection, then use Select → Save Selection…',
   continuingLoadDescription: 'Each Apply is its own Undo step, and Done keeps the changes.',
   combineItems: [
     { ariaLabel: 'Replace the selection with the stored selection', label: 'New', value: 'replace' },
