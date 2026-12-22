@@ -447,7 +447,6 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
         appearance={DEFAULT_APPEARANCE}
         canResetWorkspace
         experienceMode="essentials"
-        onAccentChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
         onOpenChange={vi.fn()}
         onResetWorkspace={vi.fn()}

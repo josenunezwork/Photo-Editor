@@ -5,10 +5,8 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 import {
-  ACCENT_PRESETS,
   NON_TEXT_CONTRAST_FLOOR,
   TEXT_CONTRAST_FLOOR,
-  accentVarsFor,
   contrastRatio,
   type ResolvedThemeMode,
 } from '@/lib/platform/appearance';
@@ -231,32 +229,15 @@ describe('text tokens on the elevated surfaces', () => {
 
 describe('text tokens on an accent wash', () => {
   // `--accent-muted` is a fill: a selected menu row, a pressed segmented button,
-  // a preset card. It is derived per accent at runtime, so every preset is
-  // measured rather than the one hue the stylesheet ships.
+  // a preset card.
   for (const theme of THEMES) {
-    it('keeps --text-primary the prose token on every ' + theme + ' accent wash', () => {
-      for (const preset of ACCENT_PRESETS) {
-        const wash = accentVarsFor(preset.value, theme).accentMuted;
-        expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), wash), preset.name)
-          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      }
+    it('keeps --text-primary the prose token on the ' + theme + ' accent wash', () => {
+      expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), tokenValue(SELECTOR[theme], 'accent-muted')))
+        .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
     });
   }
 
-  it('proves --text-secondary and --text-muted are not safe on a dark accent wash', () => {
-    // A token that clears one preset can still fail another; only primary is safe across all.
-    const secondary = ACCENT_PRESETS.map((preset) =>
-      contrastRatio(tokenValue(SELECTOR.dark, 'text-secondary'), accentVarsFor(preset.value, 'dark').accentMuted),
-    );
-    const muted = ACCENT_PRESETS.map((preset) =>
-      contrastRatio(tokenValue(SELECTOR.dark, 'text-muted'), accentVarsFor(preset.value, 'dark').accentMuted),
-    );
-
-    expect(Math.min(...secondary)).toBeLessThan(TEXT_CONTRAST_FLOOR);
-    expect(Math.min(...muted)).toBeLessThan(TEXT_CONTRAST_FLOOR);
-  });
-
-  it('measures the stylesheet accent wash the app boots on before a preset applies', () => {
+  it('measures the stylesheet accent wash behind selected rows', () => {
     // The muted reading is why a dense control may not spell
     // a sentence in `text-muted` on a selected row.
     const wash = tokenValue(SELECTOR.dark, 'accent-muted');
@@ -300,15 +281,8 @@ describe('Graphite shared chrome', () => {
     }
   });
 
-  it('keeps the default accent and WebGL backdrop in sync with the shipped stylesheet', async () => {
-    const { DEFAULT_ACCENT, canvasBackdropRgb } = await import('@/lib/platform/appearance');
-    for (const theme of THEMES) {
-      const vars = accentVarsFor(DEFAULT_ACCENT, theme);
-      expect(vars.accent, theme).toBe(tokenValue(SELECTOR[theme], 'accent'));
-      expect(vars.accentHover, theme).toBe(tokenValue(SELECTOR[theme], 'accent-hover'));
-      expect(vars.accentMuted, theme).toBe(tokenValue(SELECTOR[theme], 'accent-muted'));
-      expect(vars.onAccent, theme).toBe(tokenValue(SELECTOR[theme], 'on-accent'));
-    }
+  it('keeps the WebGL backdrop in sync with the shipped stylesheet', async () => {
+    const { canvasBackdropRgb } = await import('@/lib/platform/appearance');
     const hex = '#' + canvasBackdropRgb('dark').map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
     expect(hex).toBe(tokenValue(':root', 'bg-canvas'));
   });

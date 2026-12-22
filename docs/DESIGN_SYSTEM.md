@@ -222,8 +222,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
 }
 ```
 
-Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), independent of
-personal accent settings. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
+Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), separate from
+the graphite accent. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
 for quiet tinted surfaces, and the action/label pair for solid actions. The top-bar Ask pill rests on
 the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
 and the engine progress line share the signature. While a draft shows, Keep over the photo is the
@@ -272,8 +272,7 @@ use the raised tone; panel fields use the darker inset, while buttons on a panel
 `--control-button-fill-on-panel` (quiet labels brighten to primary on hover). Buttons on raised
 panels keep the inset (draft-lookbuttons). Hover lifts the fill, focus retains the accent
 ring. Secondary actions use quiet fills. Segmented controls have a filled track and a raised selected
-segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme
-or accent choice. Light fields keep their ordinary outlines; light buttons separate by fill, as dark ones do
+segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme. Light fields keep their ordinary outlines; light buttons separate by fill, as dark ones do
 (Buttons, below). This is a user preference, not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
 
 | Control relationship at rest | Measured contrast | Product floor |

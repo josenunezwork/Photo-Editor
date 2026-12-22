@@ -907,7 +907,6 @@ export function MenuBar() {
   const appearance = useEditorStore((state) => state.appearance);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
-  const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
@@ -5140,7 +5139,6 @@ export function MenuBar() {
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}
-            onAccentChange={setAppearanceAccent}
             onExperienceModeChange={changeExperienceMode}
             onOpenChange={setPreferencesDialogOpen}
             onThemeChange={setAppearanceTheme}
