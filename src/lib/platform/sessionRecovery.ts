@@ -945,7 +945,14 @@ async function runTiledRecoverySave({
       if (!Number.isFinite(estimatedBytes)) {
         return { ...emptySaveResult('limit'), estimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
       }
+      // What loading a checkpoint would refuse is refused here, so it never replaces the last one that opens.
       const metadataRecordBytes = checkpointMetadataRecordBytes(storedSession);
+      if (!Number.isFinite(metadataRecordBytes)) {
+        return { ...emptySaveResult('limit'), estimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+      if (!isStoredTiledSession(storedSession) || recoverySnapshotReferences(storedSession) === null) {
+        return { ...emptySaveResult('failed'), estimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
       const newResourceBytes = [...captured.pendingWrites.values()].reduce(
         (sum, item) => sum + item.byteLength,
         0,
