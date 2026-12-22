@@ -141,7 +141,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
   it('does not nest an overflow-y-auto list inside the scrolling dialog body and pins search', () => {
     renderDialog([
       { id: 'image:a.png', kind: 'image', name: 'a.png', timestamp: NOW },
-      { id: 'image:b.png', kind: 'image', name: 'b.png', timestamp: NOW - 60_000 },
+      ...['b', 'c', 'd', 'e'].map((name) => ({ id: `image:${name}.png`, kind: 'image' as const, name: `${name}.png`, timestamp: NOW - 60_000 })),
     ]);
     const dialog = screen.getByRole('dialog', { name: 'Open Recent' });
     const list = dialog.querySelector<HTMLElement>('[data-recent-files-list="true"]');

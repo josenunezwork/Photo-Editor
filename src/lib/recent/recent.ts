@@ -143,6 +143,11 @@ export function recentFileKindLabel(kind: RecentFileKind): string {
   return 'Image';
 }
 
+/** Where a file lives, for one that reopens from a project's photo. */
+export function recentFileProjectLabel(projectName: string): string {
+  return 'From ' + projectName;
+}
+
 export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {
   return {
     ariaLabel: 'Choose “' + entry.name + '” again',
@@ -193,7 +198,7 @@ export function recentFilesEmptyState({
   if (trimmedQuery.length > 0) {
     return {
       actionLabel: 'Clear Search',
-      body: 'No recent files match “' + trimmedQuery + '”. Clear Search to return to the full recent-file list.',
+      body: 'No recent files match “' + trimmedQuery + '”.',
       kind: 'clear-search',
       title: 'No matching recent files',
     };

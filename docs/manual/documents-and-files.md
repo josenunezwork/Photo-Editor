@@ -128,11 +128,15 @@ if the tab limit is reached partway through, the remainder are skipped with
 
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
-the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
+the attempt is pending or needs attention. **Try Again** retries that same handle;
 **Choose Again…** lets you locate a file yourself when access is unavailable.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.
+
+A list of five or more files has a search field. **↓** moves from it into the rows, **↑** and **↓**
+move between rows, and **Enter** in the field opens the first match. A shorter list has no search and
+starts on the newest file.
 
 The dialog closes after a confirmed document open. An unconfirmed open does not prove that a
 portable Library project import failed; inspect the native result before retrying. Closing the

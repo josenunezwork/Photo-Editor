@@ -4,7 +4,10 @@ import type { RecentFileEntry } from '@/lib/recent/recent';
 
 import {
   recentLibraryHandle,
+  recentLibraryPhoto,
+  formatRecentExactTime,
   formatRecentRelativeTime,
+  formatRecentWhen,
   recentAssetHasHandle,
   recentAssetThumbnail,
 } from './recentAssetView';
@@ -49,6 +52,28 @@ describe('formatRecentRelativeTime', () => {
   });
 });
 
+describe('formatRecentWhen', () => {
+  const DAY = 24 * 60 * 60_000;
+  const at = new Date(2026, 11, 15, 12).getTime();
+  const dated = (timestamp: number, year: boolean) => new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric', ...(year ? { year: 'numeric' as const } : {}),
+  }).format(new Date(timestamp));
+
+  it('stays relative for four weeks, then shows the date instead of counting weeks', () => {
+    expect(formatRecentWhen(at - 2 * DAY, at)).toBe('2 days ago');
+    expect(formatRecentWhen(at - 27 * DAY, at)).toBe('3 weeks ago');
+    expect(formatRecentWhen(at - 42 * DAY, at)).toBe(dated(at - 42 * DAY, false));
+    expect(formatRecentWhen(at - 400 * DAY, at)).toBe(dated(at - 400 * DAY, true));
+  });
+
+  it('shows a dash rather than throwing on a time no date can hold', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1e20, -1e20]) {
+      expect(formatRecentWhen(bad, at)).toBe('—');
+      expect(formatRecentExactTime(bad)).toBeNull();
+    }
+  });
+});
+
 describe('recentAssetThumbnail', () => {
   it('returns the cached thumbnail when present', () => {
     const assets: Record<string, RecentAsset> = {
@@ -87,4 +112,17 @@ it('reuses a unique Library handle for an older recent entry without a side-tabl
   expect(recentLibraryHandle(entry({ kind: 'export' }), [project])).toBeUndefined();
   expect(recentLibraryHandle(entry(), [project, { ...project, id: 'other' }])).toBeUndefined();
   expect(recentLibraryHandle(entry(), [{ ...project, documents: [{ ...project.documents[0], source: { kind: 'snapshot', tileDocumentId: 'edit' }, originalHandle: handle }] }])).toBe(handle);
+});
+
+it('names the project and thumbnail of the one Library photo an entry reopens, and of no other', () => {
+  const handle = { name: 'cat.png' } as FileSystemFileHandle;
+  const project = {
+    id: 'p', name: 'Shelf', documents: [{ title: 'cat', thumbnail: 'data:image/png;base64,LIB', source: { kind: 'handle', handle } }],
+  } as unknown as import('./types').LibraryProject;
+  expect(recentLibraryPhoto(entry(), [project])).toEqual({ projectName: 'Shelf', thumbnail: 'data:image/png;base64,LIB' });
+  expect(recentLibraryPhoto(entry(), [project, { ...project, id: 'other' }])).toBeUndefined();
+  expect(recentLibraryPhoto(entry({ kind: 'export' }), [project])).toBeUndefined();
+  expect(recentLibraryPhoto(entry(), [{ ...project, deletedAt: 5 }])?.projectName).toBeUndefined();
+  const snapshotOnly = { ...project, documents: [{ ...project.documents[0], title: 'cat.png', source: { kind: 'snapshot', tileDocumentId: 't' } }] } as typeof project;
+  expect(recentLibraryPhoto(entry(), [snapshotOnly])).toBeUndefined();
 });

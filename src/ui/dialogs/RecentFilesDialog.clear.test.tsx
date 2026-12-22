@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { RecentFilesDialog } from './RecentFilesDialog';
-import { recentFileReopenAction, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFileReopenLabel, recentFileReopenMessage } from './recentFileReopenCopy';
 
 vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform/fsAccess')>()),
@@ -22,7 +22,7 @@ vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
 
 const entry: RecentFileEntry = { id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 };
 const refused = recentFileReopenMessage(entry.name, 'access-refused');
-const retryLabel = recentFileReopenAction(entry.name, true).ariaLabel;
+const retryLabel = recentFileReopenLabel(entry.name, true);
 
 afterEach(cleanup);
 

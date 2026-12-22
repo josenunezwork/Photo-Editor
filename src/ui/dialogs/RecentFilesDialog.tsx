@@ -7,17 +7,18 @@
  * useRecentFileReopenWorkflow owns retirement and truthful native-open outcomes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Box, Clock, FileUp, FolderOpen, Search } from 'lucide-react';
+import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
-import { formatRecentRelativeTime, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { formatRecentExactTime, formatRecentWhen, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto } from '@/lib/library/recentAssetView';
 import {
   filterRecentFiles,
   recentFileKindLabel,
   recentFilePickAgainMeta,
+  recentFileProjectLabel,
   recentFilesEmptyState,
   recentFilesOverviewMeta,
   type RecentFileEntry,
@@ -25,16 +26,21 @@ import {
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
+import { RECENT_FILE_KIND_ICON } from '@/ui/hub/recentFileKindIcon';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_WIDTH_MD,
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
-import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenLabel, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
+
+/** Below this the whole list is in view at once, and a search field only stands between the person and the newest file. */
+const SEARCHABLE_ENTRY_COUNT = 5;
 
 export function RecentFilesDialog({
   entries,
@@ -56,14 +62,19 @@ export function RecentFilesDialog({
   onRemoveEntry?: (entry: RecentFileEntry) => void;
   open: boolean;
 }) {
-  const [recentSearch, setRecentSearch] = useState('');
+  const [searchText, setRecentSearch] = useState('');
+  const searchable = entries.length >= SEARCHABLE_ENTRY_COUNT;
+  // A list that shrinks below the limit loses its field, so the words in it stop filtering too.
+  const recentSearch = searchable ? searchText : '';
   const reopenWorkflow = useRecentFileReopenWorkflow({ open, onOpenChange, onOpenFile, onPickFile });
   const { attempt, busy } = reopenWorkflow;
-  // Whichever the dialog is actually offering: with recents it is the search
-  // field, and with none it is the footer's Open…, the one action left. Radix
+  // Whichever the dialog is actually offering: the search field of a long list,
+  // the newest file of a short one, and with none the footer's Open…. Radix
   // otherwise autofocuses the header's close button — the one control that
   // throws away the reason the dialog was opened.
   const searchRef = useRef<HTMLInputElement>(null);
+  const newestRowRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const openActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const projects = useLibraryStore((state) => state.projects);
@@ -115,6 +126,40 @@ export function RecentFilesDialog({
     }
   }, [entries.length, clearPresentation]);
 
+  // The match Enter opens; a retained row outside the search stays on top of the list but is not a match.
+  const topMatchId = recentSearch.trim() ? filteredEntries[0]?.id ?? null : null;
+  const rowButtons = (): HTMLButtonElement[] =>
+    Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-recent-row]') ?? []);
+
+  const plainKey = (event: ReactKeyboardEvent): boolean =>
+    !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.nativeEvent.isComposing;
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (!plainKey(event)) return;
+    const row = event.key === 'ArrowDown' ? rowButtons()[0]
+      : event.key === 'Enter' && topMatchId !== null ? rowButtons().find((button) => button.dataset.recentRow === topMatchId)
+      : undefined;
+    if (!row) return;
+    event.preventDefault();
+    if (event.key === 'Enter') row.click();
+    else row.focus();
+  };
+
+  const handleListKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    if (!plainKey(event)) return;
+    const rows = rowButtons();
+    const index = rows.findIndex((button) => button === event.target);
+    if (index < 0) return;
+    const next = event.key === 'ArrowDown' ? rows[index + 1]
+      : event.key === 'ArrowUp' ? rows[index - 1] ?? searchRef.current
+      : event.key === 'Home' ? rows[0]
+      : event.key === 'End' ? rows[rows.length - 1]
+      : undefined;
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
+
   // Clear Recent shows only when there is something to clear.
   const footer = (
     <>
@@ -156,11 +201,11 @@ export function RecentFilesDialog({
     <Dialog
       footer={footer}
       icon={Clock}
-      initialFocusRef={entries.length > 0 ? searchRef : openActionRef}
+      initialFocusRef={searchable ? searchRef : entries.length > 0 ? newestRowRef : openActionRef}
       onOpenChange={reopenWorkflow.changeOpen}
       open={open}
       subtitle={subtitle}
-      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      surfaceWidthClass={DIALOG_WIDTH_MD}
       title="Open Recent"
       tone="tool"
     >
@@ -173,7 +218,7 @@ export function RecentFilesDialog({
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
             field that fills the frame, the named clear button and the
             coarse-pointer floor, so no height is passed through `className`. */}
-        {entries.length > 0 || attempt ? (
+        {searchable ? (
           <div className={`${fsAccess ? '-mt-4 ' : ''}sticky -top-4 z-10 -mx-4 bg-elevated px-4 pb-3 pt-4`}>
             <SearchInput
               clearLabel="Clear recent search"
@@ -183,6 +228,7 @@ export function RecentFilesDialog({
               label="Search recent files"
               onChange={setRecentSearch}
               onClear={() => setRecentSearch('')}
+              onKeyDown={handleSearchKeyDown}
               placeholder="Search recent files"
               value={recentSearch}
             />
@@ -207,11 +253,15 @@ export function RecentFilesDialog({
           <ul
             className="divide-y divide-hairline rounded-floating bg-control-fill"
             data-recent-files-list="true"
+            onKeyDown={handleListKeyDown}
+            ref={listRef}
           >
-            {reviewEntries.map((entry) => {
+            {reviewEntries.map((entry, index) => {
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
-              const thumbnail = asset?.thumbnail;
+              const photo = asset?.handle ? undefined : recentLibraryPhoto(entry, projects);
+              const thumbnail = asset?.thumbnail ?? photo?.thumbnail;
+              const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
               // Resolved as the Hub's openRecentEntry does: a captured handle,
               // then the Library photo's handle, then its folder link. A handle
               // reopens only where this browser can re-grant permission on it.
@@ -223,10 +273,9 @@ export function RecentFilesDialog({
               const gone = retained && attempt.phase === 'not-found';
               const retry = retained && !busy && !gone;
               const canReopen = !gone && Boolean(handle || link || retained);
-              const reopenMeta = recentFileReopenAction(entry.name, retry);
-              const relativeTime = formatRecentRelativeTime(entry.timestamp);
-              const fullTime = formatRecentTime(entry.timestamp);
-              const isoTime = Number.isFinite(entry.timestamp) ? new Date(entry.timestamp).toISOString() : undefined;
+              const relativeTime = formatRecentWhen(entry.timestamp);
+              const fullTime = formatRecentExactTime(entry.timestamp);
+              const isoTime = fullTime ? new Date(entry.timestamp).toISOString() : undefined;
 
               const activateRow = () => {
                 if (canReopen) {
@@ -245,10 +294,12 @@ export function RecentFilesDialog({
                 >
                   <button
                     aria-disabled={busy}
-                    aria-label={canReopen ? reopenMeta.ariaLabel : pickMeta.ariaLabel}
+                    aria-label={canReopen ? recentFileReopenLabel(entry.name, retry) : pickMeta.ariaLabel}
                     className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                     data-recent-action={canReopen ? 'reopen' : 'pick'}
+                    data-recent-row={entry.id}
                     onClick={activateRow}
+                    ref={index === 0 ? newestRowRef : undefined}
                     type="button"
                   >
                     <span
@@ -256,9 +307,9 @@ export function RecentFilesDialog({
                       className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)]"
                     >
                       {thumbnail ? (
-                        <img alt="" className="h-full w-full object-cover" src={thumbnail} />
+                        <img alt="" className="h-full w-full object-contain" src={thumbnail} />
                       ) : (
-                        <Box className="h-4 w-4 text-muted" />
+                        <KindIcon className="h-4 w-4 text-muted" />
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -270,14 +321,24 @@ export function RecentFilesDialog({
                         <span aria-hidden="true">·</span>
                         {fullTime ? (
                           <Tooltip content={fullTime} side="bottom">
-                            <time className="numeric truncate" dateTime={isoTime}>{relativeTime}</time>
+                            <time className="numeric shrink-0" dateTime={isoTime}>{relativeTime}</time>
                           </Tooltip>
                         ) : (
-                          <span className="numeric truncate">{relativeTime}</span>
+                          <span className="numeric shrink-0">{relativeTime}</span>
                         )}
+                        {photo?.projectName ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="min-w-0 truncate" data-recent-project="true">{recentFileProjectLabel(photo.projectName)}</span>
+                          </>
+                        ) : null}
                       </span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro group-hover:text-primary">
+                    {/* Every row reopens, so that word waits for the pointer or focus; a row that asks for more says so at rest. */}
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-[color,opacity] duration-150 ease-pro group-hover:text-primary ${canReopen && !retained && entry.id !== topMatchId ? 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100' : ''}`}
+                      data-recent-row-action="true"
+                    >
                       {canReopen ? (
                         <>
                           <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
@@ -367,15 +428,4 @@ function RecentFilesEmptyStateView({
       message={state.body}
     />
   );
-}
-
-function formatRecentTime(timestamp: number): string | null {
-  if (!Number.isFinite(timestamp)) {
-    return null;
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
 }

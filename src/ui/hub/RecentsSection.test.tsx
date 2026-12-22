@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { RecentsSection } from './RecentsSection';
@@ -17,6 +18,7 @@ const desktopHost = Object.freeze({
 afterEach(() => {
   cleanup();
   installPlatformHost(webPlatformHost);
+  useLibraryStore.setState({ projects: [] });
 });
 
 it('shows the action for each recent file before the user hovers or opens it', () => {
@@ -33,11 +35,10 @@ it('shows the action for each recent file before the user hovers or opens it', (
   // One button per card: the card itself is the pick-again control and its meta line says so.
   expect(choose).toBe(chooseCard);
   expect(container.querySelectorAll('[data-recents-grid="true"] button')).toHaveLength(2);
-  expect(chooseCard.querySelector('[data-recent-card-meta]')?.textContent).toMatch(/ · Choose again to open$/);
-  expect(reopen.querySelector('[data-recent-card-meta]')?.textContent).not.toContain('Choose again');
+  expect(chooseCard.querySelector('[data-recent-card-note]')?.textContent).toBe(COPY.pickAgainNote);
+  expect(reopen.textContent).not.toContain('Choose again');
   expect(screen.queryByText('Choose File Again…')).toBeNull();
-  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
-  expect(screen.getByText('Cards marked “Choose again to open” ask you to pick the file once more.')).toBeTruthy();
+  expect(screen.queryByText(/Cards marked/)).toBeNull();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
   fireEvent.click(choose);
@@ -79,10 +80,10 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hours ago · Choose again to open');
+  expect(meta.textContent).toBe('Image · 6 hours ago');
   expect(meta.className).not.toContain('uppercase');
-  // The last words say what a click does, so a narrow card wraps the line instead of cutting them off.
-  expect(meta.className.split(/\s+/u)).not.toContain('truncate');
+  // What a click asks for has its own line, so a narrow card never cuts it off or leaves a trailing dot.
+  expect(meta.nextElementSibling?.textContent).toBe(COPY.pickAgainNote);
 });
 
 it('says open rather than pick in the unavailable-folder tooltip copy', () => {
@@ -113,11 +114,8 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
 
   const open = screen.getByRole('button', { name: 'Open Shop.gimpshop' });
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.queryByText(/file picker/i)).toBeNull();
   expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
-  const heading = screen.getByText(COPY.activityHeading);
-  expect(heading.parentElement?.children).toHaveLength(1);
   fireEvent.click(open);
   fireEvent.click(reopen);
   expect(onOpenRecent.mock.calls).toEqual([[savedProject], [source]]);
@@ -165,4 +163,35 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
 
   await user.keyboard('{Home}');
   expect(document.activeElement).toBe(buttons[0]);
+});
+
+it('says which project a card reopens from, and stays silent when the card has its own file', () => {
+  const handle = { name: 'Shop.jpg' } as FileSystemFileHandle;
+  useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: [{
+    id: 'd', title: 'Shop', width: 1, height: 1, layerCount: 1, thumbnail: 'data:image/png;base64,LIB', addedAt: 1, source: { kind: 'handle', handle },
+  }] }] });
+  const entry = { id: 'image:Shop.jpg', name: 'Shop.jpg', kind: 'image', timestamp: 1 } as const;
+  const view = (recentAssets: Parameters<typeof RecentsSection>[0]['recentAssets']) => (
+    <TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={recentAssets} recentPreview={[entry]} /></TooltipProvider>
+  );
+  const { container, rerender } = render(view({}));
+  expect(container.querySelector('[data-recent-card-note]')?.textContent).toBe('From Shelf');
+  expect(container.querySelector('[data-recent-card-cover-frame] img')?.getAttribute('src')).toBe('data:image/png;base64,LIB');
+
+  rerender(view({ [entry.id]: { id: entry.id, handle, updatedAt: 1 } }));
+  expect(container.querySelector('[data-recent-card-note]')).toBeNull();
+  expect(container.querySelector('[data-recent-card-cover-frame] img')).toBeNull();
+});
+
+it('answers a hover with the whole file name and the exact time, not the action again', async () => {
+  const entry = { id: 'photo', name: 'a-very-long-photo-name.jpg', kind: 'image', timestamp: Date.UTC(2026, 5, 4, 12) } as const;
+  const { container } = render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()}
+    recentAssets={{}} recentPreview={[entry]} /></TooltipProvider>);
+  const card = container.querySelector<HTMLButtonElement>('[data-recent-card="photo"]')!;
+  expect(card.querySelector('[title]')).toBeNull();
+  fireEvent.focus(card);
+  const tooltip = await screen.findByRole('tooltip');
+  expect(tooltip.textContent).toContain(entry.name);
+  expect(tooltip.textContent).toContain('2026');
+  expect(tooltip.textContent).not.toMatch(/Choose|Reopen/);
 });
