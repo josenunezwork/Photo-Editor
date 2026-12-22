@@ -69,7 +69,7 @@ import {
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
-import { activityRowTime } from './activityHistory';
+import { activityRowTime, groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
@@ -437,6 +437,13 @@ function automationJobsFocusDestination(
     (candidate) => root.querySelector(candidate) !== null,
   );
   return target ? root.querySelector<HTMLElement>(target) : null;
+}
+
+/** Focus fails on a row inside a closed disclosure, and a row moving sections remounts its own: open the path first. */
+function openEnclosingDisclosures(element: HTMLElement): void {
+  for (let panel = element.parentElement?.closest('details'); panel; panel = panel.parentElement?.closest('details')) {
+    panel.open = true;
+  }
 }
 
 export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
@@ -908,6 +915,7 @@ function JobRow({
   scopeRevalidationStatus,
   compactLook = false,
   primaryReview = false,
+  earlier = false,
 }: {
   controlPending: AutomationJobControlKind | null;
   controlOutcome: AutomationJobControlOutcomeRecord | null;
@@ -946,6 +954,8 @@ function JobRow({
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
   compactLook?: boolean;
   primaryReview?: boolean;
+  /** An older run folded under a newer one of the same work: its time tells it apart, so its time is its heading. */
+  earlier?: boolean;
 }) {
   const projects = useLibraryStore((state) => state.projects);
   const [seriesReviewOpen, setSeriesReviewOpen] = useState(false);
@@ -1083,6 +1093,7 @@ function JobRow({
       ? ACTIVITY_COPY.applyingLook(displayName, project.name)
       : ACTIVITY_COPY.lookInProject(displayName, project.name)
     : displayName;
+  const rowTime = activityRowTime(automationJobEndedAt(job));
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
@@ -1210,9 +1221,12 @@ function JobRow({
       data-automation-job-status={job.status}
       tabIndex={-1}
     >
-      <h3 className="break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
-        {title}
-      </h3>
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="min-w-0 break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
+          {title}
+        </h3>
+        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">{rowTime}</span> : null}
+      </div>
 
       {/*
         This region used to carry `liveStatus` directly, which changes on every
@@ -1397,11 +1411,11 @@ function JobRow({
       />
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="min-w-0 truncate text-[13px] font-medium leading-5" id={'automation-job-' + job.id}>
-          {title}
+          {earlier ? <><span className="sr-only">{title}, </span>{rowTime}</> : title}
         </h3>
-        <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
-          {activityRowTime(automationJobEndedAt(job))}
-        </span>
+        {earlier ? null : <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
+          {rowTime}
+        </span>}
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary tabular-nums">
@@ -1994,7 +2008,7 @@ export function AutomationJobsDialog({
   const [historyQuery, setHistoryQuery] = useState('');
   const exactTargetRequestToken = exactTarget?.requestToken ?? null;
   const historyJobs = sections.find((section) => section.id === 'history')?.jobs ?? [];
-  const primaryReviewJobId = historyJobs.find((candidate) => {
+  const primaryReviewJobId = groupActivityHistory(historyJobs).map((group) => group.latest).find((candidate) => {
     if (candidate.plan.kind !== 'project-method-v1') return false;
     if ((automationJobStatCounts(candidate)?.needsCheck ?? 0) <= 0) return false;
     const candidateProject = automationJobProjectIdentity(candidate, projects);
@@ -2422,7 +2436,10 @@ export function AutomationJobsDialog({
     if (!root || !root.isConnected) return false;
     const row = root.querySelector<HTMLElement>(`[data-automation-job="${CSS.escape(jobId)}"]`);
     const destination = row ?? root;
-    if (row) row.scrollIntoView({ block: 'nearest' });
+    if (row) {
+      openEnclosingDisclosures(row);
+      row.scrollIntoView({ block: 'nearest' });
+    }
     destination.focus({ preventScroll: true });
     if (consume) targetResultsReturnJobIdRef.current = null;
     return true;
@@ -2597,6 +2614,7 @@ export function AutomationJobsDialog({
       announceDialog('The requested run is not in this local Activity snapshot. Showing the current Activity status.');
     }
     if (destination && automationJobsMayFocusExactTargetDestination(handoff, mayTakeFocus, root)) {
+      openEnclosingDisclosures(destination);
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     }
@@ -2790,6 +2808,7 @@ export function AutomationJobsDialog({
       if (presentationOwnerRef.current === request)
         presentationOwnerRef.current = null;
       if (!destination) return;
+      openEnclosingDisclosures(destination);
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     };
@@ -2866,6 +2885,7 @@ export function AutomationJobsDialog({
       if (presentationOwnerRef.current === request)
         presentationOwnerRef.current = null;
       if (!destination) return;
+      openEnclosingDisclosures(destination);
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     };
@@ -2886,10 +2906,7 @@ export function AutomationJobsDialog({
     )
       ?? row?.querySelector<HTMLElement>('[data-automation-artifact-heading="true"]');
     if (destination) {
-      // A row moving sections remounts its disclosures. Reopen the path to the pager being restored.
-      for (let panel = destination.closest('details'); panel; panel = panel.parentElement?.closest('details') ?? null) {
-        panel.open = true;
-      }
+      openEnclosingDisclosures(destination);
       destination.focus({ preventScroll: true });
     }
     artifactPagerFocus.current = null;
@@ -3123,6 +3140,52 @@ export function AutomationJobsDialog({
         settle: () => settlePresentation(request),
       };
     });
+
+  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'primaryReview' | 'queuePosition'>) => (
+    <JobRow
+      controlPending={controlOutcomes.pendingFor(job.id)}
+      controlOutcome={controlOutcomes.outcomeFor(job.id)}
+      onRunJobControl={controlOutcomes.runControl}
+      onCheckSavedState={controlOutcomes.checkSavedState}
+      clipboardBusy={clipboardBusy}
+      artifactPage={artifactPageForJob(job.id)}
+      isClipboardBusy={() => clipboardBusyRef.current}
+      job={job}
+      key={job.id}
+      copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
+      copyResult={summaryCopyResults.get(job.id) ?? null}
+      onCopyJobSummary={copyJobSummary}
+      onRetireCopyResult={retireCopyResult}
+      onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
+      onArtifactPagerFocus={(element, action) => {
+        artifactPagerFocus.current = { action, element, jobId: job.id };
+      }}
+      onAcknowledgeJob={acknowledgeJob}
+      onResumeJob={resumeJob}
+      onOpenProject={onOpenProject ? handleOpenProject : undefined}
+      onOpenTargetResults={openTargetResults}
+      onOpenCheckpointReview={openCheckpointReview}
+      onOpenBatchHistory={openBatchHistory}
+      onOpenStartReview={openStartReview}
+      onDownloadTargetResults={downloadTargetResults}
+      targetResultsPending={targetResults.downloadJobId === job.id}
+      targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
+      onRetireRowGesturePresentation={retireRowGesturePresentation}
+      narrationState={narrationStateForJob(job.id)}
+      onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
+      onRequestCancel={requestCancel}
+      runner={runner}
+      scopeProjects={scopeProjects}
+      scopeRevalidationStatus={
+        scopeRevalidationStatus
+      }
+      {...options}
+    />
+  );
+  const historyRowOptions = (job: AutomationJobRecord) => ({
+    compactLook: job.plan.kind === 'project-method-v1',
+    primaryReview: job.id === primaryReviewJobId,
+  });
 
   return (
     <>
@@ -3374,52 +3437,10 @@ export function AutomationJobsDialog({
                             </span>
                           </div>
                           <div className="space-y-3">
-                            {section.jobs.map((job, index) => (
-                              <JobRow
-                                controlPending={controlOutcomes.pendingFor(job.id)}
-                                controlOutcome={controlOutcomes.outcomeFor(job.id)}
-                                onRunJobControl={controlOutcomes.runControl}
-                                onCheckSavedState={controlOutcomes.checkSavedState}
-                                clipboardBusy={clipboardBusy}
-                                artifactPage={artifactPageForJob(job.id)}
-                                isClipboardBusy={() => clipboardBusyRef.current}
-                                job={job}
-                                key={job.id}
-                                copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
-                                copyResult={summaryCopyResults.get(job.id) ?? null}
-                                onCopyJobSummary={copyJobSummary}
-                                onRetireCopyResult={retireCopyResult}
-                                onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
-                                onArtifactPagerFocus={(element, action) => {
-                                  artifactPagerFocus.current = { action, element, jobId: job.id };
-                                }}
-                                onAcknowledgeJob={acknowledgeJob}
-                                onResumeJob={resumeJob}
-                                onOpenProject={onOpenProject ? handleOpenProject : undefined}
-                                onOpenTargetResults={openTargetResults}
-                                onOpenCheckpointReview={openCheckpointReview}
-                                onOpenBatchHistory={openBatchHistory}
-                                onOpenStartReview={openStartReview}
-                                onDownloadTargetResults={downloadTargetResults}
-                                targetResultsPending={targetResults.downloadJobId === job.id}
-                                targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
-                                onRetireRowGesturePresentation={retireRowGesturePresentation}
-                                narrationState={narrationStateForJob(job.id)}
-                                onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
-                                onRequestCancel={requestCancel}
-                                queuePosition={
-                                  section.id === 'queued'
-                                    ? index + 1
-                                    : undefined
-                                }
-                                runner={runner}
-                                scopeProjects={scopeProjects}
-                                scopeRevalidationStatus={
-                                  scopeRevalidationStatus
-                                }
-                                compactLook={section.id === 'running' && job.plan.kind === 'project-method-v1'}
-                              />
-                            ))}
+                            {section.jobs.map((job, index) => renderJobRow(job, {
+                              compactLook: section.id === 'running' && job.plan.kind === 'project-method-v1',
+                              queuePosition: section.id === 'queued' ? index + 1 : undefined,
+                            }))}
                           </div>
                         </section>
                       ) : null}
@@ -3468,46 +3489,24 @@ export function AutomationJobsDialog({
                                 {AUTOMATION_JOBS_HISTORY_SEARCH_COPY.noResults}
                               </p>
                             ) : null}
-                            {visibleHistoryJobs.map((job) => (
-                              <JobRow
-                                controlPending={controlOutcomes.pendingFor(job.id)}
-                                controlOutcome={controlOutcomes.outcomeFor(job.id)}
-                                onRunJobControl={controlOutcomes.runControl}
-                                onCheckSavedState={controlOutcomes.checkSavedState}
-                                clipboardBusy={clipboardBusy}
-                                artifactPage={artifactPageForJob(job.id)}
-                                isClipboardBusy={() => clipboardBusyRef.current}
-                                job={job}
-                                key={job.id}
-                                copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
-                                copyResult={summaryCopyResults.get(job.id) ?? null}
-                                onCopyJobSummary={copyJobSummary}
-                                onRetireCopyResult={retireCopyResult}
-                                onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
-                                onArtifactPagerFocus={(element, action) => {
-                                  artifactPagerFocus.current = { action, element, jobId: job.id };
-                                }}
-                                onAcknowledgeJob={acknowledgeJob}
-                                onResumeJob={resumeJob}
-                                onOpenProject={onOpenProject ? handleOpenProject : undefined}
-                                onOpenTargetResults={openTargetResults}
-                                onOpenCheckpointReview={openCheckpointReview}
-                                onOpenBatchHistory={openBatchHistory}
-                                onOpenStartReview={openStartReview}
-                                onDownloadTargetResults={downloadTargetResults}
-                                targetResultsPending={targetResults.downloadJobId === job.id}
-                                targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
-                                onRetireRowGesturePresentation={retireRowGesturePresentation}
-                                narrationState={narrationStateForJob(job.id)}
-                                onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
-                                onRequestCancel={requestCancel}
-                                scopeProjects={scopeProjects}
-                                scopeRevalidationStatus={
-                                  scopeRevalidationStatus
-                                }
-                                compactLook={job.plan.kind === 'project-method-v1'}
-                                primaryReview={job.id === primaryReviewJobId}
-                              />
+                            {groupActivityHistory(visibleHistoryJobs).map(({ key, latest, earlier }) => (
+                              <div key={key}>
+                                {renderJobRow(latest, historyRowOptions(latest))}
+                                {earlier.length > 0 ? (
+                                  <details className="group/earlier text-[11px] text-secondary" data-activity-earlier-runs>
+                                    <summary className="focus-ring ml-1.5 inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-secondary tabular-nums transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+                                      <ChevronRight
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/earlier:rotate-90"
+                                      />
+                                      {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job)?.needsCheck ?? 0) > 0).length)}
+                                    </summary>
+                                    <div className="mb-1 ml-3.5 space-y-2 border-l border-hairline pl-3 pt-1">
+                                      {earlier.map((job) => renderJobRow(job, { ...historyRowOptions(job), earlier: true }))}
+                                    </div>
+                                  </details>
+                                ) : null}
+                              </div>
                             ))}
                           </div>
                         </section>

@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
+import { createInteractiveAgentRunJobPlan, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import * as library from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { activityRowTime, groupActivityHistory } from './activityHistory';
+import { AutomationJobsDialog } from './AutomationJobsDialog';
+import { ACTIVITY_COPY } from './automationJobsCopy';
+
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({ useAutomationJobCoordinator: () => ({ markJobReviewed: vi.fn(), requestJobControl: vi.fn(), setJobNotBefore: vi.fn(), setJobPinned: vi.fn() }) }));
+vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, useAutomationJobTerminalCriticSummary: () => null }));
+
+const initialJobs = useAutomationJobsStore.getState();
+const initialLibrary = useLibraryStore.getState();
+const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+
+interface RunOptions {
+  readonly name?: string;
+  readonly projectId?: string;
+  readonly kind?: 'project-method-v1' | 'project-batch-v1';
+  readonly status?: 'succeeded' | 'cancelled';
+  readonly done?: number;
+  readonly needsCheck?: number;
+  readonly total?: number;
+}
+function run(id: string, endedAt: number, { name = 'Clean White', projectId = project.id, kind = 'project-method-v1',
+  status = 'succeeded', done = 9, needsCheck = 0, total = done + needsCheck }: RunOptions = {}): AutomationJobRecord {
+  return {
+    schemaVersion: 1, id, dedupeKey: id, createdAt: endedAt - 10, updatedAt: endedAt, pinned: false, status, lease: null,
+    outcome: status === 'succeeded' ? { kind: status, completedAt: endedAt } : { kind: status, completedAt: endedAt, reason: null },
+    plan: { schemaVersion: 1, kind, recipeId: 'look', recipeVersion: '1',
+      recipeSnapshot: { id: 'look', name, description: '', loop: 'product-cleanup', tags: [], steps: [] },
+      target: { kind: 'project', projectId, projectName: 'Catalogue' }, parameters: {}, attachments: [], steps: [] },
+    attempts: [], steps: [], artifacts: [], control: { kind: 'none' }, nextEventSequence: 0, fencingEpoch: 0,
+    batchSummary: { total, completed: done + needsCheck, processed: done, skipped: needsCheck, needsCheck, exported: 0,
+      nextOrdinal: done + needsCheck, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
+  } as AutomationJobRecord;
+}
+const row = (id: string) => document.querySelector<HTMLElement>(`[data-automation-job="${id}"]`)!;
+function open(jobs: AutomationJobRecord[], props: Partial<Parameters<typeof AutomationJobsDialog>[0]> = {}) {
+  useAutomationJobsStore.setState({ jobs });
+  return render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} onOpenProject={() => undefined} {...props} />);
+}
+
+beforeEach(() => {
+  vi.stubGlobal('CSS', { ...globalThis.CSS, escape: (value: string) => value });
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+  useAutomationJobsStore.setState({ ...initialJobs, hydrationState: 'ready', jobs: [], hydrate: vi.fn(async () => undefined), refresh: vi.fn(async () => true) });
+  useLibraryStore.setState({ ...initialLibrary, hydrated: true, hydrationStatus: 'ready', projects: [project] });
+  vi.spyOn(library, 'loadProjectsStrict').mockResolvedValue([project]);
+});
+afterEach(() => {
+  cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  if (scrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollIntoView);
+  else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  useAutomationJobsStore.setState(initialJobs); useLibraryStore.setState(initialLibrary);
+});
+
+it('folds repeats of one Look on one project, and nothing else', () => {
+  const checkpoint = (id: string) => ({ ...run(id, 10), plan: createInteractiveAgentRunJobPlan() }) as AutomationJobRecord;
+  const groups = groupActivityHistory([
+    run('new', 90), run('other-look', 80, { name: 'Soft Grey' }), run('old', 70), run('other-project', 60, { projectId: 'project-2' }),
+    run('steps', 50, { kind: 'project-batch-v1' }), checkpoint('checkpoint-1'), checkpoint('checkpoint-2'),
+  ]);
+  expect(groups.map(group => [group.latest.id, group.earlier.map(job => job.id)])).toEqual([
+    ['new', ['old']], ['other-look', []], ['other-project', []], ['steps', []], ['checkpoint-1', []], ['checkpoint-2', []],
+  ]);
+  expect(ACTIVITY_COPY.earlierRuns(1, 0)).toBe('1 earlier run');
+  expect(ACTIVITY_COPY.earlierRuns(4, 2)).toBe('4 earlier runs · 2 need you');
+});
+
+it('shows five runs of one Look as the newest run and a closed "4 earlier runs", each older row headed by its time', () => {
+  open([5, 4, 3, 2, 1].map(n => run(`run-${n.toString()}`, n * 1_000, { needsCheck: n === 2 ? 3 : 0 })));
+  expect(screen.getAllByText(ACTIVITY_COPY.lookInProject('Clean White', 'Catalogue'))[0]?.closest('[data-automation-job]')).toBe(row('run-5'));
+  expect(row('run-5').closest('details')).toBeNull();
+  const summary = screen.getByText('4 earlier runs · 1 needs you');
+  const folded = summary.closest('details')!;
+  expect(folded.open).toBe(false);
+  expect([...folded.querySelectorAll('[data-automation-job]')].map(node => node.getAttribute('data-automation-job')))
+    .toEqual(['run-4', 'run-3', 'run-2', 'run-1']);
+  fireEvent.click(summary);
+  expect(folded.open).toBe(true);
+  const older = within(row('run-2'));
+  expect(older.getByRole('heading').textContent).toBe(`${ACTIVITY_COPY.lookInProject('Clean White', 'Catalogue')}, ${activityRowTime(2_000)}`);
+  expect(older.getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeTruthy();
+});
+
+it('opens the fold when a request points at an older run, so its row can take focus', async () => {
+  open([run('newest', 2_000), run('older', 1_000)], { exactTarget: { jobId: 'older', requestToken: 'token' } });
+  await waitFor(() => { expect(document.activeElement).toBe(row('older')); });
+  expect(row('older').closest('details')?.open).toBe(true);
+});
