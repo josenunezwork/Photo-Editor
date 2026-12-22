@@ -203,7 +203,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <span>{FIRST_RUN_COPY.more}</span>
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${more ? 'rotate-180' : ''}`} />
       </button></div>
-      <div className={more ? 'mx-auto mt-1 max-w-[480px]' : 'hidden'} id={HUB_ENTRY_MORE_ID} ref={drawerRef}>
+      <div className={more ? 'mx-auto mt-3 max-w-[480px] motion-safe:animate-fade-in' : 'hidden'} id={HUB_ENTRY_MORE_ID} ref={drawerRef}>
         <div className="mb-3 space-y-5" data-start-more-actions="true">
           {hasProjectsGroup ? (
             <MoreGroup title={FIRST_RUN_COPY.groupProjects}>

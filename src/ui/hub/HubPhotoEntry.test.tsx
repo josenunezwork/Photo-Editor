@@ -310,6 +310,7 @@ describe('Start is one centred column', () => {
     const drawer = more.parentElement!;
     expect(drawer.classList.contains('mx-auto')).toBe(true);
     expect(drawer.classList.contains('max-w-[480px]')).toBe(true);
+    expect(drawer.classList.contains('motion-safe:animate-fade-in')).toBe(true);
   });
 });
 
