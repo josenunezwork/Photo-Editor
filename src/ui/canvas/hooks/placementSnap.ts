@@ -35,7 +35,16 @@ export function snapPlacementPoint(point: LocalPoint, lines: readonly SnapLine[]
   return { x: along('x'), y: along('y') };
 }
 
-/** The lines to draw while the box sits on them. A Line has no box, so only the end being dragged counts. */
+/**
+ * The lines to draw while the box sits on them. A Line has no box, so only the end being dragged counts. A middle
+ * that lines up only because an edge does says nothing more, and its line would cross the paint.
+ */
 export function heldPlacementLines(kind: VectorShapeKind | 'text', rect: RectShape, lines: readonly SnapLine[]): SnapLine[] {
-  return heldSnapLines(kind === 'line' ? { x: rect.x + rect.w, y: rect.y + rect.h, w: 0, h: 0 } : rect, lines);
+  if (kind === 'line') return heldSnapLines({ x: rect.x + rect.w, y: rect.y + rect.h, w: 0, h: 0 }, lines);
+  const held = heldSnapLines(rect, lines);
+  const onEdge = ({ axis, position }: SnapLine) => {
+    const [start, size] = axis === 'x' ? [rect.x, rect.w] : [rect.y, rect.h];
+    return Math.abs(position - start) <= 0.5 || Math.abs(position - start - size) <= 0.5;
+  };
+  return held.filter((line) => onEdge(line) || !held.some((other) => other.axis === line.axis && onEdge(other)));
 }

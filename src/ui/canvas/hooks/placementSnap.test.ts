@@ -26,6 +26,8 @@ describe('placementSnap', () => {
   it('shows the lines a box sits on, and for a Line only those at the dragged end', () => {
     const lines = placementSnapLines(guided, { showGuides: true, snapToGuides: true });
     expect(heldPlacementLines('rect', { x: 60, y: 10, w: 13, h: 13 }, lines).map(({ axis, position }) => [axis, position])).toEqual([['x', 60]]);
+    // The middle of the page meets the box's middle only because both its edges already meet the page's.
+    expect(heldPlacementLines('rect', { x: 0, y: 10, w: 200, h: 13 }, lines).map(({ position }) => position)).toEqual([0, 200]);
     expect(heldPlacementLines('line', { x: 60, y: 10, w: 13, h: 13 }, lines)).toEqual([]);
     expect(heldPlacementLines('line', { x: 73, y: 23, w: -13, h: -13 }, lines)).toHaveLength(1);
   });
