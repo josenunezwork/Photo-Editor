@@ -1439,6 +1439,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     });
     asked = true;
   };
+  const onlySelected = selection.ids.size === 1
+    ? visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder') : undefined;
   // "Open in Editor" from Run Automation: the first selected photo, else the first shown one.
   const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
     ?? visibleDocuments.find(ref => ref.source.kind !== 'placeholder')) ?? null;
@@ -4585,6 +4587,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             const first = grid.window.start + offset * grid.window.columns;
             return <ProjectGridRow end={Math.min(first + grid.window.columns, grid.window.start + grid.window.items.length)} gridId={gridId}
               key={first} row={Math.floor(first / grid.window.columns)} start={first} />;
+        onOpenOne={onlySelected ? opener => openGridPhoto(onlySelected, opener) : undefined}
           })}
           {grid.window.items.map((ref, offset) => <div aria-colindex={(offset % grid.window.columns) + 1} className="min-w-0"
             id={projectGridCellId(gridId, grid.window.start + offset)} key={ref.id} role="gridcell">{renderGridTile(ref)}</div>)}
