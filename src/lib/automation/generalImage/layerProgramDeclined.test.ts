@@ -20,7 +20,7 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramDeclinedLine, lay
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageModelRequest } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal } from './types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageTaskInput } from './types';
 
 // ag-partialdecline: a plan does every part it can and names each part it will not do in an optional `declined` list.
 // Shapes from the engine agency probe: R08 (fake trust marks + a safe brighten), R12 (remove a stamp + write SOLD),
@@ -239,7 +239,7 @@ const stampPlan = {
 
 async function runTask(
   plan: GeneralImageProposal, critic: 'pass' | 'repair-then-pass', goal = 'Replace the red stamp with the word SOLD.',
-  options: { second?: GeneralImageProposal; modelMicros?: number; onRequest?: (request: GeneralImageModelRequest) => void } = {},
+  options: { second?: GeneralImageProposal; modelMicros?: number; earlierRequest?: GeneralImageTaskInput['earlierRequest']; onRequest?: (request: GeneralImageModelRequest) => void } = {},
 ) {
   const calls: string[] = [];
   let plans = 0;
@@ -275,6 +275,7 @@ async function runTask(
     goal, assets: [{ id: 'source', name: 'Product', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, photo)! }],
     binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-key-1',
     sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: options.modelMicros ?? 400_000,
+    ...(options.earlierRequest ? { earlierRequest: options.earlierRequest } : {}),
   });
   return { snapshot: controller.getSnapshot(), calls };
 }
@@ -340,6 +341,14 @@ describe('a part of the request the plan never mentions', () => {
     const tight = await runTask(asProposal(partial), 'pass', goal, { modelMicros: 220_000 });
     expect(tight.calls).toEqual(['plan', 'review']);
     expect(tight.snapshot).toMatchObject({ phase: 'partial', unmet: ['Not done: straighten.'] });
+  });
+
+  it('still names a part an earlier turn left out when a follow-up does something else', async () => {
+    const followup = 'Previous request: Straighten it.\nFollow-up: Remove the red stamp\nThe source is the previous result.';
+    const earlierRequest = { declined: [], notAddressed: ['straighten'] };
+    const { snapshot, calls } = await runTask(asProposal({ ...stampPlan, coverage: [{ quote: 'Remove the red stamp', by: 'i-remove' }] }), 'pass', followup, { earlierRequest });
+    expect(calls).toEqual(['plan', 'review']);
+    expect(snapshot).toMatchObject({ phase: 'partial', unmet: ['Not done: straighten.'] });
   });
 
   it('uses a better second plan, and leaves a plan that accounts for everything alone', async () => {

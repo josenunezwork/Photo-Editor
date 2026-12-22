@@ -616,6 +616,12 @@ export interface GeneralImageTaskInput {
   /** Local recipe scope chosen when the task starts. It is never sent in a model request. */
   readonly programMemoryProjectId?: string;
   readonly skipProgramMemory?: boolean;
+  /**
+   * Parts of the request an earlier turn left out of the result this task builds on, shown until a plan does them.
+   * `keptDirections`: the source is a kept photo, so the goal and that many directions are already in it and only later
+   * ones are checked. Browser-local; never sent in a model request.
+   */
+  readonly earlierRequest?: Readonly<{ declined: readonly string[]; notAddressed: readonly string[]; keptDirections?: number }>;
   readonly nativeSourceSize?: Readonly<{ width: number; height: number }>; readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly assignmentModelAllowanceMicros?: number; readonly assignmentTotalAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';
 export type GeneralImageSpendLedgerHealth = 'ready' | 'unreadable' | 'locked';
