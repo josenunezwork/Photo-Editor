@@ -13,6 +13,7 @@ import {
   LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
   LIBRARY_PROJECT_MISSING_ERROR,
 } from './libraryDb';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 
 /** Per-batch outcome: how many refs were added and which files were skipped. */
 export interface IngestSummary {
@@ -144,7 +145,6 @@ export const INGEST_SKIP_REASONS = {
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 
-const PER_RECORD_SNAPSHOT_BUDGET_MESSAGE = 'Project document snapshot exceeds the per-record storage budget.';
 const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.svg', '.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;
 
 /**
@@ -195,7 +195,7 @@ export function classifyError(error: unknown): string {
     if (name === 'NotAllowedError' || name === 'SecurityError') {
       return INGEST_SKIP_REASONS.permissionDenied;
     }
-    if (message === PER_RECORD_SNAPSHOT_BUDGET_MESSAGE) {
+    if (message === PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE) {
       return INGEST_SKIP_REASONS.tooLargeToStore;
     }
     at = candidate.cause;

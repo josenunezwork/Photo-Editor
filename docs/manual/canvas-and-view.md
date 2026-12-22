@@ -123,7 +123,7 @@ The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its acce
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
 current zoom. **Fit on screen** reads **Fit** and **Actual size** reads **100%**, the same way the
 Navigator's does. With no document open every control in the bar is disabled and the tooltips change
-to sentences like *Open a document to zoom in*.
+to sentences like *Open or create a document to zoom in*.
 
 ### The zoom readout
 
@@ -594,7 +594,7 @@ the coordinate it was placed at. Coordinates are clamped into the image when a n
 or loaded from a project file, but not when the document's geometry changes underneath it.
 
 **"Before and After is grayed out."** The disabled reason says which case you are in: *Open or create
-a document before comparing effects*, or *Add or enable an effect, layer style, or adjustment layer
+a document to compare effects*, or *Add or enable an effect, layer style, or adjustment layer
 to compare*. A document with only paint, crops, and transforms has nothing for the comparison to
 bypass.
 

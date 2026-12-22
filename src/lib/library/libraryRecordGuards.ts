@@ -43,8 +43,10 @@ export { MAX_LIBRARY_THUMBNAIL_BYTES };
  * with capture facts, measurements and a few saved versions, still fits.
  */
 export const MAX_LIBRARY_PROJECT_BYTES = 16 * 1024 * 1024;
-/** The refusal for a stored row over its byte cap. */
-export const LIBRARY_PROJECT_BYTES_MESSAGE = 'Library project metadata exceeds the storage budget.';
+/** The refusal for a stored row over its byte cap. The write aborts, so the row on disk stays as it was. */
+export const LIBRARY_PROJECT_BYTES_MESSAGE = `This project’s saved details would go over the ${(MAX_LIBRARY_PROJECT_BYTES / (1024 * 1024)).toString()} MB limit, so this change was not saved. Remove some photos from the project, then try again.`;
+/** The refusal for one photo's saved copy over its own byte cap, thrown before anything is written. */
+export const PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE = 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.';
 /** Hard cap on a project's free-form `notes` field. */
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 /** Hard cap on the standing brief's objective. */

@@ -19,10 +19,10 @@ describe('canvas HUD toggle labels', () => {
   });
 
   it('explains disabled ruler and pixel-grid toggles honestly', () => {
-    expect(canvasHudToggleLabel('rulers', false, false)).toBe('Open a document to use rulers');
-    expect(canvasHudToggleTooltip('rulers', true, 'Cmd+R', false)).toBe('Open a document to use rulers');
-    expect(canvasHudToggleLabel('pixel-grid', false, false)).toBe('Open a document to use pixel grid');
-    expect(canvasHudToggleTooltip('pixel-grid', true, "Cmd+'", false)).toBe('Open a document to use pixel grid');
+    expect(canvasHudToggleLabel('rulers', false, false)).toBe('Open or create a document to use rulers');
+    expect(canvasHudToggleTooltip('rulers', true, 'Cmd+R', false)).toBe('Open or create a document to use rulers');
+    expect(canvasHudToggleLabel('pixel-grid', false, false)).toBe('Open or create a document to use pixel grid');
+    expect(canvasHudToggleTooltip('pixel-grid', true, "Cmd+'", false)).toBe('Open or create a document to use pixel grid');
   });
 
   it('explains the pixel grid zoom threshold', () => {
@@ -41,11 +41,11 @@ describe('canvas HUD zoom metadata', () => {
   });
 
   it('explains disabled zoom actions without advertising shortcuts', () => {
-    expect(canvasHudZoomActionLabel('zoom-out', false)).toBe('Open a document to zoom out');
-    expect(canvasHudZoomActionTooltip('zoom-out', false, 'Cmd+-')).toBe('Open a document to zoom out');
-    expect(canvasHudZoomActionLabel('zoom-in', false)).toBe('Open a document to zoom in');
-    expect(canvasHudZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open a document to fit on screen');
-    expect(canvasHudZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open a document to view actual size');
+    expect(canvasHudZoomActionLabel('zoom-out', false)).toBe('Open or create a document to zoom out');
+    expect(canvasHudZoomActionTooltip('zoom-out', false, 'Cmd+-')).toBe('Open or create a document to zoom out');
+    expect(canvasHudZoomActionLabel('zoom-in', false)).toBe('Open or create a document to zoom in');
+    expect(canvasHudZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open or create a document to fit on screen');
+    expect(canvasHudZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open or create a document to view actual size');
   });
 
   it('builds zoom input metadata for enabled and disabled states', () => {
@@ -54,8 +54,8 @@ describe('canvas HUD zoom metadata', () => {
       tooltip: 'Type a zoom percentage, then press Enter',
     });
     expect(canvasHudZoomInputMeta(false)).toEqual({
-      ariaLabel: 'Open a document to edit canvas zoom',
-      tooltip: 'Open a document to edit zoom',
+      ariaLabel: 'Open or create a document to edit canvas zoom',
+      tooltip: 'Open or create a document to edit zoom',
     });
   });
 });

@@ -543,6 +543,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   cardSubjectMaskFailed: (detail: string) => `Proposed outline didn’t pass checks (${detail}).`,
   cardSubjectMaskGeneric: 'Proposed outline didn’t pass safety checks.',
   cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
+  /**
+   * A sample only the look model could answer, tried on a device without it. Kept in the past tense and naming no button:
+   * the sentence outlives the download, and the project page's suggested look shows it with no Download beside it.
+   */
+  sampleNeedsModel: 'Finding the product in this photo needs a one-time download that wasn’t on this device. Once it is downloaded, try again.',
   cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
   cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
   cardCleanedByStep: (name: string) => `Cleaned by “${name}”`,
@@ -793,14 +798,14 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
-  'subject-evidence-unavailable': 'The product couldn’t be separated from its background.',
+  'subject-evidence-unavailable': 'The product could not be separated from its background.',
   'admitted-matte-required': 'This look needed a clean product outline before changing the background.',
   'low-contrast': PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'split-subject': 'The product outline split into separate pieces.',
   'implausible-subject-size': 'The product outline is too small or too large to trust.',
-  'local-object-model-unavailable': 'The on-device object model wasn’t ready for this photo.',
+  'local-object-model-unavailable': 'The on-device product finder wasn’t ready for this photo.',
   'local-segmenter-unavailable': 'The on-device outline helper couldn’t run on this photo.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
   'source-resource-limit': 'The photo is too large to process on this device.',
