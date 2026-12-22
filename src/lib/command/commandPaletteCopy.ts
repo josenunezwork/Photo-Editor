@@ -20,13 +20,10 @@ export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = 
     .map(([registered, plain]) => [stripMenuCommandTitle(registered), stripMenuCommandTitle(plain)]),
 );
 
-/** Window ▸ Go to Panel, under the title its retired Focus Panel submenu registered. Automation's row goes elsewhere. */
-const FOCUS_PANEL_TITLE = /^Focus (?!Automation )(?=.+ Panel(?: in Pro Workspace)?$)/u;
-
 export function commandPaletteDisplayTitle(command: { readonly title: string }): string {
   return Object.hasOwn(COMMAND_PALETTE_DISPLAY_TITLES, command.title)
     ? COMMAND_PALETTE_DISPLAY_TITLES[command.title] ?? command.title
-    : command.title.replace(FOCUS_PANEL_TITLE, 'Go to ');
+    : command.title;
 }
 
 /** Commands name the missing document in their own words: "… first", "… before merging layers", "… to select an object". */

@@ -23,15 +23,6 @@ function command(overrides: Partial<PaletteCommand> = {}): PaletteCommand {
   };
 }
 
-describe('commandPaletteDisplayTitle', () => {
-  it('names a panel command as the Window menu does, and leaves the Automation route alone', () => {
-    expect(commandPaletteDisplayTitle({ title: 'Focus Adjust Panel' })).toBe('Go to Adjust Panel');
-    expect(commandPaletteDisplayTitle({ title: 'Focus Scopes Panel in Pro Workspace' })).toBe('Go to Scopes Panel in Pro Workspace');
-    expect(commandPaletteDisplayTitle({ title: 'Focus Automation Panel' })).toBe('Focus Automation Panel');
-    expect(commandPaletteDisplayTitle({ title: 'Focus Stack' })).toBe('Focus Stack');
-  });
-});
-
 describe('commandPaletteFavoriteCommandAriaLabel', () => {
   it('keeps the visible command context in a runnable favorite label', () => {
     expect(commandPaletteFavoriteCommandAriaLabel(command({ shortcut: 'Cmd+Backspace' })))
