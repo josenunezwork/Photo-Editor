@@ -28,6 +28,7 @@ export const SCHEDULE_RUN_COPY = {
   chooseLook: 'Choose a saved Look first.',
   timeInvalid: 'Choose a day and time.',
   timePast: 'Choose a time that has not passed.',
+  closedHeading: 'If the app is closed',
   catchUp: 'Run when the app next opens if missed',
   openAtLogin: 'Open app when I log in to this Mac',
   openAtLoginFailed: 'The Mac would not change that setting.',

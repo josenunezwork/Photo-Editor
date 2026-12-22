@@ -270,6 +270,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   const titleId = useId();
   const subtitleId = useId();
   const reasonId = useId();
+  const closedId = useId();
   const scheduleKeyOf = useCallback(() => scheduleIdentity(projectKey(project)), [project]);
   const tick = useUnattendedTick(projectKey(project), open ? 'schedule' : null, scheduleKeyOf);
 
@@ -583,18 +584,8 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                   </label>
                 ) : null}
 
-                <div className="flex flex-col gap-1.5">
-                  <UnattendedTick
-                    busy={tick.busy}
-                    failed={tick.failed ?? false}
-                    folderName=""
-                    on={tick.on}
-                    onChange={tick.onChange}
-                    variant="schedule"
-                  />
-                  {blocked && blocked !== COPY.timeInvalid ? (
-                    <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
-                  ) : null}
+                <div aria-labelledby={closedId} className="flex flex-col gap-1.5" role="group">
+                  <span className={DIALOG_SECTION_LABEL_CLASS} id={closedId}>{COPY.closedHeading}</span>
                   <Checkbox
                     checked={catchUp}
                     label={COPY.catchUp}
@@ -610,13 +601,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 </div>
 
                 {earlierSection}
-
-                {message ? (
-                  <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
-                    <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" strokeWidth={2} />
-                    <span>{message}</span>
-                  </div>
-                ) : null}
 
                 <DialogDetails summary={COPY.detailsSummary}>
                   <div className="space-y-2.5">
@@ -639,6 +623,28 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     ) : null}
                   </div>
                 </DialogDetails>
+
+                {/* The permission sits last, next to the button it unlocks. */}
+                <div className="flex flex-col gap-1.5 rounded-floating bg-control-fill px-3 py-2.5">
+                  <UnattendedTick
+                    busy={tick.busy}
+                    failed={tick.failed ?? false}
+                    folderName=""
+                    on={tick.on}
+                    onChange={tick.onChange}
+                    variant="schedule"
+                  />
+                  {blocked && blocked !== COPY.timeInvalid ? (
+                    <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
+                  ) : null}
+                </div>
+
+                {message ? (
+                  <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
+                    <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" strokeWidth={2} />
+                    <span>{message}</span>
+                  </div>
+                ) : null}
               </>
             )}
           </div>

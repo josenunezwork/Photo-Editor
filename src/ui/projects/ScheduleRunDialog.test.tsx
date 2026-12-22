@@ -161,7 +161,7 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
-  it('lists waiting runs first, puts the reason under the tick, and says which photos a run takes', async () => {
+  it('lists waiting runs first, puts the tick and its reason last, by the button, and says which photos a run takes', async () => {
     localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
       { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
     ]));
@@ -173,7 +173,10 @@ describe('ScheduleRunDialog', () => {
     const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(scheduled, screen.getByText(COPY.look))).toBe(true);
     expect(before(tick, reason)).toBe(true);
-    expect(before(reason, catchUp)).toBe(true);
+    expect(before(catchUp, tick)).toBe(true);
+    expect(screen.getByRole('group', { name: COPY.closedHeading }).contains(catchUp)).toBe(true);
+    expect(reason.parentElement).toBe(tick.closest('[data-unattended-tick]')!.parentElement);
+    expect(before(reason, screen.getByRole('button', { name: COPY.schedule }))).toBe(true);
     expect(scheduled.className).not.toContain('border-t');
     expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the Look yet · Shop');
     const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
