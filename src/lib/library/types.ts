@@ -97,13 +97,14 @@ export interface LibraryDocumentRef {
   /**
    * Local-only product identity matched from a shop product list CSV. Optional so
    * existing records load unchanged and older builds ignore it; excluded from
-   * Cloud backup (`toSyncableProject`) and `.gimpshoproj` archives.
+   * Cloud backup (`toSyncableProject`), carried by `.gimpshoproj` backups.
    */
   product?: LibraryDocumentProductMetadata;
   /**
    * Local-only manual family assignment when a person moves a photo between
    * product families or marks it as loose in the grouped grid view. Excluded
-   * from Cloud and portable allowlists so manual grouping never uploads.
+   * from the Cloud allowlist so manual grouping never uploads; carried by
+   * `.gimpshoproj` backups, which the person makes and keeps.
    */
   productFamily?: LibraryProductFamilyOverride;
   /**

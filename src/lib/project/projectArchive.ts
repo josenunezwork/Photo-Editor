@@ -28,7 +28,8 @@
  *   • placeholder docs — their bytes are not on this device, so they are
  *     excluded and reported in `manifest.excluded`.
  * `rating`/`flag` ARE exported: culling decisions that evaporated on a device
- * move would gut the PM moat.
+ * move would gut the PM moat. So are product details, product groups, Instructions
+ * for Ask, saved decisions, the grid's view and saved looks (`projectArchiveDetails`).
  */
 
 import { strFromU8, strToU8 } from 'fflate';
@@ -44,6 +45,20 @@ import {
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
 import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
+import {
+  documentDetailsForArchive,
+  emptyUnread,
+  MAX_ARCHIVE_TIME,
+  parseDocumentDetails,
+  parseProjectDetails,
+  PROJECT_ARCHIVE_DETAILS_VERSION,
+  projectDetailsForArchive,
+  remapProductFamily,
+  type ProjectArchiveDocumentDetails,
+  type ProjectArchiveProjectDetails,
+  type ProjectArchiveUnread,
+} from '@/lib/project/projectArchiveDetails';
+import { archiveRecordOf, remapArchiveRecord } from '@/lib/project/projectArchiveRecord';
 import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -111,7 +126,7 @@ class ProjectArchiveDocumentLimitError extends Error {
 export type ProjectArchiveSourceKind = 'snapshot' | 'handle';
 
 /** Per-document manifest entry — whitelisted fields only (no analytics, no versions). */
-export interface ProjectArchiveDocumentEntry {
+export interface ProjectArchiveDocumentEntry extends ProjectArchiveDocumentDetails {
   id: string;
   title: string;
   width: number;
@@ -139,7 +154,9 @@ export interface ProjectArchiveExclusion {
 export interface ProjectArchiveManifest {
   format: typeof ARCHIVE_FORMAT;
   version: typeof ARCHIVE_VERSION;
-  project: {
+  /** See {@link PROJECT_ARCHIVE_DETAILS_VERSION}; absent in files written before it existed. */
+  detailsVersion?: number;
+  project: ProjectArchiveProjectDetails & {
     name: string;
     notes?: string;
     colorTag?: ProjectColorTag;
@@ -168,6 +185,10 @@ export interface BuildProjectArchiveDeps {
 export interface BuildProjectArchiveOptions {
   /** Limits that the resulting archive must also pass when opened; defaults to {@link PROJECT_ARCHIVE_LIMITS}. */
   limits?: Partial<ArchiveLimits>;
+  /** Parts of the project kept outside its Library record. */
+  details?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  /** Called with the photos finished so far, included or left out. */
+  onProgress?: (done: number, total: number) => void;
   /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
   forceZip64?: boolean;
 }
@@ -215,7 +236,7 @@ function finishProjectArchive(
   documents: ProjectArchiveDocumentEntry[],
   excluded: ProjectArchiveExclusion[],
 ): BuiltProjectArchive {
-  const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
+  const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, detailsVersion: PROJECT_ARCHIVE_DETAILS_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
   writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
   return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
 }
@@ -278,6 +299,7 @@ export async function buildProjectArchiveWithManifest(
   };
 
   for (const [index, ref] of project.documents.entries()) {
+    options.onProgress?.(index, project.documents.length);
     try {
       const storedThumbnail = await thumbnailFor(index);
       if (ref.source.kind === 'snapshot') {
@@ -316,18 +338,26 @@ export async function buildProjectArchiveWithManifest(
     }
   }
 
+  options.onProgress?.(project.documents.length, project.documents.length);
   return finishProjectArchive(writer, {
     name: project.name,
     ...(project.notes !== undefined ? { notes: project.notes } : {}),
     ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+    ...projectDetailsForArchive(project, options.details),
   }, documents, excluded);
+}
+
+/** Whether the project or a photo has a stored field that no rule names and that a backup cannot hold. */
+export function projectRecordFieldsLeftOut(project: LibraryProject): boolean {
+  return archiveRecordOf('project', project).leftOut > 0 || project.documents.some(ref => archiveRecordOf('document', ref).leftOut > 0);
 }
 
 /** An opened archive: its validated manifest, with entries read one at a time on demand. */
 export interface OpenedProjectArchive {
   manifest: ProjectArchiveManifest;
+  unread: ProjectArchiveUnread;
   /** Inflates one entry, or `null` when the archive has none by that name. */
   readEntry: (path: string, maxBytes?: number) => Promise<Uint8Array | null>;
 }
@@ -358,8 +388,7 @@ export async function openProjectArchive(
   } catch {
     throw new Error('This .gimpshoproj file has a damaged manifest.json.');
   }
-  const manifest = parseManifest(parsed);
-  return { manifest, readEntry: reader.read };
+  return { ...parseManifest(parsed), readEntry: reader.read };
 }
 
 /** Injected side effects for {@link importProjectArchive} (store + persistence seams). */
@@ -368,6 +397,10 @@ export interface ImportProjectArchiveDeps {
   existingProjectNames: readonly string[];
   /** Creates a fresh Local project (mints its own id; sync meta absent) and returns it. */
   createProject: (input: CreateImportedProjectInput) => Promise<LibraryProject>;
+  /** Saves the project's details; answers the parts this device could not save. Without it, none of them count as restored. */
+  saveDetails?: (projectId: string, details: ProjectArchiveProjectDetails) => Promise<readonly (keyof ProjectArchiveProjectDetails)[]>;
+  /** Called with the photos finished so far, added or skipped. */
+  onProgress?: (done: number, total: number) => void;
   /** Appends a document ref to a project (shared by the snapshot + bulk-ingest paths). */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Rehydrates a `.gimpshop` snapshot archive to pixel buffers (wraps `syncArchiveToSnapshot`). */
@@ -409,6 +442,25 @@ export interface ImportProjectArchiveResult {
   skipped: ProjectArchiveExclusion[];
   /** Why the import stopped early because storage ran out; absent when it did not. */
   storageFull?: string;
+  details: RestoredProjectDetails;
+}
+
+/** What came back beyond the photos, and what the file held that did not. */
+export interface RestoredProjectDetails {
+  readonly unread: ProjectArchiveUnread;
+  readonly unsaved: readonly (keyof ProjectArchiveProjectDetails)[];
+  readonly brief: boolean;
+  readonly decisions: number;
+  readonly view: boolean;
+  readonly looks: number;
+  /** Photos that came back with product details, and with a product group. */
+  products: number;
+  families: number;
+  /** The project's product list, and photos that came back with their shot. */
+  readonly productSheet: boolean;
+  shots: number;
+  /** Fields another build saved, on the project or a photo. */
+  otherFields: boolean;
 }
 
 /** Skip reason for documents an import never reached because storage ran out. */
@@ -442,6 +494,31 @@ export async function importProjectArchive(
     ...(manifest.project.colorTag !== undefined ? { colorTag: manifest.project.colorTag } : {}),
   });
 
+  // Minted before any photo is read: a photo's product group can be named after a later photo.
+  const newIds = new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
+  const { brief, decisions, view, looks } = manifest.project;
+  const record = manifest.project.record && remapArchiveRecord(manifest.project.record, newIds);
+  const wanted: ProjectArchiveProjectDetails = {
+    ...(brief ? { brief } : {}), ...(decisions ? { decisions } : {}), ...(view ? { view } : {}), ...(looks ? { looks } : {}),
+    ...(record ? { record } : {}),
+  };
+  const parts = Object.keys(wanted) as (keyof ProjectArchiveProjectDetails)[];
+  // The photos matter more than any of these, so a failure here is reported and never stops them.
+  const unsaved = parts.length > 0 && deps.saveDetails ? await deps.saveDetails(project.id, wanted).catch(() => parts) : parts;
+  const details: RestoredProjectDetails = {
+    unread: opened.unread,
+    unsaved,
+    brief: brief !== undefined && !unsaved.includes('brief'),
+    decisions: unsaved.includes('decisions') ? 0 : decisions?.length ?? 0,
+    view: view !== undefined && !unsaved.includes('view'),
+    looks: unsaved.includes('looks') ? 0 : looks?.length ?? 0,
+    products: 0,
+    families: 0,
+    productSheet: record?.productSheet !== undefined && !unsaved.includes('record'),
+    otherFields: record !== undefined && !unsaved.includes('record') && Object.keys(record).some(key => key !== 'productSheet'),
+    shots: 0,
+  };
+
   // Documents excluded at export time can never be materialized; report them.
   const skipped: ProjectArchiveExclusion[] = manifest.excluded.map((entry) => ({ ...entry }));
   const addedDocuments: ProjectArchiveExclusion[] = [];
@@ -451,7 +528,21 @@ export async function importProjectArchive(
 
   for (let index = 0; index < total; index += 1) {
     const entry = manifest.documents[index]!;
+    const refId = newIds.get(entry.id)!;
+    const { product } = entry;
+    const productFamily = entry.productFamily && remapProductFamily(entry.productFamily, newIds);
+    const documentRecord = entry.record && remapArchiveRecord(entry.record, newIds);
+    const documentDetails: ProjectArchiveDocumentDetails = {
+      ...(product ? { product } : {}), ...(productFamily ? { productFamily } : {}), ...(documentRecord ? { record: documentRecord } : {}),
+    };
+    const countDetails = () => {
+      if (product) details.products += 1;
+      if (productFamily) details.families += 1;
+      if (documentRecord?.shot !== undefined) details.shots += 1;
+      if (documentRecord && Object.keys(documentRecord).some(key => key !== 'shot')) details.otherFields = true;
+    };
     let full: string | null = null;
+    deps.onProgress?.(index, total);
 
     try {
       const bytes = await opened.readEntry(entry.entry);
@@ -464,15 +555,18 @@ export async function importProjectArchive(
       const thumbnail = await readThumbnail(opened, entry);
 
       if (entry.sourceKind === 'snapshot') {
-        await importSnapshotDocument(entry, bytes, thumbnail, project.id, deps);
+        await importSnapshotDocument(entry, refId, documentDetails, bytes, thumbnail, project.id, deps);
         added += 1;
+        countDetails();
         addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
       } else {
         const summary = await deps.ingestFiles(
           [{
             file: new File([toArrayBuffer(bytes)], basePath(entry.entry)),
+            refId,
             title: entry.title,
             addedAt: entry.addedAt,
+            ...documentDetails,
             ...(thumbnail !== null ? { thumbnail } : {}),
             ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
             ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
@@ -481,6 +575,7 @@ export async function importProjectArchive(
         );
         added += summary.added;
         if (summary.added > 0) {
+          countDetails();
           addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
         }
         if (summary.storageFull) {
@@ -506,11 +601,12 @@ export async function importProjectArchive(
       for (const rest of manifest.documents.slice(index + 1)) {
         skipped.push({ title: rest.title, reason: PROJECT_ARCHIVE_NOT_REACHED_REASON });
       }
-      return { projectId: project.id, added, total, addedDocuments, skipped, storageFull: full };
+      return { projectId: project.id, added, total, addedDocuments, skipped, storageFull: full, details };
     }
   }
 
-  return { projectId: project.id, added, total, addedDocuments, skipped };
+  deps.onProgress?.(total, total);
+  return { projectId: project.id, added, total, addedDocuments, skipped, details };
 }
 
 /** `.gimpshoproj` sniff, mirroring `isGimpshopProjectFile` (gimpshop.ts). */
@@ -520,6 +616,8 @@ export function isProjectArchiveFile(file: File): boolean {
 
 async function importSnapshotDocument(
   entry: ProjectArchiveDocumentEntry,
+  refId: string,
+  { record, ...documentDetails }: ProjectArchiveDocumentDetails,
   archiveBytes: Uint8Array,
   thumbnail: string | null,
   projectId: string,
@@ -534,7 +632,8 @@ async function importSnapshotDocument(
   });
 
   const ref: LibraryDocumentRef = {
-    id: createId('library-doc-ref'),
+    ...record,
+    id: refId,
     title: entry.title,
     width: entry.width,
     height: entry.height,
@@ -548,6 +647,7 @@ async function importSnapshotDocument(
     addedAt: entry.addedAt,
     revisionAtAdd: snapshot.document.revision,
     storageBytes: saved.estimatedBytes,
+    ...documentDetails,
     ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
     ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
   };
@@ -578,7 +678,6 @@ async function readThumbnail(opened: OpenedProjectArchive, entry: ProjectArchive
   }
 }
 
-
 function defaultStorageFullSentence(error: unknown): Promise<string | null> {
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
   return Promise.resolve(name === 'QuotaExceededError' ? 'This browser has no room left to save more photos.' : null);
@@ -606,6 +705,7 @@ function documentEntry(
     addedAt: ref.addedAt,
     ...(ref.rating !== undefined ? { rating: ref.rating } : {}),
     ...(ref.flag !== undefined ? { flag: ref.flag } : {}),
+    ...documentDetailsForArchive(ref),
     sourceKind,
     entry,
   };
@@ -668,7 +768,7 @@ function messageOf(error: unknown): string {
 // Strict manifest validation (unknown-narrowing, no `any`).
 // ---------------------------------------------------------------------------
 
-function parseManifest(value: unknown): ProjectArchiveManifest {
+function parseManifest(value: unknown): { manifest: ProjectArchiveManifest; unread: ProjectArchiveUnread } {
   if (!isRecord(value)) {
     throw new Error('This .gimpshoproj file has an invalid manifest.');
   }
@@ -682,27 +782,31 @@ function parseManifest(value: unknown): ProjectArchiveManifest {
   }
 
   const project = value.project;
+  const unread = emptyUnread(value.detailsVersion);
 
-  return {
+  const manifest: ProjectArchiveManifest = {
     format: ARCHIVE_FORMAT,
     version: ARCHIVE_VERSION,
+    ...(typeof value.detailsVersion === 'number' ? { detailsVersion: value.detailsVersion } : {}),
     project: {
       name: requiredString(project.name, 'project.name'),
       ...(typeof project.notes === 'string' ? { notes: project.notes } : {}),
       ...(isColorTag(project.colorTag) ? { colorTag: project.colorTag } : {}),
       createdAt: finiteNumber(project.createdAt, 'project.createdAt'),
       updatedAt: finiteNumber(project.updatedAt, 'project.updatedAt'),
+      ...parseProjectDetails(project, unread),
     },
-    documents: parseDocuments(value.documents),
+    documents: parseDocuments(value.documents, unread),
     excluded: parseArray(value.excluded, 'excluded').map(parseExclusion),
   };
+  return { manifest, unread };
 }
 
-function parseDocuments(value: unknown): ProjectArchiveDocumentEntry[] {
+function parseDocuments(value: unknown, unread: ProjectArchiveUnread): ProjectArchiveDocumentEntry[] {
   const documents = parseArray(value, 'documents');
   assertProjectArchiveDocumentCount(documents.length);
 
-  const parsed = documents.map(parseDocumentEntry);
+  const parsed = documents.map((document) => parseDocumentEntry(document, unread));
   const ids = new Set<string>();
   const entries = new Set<string>();
 
@@ -728,7 +832,7 @@ function assertProjectArchiveDocumentCount(count: number): void {
   }
 }
 
-function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
+function parseDocumentEntry(value: unknown, unread: ProjectArchiveUnread): ProjectArchiveDocumentEntry {
   if (!isRecord(value)) {
     throw new Error('This .gimpshoproj manifest has an invalid document entry.');
   }
@@ -738,6 +842,8 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
   if (sourceKind !== 'snapshot' && sourceKind !== 'handle') {
     throw new Error('This .gimpshoproj manifest has an unknown document source kind.');
   }
+  if ((value.rating !== undefined && !isRating(value.rating))
+    || (value.flag !== undefined && value.flag !== 'pick' && value.flag !== 'reject')) unread.marks += 1;
 
   return {
     id: requiredString(value.id, 'document.id'),
@@ -745,9 +851,10 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
     width: finiteNumber(value.width, 'document.width'),
     height: finiteNumber(value.height, 'document.height'),
     layerCount: finiteNumber(value.layerCount, 'document.layerCount'),
-    addedAt: finiteNumber(value.addedAt, 'document.addedAt'),
+    addedAt: archiveTime(value.addedAt, 'document.addedAt'),
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
+    ...parseDocumentDetails(value, unread),
     sourceKind,
     entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),
     ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0
@@ -802,6 +909,12 @@ function finiteNumber(value: unknown, label: string): number {
   }
 
   return value;
+}
+
+function archiveTime(value: unknown, label: string): number {
+  const time = finiteNumber(value, label);
+  if (Math.abs(time) > MAX_ARCHIVE_TIME) throw new Error(`This .gimpshoproj manifest field "${label}" is not a date.`);
+  return time;
 }
 
 function isRating(value: unknown): value is number {

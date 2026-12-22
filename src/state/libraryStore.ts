@@ -558,6 +558,8 @@ interface LibraryState {
     projectId: string,
     brief: Omit<LibraryProjectBriefV1, 'updatedAt'>,
   ) => Promise<void>;
+  /** Puts back fields a project backup held, as they were. Pass only fields the archive's own reader let through. */
+  restoreProjectRecord: (projectId: string, record: Pick<LibraryProject, 'brief' | 'decisions'> | Readonly<Record<string, unknown>>) => Promise<void>;
   /** Appends an exact local-only instruction from the latest durable brief. */
   appendProjectBriefInstruction: (
     projectId: string,
@@ -675,13 +677,14 @@ export function projectSyncAuthorityProjection(
  * What this device keeps beside a project outside the library, removed when the person deletes the project for
  * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
  * the watched folder's re-shot answers, written-file names and last visit (`away/reshot.ts`, `away/keptFiles.ts`,
- * `away/since.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
+ * `away/since.ts`, by id), and the grid's view and the looks a restored backup brought (`projectBackupLooks.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
  */
 export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' | 'createdAt'>): void {
   const scoped = `${project.id}:${project.createdAt}`;
   for (const key of [
     `gimpshop.projectMethodReview.holds.v1:${scoped}`, `gimpshop.projectMethodReview.asides.v1:${scoped}`,
     `gimpshop.reshot.v1:${project.id}`, `gimpshop.keptFiles.v1:${project.id}`, `gimpshop.projectLeftAt.v1:${project.id}`,
+    `gimpshop.projectBackupLooks.v1:${project.id}`, `gimpshop.projectGrid.v1:${project.id}`,
   ]) {
     try { globalThis.localStorage?.removeItem(key); } catch { /* Storage refused: the keys hold no pictures. */ }
   }
@@ -1506,6 +1509,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         },
       };
     });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
+  },
+
+  restoreProjectRecord: async (projectId, record) => {
+    const result = await mutateProject(projectId, (project) => ({ ...project, ...record }));
+    if (result.status === 'missing') throw new Error('The project is no longer in the Library.');
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
