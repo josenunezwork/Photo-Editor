@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -32,20 +33,13 @@ function useLiveClock(now: () => number, ticking: boolean): number {
 
 type DotStatus = 'done' | 'live' | 'todo';
 
-/** One of the four step dots. The dot that becomes the running step grows into place once; nothing loops. */
+/**
+ * One of the four step dots. The running step is a 14 px pill that widens into place (a paused one is the same pill,
+ * hollow), so it never reads as one more finished dot; nothing loops.
+ */
 function StepDot({ status, paused }: Readonly<{ status: DotStatus; paused: boolean }>) {
-  const dot = useRef<HTMLSpanElement>(null);
-  const before = useRef(status);
-  useLayoutEffect(() => {
-    const was = before.current;
-    before.current = status;
-    const element = dot.current;
-    if (was === status || status !== 'live' || !element || motionStill() || typeof element.animate !== 'function') return undefined;
-    const run = element.animate([{ transform: 'scale(0.5)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
-    return () => { run.cancel(); };
-  }, [status]);
-  const look = status === 'live' ? (paused ? 'bg-[var(--text-secondary)]' : 'bg-ask') : status === 'done' ? 'bg-[var(--text-secondary)]' : 'border border-control bg-transparent';
-  return <span ref={dot} data-ask-live-dot={status} className={`block h-1.5 w-1.5 rounded-full transition-colors duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${look}`} />;
+  const look = status === 'live' ? (paused ? 'w-3.5 border border-[var(--text-secondary)] bg-transparent' : 'w-3.5 bg-ask') : status === 'done' ? 'w-1.5 bg-[var(--text-secondary)]' : 'w-1.5 border border-control bg-transparent';
+  return <span data-ask-live-dot={status} className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${look}`} />;
 }
 
 export interface AskEngineLiveLineProps {
@@ -127,7 +121,10 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
     <div className="flex min-w-0 items-center pl-5">
       {canOpen ? <button type="button" data-ask-live-dots="true" aria-expanded={open} aria-controls={bodyId} aria-label={`${stepWords}. ${open ? COPY.hideSteps : COPY.showSteps}`} title={open ? COPY.hideSteps : COPY.showSteps} onClick={toggle}
-        className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}</button>
+        className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center gap-1.5 rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}
+          {/* The visible word and chevron say the dots open the steps; the button's name stays its aria-label. */}
+          <span aria-hidden="true" className="inline-flex items-center gap-0.5 text-[11px] font-normal leading-4 text-secondary">{COPY.steps}
+            <ChevronRight size={12} strokeWidth={1.5} absoluteStrokeWidth className={`shrink-0 transition-transform duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} /></span></button>
         : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
     </div>
     {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[12px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}

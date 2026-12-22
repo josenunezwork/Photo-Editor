@@ -66,6 +66,31 @@ describe('AskEngineLiveLine', () => {
     expect(document.querySelector('[data-rail]')).toBeNull();
   });
 
+  it('draws the running step as a pill, hollow when paused, and says Steps with a chevron that turns when open', () => {
+    const dot = (status: string) => document.querySelector<HTMLElement>(`[data-ask-live-dot="${status}"]`)!;
+    const shown = render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000}><p>rail</p></AskEngineLiveLine>);
+    expect(dot('live').className).toContain('w-3.5');
+    expect(dot('live').className).toContain('bg-ask');
+    expect(dot('live').className).toContain('transition-[width,background-color]');
+    expect(dot('live').className).toContain('duration-[var(--mo-enter)]');
+    expect(dot('done').className).toContain('w-1.5');
+    expect(dot('todo').className).toContain('w-1.5');
+    const opener = document.querySelector<HTMLElement>('[data-ask-live-dots]')!;
+    // The visible word does not change the button's name.
+    expect(opener.getAttribute('aria-label')).toBe(`${COPY.stepOf(COPY.step.painting, 3, 4)}. ${COPY.showSteps}`);
+    expect(opener.textContent).toBe(COPY.steps);
+    const chevron = opener.querySelector('svg')!;
+    expect(chevron.getAttribute('width')).toBe('12');
+    expect(chevron.getAttribute('class')).not.toContain('rotate-90');
+    fireEvent.click(opener);
+    expect(opener.querySelector('svg')!.getAttribute('class')).toContain('rotate-90');
+    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000} paused><p>rail</p></AskEngineLiveLine>);
+    expect(dot('live').className).toContain('w-3.5');
+    expect(dot('live').className).toContain('border-[var(--text-secondary)]');
+    expect(dot('live').className).toContain('bg-transparent');
+    expect(dot('live').className).not.toContain('bg-[var(--text-secondary)]');
+  });
+
   it('ticks from elapsed alone, to late, to the keep-working sentence said once', () => {
     vi.useFakeTimers();
     let current = 10_000;
