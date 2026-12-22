@@ -314,7 +314,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             checked={!!target.preview && selected.has(target.id)}
             disabled={!target.preview || running || adding || preparing || !!outcomes}
             className="min-w-0"
-            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10"
+            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10 [&_input:not(:checked)]:bg-[var(--bg-floating)]"
             label={<>
               <span className="block aspect-square overflow-hidden rounded bg-canvas">
                 {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}

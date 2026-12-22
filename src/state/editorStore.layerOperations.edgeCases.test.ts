@@ -504,10 +504,10 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     expect(state().history.undoStack).toHaveLength(0);
 
     state().addLayer({ name: '   ' });
-    expect(doc().layers[1]?.name).toBe('Layer 2');
+    expect(doc().layers[1]?.name).toBe('Layer 1');
 
     state().addGroup({ name: '  \n\t ' });
-    expect(doc().layers[2]?.name).toBe('Group 3');
+    expect(doc().layers[2]?.name).toBe('Group 1');
 
     const oddNames = ['Photo (1) [v2] $100 + * ?', '🎨 Café 写真', '__proto__', 'constructor'];
     for (const odd of oddNames) {

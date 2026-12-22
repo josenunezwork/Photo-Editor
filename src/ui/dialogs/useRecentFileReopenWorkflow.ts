@@ -72,6 +72,13 @@ export function useRecentFileReopenWorkflow({
     setAttempt(null);
   };
 
+  /** Retires a settled attempt on `entry`; false when the review has since moved on to something else. */
+  const retireEntry = (entry: RecentFileEntry): boolean => {
+    if (pendingRef.current || targetRef.current?.entry !== entry) return false;
+    clearPresentation();
+    return true;
+  };
+
   const changeOpen = (nextOpen: boolean): void => {
     if (!nextOpen) {
       visitRef.current = null;
@@ -164,6 +171,7 @@ export function useRecentFileReopenWorkflow({
     isPending: () => pendingRef.current !== null,
     pickAgain,
     reopen,
+    retireEntry,
     retry,
   };
 }

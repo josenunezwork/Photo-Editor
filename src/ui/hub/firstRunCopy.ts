@@ -10,7 +10,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   more: 'More ways to start',
   groupProjects: 'Projects',
   groupBlankCanvas: 'Without a project',
-  groupCatalogueTools: 'Catalogue tools',
+  groupCatalogueTools: 'Catalog tools',
   groupSamples: 'Samples',
   trySamples: 'Try a Sample Project',
   trySamplesHint: 'Makes a project from six product photos drawn on this device',
