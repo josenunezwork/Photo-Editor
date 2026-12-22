@@ -51,6 +51,7 @@ import {
   tileRectsForDirtyRect,
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
+import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -88,7 +89,7 @@ import {
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
-import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
+import { toolHasFamily, toolsInFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
@@ -156,7 +157,7 @@ import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } fro
 import { useHealWasmPreload } from './useHealWasmPreload';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyPath as applyLiquifyFieldPath, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
-import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
+import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
   beginSmudgeStroke,
   consumeSmudgePendingRegion,
@@ -409,10 +410,6 @@ export function pointerPressure(
   if (event.pointerType === 'mouse') return 1;
   if (event.pointerType === 'pen') return event.pressure > 0 ? event.pressure : 0.05;
   return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
-}
-
-export function liveContentPaintRefusalCopy(name: string): string {
-  return `“${name}” has live text or shape content, so its pixels are re-rendered from its text or geometry on every edit. Rasterize the text or shape layer before painting on it.`;
 }
 
 /**
@@ -1496,15 +1493,16 @@ function createLayerSessionMachine<
         const item = coalesced[i]!;
         const pt = documentToSourcePoint(target.layer, item.docPoint);
         const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
+        const smoothed = smoothPath(session.smoother, session.lastRaw, itemRaw, smoothing);
         session.lastRaw = itemRaw;
-        definition.motion.applySample(ports, session, target, smoothSample(session.smoother, itemRaw, smoothing));
+        for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
       }
       return true;
     }
     const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
+    const smoothed = smoothPath(session.smoother, session.lastRaw, raw, definition.motion.smoothing(ports));
     session.lastRaw = raw;
-    const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
-    definition.motion.applySample(ports, session, target, smoothed);
+    for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
     return true;
   };
 
@@ -3294,8 +3292,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
       const selection = document?.selection ?? null;
       const appendSample = (rawSample: BrushSample) => {
+        const samples = session.straightSegment ? [rawSample] : smoothPath(session.smoother, session.lastRaw, rawSample, toolOptions.brushSmoothing);
         session.lastRaw = rawSample;
-        const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+        samples.forEach(extendWithMirrors);
+      };
+      const extendWithMirrors = (smoothed: BrushSample) => {
         extendBrushStroke(session.stroke, smoothed, paintOptions, selection, session.straightSegment);
 
         // Mirror the smoothed sample about the document centre and drive each mirror image
@@ -3489,7 +3490,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       lastStrokeGapRef.current = session.stroke.distanceSinceLastDab;
       const backupId = session.backupId;
-      const label = activeTool === 'eraser'
+      const label = paintStrokeCopy.historyLabel(activeTool === 'eraser'
         ? 'Erase stroke'
         : activeTool === 'pencil'
           ? 'Pencil stroke'
@@ -3497,7 +3498,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? `${(toolOptions.dodgeBurnMode === 'dodge') !== Boolean(session.invertMode) ? 'Dodge' : 'Burn'} stroke`
             : activeTool === 'sponge'
               ? 'Sponge stroke'
-              : 'Brush stroke';
+              : 'Brush stroke', target.kind);
       const currentState = useEditorStore.getState();
       const eraserLeavesVisibleContent = activeTool !== 'eraser'
         || currentState.documentStartContext !== 'blank-canvas'
@@ -3684,16 +3685,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     liveContentToastShownRef.current = false;
   }, [document]);
 
-  const refuseLiveContentGesture = useCallback((name: string) => {
+  const refuseLiveContentGesture = useCallback((source: EditorDocument, layer: Layer, tool: ToolId) => {
     if (liveContentToastShownRef.current) {
       return;
     }
 
     liveContentToastShownRef.current = true;
-    showToast(
-      liveContentPaintRefusalCopy(name),
-      'info',
-    );
+    const refusal = liveContentRefusal(source, layer, tool);
+    showToast(refusal.message, 'info', refusal.action);
   }, [showToast]);
 
   // The locked-text refusal names the layer under the POINTER, not the active
@@ -3774,20 +3773,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const paintOptions = quickMaskPaintOptions(session.kind);
+      const extendSmoothed = (rawSample: BrushSample) => {
+        for (const smoothed of smoothPath(session.smoother, session.lastRaw, rawSample, toolOptions.brushSmoothing)) {
+          extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+        }
+        session.lastRaw = rawSample;
+      };
       const coalesced = coalescedDocSamples.get(event);
       if (coalesced && coalesced.length > 1) {
         for (let i = 0; i < coalesced.length; i += 1) {
           const item = coalesced[i]!;
           const rawSample: BrushSample = { x: item.docPoint.x, y: item.docPoint.y, pressure: item.pressure };
-          session.lastRaw = rawSample;
-          const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-          extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+          extendSmoothed(rawSample);
         }
       } else {
         const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
-        session.lastRaw = rawSample;
-        const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-        extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+        extendSmoothed(rawSample);
       }
       session.revision += 1;
       return true;
@@ -4513,6 +4514,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const coverage = bucketFillCoverage(target, region, documentSelection, regionIsDocumentSized);
       if (!coverage) return;
 
+      const fillLabel = paintStrokeCopy.historyLabel('Bucket fill', target.kind);
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
       // Only the filled rectangle is composited from the backup, sampling one
@@ -4539,7 +4541,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (
         target.kind === 'layer'
         && tryScheduleAsyncLayerTileCommit(
-          pendingAsyncCommitRef, target, backupId, tileRects, 'Bucket fill', commitRegionTileCommand,
+          pendingAsyncCommitRef, target, backupId, tileRects, fillLabel, commitRegionTileCommand,
           { consumesFreshCanvas: true }, true,
         )
       ) {
@@ -4553,7 +4555,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (plan.status === 'tiles') {
-        commitRegionTileCommand('Bucket fill', target, plan.diff, { consumesFreshCanvas: target.kind === 'layer' });
+        commitRegionTileCommand(fillLabel, target, plan.diff, { consumesFreshCanvas: target.kind === 'layer' });
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
         return;
       }
@@ -4562,7 +4564,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const finalId = createId('bucket-final');
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
-        'Bucket fill',
+        fillLabel,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
@@ -7434,12 +7436,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && (event.altKey || live.toolOptions.cloneSourceArmed);
       if (!settingSource && documentDrawableIsHidden(live.document, document.activeLayerId)) {
         straightPaintGesture?.retire();
-        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+        const hiddenLayer = activeLayerOf(live.document);
+        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info', live.document && hiddenLayer ? showLayerAction(live.document, hiddenLayer) : undefined);
         event.preventDefault();
         return;
       }
 
       const protectedTarget = getDrawableTarget();
+
+      if (protectedTarget?.kind === 'mask' && toolHasFamily(activeTool, 'layer-pixels-only') && !settingSource
+        && !(activeTool === 'heal' && ports.askSpotPointActive?.() === true)) {
+        straightPaintGesture?.retire();
+        const refusal = maskSelectedRefusal(document, protectedTarget.layer);
+        showToast(refusal.message, 'info', refusal.action);
+        event.preventDefault();
+        return;
+      }
 
       if (protectedTarget?.kind === 'layer') {
         if (protectedTarget.layer.smartObject) {
@@ -7449,7 +7461,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (protectedTarget.layer.text || protectedTarget.layer.vector) {
-          refuseLiveContentGesture(protectedTarget.layer.name);
+          refuseLiveContentGesture(document, protectedTarget.layer, activeTool);
           event.preventDefault();
           return;
         }

@@ -19,6 +19,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  SquareDashed,
   ExternalLink,
   X,
   type LucideIcon,
@@ -2468,6 +2469,7 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
     return Layers;
   }
 
+  // The Layers panel's add-mask button; the Eraser's glyph made a mask step read as an erase.
   if (icon === 'mask') {
     return SquareDashed;
   }
