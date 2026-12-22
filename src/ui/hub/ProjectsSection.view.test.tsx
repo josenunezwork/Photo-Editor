@@ -289,11 +289,11 @@ describe('what the Projects pane shows while the library loads', () => {
       expect(tile.getAttribute('aria-hidden')).toBe('true');
     });
 
-    // The skeleton has the real grid's shape (24/32 px gaps, 224 px columns, floating-radius covers), so the swap moves nothing.
+    // The skeleton has the real grid's shape (20/24 px gaps, 184 px columns, floating-radius covers), so the swap moves nothing.
     const grid = tiles[0].parentElement as HTMLElement;
-    expect(grid.className).toContain('gap-x-6');
-    expect(grid.className).toContain('gap-y-8');
-    expect(grid.style.gridTemplateColumns).toContain('224px');
+    expect(grid.className).toContain('gap-x-5');
+    expect(grid.className).toContain('gap-y-6');
+    expect(grid.style.gridTemplateColumns).toContain('184px');
     expect(tiles[0].firstElementChild?.className).toContain('rounded-floating');
   });
 
@@ -305,6 +305,19 @@ describe('what the Projects pane shows while the library loads', () => {
       expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
     });
     expect(container.querySelector('[data-projects-loading="true"]')).toBeNull();
+  });
+
+  it('packs the real grid at 184 px columns with 20/24 px gaps, so 30 projects show more whole cards', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
+    });
+    const grid = container.querySelector<HTMLElement>('[data-project-grid="true"]') as HTMLElement;
+    expect(grid.className).toContain('gap-x-5');
+    expect(grid.className).toContain('gap-y-6');
+    expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(184px, 1fr))');
   });
 });
 

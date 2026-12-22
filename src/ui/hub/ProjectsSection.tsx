@@ -1715,10 +1715,10 @@ export function ProjectsSection() {
               {landingInFlight && landingInView ? <DropLandingGrid landing={landingInView} /> : null}
               {visibleProjects.length > 0 ? (
                 <div
-                  className="grid gap-x-6 gap-y-8"
+                  className="grid gap-x-5 gap-y-6"
                   data-project-grid="true"
                   ref={projectGridRef}
-                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
                     <ProjectCard
@@ -1773,8 +1773,8 @@ export function ProjectsSection() {
                     In cloud
                   </h3>
                   <div
-                    className="grid gap-x-6 gap-y-8"
-                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
+                    className="grid gap-x-5 gap-y-6"
+                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                   >
                     {remoteProjects.map((remote) => (
                       <div
