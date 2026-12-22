@@ -1,4 +1,5 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 import {
@@ -100,7 +101,7 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
       'Redo steps: ' + stats.redoCount.toString(),
       'Total commands: ' + stats.totalCommandCount.toString(),
       'Retained memory: ' + formatBytes(stats.retainedMemoryBytes) + ' / ' + formatBytes(stats.maxMemoryBytes) + ' limit (' + memoryPercentLabel + ')',
-      'Max depth: ' + stats.maxDepth.toString() + ' steps',
+      'Max depth: ' + countNoun(stats.maxDepth, 'step'),
       ...(scopeLabel ? ['Timeline scope: ' + scopeLabel] : []),
       'Current step: ' + historyStateLabel(activeIndex) + ' · ' + currentLabel,
       'Next undo: ' + (nextUndoLabel(history) ?? 'None'),
@@ -156,7 +157,7 @@ function historySummarySuccessMessage(commandCount: number, scopedRowCount?: num
     return 'Copied history summary.';
   }
 
-  return 'Copied history summary (' + commandCount.toString() + ' ' + (commandCount === 1 ? 'step' : 'steps') + ').';
+  return 'Copied history summary (' + countNoun(commandCount, 'step') + ').';
 }
 
 function historyMemoryUsagePercent(retainedMemoryBytes: number, maxMemoryBytes: number): number {
