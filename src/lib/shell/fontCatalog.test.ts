@@ -238,3 +238,15 @@ describe('fontBrowserListKeyboardAction', () => {
     expect(fontBrowserListKeyboardAction('Home', null, ids)).toEqual({ type: 'focus', optionId: 'a' });
   });
 });
+
+describe('brand kit fonts', () => {
+  it('come first, once each, and leave their usual group', () => {
+    const brand = [{ value: 'Palatino, "Palatino Linotype", "Book Antiqua", serif', note: 'Shop · Heading' }, { value: '"House Sans", sans-serif', note: 'Shop · Body' }];
+    const groups = groupFontCatalog(buildFontCatalog([], 'Arial, Helvetica, sans-serif', brand));
+    expect(groups[0]).toMatchObject({ id: 'brand', label: 'Brand kits', entries: [{ label: 'Palatino', note: 'Shop · Heading' }, { label: 'House Sans', source: 'brand' }] });
+    expect(groups.flatMap(group => group.entries).filter(entry => entry.label === 'Palatino')).toHaveLength(1);
+    // The document's own font is not also listed as the document's when a kit has it.
+    const current = groupFontCatalog(buildFontCatalog([], brand[1]!.value, brand));
+    expect(current.some(group => group.id === 'current')).toBe(false);
+  });
+});
