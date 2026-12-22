@@ -1,25 +1,14 @@
 {
-  "base": "6e8c46e1a3fe2c72bc7c46cf2d062c50e53deecaace2d3c6c5a566ee490b4026",
-  "accepted": "3ba88b6b32ce01c64d66463226f78472a84e392042e5f83f727c8e2db7e7a5a8",
+  "base": "3ba88b6b32ce01c64d66463226f78472a84e392042e5f83f727c8e2db7e7a5a8",
+  "accepted": "e376e6da4653c3c63b64574759348c8416eb442cd911bfb9da164363cadfda41",
   "declarations": [
     {
-      "lane": "filterdialogs",
+      "lane": "hx-refine50",
       "files": [
-        "src/engine/ops/registry.ts"
+        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only display text changed: 16 slider parameters gained the ' px' suffix and Vignette's 'Centre X/Y' labels became 'Center X/Y'. With those two edits undone the file is byte-identical to its base. Names, ranges, steps and defaults are the same, and nothing that renders a saved Look reads a parameter's suffix or label."
-    },
-    {
-      "lane": "s8-worddrift",
-      "files": [
-        "src/engine/ops/registry.ts",
-        "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
-        "src/lib/selection/subjectBackgroundColours.ts",
-        "src/lib/shell/copyFormat.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Copy only, US spelling: two slider labels ('Center X', 'Center Y'), one refusal sentence and the display labels of the named grays. Op ids, parameter names, ranges, the request words that are accepted and every RGB value are unchanged, and no pixel, hold or proof reads a label, so no saved Look can change. copyFormat gains one new export, signedPercentText, and its existing functions are untouched."
+      "reason": "Every changed value is taken only when grid.hardCoverage is passed, which only Refine Edge does; no saved Look passes it. Without it the cell labels are the same coarse/255 doubles and the trust factor is exactly 1. The previous and new functions returned byte-identical mattes on 60 random and shaped inputs, with and without edgeBracket."
     }
   ],
   "legacyIdentity": []

@@ -101,6 +101,7 @@ import {
   clearAskMarkedArea,
   setAskAreaToolMode,
   isAskMarkedArea,
+  askAreaMarkRoot,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
   getAskAreaRawState,
@@ -1422,7 +1423,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const releaseAskOwnMark = () => {
     const own = askOwnMark.current;
     askOwnMark.current = null;
-    if (own && getAskAreaRawState().entry?.featheredMask === own) clearAskMarkedArea();
+    if (own && askAreaMarkRoot(getAskAreaRawState().entry?.featheredMask) === askAreaMarkRoot(own)) clearAskMarkedArea();
   };
   const returnToBox = (text: string) => {
     publishDraft({ text: [text, draftRef.current.text].filter(Boolean).join('\n'), context: sessionRef.current?.client.getView().inputContext ?? null });

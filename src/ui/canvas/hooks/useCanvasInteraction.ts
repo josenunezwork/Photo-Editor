@@ -3696,7 +3696,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     lockedTextToastLayerIdRef.current = layer.id;
-    showToast(lockedTextLayerEditRefusalMessage(layer.name), 'info');
+    showToast(lockedTextLayerEditRefusalMessage(layer.name, !layer.locked), 'info');
   }, [showToast]);
 
   const quickMaskPaintOptions = useCallback(

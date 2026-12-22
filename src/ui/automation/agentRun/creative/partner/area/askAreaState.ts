@@ -153,6 +153,28 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
   emit();
 }
 
+/** The mark each refined mask came from, so code that remembers a mark still knows it after its outline improved. */
+const refinedFrom = new WeakMap<Float32Array, Float32Array>();
+
+/** The mask a mark first landed with: itself, or for a refined outline the one it replaced. */
+export function askAreaMarkRoot(mask: Float32Array | null | undefined): Float32Array | null {
+  return mask ? refinedFrom.get(mask) ?? mask : null;
+}
+
+/**
+ * Swaps the live mark's mask for the same mark with a better outline. Refused (false) when the mark was cleared,
+ * replaced or kept since: only the very mask it was refined from, on the very revision, may change under a person.
+ */
+export function refineAskMarkedArea(binding: AskMarkedAreaBinding, from: Float32Array, refined: Float32Array): boolean {
+  const entry = state.entry;
+  if (!entry || entry.sizeCleared || entry.featheredMask !== from || entry.documentId !== binding.documentId
+    || entry.revision !== binding.revision || refined.length !== from.length) return false;
+  refinedFrom.set(refined, askAreaMarkRoot(from)!);
+  state = { ...state, entry: { ...entry, featheredMask: refined } };
+  emit();
+  return true;
+}
+
 /** Detaches the active area in Ask without mutating the document or adding a History command. */
 export function clearAskMarkedArea(
   currentDocument: Pick<Document, 'selection'> | null = null,

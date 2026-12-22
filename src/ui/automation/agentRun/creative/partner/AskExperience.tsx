@@ -43,6 +43,7 @@ import {
   cancelAskAreaPendingRequest,
   clearAskMarkedArea,
   isAskMarkedArea,
+  askAreaMarkRoot,
   resolveActiveAskArea,
   setAskAreaToolMode,
   useActiveAskArea,
@@ -1058,7 +1059,7 @@ export function AskExperience(props: AskExperienceProps) {
     const mask = removalArea.current.mask;
     if (mask) {
       const liveArea = resolveActiveAskArea(useEditorStore.getState().document);
-      if (!isAskMarkedArea(liveArea) || liveArea.featheredMask !== mask) return;
+      if (!isAskMarkedArea(liveArea) || askAreaMarkRoot(liveArea.featheredMask) !== askAreaMarkRoot(mask)) return;
     }
     if (!onReviewDeclinedRemoval) return;
     reviewedDeclines.current.add(replyRequestKey);
