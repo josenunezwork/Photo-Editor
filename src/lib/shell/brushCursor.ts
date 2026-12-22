@@ -4,11 +4,13 @@ import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import type { LiquifyMode } from '@/model/ToolValueTypes';
 
 type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>
-  & Partial<Pick<ToolOptionsState, 'brushTipId' | 'eraserTipId'>>;
+  & Partial<Pick<ToolOptionsState, 'brushTipAngle' | 'brushTipId' | 'eraserTipAngle' | 'eraserTipId'>>;
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
   outerRadius: number;
+  /** A non-square image tip's outline in screen pixels, angle in radians clockwise; absent when the ring is round. */
+  ellipse?: { radiusX: number; radiusY: number; angle: number };
 }
 
 /** Which way a Liquify press moves pixels, as marks on its brush ring; `none` follows the drag. */
@@ -24,7 +26,7 @@ export function liquifyRingMark(mode: LiquifyMode, reversed: boolean): LiquifyRi
   }
 }
 
-export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number): BrushCursorMetrics | null {
+export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number, tip: { readonly width: number; readonly height: number } | null = null): BrushCursorMetrics | null {
   if (!toolHasFamily(activeTool, 'brush-cursor')) {
     return null;
   }
@@ -42,6 +44,17 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
 
   // An image tip brings its own edge, so Hardness (and its ring) says nothing about the stroke.
   const usesImageTip = (activeTool === 'brush' && Boolean(options.brushTipId)) || (activeTool === 'eraser' && Boolean(options.eraserTipId));
+
+  if (usesImageTip && tip && tip.width !== tip.height) {
+    // The same proportions and turn as `stampDab` gives the tip.
+    const edge = Math.max(tip.width, tip.height);
+    const degrees = (activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle) ?? 0;
+    return {
+      innerRadius: null,
+      outerRadius,
+      ellipse: { radiusX: outerRadius * tip.width / edge, radiusY: outerRadius * tip.height / edge, angle: degrees * Math.PI / 180 },
+    };
+  }
 
   if (activeTool === 'pencil' || usesImageTip) {
     return { innerRadius: null, outerRadius };
