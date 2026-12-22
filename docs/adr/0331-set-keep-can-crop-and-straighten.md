@@ -1,4 +1,4 @@
-# ADR DRAFT — Set Keep can crop and straighten
+# ADR 0331 — Set Keep can crop and straighten
 
 Status: accepted (lane mb-s19-v, 2026-12-22). Decided by the lane, on a brief asking for real crops across a set.
 

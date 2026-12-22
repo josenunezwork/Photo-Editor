@@ -332,3 +332,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0323 | [camera RAW opens in the editor (DNG, NEF, ARW)](0323-camera-raw-opens-in-the-editor-dng-nef-arw.md) |
 | 0324 | [A deleted look goes to Recently deleted](0324-a-deleted-look-goes-to-recently-deleted.md) |
 | 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
+| 0330 | [Check Consistency measures a project on this device and fixes through set drafts](0330-check-consistency-measures-a-project-on-this-device-and-fixes.md) |
+| 0331 | [Set Keep can crop and straighten](0331-set-keep-can-crop-and-straighten.md) |
