@@ -69,6 +69,8 @@ describe('Run Recipe', () => {
     expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
     expect(screen.getByRole('combobox').textContent).toMatch(/^Social Pack Starter/u);
     expect(screen.getByText(PROJECT_AUTOMATION_SCOPE_COPY.scope(1, 1))).toBeTruthy();
+    // The recipe runtime retains a version only for a completed run that changed the photo.
+    expect(screen.getByText(/^Each photo the steps change is saved as an editable version in this project\. A photo that stays the same or needs a check gets no new version\./)).toBeTruthy();
     expect(screen.queryByText('photo-1', { exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: /Plan With AI|Treatment|Canary|Full Project Request/u })).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
