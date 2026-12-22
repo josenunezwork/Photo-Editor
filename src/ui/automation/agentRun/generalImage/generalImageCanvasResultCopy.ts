@@ -31,7 +31,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   discarded: 'Discarded.',
   kept: 'Kept.',
   keeping: 'Keeping…',
-  keepingOnPhoto: 'Applying full-size edit…',
+  keepingOnPhoto: 'Keeping at full size',
   keepingPercent: (percent: number) => `${String(Math.min(99, Math.max(1, Math.round(percent))))}%`,
   checked: (summary: string) => `Checked: ${summary.trim().replace(/\s+/g, ' ')}`,
   criticNotSatisfied: (reason: string) => `The engine is not satisfied with this result: ${reason.trim().replace(/\s+/g, ' ')}`,

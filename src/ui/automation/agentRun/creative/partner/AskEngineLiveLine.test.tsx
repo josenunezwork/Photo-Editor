@@ -190,6 +190,19 @@ describe('AskEngineTaskLiveLine', () => {
   });
 });
 
+describe('the moment after Keep', () => {
+  it('has one name in the row, the steps and on the photo; the bar keeps its own Keeping\u2026', async () => {
+    const { GENERAL_IMAGE_CANVAS_RESULT_COPY } = await import('@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy');
+    const { ASK_DRAFT_BAR_COPY } = await import('./askDraftBarCopy');
+    expect(COPY.finishing).toBe('Keeping at full size');
+    expect(GENERAL_IMAGE_PROGRESS_COPY.stage.saving).toBe('Keeping at full size');
+    expect(GENERAL_IMAGE_CANVAS_RESULT_COPY.keepingOnPhoto).toBe('Keeping at full size');
+    expect(Object.values(ASK_DRAFT_BAR_COPY)).toContain('Keeping…');
+    render(<AskEngineTaskLiveLine view={view({ phase: 'publishing', activeRequest: null })} worker={null} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')!.textContent).toBe('Keeping at full size');
+  });
+});
+
 describe('the small lines under the engine row', () => {
   it('share one size and one left edge, in the order stand-in, keep working, route', () => {
     const source = createGeneralImageThreadLiveLineSource();
