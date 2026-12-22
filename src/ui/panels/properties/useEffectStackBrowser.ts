@@ -247,7 +247,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     const epoch = focusEpoch.current;
     const label = hasOp(node.type) ? effectStackResults([node], '')[0]?.label ?? node.type : node.type;
     const presentation = action === 'selected-toggle' ? selectedEffectToggleOutcomeLabel(label, node.enabled)
-      : action === 'toggle' ? (node.enabled ? 'Disable ' : 'Enable ') + label
+      : action === 'toggle' ? (node.enabled ? 'Hide ' : 'Show ') + label
         : effectWorkspaceActionLabel(action, label);
     let selectedDispatched = false;
     let selectedRefusal: string | null = null;

@@ -3,7 +3,7 @@ import type { LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import type { LookPresetWriteReason } from '@/state/slices/presetSlices';
 
 export const SAVE_LOOK_COPY = {
-  title: 'Save Effect Preset', name: 'Name', save: 'Save', nameFirst: 'Name the preset to save it.', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
+  launch: 'Save Effect Preset…', title: 'Save Effect Preset', name: 'Name', save: 'Save', nameFirst: 'Name the preset to save it.', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
   show: 'Show Saved Preset', refresh: 'Refresh', custom: 'Custom Effect Preset',
   description: 'Choose the effects to save, in their current order. Saving does not change this layer.',
   stale: 'This layer changed. Refresh to see its current effects.',

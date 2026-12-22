@@ -170,7 +170,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
 - Navigator’s **Remember View**, **Return to View** and **Forget View** are named buttons. A
   remembered destination describes zoom and document coordinates; continuous pan/zoom changes do
   not enter a live region. The memory lasts only for the current Navigator visit.
-- The selected effect’s **Enable Effect / Disable Effect** stays beside its parameters when search
+- The selected effect’s **Hide / Show** eye stays beside its parameters when search
   hides the row. Stored enabled state and temporary Solo visibility are described separately.
 - History search includes named snapshots. **Show State in Timeline** reveals and focuses a retained
   state without changing the document; returning to it remains a separate activation.

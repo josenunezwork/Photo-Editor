@@ -60,7 +60,7 @@ function section(selector: string): HTMLElement {
 
 function openAdjustmentPicker(): HTMLInputElement {
   fireEvent.click(within(section('[data-inspector-primary="effects"]')).getByRole('button', { name: 'Add' }));
-  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Search adjustments' });
+  return screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search adjustments' });
 }
 
 function openLayerStylePicker(): HTMLInputElement {

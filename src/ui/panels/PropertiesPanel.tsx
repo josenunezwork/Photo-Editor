@@ -159,7 +159,7 @@ import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
@@ -1097,7 +1097,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
               size="sm"
-              tooltip={allEffectsUnavailable ? 'Every LUT asset in this stack is unavailable' : effectStackToggle.tooltip}
+              tooltip={allEffectsUnavailable ? 'The LUT files these adjustments need are missing' : effectStackToggle.tooltip}
             >
               <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
@@ -1142,52 +1142,37 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               triggerClassName="focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
               triggerRef={effectAddButtonRef}
             >
-                  <div className="mb-2 flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-                    <input
-                      aria-label="Search adjustments"
-                      aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
-                      className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
-                      onChange={(event) => setOpSearch(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  <SearchInput
+                    aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
+                    className="mb-2"
+                    countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
+                    inputRef={opSearchInputRef}
+                    label="Search adjustments"
+                    onChange={setOpSearch}
+                    onClear={() => setOpSearch('')}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 
-                        if (event.key === 'ArrowDown') {
-                          event.preventDefault();
-                          moveActiveOp(1);
-                          return;
-                        }
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        moveActiveOp(1);
+                        return;
+                      }
 
-                        if (event.key === 'ArrowUp') {
-                          event.preventDefault();
-                          moveActiveOp(-1);
-                          return;
-                        }
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        moveActiveOp(-1);
+                        return;
+                      }
 
-                        if (event.key === 'Enter' && activeVisibleOp) {
-                          event.preventDefault();
-                          submitActiveOp(event.shiftKey);
-                        }
-                      }}
-                      placeholder="Search adjustments…"
-                      ref={opSearchInputRef}
-                      value={opSearch}
-                    />
-                    <span className="numeric shrink-0 text-[11px] text-muted">
-                      {visibleOpCount}/{totalOpCount}
-                    </span>
-                    {opSearchActive ? (
-                      <Tooltip content="Clear Search" side="bottom">
-                        <button
-                          aria-label="Clear Search"
-                          className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
-                          type="button"
-                        >
-                          <X aria-hidden="true" className="h-3 w-3" />
-                        </button>
-                      </Tooltip>
-                    ) : null}
-                  </div>
+                      if (event.key === 'Enter' && activeVisibleOp) {
+                        event.preventDefault();
+                        submitActiveOp(event.shiftKey);
+                      }
+                    }}
+                    placeholder="Search adjustments…"
+                    value={opSearch}
+                  />
                   <p aria-live="polite" className="sr-only" id={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID} role="status">
                     {activeVisibleOpAnnouncement}
                   </p>
@@ -1209,7 +1194,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
-                        <div className="mb-1 px-1 text-[11px] uppercase tracking-normal text-secondary">{category.category}</div>
+                        <div className="mb-1 px-2 text-[11px] font-medium text-muted">{category.category}</div>
                         <div className="space-y-1">
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
@@ -1538,7 +1523,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-6 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
+                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
                   key={preset.id}
                 >
                   <LookPresetButton
@@ -1562,24 +1547,25 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <Tooltip content={'Delete ' + preset.label} side="bottom">
                     <button
                       aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
                       onClick={() => setDeletePresetId(preset.id)}
                       type="button"
                     >
-                      ×
+                      <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </Tooltip>
                 </span>
               );
             })}
             <TooltipButton
-              className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
               tooltip={saveLookMeta.tooltip}
             >
-              + Save look
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              {SAVE_LOOK_COPY.launch}
             </TooltipButton>
           </div>
           </div>
@@ -4002,6 +3988,8 @@ interface EffectOpacityControlsProps {
   setEffectOpacity: NodeEditorProps['setEffectOpacity'];
 }
 
+const STRENGTH_SCRUB = { min: 0, max: 100, step: 1 };
+
 /**
  * Memoised with stable props and reads the live opacity itself: a parameter drag tick leaves
  * it alone, and an opacity drag tick re-renders only this row, not the node editor.
@@ -4009,27 +3997,37 @@ interface EffectOpacityControlsProps {
 const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, setEffectOpacity }: EffectOpacityControlsProps) {
   const opacity = useLiveEffectOpacity(layerId, nodeId) ?? 1;
   const opacityPercent = effectOpacityPercent({ opacity });
+  const percentGesture = mapEffectGesture(createGesture, (next: number) => next / 100);
   return <>
-    <div className="flex items-center justify-between text-[11px] text-muted">
-      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Strength" value={opacity} />
-      <span className="numeric text-secondary">{opacityPercent}%</span>
+    <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
+        scrub={STRENGTH_SCRUB} value={opacityPercent} />
+      <span className="flex min-w-0 items-center gap-0.5">
+        <EffectNumberInput createGesture={percentGesture} inline
+          label="Effect strength percent" max={100} min={0}
+          onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+          step={1} value={opacityPercent} />
+        <span aria-hidden="true">%</span>
+      </span>
     </div>
-    <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
-      <EffectDraftSlider
-        createGesture={createGesture}
-        label="Effect strength"
-        max={1}
-        min={0}
-        step={0.01}
-        value={opacity}
-      />
-      <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => next / 100)}
-        label="Effect strength percent" max={100} min={0}
-        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
-        step={1} value={opacityPercent} />
-    </div>
+    <EffectDraftSlider
+      createGesture={createGesture}
+      label="Effect strength"
+      max={1}
+      min={0}
+      onThumbDoubleClick={() => resetEffectParameter(createGesture, 1, opacity)}
+      step={0.01}
+      value={opacity}
+      valueText={opacityPercent.toString() + '%'}
+    />
   </>;
 });
+
+/** Strength beside the closed "More settings" heading, so a faded adjustment says so; nothing at full strength. */
+function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: string }) {
+  const opacityPercent = effectOpacityPercent({ opacity: useLiveEffectOpacity(layerId, nodeId) ?? 1 });
+  return opacityPercent === 100 ? null : <>{EFFECT_WORKSPACE_COPY.strength} {opacityPercent}%</>;
+}
 
 function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
   const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
@@ -4107,7 +4105,7 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary">
+      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl

@@ -212,6 +212,20 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
   });
 
+  it('prints strength once, as a percentage, and names it on the closed heading', () => {
+    const editor = renderOpacityEditor(0.6);
+    expect(editor.slider().getAttribute('aria-valuetext')).toBe('60%');
+    expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: PERCENT_LABEL }).value).toBe('60');
+    const heading = screen.getByRole('button', { name: ADJUSTMENT_DISCLOSURE_COPY.settings });
+    expect(heading.textContent).toBe(ADJUSTMENT_DISCLOSURE_COPY.settings);
+    fireEvent.click(heading);
+    expect(heading.textContent).toBe(ADJUSTMENT_DISCLOSURE_COPY.settings + 'Strength 60%');
+    fireEvent.click(heading);
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Strength' }));
+    expect(editor.opacity()).toBe(1);
+    expect(historySize()).toBe(1);
+  });
+
   it('leaves the adjacent percent field on its own command path without a stray draft', async () => {
     const editor = renderOpacityEditor();
     const user = userEvent.setup();

@@ -83,8 +83,8 @@ parameter *and* the effect opacity to the registry defaults in one undoable step
 
 - **Adjustment/filter opacity** is the first control in every node editor: a 0–100% slider plus a
   numeric field. It blends this one node's result back toward its input, so any filter can be dialled
-  back without changing its parameters. Effect rows show the current value in their meta line, in
-  the form `Category · 100% · Disabled`.
+  back without changing its parameters. Effect rows show a value below 100% in their meta line, in
+  the form `Category · 60% · Hidden`.
 - Every numeric parameter readout is a scrubby control: drag it horizontally to change the value,
   hold Shift for ×10 steps, hold Alt for ×0.1 steps, double-click to reset that one parameter, or
   focus it and use the arrow keys.
@@ -96,9 +96,9 @@ parameter *and* the effect opacity to the registry defaults in one undoable step
 Effect rows can be selected, toggled (the eye), duplicated, deleted, moved up/down with their
 buttons, or dragged to a new position. The stack header has:
 
-- a bypass button whose tooltip names exactly what it will do — *Bypass all 3 effect nodes on
-  Background* / *Enable all 3 effect nodes on Background* (with a partly-bypassed stack it names
-  only the disabled ones, *Enable 2 effect nodes on Background*);
+- a bypass button whose tooltip names exactly what it will do — *Hide all 3 adjustments on
+  Background* / *Show all 3 adjustments on Background* (with a partly hidden stack it names
+  only the hidden ones, *Show 2 adjustments on Background*);
 - a **Solo** button that temporarily isolates the selected node on the canvas without changing any
   eye state (press `Escape` or tap **Solo** again to restore);
 - the **Add** popover described above.

@@ -16,6 +16,58 @@ interface RecoveryFeedback {
   witness: ReturnType<typeof effectDraftWitness>;
 }
 
+const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+
+/**
+ * The change the card may offer to finish. A drag in progress is not stuck, so a draft opened under a held pointer or
+ * slider step key counts only once the hand lets go, read one task later so the control's own release has committed
+ * first: a normal drag never flashes the card. Once offered it stays offered, so pressing Finish cannot remove it.
+ */
+function useOutlivingDraftToken(): EffectDraftToken | null {
+  const current = () => useEditorStore.getState().effectDraft?.token ?? null;
+  const [token, setToken] = useState(current);
+  useLayoutEffect(() => {
+    const pointers = new Set<number>();
+    const keys = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const held = () => pointers.size + keys.size > 0;
+    const offer = () => { if (!held()) setToken(current()); };
+    const released = () => {
+      if (held()) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; offer(); }, 0);
+    };
+    const pointerDown = (event: PointerEvent) => { if (event.button === 0) pointers.add(event.pointerId); };
+    const pointerEnd = (event: PointerEvent) => { if (pointers.delete(event.pointerId)) released(); };
+    // With Command held, macOS never sends the arrow key's keyup.
+    const keyDown = (event: KeyboardEvent) => { if (SLIDER_STEP_KEYS.has(event.key) && !event.metaKey) keys.add(event.key); };
+    const keyUp = (event: KeyboardEvent) => { if (keys.delete(event.key)) released(); };
+    // Losing the window loses the release events too.
+    const reset = () => { pointers.clear(); keys.clear(); released(); };
+    window.addEventListener('pointerdown', pointerDown, true);
+    window.addEventListener('pointerup', pointerEnd, true);
+    window.addEventListener('pointercancel', pointerEnd, true);
+    window.addEventListener('keydown', keyDown, true);
+    window.addEventListener('keyup', keyUp, true);
+    window.addEventListener('blur', reset);
+    offer();
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.effectDraft?.token !== previous.effectDraft?.token) offer();
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener('pointerdown', pointerDown, true);
+      window.removeEventListener('pointerup', pointerEnd, true);
+      window.removeEventListener('pointercancel', pointerEnd, true);
+      window.removeEventListener('keydown', keyDown, true);
+      window.removeEventListener('keyup', keyUp, true);
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
+  return token;
+}
+
 export function EffectDraftRecovery() {
   // Preview ticks republish effectDraft with a fresh witness each time; only
   // the identity and phase fields below change what this section shows.
@@ -23,6 +75,9 @@ export function EffectDraftRecovery() {
     token: state.effectDraft.token, phase: state.effectDraft.phase,
     layerId: state.effectDraft.layerId, nodeId: state.effectDraft.nodeId,
   } : null));
+  const offeredToken = useOutlivingDraftToken();
+  // A conflict needs its answer at once, hand down or not.
+  const shown = draft !== null && (draft.phase === 'conflict' || draft.token === offeredToken);
   const sectionRef = useRef<HTMLElement | null>(null);
   const intentRef = useRef<RecoveryIntent | null>(null);
   const feedbackRef = useRef<RecoveryFeedback | null>(null);
@@ -117,9 +172,9 @@ export function EffectDraftRecovery() {
   const conflict = draft?.phase === 'conflict';
   const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section ref={sectionRef} tabIndex={-1}
-    className={draft ? 'space-y-2 rounded border border-warn-border bg-warn-surface p-3' : announcement.text ? 'focus-ring rounded text-[11px] text-secondary' : 'sr-only'}
+    className={shown ? 'mx-3 my-2 space-y-2 rounded border border-warn-border bg-warn-surface p-3' : announcement.text ? 'focus-ring rounded px-3 py-1 text-[11px] text-secondary' : 'sr-only'}
     aria-label={conflict ? EFFECT_DRAFT_COPY.conflictTitle : EFFECT_DRAFT_COPY.recoveryTitle}>
-    {draft ? <>
+    {shown ? <>
       <h3 className="text-[12px] font-medium text-primary">{conflict ? EFFECT_DRAFT_COPY.conflictTitle : EFFECT_DRAFT_COPY.activeTitle}</h3>
       <p className="text-[11px] leading-4 text-secondary">{conflict ? EFFECT_DRAFT_COPY.conflictBody : EFFECT_DRAFT_COPY.activeBody}</p>
       <div className="flex flex-wrap gap-2">

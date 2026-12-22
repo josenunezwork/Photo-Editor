@@ -33,7 +33,7 @@ preset.
 
 | Surface | What it contains |
 | --- | --- |
-| Adjust → **Looks** (collapsed by default) | The look preset chip row, its search box, and **+ Save look** |
+| Adjust → **Looks** (collapsed by default) | The look preset chip row, its search box, and **Save Effect Preset…** |
 | Adjust → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
 | Adjust → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
@@ -335,7 +335,7 @@ Edit effect values on the layer before opening the dialog.
 ### Save a look
 
 1. Build the effect stack you want on a layer.
-2. Click **+ Save look** at the end of the Looks chip row.
+2. Click **Save Effect Preset…** at the end of the Looks chip row.
 3. Check the effects, listed in their current order. The name starts as the layer's name plus
    ` Look` (or `Custom Effect Preset`). Each row shows its strength and on/off state. Effects that can be
    saved start chosen; clear the ones you want to leave out. A LUT that needs a file on this device
@@ -541,8 +541,8 @@ open the Channel Mixer node and set the gains yourself.
 That is what it does — it stretches R, G, and B independently. Use **Auto Contrast** when you
 want tone corrected and colour relationships preserved.
 
-**+ Save look / + Save styles is disabled.**
-The layer has nothing to save. Tooltips: *Add an effect before saving a reusable look preset* and
+**Save Effect Preset… / + Save styles is disabled.**
+The layer has nothing to save. Tooltips: *Add an effect before saving a reusable effect preset* and
 *Add a layer effect before saving a reusable FX preset*.
 
 **The Save button in the dialog is dead.**

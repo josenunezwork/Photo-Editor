@@ -139,7 +139,7 @@ describe('PropertiesPanel effect stack', () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
 
     // Looks starts expanded by default so Save Look is reachable immediately.
-    const save = button('Save 2 effects as a look preset');
+    const save = button('Save 2 effects as an effect preset');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
     const dialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
@@ -157,7 +157,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
     fireEvent.click(button(SAVE_LOOK_COPY.done));
 
-    fireEvent.click(button('Save 2 effects as a look preset'));
+    fireEvent.click(button('Save 2 effects as an effect preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
     const beforeCount = useEditorStore.getState().customPresets.length;
     const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -215,16 +215,16 @@ describe('PropertiesPanel effect stack', () => {
   it('toggles one node without bypassing or changing its sibling', () => {
     const fixture = renderEffectStack();
 
-    fireEvent.click(button('Disable Vibrance adjustment'));
+    fireEvent.click(button('Hide Vibrance adjustment'));
 
     expect(effectById(fixture.vibranceId).enabled).toBe(false);
     expect(effectById(fixture.brightnessId).enabled).toBe(true);
     // Off is shown by the dimmed label, not a highlighted eye: the button is a plain one whose name flips.
-    expect(button('Enable Vibrance adjustment').hasAttribute('aria-pressed')).toBe(false);
+    expect(button('Show Vibrance adjustment').hasAttribute('aria-pressed')).toBe(false);
     expect(button('Select Vibrance adjustment').classList.contains('opacity-50')).toBe(true);
     expect(button('Select Brightness-Contrast adjustment').classList.contains('opacity-50')).toBe(false);
 
-    fireEvent.click(button('Enable Vibrance adjustment'));
+    fireEvent.click(button('Show Vibrance adjustment'));
 
     expect(effectById(fixture.vibranceId).enabled).toBe(true);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
@@ -242,7 +242,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(row?.className).toContain('min-h-10');
     expect(row?.className).not.toContain('min-h-[38px]');
     const [first, middle, last] = Array.from(row?.children ?? []).filter((child) => !child.className.includes('absolute'));
-    expect(first?.getAttribute('aria-label')).toBe('Disable Vibrance adjustment');
+    expect(first?.getAttribute('aria-label')).toBe('Hide Vibrance adjustment');
     expect(middle).toBe(select);
     expect(last?.textContent).toBe('2');
   });
@@ -255,18 +255,18 @@ describe('PropertiesPanel effect stack', () => {
   it('derives the bypass control from the enabled count rather than the node count', () => {
     renderEffectStack();
 
-    expect(button('Bypass 2 effects on Background')).toBeTruthy();
+    expect(button('Hide 2 adjustments on Background')).toBeTruthy();
 
-    fireEvent.click(button('Disable Vibrance adjustment'));
+    fireEvent.click(button('Hide Vibrance adjustment'));
 
     // The mixed state names the DISABLED count, which a bare `.length` can never produce: with an
-    // unfiltered count the helper always takes the all-enabled branch and says "Bypass" instead.
-    expect(button('Enable 1 effect on Background')).toBeTruthy();
+    // unfiltered count the helper always takes the all-enabled branch and says "Hide" instead.
+    expect(button('Show 1 adjustment on Background')).toBeTruthy();
 
-    fireEvent.click(button('Disable Brightness-Contrast adjustment'));
+    fireEvent.click(button('Hide Brightness-Contrast adjustment'));
 
-    expect(button('Enable 2 effects on Background')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Bypass / })).toBeNull();
+    expect(button('Show 2 adjustments on Background')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Hide \d/ })).toBeNull();
   });
 
   it('edits the selected node parameter through the numeric control', () => {
@@ -291,7 +291,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(useEditorStore.getState().selectedEffectId).toBe(fixture.brightnessId);
     expect(disabled('Move Brightness-Contrast up')).toBe(true);
     expect(disabled('Move Brightness-Contrast down')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Disable Vibrance adjustment' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hide Vibrance adjustment' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
   });
 });
@@ -453,7 +453,7 @@ describe('PropertiesPanel effect solo target', () => {
     // The node editor is editing the first effect...
     expect(screen.getByRole('slider', { name: 'Brightness' })).toBeTruthy();
     // ...and Solo names that same effect rather than refusing to name one.
-    expect(button('Solo preview Brightness-Contrast effect')).toBeTruthy();
+    expect(button('Solo preview Brightness-Contrast adjustment')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Select an effect to use Solo preview' })).toBeNull();
     // The two readings agree in the store as well, which is what the solo gates compare.
     expect(useEditorStore.getState().selectedEffectId).toBe(firstEffectId);
@@ -474,7 +474,7 @@ describe('PropertiesPanel effect solo target', () => {
       </CanvasActionsProvider>,
     );
 
-    expect(button('Brightness-Contrast is already the only active effect on Background')).toBeTruthy();
+    expect(button('Brightness-Contrast is already the only adjustment showing on Background')).toBeTruthy();
   });
 });
 
