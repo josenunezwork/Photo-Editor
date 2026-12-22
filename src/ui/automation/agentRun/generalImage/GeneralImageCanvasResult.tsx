@@ -378,13 +378,13 @@ type HostBox = Readonly<{ left: number; top: number; width: number; height: numb
 const sameBox = (a: HostBox | null, b: HostBox | null) => a === b || (a !== null && b !== null && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 const percent = (value: string) => Number.parseFloat(value) / 100;
 
+/** What the photo pill last said and where it stood, held for its fade-out after the wait ends. */
+type PillSnapshot = Readonly<{ step: GeneralImagePhotoWorkStep | null; label: string; trailing: string | null; behind: boolean; centre: number; top: number; edge: string }>;
+
 /**
  * The working treatment, emerging partial previews, latest draft and reported regions stay over the source photo
  * while the panel owns the working controls. This layer changes no document pixels or History.
  */
-/** What the photo pill last said and where it stood, held for its fade-out after the wait ends. */
-type PillSnapshot = Readonly<{ step: GeneralImagePhotoWorkStep | null; label: string; trailing: string | null; behind: boolean; centre: number; top: number; edge: string }>;
-
 export function GeneralImageCanvasProgress({
   step,
   photoStep = null,
