@@ -29,7 +29,7 @@ describe('marketplace dialog', () => {
   });
   it('draws its secondary controls at the 32 px, 13 px dialog size', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
-    expect(screen.getByText(COPY.addFiles).closest('label')!.className).toBe(`${BUTTON_SECONDARY_LARGE} inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`);
+    expect(screen.getByText(COPY.addFiles).closest('label')!.className).toBe(`${BUTTON_SECONDARY_LARGE} inline-flex cursor-pointer items-center focus-ring-has`);
   });
   it('pins the run action and its status in the footer, outside the scrolling body', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);

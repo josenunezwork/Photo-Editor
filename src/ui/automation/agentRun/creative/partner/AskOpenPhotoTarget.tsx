@@ -2,9 +2,10 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
 /** Motion tokens this file uses, in ms; `sparkDelay` is when the spark follows the drawn frame. */
-const MO = { swap: 160, arrive: 320, stagger: 40, sparkDelay: 200 } as const;
+const MO = { swap: MOTION_MS.swap, arrive: MOTION_MS.arrive, stagger: MOTION_MS.stagger, sparkDelay: 200 } as const;
 const EASE_OUT = 'var(--ease-out)';
 
 /**

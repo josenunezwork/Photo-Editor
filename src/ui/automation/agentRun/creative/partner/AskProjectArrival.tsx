@@ -8,12 +8,11 @@ import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest'
 import { ASK_CONTROL_CLASS } from './askCopy';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY } from './askProjectNextStepCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-// Local motion tokens until the shared motion module lands; a later lane swaps this const for it.
-const MO = { arrive: 320, reveal: 520, rise: 6 } as const;
-// Web Animations cannot read the CSS easing variables, so `--ease-ai` and `--ease-out` are spelled out.
-const EASE_AI = 'cubic-bezier(0.32, 0.72, 0, 1)';
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const MO = { arrive: MOTION_MS.arrive, reveal: MOTION_MS.reveal, rise: 6 } as const;
+const EASE_AI = MOTION_EASE.ai;
+const EASE_OUT = MOTION_EASE.out;
 
 /**
  * The shared return arrow (undo, discard, back) on the 16-unit glyph grid. Size picks the stroke so it is 1.5 px on

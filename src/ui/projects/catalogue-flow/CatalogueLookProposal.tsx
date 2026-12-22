@@ -4,7 +4,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { MOTION_EASE, playLoop } from '@/ui/primitives/motion';
+import { MOTION_MS, MOTION_EASE, playLoop } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -83,8 +83,8 @@ export function lookSummary(settings: HandBuiltMethodSettings, ownSize = false):
 
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 /** How long a replaced sample takes to slide out, and its replacement to slide in. */
-const SAMPLE_SLIDE_MS = 260;
-const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+const SAMPLE_SLIDE_MS = MOTION_MS.enter;
+const EASE = MOTION_EASE.settle;
 
 /**
  * The After frame before its result exists: the Before photo, dimmed, so the pair reads as "this one is next" rather
@@ -121,13 +121,13 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!fadeIn || reducedMotion() || typeof host.current?.animate !== 'function') return;
-    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 480, easing: EASE });
+    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: MOTION_MS.reveal, easing: EASE });
   }, [fadeIn]);
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
 
 /** The swap token: one result replacing another in place. */
-const SWAP_MS = 160;
+const SWAP_MS = MOTION_MS.swap;
 
 /**
  * When the look changes, the After result it replaces stays on top for one swap and fades out, so the tile is seen
@@ -157,7 +157,7 @@ function LeavingAfter({ pixels, dimmed, label, onDone }: {
 }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'forwards' });
+    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: MOTION_EASE.out, fill: 'forwards' });
     if (!animation) { onDone(); return; }
     animation.onfinish = onDone;
     return () => animation.cancel();
@@ -317,7 +317,7 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   });
 }
 
-const WIPE_MS = 160;
+const WIPE_MS = MOTION_MS.swap;
 const WIPE_KEY_STEP = 10;
 
 /** `inset` hides the right part of the Before layer, so it shows from the left edge to `percent`. */
@@ -665,7 +665,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
-        <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
+        <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}

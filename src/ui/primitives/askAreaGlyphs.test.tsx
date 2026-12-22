@@ -145,7 +145,7 @@ describe('Ask area glyphs', () => {
   it('is safe for editor chrome: no stock icons and nothing from the Ask chunk', () => {
     const source = readFileSync('src/ui/primitives/askAreaGlyphs.tsx', 'utf8');
     const imports = Array.from(source.matchAll(/from\s+'([^']+)'/gu), match => match[1]);
-    expect(imports).toEqual(['react']);
+    expect(imports).toEqual(['react', './motion']);
     expect(source).not.toMatch(/import\s*\(/u);
   });
 });

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -9,10 +9,8 @@ import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './ask
 
 type ShownKind = Exclude<AskEngineChipKind, 'hidden'>;
 
-// Motion tokens this chip uses; a later lane swaps this const for the shared motion module.
-const MO = { swap: 160, enter: 240, tempo: 1200 } as const;
-/** `--ease-out`, spelled out because Web Animations cannot read a custom property. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const MO = { swap: MOTION_MS.swap, enter: MOTION_MS.enter, tempo: MOTION_MS.tempo / 2 } as const;
+const EASE_OUT = MOTION_EASE.out;
 /** Below this header width the words go and the glyph stays; the button keeps its full name. */
 export const ASK_ENGINE_CHIP_LABEL_MIN_WIDTH = 400;
 

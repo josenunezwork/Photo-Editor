@@ -268,7 +268,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                         className={
                           'relative flex items-start gap-3 rounded-floating p-3 text-[12px] text-primary ' +
                           'transition-colors duration-[var(--motion-fast)] ease-pro ' +
-                          'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ' +
+                          'focus-ring-has ' +
                           (choice.eligible ? 'cursor-pointer ' : 'cursor-default ') +
                           (selected
                             ? 'bg-accent-surface-strong'

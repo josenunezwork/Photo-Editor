@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { MOTION_EASE, MOTION_MS } from './motion';
 
 /** Sizes the two glyphs are drawn at, with the screen stroke that keeps them crisp: 1.25 px at 12, 1.5 px at 14 and 16. */
 export type AskAreaGlyphSize = 12 | 14 | 16;
@@ -11,10 +12,8 @@ export interface AskAreaGlyphProps {
   readonly className?: string;
 }
 
-// Local copy of the motion tokens this file uses; `EASE_OUT` is the value of `var(--ease-out)`, which the Web
-// Animations API cannot read from a CSS variable.
-const MO = { arrive: 320 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const MO = { arrive: MOTION_MS.arrive } as const;
+const EASE_OUT = MOTION_EASE.out;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** Point's reticle: four ticks, each with the 1-unit step toward the centre it takes when the tool is armed. */

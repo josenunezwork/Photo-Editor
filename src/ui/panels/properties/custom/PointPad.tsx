@@ -38,7 +38,7 @@ type Axis = 'x' | 'y';
 const PAD_HEIGHT = 100;
 const PUCK_RADIUS = 4.5;
 const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
-const EASE = 'transform 180ms cubic-bezier(0.4, 0, 0.2, 1)';
+const EASE = 'transform var(--motion-base) var(--ease-out)';
 
 const bound = (b: AxisBound, axis: Axis): number => (typeof b === 'number' ? b : b[axis]);
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
@@ -238,7 +238,7 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
     'aria-valuemin': r(axis).lo,
     'aria-valuenow': value[axis],
     'aria-valuetext': unitScale(axis) === 100 ? tidy(value[axis] * 100) + '%' : formatNumber(value[axis], r(axis).step) + (suffix ? ' ' + suffix : ''),
-    className: 'pointer-events-none absolute inset-0 rounded-floating outline-none',
+    className: 'pointer-events-none absolute inset-0 rounded-floating focus-ring',
     'data-point-pad-axis': axis,
     onBlur: () => { setFocused(null); finishKeys(); },
     onFocus: () => setFocused(axis),
@@ -256,7 +256,6 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
         ref={padRef}
         className={clsx(
           'group relative mx-auto max-h-[132px] w-full touch-none select-none overflow-hidden rounded-floating border border-border bg-inset',
-          focused ? 'ring-2 ring-accent' : '',
           dragging ? 'cursor-grabbing' : 'cursor-crosshair',
         )}
         data-point-pad-area=""

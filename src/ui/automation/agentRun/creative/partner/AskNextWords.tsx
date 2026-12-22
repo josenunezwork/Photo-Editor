@@ -9,9 +9,9 @@ import { askKeptStep, type AskKeptControl, type AskKeptOffer, type AskKeptOffers
 import { askNextWords } from './askNextWordsChoice';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import type { AskSuggestionStack } from './askSuggestionFilter';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-// Motion tokens this row uses; a later lane swaps this const for the shared motion module.
-const MO = { swap: 160, stagger: 40, staggerSteps: 5, rise: 4, easeOut: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
+const MO = { swap: MOTION_MS.swap, stagger: MOTION_MS.stagger, staggerSteps: 5, rise: 4, easeOut: MOTION_EASE.out } as const;
 
 /** Export as the row's one filled chip: the chip's box (24 px, round, 12 px) with Ask's coral fill. */
 const ASK_FILLED_CHIP_CLASS = `btn focus-ring inline-flex h-6 items-center justify-center rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 mo-press ease-pro [@media(pointer:coarse)]:min-h-11 ${BUTTON_FILL.ask}`;

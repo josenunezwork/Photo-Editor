@@ -272,7 +272,7 @@ export function AnnotationOverlay({
             <button
               aria-expanded={open}
               aria-label={annotationAccessibleLabel(annotation)}
-              className="focus-ring flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-accent-muted bg-panel-raised text-accent-hover shadow-sm shadow-black/20 transition-[background-color,border-color,box-shadow] duration-150 ease-pro hover:border-accent hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent-hover"
+              className="focus-ring flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-accent-muted bg-panel-raised text-accent-hover shadow-sm shadow-black/20 transition-[background-color,border-color,box-shadow] duration-150 ease-pro hover:border-accent hover:bg-hover"
               onClick={(event) => {
                 event.stopPropagation();
                 const suppress = event.detail > 0 && suppressClickRef.current === annotation.id;

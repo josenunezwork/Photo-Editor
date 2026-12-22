@@ -38,7 +38,7 @@ function OpenMark() {
   return <svg {...glyphProps('open')} className="text-ask">
     <circle cx="8" cy="8" r="5.75" />
     <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"
-      className="opacity-0 transition-opacity duration-[160ms] ease-out group-hover:opacity-100 group-focus-within:opacity-100" />
+      className="opacity-0 transition-opacity duration-[var(--mo-swap)] ease-out group-hover:opacity-100 group-focus-within:opacity-100" />
   </svg>;
 }
 

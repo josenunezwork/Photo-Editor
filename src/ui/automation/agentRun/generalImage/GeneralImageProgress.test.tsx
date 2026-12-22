@@ -173,7 +173,7 @@ describe('GeneralImageProgress', () => {
     expect(fills(rendered.container)).toEqual(['full', 'full', 'empty']);
     expect(marks(rendered.container)).toEqual(['done', 'done', 'todo']);
     const filled = rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!;
-    expect(filled.style.transition).toContain('transform 320ms');
+    expect(filled.style.transition).toContain('transform var(--mo-arrive)');
     expect(filled.style.transform).toBe('scaleY(1)');
     expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="empty"]')!.style.transform).toBe('scaleY(0)');
     expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('painting');

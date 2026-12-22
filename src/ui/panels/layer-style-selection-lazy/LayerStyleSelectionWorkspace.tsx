@@ -38,7 +38,7 @@ const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
 const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating bg-control-fill p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] '
   + 'transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover '
-  + 'has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent '
+  + 'has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-has '
   + 'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
 
 type SwatchStyle = { readonly type: LayerStylePreset['styles'][number]['type']; readonly params?: Record<string, number | string | boolean> };

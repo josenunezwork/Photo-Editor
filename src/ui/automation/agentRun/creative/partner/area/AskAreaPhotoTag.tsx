@@ -25,9 +25,10 @@ import {
   type AskAreaMenuJob,
 } from './askAreaMenu';
 import { clearAskMarkedArea, getAskAreaRawState, resolveActiveAskArea, setAskAreaToolMode, useActiveAskArea } from './askAreaState';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
 /** Local copy of the motion tokens this file uses, until the shared module lands. */
-const MO = { swap: 160, markLanded: 120, rise: 4 } as const;
+const MO = { swap: MOTION_MS.swap, markLanded: 120, rise: 4 } as const;
 /** The pill's width before it has been measured (the words are fixed, so the first guess is close). */
 const PILL_WIDTH_GUESS = 240;
 
@@ -225,7 +226,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
           aria-label={ASK_AREA_COPY.menuLabel}
           data-ask-area-tag-pill="true"
           data-ask-area-tag-linked={linked !== null ? 'true' : undefined}
-          className={`pointer-events-auto inline-flex select-none items-center whitespace-nowrap rounded-full border bg-[color-mix(in_srgb,var(--bg-panel-raised)_90%,transparent)] px-0.5 text-[11px] font-medium leading-4 text-primary shadow-md backdrop-blur-sm transition-colors duration-[120ms] ease-pro motion-reduce:transition-none ${
+          className={`pointer-events-auto inline-flex select-none items-center whitespace-nowrap rounded-full border bg-[color-mix(in_srgb,var(--bg-panel-raised)_90%,transparent)] px-0.5 text-[11px] font-medium leading-4 text-primary shadow-md backdrop-blur-sm transition-colors duration-150 ease-pro motion-reduce:transition-none ${
             linked !== null ? 'border-ask' : 'border-border'}`}
           style={{ height: ASK_AREA_TAG_HEIGHT }}
           onPointerEnter={() => link(true)}

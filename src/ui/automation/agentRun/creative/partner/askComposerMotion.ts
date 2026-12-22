@@ -74,6 +74,6 @@ export function askComposerFadeStyle(shown: boolean): CSSProperties {
   return {
     opacity: shown ? 1 : 0,
     visibility: shown ? 'visible' : 'hidden',
-    transition: `transform var(--mo-press) var(--ease-out), background-color var(--mo-swap) var(--ease-out), color var(--mo-swap) var(--ease-out), opacity var(--mo-exit) ${ease}, visibility var(--mo-exit) ${ease}`,
+    transition: `transform var(--mo-press) var(--ease-out), background-color var(--mo-hover) var(--ease-out), color var(--mo-hover) var(--ease-out), opacity var(--mo-exit) ${ease}, visibility var(--mo-exit) ${ease}`,
   };
 }

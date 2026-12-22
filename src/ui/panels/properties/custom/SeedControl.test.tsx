@@ -134,7 +134,7 @@ describe('SeedControl', () => {
     expect(roll.className).toContain('text-secondary');
     expect(roll.className).toContain('hover:text-primary');
     expect(roll.className).not.toContain('--ask');
-    expect(screen.getByTestId('seed-dice').className).toContain('duration-200');
+    expect(screen.getByTestId('seed-dice').className).toContain('duration-[var(--motion-base)]');
   });
 
   describe('motion', () => {

@@ -101,12 +101,17 @@ export default {
         sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Inter', 'system-ui', 'sans-serif'],
       },
       transitionTimingFunction: {
+        // One curve in, one out: a bare `transition-*` (Tailwind's DEFAULT) and `ease-out` / `ease-in` are the tokens too.
+        DEFAULT: 'var(--ease-out)',
+        out: 'var(--ease-out)',
+        in: 'var(--ease-in)',
         pro: 'var(--ease-out)',
         ai: 'var(--ease-ai)',
         'ai-settle': 'var(--ease-ai-settle)',
       },
       transitionDuration: {
-        // duration-150 is the hover token
+        // duration-150 is the hover token, and so is a `transition-*` that names no duration
+        DEFAULT: 'var(--motion-fast)',
         150: 'var(--motion-fast)',
         'ai-enter': 'var(--motion-ai-enter)',
         'ai-reveal': 'var(--motion-ai-reveal)',
