@@ -256,6 +256,8 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     'Open or create a document before running an automation recipe.',
     'Open or create a document before replaying a minted agent-run step.'],
     says: 'The editor was not ready.', photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
+  { stored: ['The canvas size couldn’t be changed, so the recipe stopped.'],
+    says: 'The photo’s canvas size could not be changed.', photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['Adaptive Batch Treatment is unavailable in this local editor.', 'Saving recipe results to the project is unavailable.',
     'This automation runtime cannot apply the captured look preset definition.', 'Unsupported photo action: *'],
     says: 'This version of the editor can’t do one of the steps.', photo: 'unchanged', run: 'some-may-be-done', next: null },

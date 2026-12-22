@@ -690,6 +690,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetTilePure.ts' },
   // Read only by the set's hooks; in agent-run they closed a cycle that ran this chunk before Ask's words were set.
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInstructions.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetDiscardDialog.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askMeasuredFixBlocked.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
   // Drawn only by the review above; on the agentRun/ prefix agent-run read the set's words back from this chunk (a cycle).

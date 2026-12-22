@@ -421,12 +421,12 @@ describe('the color new text starts with', () => {
     result.current.beginPlacement({ x: 300, y: 170, w: 900, h: 900 }, bounded);
     return editRef.current!.currentText.color;
   };
-  beforeEach(() => { useEditorStore.setState({ foregroundColor: '#f2f2f4', recentColors: [] }); });
+  beforeEach(() => { useEditorStore.setState({ foregroundColor: '#000000', recentColors: [] }); });
 
   it('is dark on a light photo and light on a dark one, and leaves the Foreground color alone', () => {
-    expect(place(page(250))).toBe('#17171a');
-    expect(place(page(12), true)).toBe('#f2f2f4');
-    expect(useEditorStore.getState().foregroundColor).toBe('#f2f2f4');
+    expect(place(page(250))).toBe('#000000');
+    expect(place(page(12), true)).toBe('#ffffff');
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
   });
 
   it('asks only for pixels inside the photo, even at its corner', () => {
@@ -440,14 +440,14 @@ describe('the color new text starts with', () => {
 
   it('is the color the person chose, readable or not, including the default picked by hand', () => {
     const read = page(250);
-    useEditorStore.getState().setForegroundColor('#ffffff');
-    expect(place(read)).toBe('#ffffff');
-    useEditorStore.getState().setForegroundColor('#f2f2f4');
-    expect(place(read)).toBe('#f2f2f4');
+    useEditorStore.getState().setForegroundColor('#ffee00');
+    expect(place(read)).toBe('#ffee00');
+    useEditorStore.getState().setForegroundColor('#000000');
+    expect(place(read)).toBe('#000000');
     expect(read).not.toHaveBeenCalled();
   });
 
   it('keeps the default when the photo cannot be read', () => {
-    expect(place(vi.fn(() => { throw new Error('The display was reset.'); }) as never)).toBe('#f2f2f4');
+    expect(place(vi.fn(() => { throw new Error('The display was reset.'); }) as never)).toBe('#000000');
   });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -850,7 +851,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only Here', 'Try Again']);
   });
 
-  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {
+  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', async () => {
     const onUndo = vi.fn();
     const onBringBack = vi.fn();
     const rendered = render(<AskDraftBar {...base({ settled: { kind: 'kept', key: 'k1', onUndo } })} />);
@@ -859,11 +860,13 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(seat.getAttribute('data-ask-draft-bar')).toBe('true');
     const keptPill = seat.querySelector<HTMLElement>('[data-ask-kept-pill="kept"]')!;
     expect(keptPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(keptPill).getByRole('button', { name: 'Undo' }));
     expect(onUndo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskDraftBar {...base({ settled: { kind: 'discarded', key: 'd1', onBringBack } })} />);
     const discardedPill = workspace.querySelector<HTMLElement>('[data-ask-kept-pill="discarded"]')!;
     expect(discardedPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();

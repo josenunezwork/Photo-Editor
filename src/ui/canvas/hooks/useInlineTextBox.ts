@@ -32,7 +32,7 @@ function newTextColor(document: Document, box: RectShape, readUnder: Ports['read
   const { foregroundColor, recentColors } = useEditorStore.getState();
   // A pick lands in Recent Colors, so the default color found there was chosen by hand and stays.
   if (!readUnder || foregroundColor !== DEFAULT_FOREGROUND_COLOR || recentColors.includes(DEFAULT_FOREGROUND_COLOR)) return foregroundColor;
-  try { return readableTextInk(box, rect => readUnder(document, rect), DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR) ?? foregroundColor; }
+  try { return readableTextInk(box, rect => readUnder(document, rect), DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR) ?? foregroundColor; }
   catch { return foregroundColor; }
 }
 

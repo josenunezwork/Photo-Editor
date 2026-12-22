@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -187,6 +188,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(screen.getByText(ROLE_COPY.summary(1, 0))).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.recipeStartOver })).toBeTruthy();
     gated = false;
+    await passSwapHold();
     fireEvent.click(resume);
     await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
     expect(reads.filter(id => id === 'a')).toHaveLength(1);
@@ -220,6 +222,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(screen.getByText(COPY.afterRun)).toBeTruthy();
     expect(download).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement).toBe(others));
+    await passSwapHold();
     fireEvent.click(others);
     await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
     expect(reads.filter(id => id === 'a')).toHaveLength(1);

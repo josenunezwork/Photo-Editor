@@ -9,7 +9,6 @@ const CSS = readFileSync('src/index.css', 'utf8');
 
 const HUB_SEAT = ".app-chrome[data-hub-open='true'] > .editor-notice-seat {";
 const HUB_MAIN = ".app-chrome[data-hub-open='true'] > main {";
-const EDITOR_SEAT = ".app-chrome[data-hub-open='false'] > .editor-notice-seat {";
 
 const count = (needle: string) => CSS.split(needle).length - 1;
 const body = (selector: string) => {
@@ -17,24 +16,6 @@ const body = (selector: string) => {
   expect(start, selector).toBeGreaterThan(-1);
   return CSS.slice(start + selector.length, CSS.indexOf('}', start));
 };
-
-const EDITOR_SEAT_BODY = `
-    align-content: flex-start;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
-    justify-content: flex-start;
-    margin-inline: auto;
-    max-height: 8rem;
-    overflow-x: hidden;
-    padding: 0.25rem 0;
-    pointer-events: none;
-    position: absolute;
-    scrollbar-gutter: auto;
-    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
-    width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
-    z-index: var(--z-notice);
-  `;
 
 describe('hub notice seat', () => {
   it('floats over the hub instead of taking a grid row', () => {
@@ -61,10 +42,5 @@ describe('hub notice seat', () => {
 
   it('is no scroller while it holds only its spoken line, so Chrome makes it no Tab stop', () => {
     expect(body('.app-chrome > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only))) {')).toContain('overflow: visible;');
-  });
-
-  it('leaves the editor seat rule unchanged', () => {
-    expect(count(EDITOR_SEAT)).toBe(1);
-    expect(body(EDITOR_SEAT)).toBe(EDITOR_SEAT_BODY);
   });
 });

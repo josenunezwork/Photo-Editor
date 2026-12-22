@@ -43,6 +43,9 @@ const status: GeneralImageWorkerStatus = {
   provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true,
   modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
 };
+// The hold on a control that has just changed meaning has its own tests (AskSwapHold); here each press comes at once.
+vi.mock('@/ui/primitives/startHeldAfterStop', async original => ({ ...await original<object>(), useHeldAfterSwap: () => false }));
+
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   const real = actual.generalImageConnection;
