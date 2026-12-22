@@ -151,7 +151,7 @@ describe('retained Jobs control presentation', () => {
     await waitFor(() => { expect(within(row()).getByRole('button', { name: 'Resume' })).toBeTruthy(); });
     expect(oldRow.isConnected).toBe(false);
     expect((within(row()).getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(row()).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(row()).getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
     expect(latest().textContent).toContain(AUTOMATION_JOB_CONTROL_OUTCOME_COPY.latestHeading);
     const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();
@@ -254,7 +254,7 @@ it('shows a running look’s progress and three actions before its details', asy
   expect(entry.getByText(progress.getAttribute('aria-label')!, { exact: true })).toBeTruthy();
   expect(progress.getAttribute('aria-valuenow')).toBe('4');
   expect(entry.getAllByRole('button').filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([
-    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pauseLook, 'Cancel',
+    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pauseLook, 'Stop',
   ]);
   expect(screen.queryByRole('region', { name: 'Activity summary' })).toBeNull();
   const privacy = screen.getByRole('region', { name: 'Local automation privacy' });

@@ -152,7 +152,7 @@ export function activityLookRunSummary(
     return counts ? 'No photos' : JOB_OUTCOME_COPY.legacyDone;
   }
   const head = status === 'cancelled'
-    ? 'Cancelled'
+    ? 'Stopped'
     : status === 'failed'
       ? 'Failed'
       : status === 'interrupted'

@@ -29,7 +29,7 @@ it('keeps clean completion plain and failed or cancelled meanings unchanged', ()
   expect(automationJobOutcomeLabel({ ...source, batchSummary: { ...source.batchSummary!, skipped: 0, needsCheck: 0 } }))
     .toBe('Done: 14 changed');
   expect(automationJobOutcomeLabel({ ...source, status: 'failed' })).toBe('Failed');
-  expect(automationJobOutcomeLabel({ ...source, status: 'cancelled' })).toBe('Cancelled');
+  expect(automationJobOutcomeLabel({ ...source, status: 'cancelled' })).toBe('Stopped');
 });
 
 it('does not claim an export-only recipe changed the photo', () => {

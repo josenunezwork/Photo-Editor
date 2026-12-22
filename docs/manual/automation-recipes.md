@@ -743,7 +743,7 @@ a summary row counts *N running*, *N queued*, *N need you*.
 | **Set Earliest Start…** / **Change Earliest Start…** | An ordinary project-batch job is queued | Reviews a fixed earliest-start timestamp before saving it |
 | **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
-| **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
+| **Stop** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Stopping…** while pending |
 | **Review Project** | Job needs review and the project is available | Opens the project |
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |

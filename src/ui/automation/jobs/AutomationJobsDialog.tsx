@@ -663,7 +663,7 @@ export function automationJobCancelCopy(
     case 'queued':
       return {
         title: hasQueuedBatchCheckpoint
-          ? 'Cancel Remaining Batch?'
+          ? 'Stop the Remaining Photos?'
           : `Cancel Queued ${subject}?`,
         body: hasQueuedBatchCheckpoint
           ? `The remaining targets will not start. ${browserDownloadCaveat}`
@@ -1340,8 +1340,8 @@ function JobRow({
           >
             <Square className="h-3.5 w-3.5" />
             {job.status === 'running' && job.control.kind === 'cancel'
-              ? 'Cancel Requested'
-              : 'Cancel'}
+              ? 'Stopping…'
+              : 'Stop'}
           </button>
         ) : null}
       </div>
@@ -1448,7 +1448,7 @@ function JobRow({
               type="button"
             >
               <Square className="h-3.5 w-3.5" />
-              {job.control.kind === 'cancel' ? 'Cancel Requested' : 'Cancel'}
+              {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
             </button>
           ) : null}
         </div>

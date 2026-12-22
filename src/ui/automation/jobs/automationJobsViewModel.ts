@@ -273,7 +273,7 @@ const STATUS_LABEL: Readonly<Record<AutomationJobStatus, string>> =
     interrupted: 'Interrupted',
     succeeded: JOB_OUTCOME_COPY.done,
     failed: 'Failed',
-    cancelled: 'Cancelled',
+    cancelled: 'Stopped',
   });
 
 export function automationJobStatusLabel(status: AutomationJobStatus): string {

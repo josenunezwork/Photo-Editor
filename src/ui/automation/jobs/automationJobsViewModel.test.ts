@@ -255,7 +255,7 @@ describe('automation jobs view model', () => {
   });
 
   it('uses stable human status labels and prioritises active work', () => {
-    expect(automationJobStatusLabel('cancelled')).toBe('Cancelled');
+    expect(automationJobStatusLabel('cancelled')).toBe('Stopped');
     expect(
       sortAutomationJobs([
         job('succeeded'),

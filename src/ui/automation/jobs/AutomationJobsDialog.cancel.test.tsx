@@ -125,7 +125,7 @@ afterEach(() => {
 
 async function confirmCancel(): Promise<void> {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Batch' }));
@@ -161,7 +161,7 @@ describe('cancelling a live batch', () => {
         );
         if (status === 'succeeded') expect(narration?.textContent).toContain(automationJobOutcomeLabel(batch(status)));
         else {
-          expect(narration?.textContent).toContain(`${status[0]!.toUpperCase()}${status.slice(1)}.`);
+          expect(narration?.textContent).toContain(status === 'cancelled' ? 'Stopped.' : 'Failed.');
           expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
         }
       });
@@ -330,7 +330,7 @@ describe('cancelling a live batch', () => {
     useAutomationJobsStore.setState({ jobs: [batch('running')] });
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     });
     expect(screen.getByRole('alertdialog')).toBeTruthy();
 

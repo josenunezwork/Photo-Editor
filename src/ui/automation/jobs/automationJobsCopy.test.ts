@@ -43,9 +43,9 @@ it('formats compact finished Look counts without zeros', async () => {
     .toBe('No photos');
   expect(activityLookRunSummary('succeeded', null)).toBe(JOB_OUTCOME_COPY.legacyDone);
   expect(activityLookRunSummary('cancelled', { processed: 0, skipped: 0, needsCheck: 0 }))
-    .toBe('Cancelled');
+    .toBe('Stopped');
   expect(activityLookRunSummary('cancelled', { processed: 3, skipped: 0, needsCheck: 2 }))
-    .toBe('Cancelled · 3 done · 2 need you');
+    .toBe('Stopped · 3 done · 2 need you');
   expect(activityLookRunSummary('failed', { processed: 0, skipped: 0, needsCheck: 0 }))
     .toBe('Failed');
   expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))

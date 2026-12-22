@@ -20,7 +20,7 @@ export function automationJobHasSkippedPhotos(job: OutcomeJob): boolean {
 export function automationJobOutcomeLabel(job: OutcomeJob): string {
   if (job.status !== 'succeeded') return {
     queued: 'Queued', running: 'Running', paused: 'Paused', interrupted: 'Interrupted',
-    failed: 'Failed', cancelled: 'Cancelled',
+    failed: 'Failed', cancelled: 'Stopped',
   }[job.status];
   const report = job.artifacts.find(artifact => artifact.kind === 'report' && artifact.metrics);
   const counts = job.batchSummary ?? (report?.kind === 'report' ? report.metrics : undefined);

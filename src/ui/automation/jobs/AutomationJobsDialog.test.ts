@@ -290,7 +290,7 @@ describe('automationJobCancelCopy', () => {
         }),
       ),
     ).toMatchObject({
-      title: 'Cancel Remaining Batch?',
+      title: 'Stop the Remaining Photos?',
       body: 'The remaining targets will not start. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
       cancelLabel: 'Keep Remaining Batch',
     });
