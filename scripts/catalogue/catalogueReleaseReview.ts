@@ -8,6 +8,9 @@ import { inside } from './storage';
 /** One release folder's sheet: `review.html`, `review.json` and `.batch-thumbnails/`, all inside the folder. */
 export const RELEASE_REVIEW_STEM = 'review';
 
+/** How far below the Look's share of the frame a released product may fall before the sheet asks for a look. */
+const SMALLER_REVIEW_GAP = 0.04;
+
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
 
 interface ReleaseReviewRow {
@@ -19,6 +22,7 @@ interface ReleaseReviewRow {
   prepareReasons: string[];
   methodReasons: string[];
   advisory?: string;
+  smaller?: { note: string; fill?: number };
   paidOutline?: true;
 }
 
@@ -53,7 +57,8 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
   const { input } = await readJson(out, 'release-run.json') as { input?: unknown };
   if (typeof input !== 'string') throw new Error('release-run.json has no input folder.');
   refuseHeldOutPath(input);
-  const size = parseSpec(await readJson(out, 'spec.json')).sizes[0]!;
+  const spec = parseSpec(await readJson(out, 'spec.json'));
+  const size = spec.sizes[0]!, lookFill = 1 - 2 * spec.framing.margin;
   const rows: TriagePhoto[] = [];
   for (const row of report.rows) {
     const images = row.outputs.filter(output => IMAGE_OUTPUT.test(output.path));
@@ -66,16 +71,17 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(out, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : [])];
+    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : [])];
+    const small = row.smaller?.fill !== undefined && row.smaller.fill < lookFill - SMALLER_REVIEW_GAP;
     const held = row.status === 'held';
     rows.push({
       photo: row.source, before: join(input, row.source), variants,
-      status: held && row.reasons.includes('run-incomplete') ? 'failed' : held || row.advisory ? 'review' : 'completed',
+      status: held && row.reasons.includes('run-incomplete') ? 'failed' : held || row.advisory || small ? 'review' : 'completed',
       stage: row.route ?? 'held', action: action(row),
       reasons: [...new Set([...row.reasons, ...extra])],
       // The card lists these: why each stage held the photo, then what the sheet itself found.
       rowReasons: [...new Set([...row.prepareReasons, ...row.methodReasons, ...extra])],
-      severity: [held ? 1 : 0, row.reasons.length + outputChanged.length, row.advisory ? 1 : 0],
+      severity: [held ? 1 : 0, row.reasons.length + outputChanged.length, row.advisory || small ? 1 : 0],
     });
   }
   return { rows, report };

@@ -66,12 +66,16 @@ The Look must use `logos: remove` (to run a replace-logo Look, use `npm run meth
 A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
 fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
 held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum. Below that, the
-product is placed at native scale (never enlarged) in the Look's own frame when it fills at least half the space the
-margin leaves; otherwise the photo stays held as `source-too-small` with the factor it needs. Its `report.json` row carries
+product stays in the Look's own frame when it fills at least half the space the margin leaves, enlarged to the limit
+with a wider margin; otherwise the photo stays held as `source-too-small` with the factor it needs. Prepare uses the
+same limit: a product past it is never released by Prepare and goes to Method. Its `report.json` row carries
 `smaller: { width, height, note }` (for example `released at 1200x1200, smaller than the 2000x2000 frame: source
-too small`). A source at least as large as the frame whose product is too small to enlarge is kept at native scale
-in the full frame instead (`released in the 1000x1000 frame at native scale, not enlarged (product spans 53% of
-it): source too small`). The top-level `releasedSmaller` counts both kinds, and the summary line says how many. Output names
+too small`). A source at least as large as the frame whose product needs more than the limit is enlarged to the limit
+in the full frame (`released in the 1000x1000 frame enlarged only to the limit (product spans 81% of it): source
+too small`). It is kept at native scale instead (`at native scale, not enlarged`) when the Look allows no
+enlargement, with `--baseline`, or when the enlarged result fails a check. `smaller.fill` is the share of the frame the
+product spans; the review sheet marks a photo more than 4 points under the Look's share as needing review. The
+top-level `releasedSmaller` counts every kind, and the summary line says how many. Output names
 and folders are unchanged. `--no-smaller` holds them instead, as before; a resumed run keeps the setting it
 started with.
 
@@ -466,6 +470,8 @@ a field-specific error. Every field below is required except `stages` and `shado
   `components`, `shadow`, `drift`, `subjectArea`, `subjectVisible`, `sourceFrame`, `enlargement`,
   `segmentation`, `specks`, `subjectContrast`, `backdropLeak`. Every non-pass result is recorded,
   including advisory findings outside this list. Held output images remain available for review.
+- `maxEnlargement` (optional, 1 to 64) holds an image whose product must be enlarged more than this to fill its frame,
+  with the factor in the reason. Without it, only the `enlargement` rule in `blockingQc` can hold for size.
 - `stages` defaults to the two names shown. `CatalogueStage` and `StageRegistry` in
   `scripts/catalogue/stages.ts` are the integration hooks for new local tone and separation adapters.
   Names select only reviewed repository registrations; a spec cannot choose executable paths,

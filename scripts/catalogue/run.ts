@@ -562,6 +562,15 @@ async function processRow(
       }
     }
 
+    const { maxEnlargement } = row.presentationSpec;
+    if (maxEnlargement !== undefined) {
+      const outputs = context.editorRendered?.sizes.map(size => size.marketplaceOutput) ?? [separated.output];
+      const needs = Math.max(0, ...outputs.map(output => output.verdict.rules.find(rule => rule.rule === 'enlargement')?.value ?? 0));
+      if (needs > maxEnlargement + 1e-6) {
+        exception(row, 'qc', `enlargement(needs=${needs.toFixed(2)}x,limit=${maxEnlargement.toFixed(2)}x)`, { needs, limit: maxEnlargement });
+      }
+    }
+
     if (context.editorRendered) {
       const rendered = context.editorRendered;
       row.timingsMs.decode = (row.timingsMs.decode ?? 0) + rendered.timingsMs.decodeMs;

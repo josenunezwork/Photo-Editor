@@ -27,6 +27,8 @@ export interface PresentationSpec {
   ));
   filename: string;
   blockingQc: string[];
+  /** The most a product may be enlarged to fill its frame; a photo needing more is held. Absent, only `blockingQc` decides. */
+  maxEnlargement?: number;
   stages: { separation: string; tone: string };
 }
 
@@ -84,7 +86,7 @@ function parseApprovedCropAnchors(value: unknown, sizes: PresentationSpec['sizes
 }
 
 export function parseSpec(value: unknown): PresentationSpec {
-  const s = object(value, 'spec', ['version', 'background', 'sizes', 'format', 'quality', 'framing', 'mark', 'filename', 'blockingQc'], ['stages', 'shadow']);
+  const s = object(value, 'spec', ['version', 'background', 'sizes', 'format', 'quality', 'framing', 'mark', 'filename', 'blockingQc'], ['stages', 'shadow', 'maxEnlargement']);
   if (s.version !== 1) throw new CatalogueUsageError('spec.version: expected 1');
   const stagesRaw = s.stages === undefined ? { separation: 'marketplace-cpu', tone: 'none' } : object(s.stages, 'spec.stages', ['separation', 'tone']);
   const separation = text(stagesRaw.separation, 'spec.stages.separation');
@@ -166,6 +168,7 @@ export function parseSpec(value: unknown): PresentationSpec {
     mark,
     filename,
     blockingQc: s.blockingQc as string[],
+    ...(s.maxEnlargement !== undefined ? { maxEnlargement: number(s.maxEnlargement, 'spec.maxEnlargement', 1, 64) } : {}),
     stages: { separation, tone },
   };
 }

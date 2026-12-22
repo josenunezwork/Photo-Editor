@@ -119,6 +119,19 @@ describe('catalogue release review sheet', () => {
     expect((await readdir(join(out, '.batch-thumbnails'))).length).toBeGreaterThan(0);
   });
 
+  it('says a released product shows smaller, and asks for a look only when it is clearly smaller than the Look', async () => {
+    const options = await fixture({ 'near.png': photo(64, WHITE, [10, 60, 120]), 'small.png': photo(64, WHITE, [140, 30, 30]) });
+    const fills: Record<string, number> = { 'near.png': 0.836, 'small.png': 0.642 };
+    const method = methodStub(['near.png', 'small.png']);
+    await runCatalogueRelease(options, { prepare: prepareStub([], { 'near.png': ['enlargement(needs=1.52x,limit=1.50x)'], 'small.png': ['enlargement(needs=1.98x,limit=1.50x)'] }),
+      method: async run => (await method(run)).map(entry => ({ ...entry, fallback: 'limited-enlargement' as const,
+        outputWidth: 2000, outputHeight: 2000, outputFill: fills[entry.source] })) });
+    await writeReleaseReview(options.out);
+    const json = await reviewJson(options.out);
+    expect(row(json, 'near.png')).toMatchObject({ status: 'completed', reasons: [expect.stringContaining('product spans 84%')] });
+    expect(row(json, 'small.png')).toMatchObject({ status: 'review', action: 'Released by Method', reasons: [expect.stringContaining('product spans 64%')] });
+  });
+
   it('shows a changed image output as a mismatch and a changed .gimpshop as output-changed', async () => {
     const { out } = await threePhotoRelease();
     await writeFile(join(out, 'method', 'b-result.png'), photo(48, WHITE, [0, 0, 0]));

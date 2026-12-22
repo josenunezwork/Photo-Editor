@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMethodFile } from './methodCreate';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { combineReleaseReport, combineReleaseTree, parseReleaseArgs, releaseSummaryText, releaseTreeSummaryText, runCatalogueRelease } from './release';
@@ -23,26 +24,30 @@ const frame = { width: 2000, height: 2000 };
 describe('release on a smaller frame', () => {
   it('says which rows were released on a smaller frame and counts them in the report and the summary', () => {
     const rows = [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held'), prepared('c.jpg', 'held'),
-      prepared('d.jpg', 'held', ['qualification:enlargement'])];
+      prepared('d.jpg', 'held', ['qualification:enlargement']),
+      prepared('e.jpg', 'held', ['enlargement(needs=1.98x,limit=1.50x)'])];
     const report = combineReleaseReport(rows, [
       method('b.jpg', 'written', [], { fallback: 'smaller-frame', outputWidth: 1200, outputHeight: 1200 }),
       // keep-size on the full frame: not enlarged, so the product shows smaller than the margin asks.
       method('c.jpg', 'written', [], { fallback: 'keep-size', outputWidth: 2000, outputHeight: 2000, outputFill: 0.534 }),
+      method('e.jpg', 'written', [], { fallback: 'limited-enlargement', outputWidth: 2000, outputHeight: 2000, outputFill: 0.642 }),
       method('d.jpg', 'needs-check', ['source-enlargement-required']),
     ], undefined, [], undefined, frame);
-    expect(report).toMatchObject({ count: 4, released: 3, held: 1, releasedSmaller: 2, exitCode: 2 });
+    expect(report).toMatchObject({ count: 5, released: 4, held: 1, releasedSmaller: 3, exitCode: 2 });
     expect(report.rows[1]).toMatchObject({ status: 'released', route: 'method', outputs: [{ path: 'method/b.jpg.png' }],
       smaller: { width: 1200, height: 1200, note: 'released at 1200x1200, smaller than the 2000x2000 frame: source too small' } });
     expect(report.rows[2]?.smaller).toEqual({ width: 2000, height: 2000,
-      note: 'released in the 2000x2000 frame at native scale, not enlarged (product spans 53% of it): source too small' });
+      note: 'released in the 2000x2000 frame at native scale, not enlarged (product spans 53% of it): source too small', fill: 0.534 });
+    expect(report.rows[4]?.smaller).toEqual({ width: 2000, height: 2000,
+      note: 'released in the 2000x2000 frame enlarged only to the limit (product spans 64% of it): source too small', fill: 0.642 });
     expect(report.rows[0]).not.toHaveProperty('smaller');
     expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
-      'Release complete: 3 of 4 photos released (2 released smaller: source too small), 1 held.',
+      'Release complete: 4 of 5 photos released (3 released smaller: source too small), 1 held.',
       '  held 1: source-too-small', 'Report: /r/report.json (exit 2)']);
     const tree = combineReleaseTree([{ folder: '', report }, { folder: 'x', report }], []);
-    expect(tree.releasedSmaller).toBe(4);
+    expect(tree.releasedSmaller).toBe(6);
     expect(releaseTreeSummaryText(tree, '/r/t.json').split('\n')[0])
-      .toBe('Release complete: 6 of 8 photos released in 2 folder(s) (4 released smaller: source too small), 2 held.');
+      .toBe('Release complete: 8 of 10 photos released in 2 folder(s) (6 released smaller: source too small), 2 held.');
   });
   it('keeps the summary line as before when nothing was released smaller', () => {
     const report = combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [], undefined, frame);
@@ -107,5 +112,33 @@ describe('release smaller-frame setting', () => {
     expect(JSON.parse(await readFile(join(options.out, 'release-run.json'), 'utf8'))).not.toHaveProperty('allowSmaller');
     await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
       .rejects.toThrow('This --out was released without smaller frames; pass --no-smaller to resume it, or use a fresh --out.');
+  });
+});
+
+describe('release enlargement limit', () => {
+  it('gives Prepare the limit Method uses: the fallback Look, or the supplied one', async () => {
+    const runMethod = async () => [];
+    const prepare = async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')];
+    const limit = async (out: string) => (JSON.parse(await readFile(join(out, 'spec.json'), 'utf8')) as { maxEnlargement?: number }).maxEnlargement;
+    const fallback = await fixture();
+    await runCatalogueRelease(fallback, { prepare, method: runMethod });
+    expect(await limit(fallback.out)).toBe(1.5);
+    const own = await fixture();
+    const look = join(own.root, 'own.look.json');
+    await createMethodFile({ file: look, name: 'Own', size: '1000x1000', removeLogo: true });
+    await runCatalogueRelease({ ...own, look }, { prepare, method: runMethod });
+    // A Look that names no limit runs at Method's default.
+    expect(await limit(own.out)).toBe(1.25);
+  });
+  it('never offers the paid outline a photo Prepare held only for its enlargement', async () => {
+    const options = await fixture();
+    const outline = vi.fn(async (_options: { rows: readonly MethodRunRow[] }) => ({ admittedSources: [], mattes: '', summary: {
+      model: 'm', revision: 'r', eligible: 0, sent: 0, admitted: 0, refused: 0, failed: 0, cached: 0, notSent: 0, photos: [],
+      spend: { capMicros: 1, reservePerPhotoMicros: 1, thisRunMicros: 0, ledgerMicros: 0 } } }));
+    await runCatalogueRelease({ ...options, paidOutlineCapMicros: 1_000_000 }, { outline,
+      prepare: async () => [prepared('a.jpg', 'held', ['enlargement(needs=1.98x,limit=1.50x)']),
+        prepared('b.jpg', 'held', ['segmentation:fail', 'enlargement(needs=1.98x,limit=1.50x)'])],
+      method: async () => [method('a.jpg', 'needs-check', ['not-separated']), method('b.jpg', 'needs-check', ['not-separated'])] });
+    expect(outline.mock.calls[0]![0].rows.map(row => row.source)).toEqual(['b.jpg']);
   });
 });

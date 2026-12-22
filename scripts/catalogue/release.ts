@@ -3,6 +3,7 @@ import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
@@ -214,6 +215,18 @@ export function heldReleaseSources(rows: readonly PrepareRow[]): string[] {
     .map(row => sourceName(row.sourceImage)).filter(source => !released.has(source)))].sort();
 }
 
+/**
+ * Originals Prepare outlined and framed, and held only because the product needs more enlargement than the Look allows.
+ * A paid outline cannot make them larger, so they are never sent.
+ */
+function heldForEnlargementOnly(rows: readonly PrepareRow[]): Set<string> {
+  const only = (row: PrepareRow) => {
+    const blocking = row.exceptions.filter(entry => entry.blocking);
+    return !row.holdReason && blocking.length > 0 && blocking.every(entry => entry.reason.startsWith('enlargement('));
+  };
+  return new Set(rows.filter(only).map(row => sourceName(row.sourceImage)));
+}
+
 interface ReleaseRow {
   source: string;
   status: 'released' | 'held';
@@ -228,8 +241,11 @@ interface ReleaseRow {
   advisory?: 'logo kept: removal unsafe';
   /** The product outline came from the paid provider; everything else about the output was made on device. */
   paidOutline?: true;
-  /** Method released the photo on a smaller frame, or at native scale, because the source was too small to fill the frame. */
-  smaller?: { width: number; height: number; note: string };
+  /**
+   * Method released the photo on a smaller frame, enlarged only to the limit, or at native scale, because the source was
+   * too small to fill the frame. `fill` is the share of the frame the product spans, when it is less than the Look asks.
+   */
+  smaller?: { width: number; height: number; note: string; fill?: number };
   /** The release person check, on a row it held or whose person mask SAM 3.1 set aside. */
   personCheck?: ReleasePersonReading;
 }
@@ -267,18 +283,20 @@ function reasonGroup(reason: string): string {
 export interface ReleaseFrame { readonly width: number; readonly height: number }
 
 /**
- * A Method release that used a size fallback: a frame smaller than the Look's, or the product kept at native scale
- * (not enlarged), so it shows smaller in the frame than the Look's margin asks for.
+ * A Method release that used a size fallback: a frame smaller than the Look's, or the product enlarged only to the limit
+ * or kept at native scale (not enlarged), so it shows smaller in the frame than the Look's margin asks for.
  */
 function smallerRelease(row: MethodRunRow | undefined, frame: ReleaseFrame | undefined): ReleaseRow['smaller'] {
   const width = row?.outputWidth, height = row?.outputHeight;
   if (!row?.fallback || typeof width !== 'number' || typeof height !== 'number') return undefined;
   const of = frame ? `the ${frame.width}x${frame.height} frame` : 'the frame';
+  const fill = typeof row.outputFill === 'number' ? { fill: row.outputFill } : {};
+  const spans = typeof row.outputFill === 'number' ? ` (product spans ${Math.round(row.outputFill * 100)}% of it)` : '';
   if (frame ? width < frame.width || height < frame.height : row.fallback === 'smaller-frame') {
-    return { width, height, note: `released at ${width}x${height}, smaller than ${of}: source too small` };
+    return { width, height, note: `released at ${width}x${height}, smaller than ${of}: source too small`, ...fill };
   }
-  const fill = typeof row.outputFill === 'number' ? ` (product spans ${Math.round(row.outputFill * 100)}% of it)` : '';
-  return { width, height, note: `released in ${of} at native scale, not enlarged${fill}: source too small` };
+  const how = row.fallback === 'limited-enlargement' ? 'enlarged only to the limit' : 'at native scale, not enlarged';
+  return { width, height, note: `released in ${of} ${how}${spans}: source too small`, ...fill };
 }
 
 /**
@@ -466,7 +484,9 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     framing: { rule: 'centre', margin,
       ...(options.baseline !== undefined ? { baseline: { fraction: options.baseline, role: 'product', view: 'catalogue' } } : {}) },
     mark: null, filename: '{listingId}-{n}.{ext}',
-    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
+    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' },
+    // One limit for both stages: past it Prepare hands the photo to Method, which fits it within the limit or holds it.
+    maxEnlargement: invocation.method.artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`,
     images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
@@ -629,7 +649,8 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       }
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
-        const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
+        const enlargementOnly = heldForEnlargementOnly(prepared);
+        const paid = await ports.outline({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), capMicros: options.paidOutlineCapMicros,
           ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
         outline = { summary: paid.summary, rows: [] };
         // A second Method pass in its own folder, over just the photos with an admitted outline, so the first pass's
