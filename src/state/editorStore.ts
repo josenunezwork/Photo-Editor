@@ -8508,6 +8508,21 @@ useEditorStore.subscribe((state, previous) => {
   if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
 });
 
+// The mask kept for Reselect is a full-size buffer (about 96 MB at 24 MP), so it goes with the last tab that could use it.
+// Both stores are watched because a closing tab leaves its list and the editor in either order.
+const releaseUnreachableDroppedSelection = () => {
+  const { document, droppedSelection } = useEditorStore.getState();
+  if (!droppedSelection || document?.id === droppedSelection.documentId) return;
+  if (useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.document?.id === droppedSelection.documentId)) return;
+  useEditorStore.setState({ droppedSelection: null });
+};
+useEditorStore.subscribe((state, previous) => {
+  if (state.droppedSelection && state.document?.id !== previous.document?.id) releaseUnreachableDroppedSelection();
+});
+useDocumentTabsStore.subscribe((state, previous) => {
+  if (state.tabs !== previous.tabs) releaseUnreachableDroppedSelection();
+});
+
 // ── 8. Publication lineage queries ───────────────────────────────────────────
 
 /**
