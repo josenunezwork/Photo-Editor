@@ -160,12 +160,9 @@ open" when none is.
 ### Place as Layer
 
 **File ▸ Place as Layer…** inserts an image above the active layer, centred, in the current
-document. It is disabled without a document. Layered formats refuse placement with their own
-message:
-
-- `Project files cannot be placed as layers.`
-- `OpenRaster documents cannot be placed as a single layer. Open the document instead.`
-- `Photoshop documents cannot be placed as a single layer. Open the document instead.`
+document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
+placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
+notice’s **Open in a Tab** button opens that same file in its own tab.
 
 
 

@@ -106,7 +106,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -207,6 +207,9 @@ interface BatchOpenFileOptions extends OpenImageFileOptions {
 /** Reported to a batch collector for a file no open route accepts. */
 class UnsupportedOpenFile extends Error {}
 
+/** A layered document sent to Place: it opens in its own tab, never as one layer. */
+class LayeredPlaceRefusal extends Error {}
+
 /**
  * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
  * name: a static import of the decode client would pull it into this boot chunk.
@@ -224,6 +227,7 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
 
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
+  if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
   if (error instanceof TextureLimitError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
@@ -3725,6 +3729,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           recentCaptureToken,
         );
       }
+      const refuseLayeredPlace = (): OpenFileResult => {
+        if (options.onOpenFailure) options.onOpenFailure(new LayeredPlaceRefusal(file.name));
+        else {
+          showToast(placeLayeredRefusalMessage(file.name), 'error', {
+            label: OPEN_IN_TAB_LABEL,
+            run: () => { void openFileByMode(file, 'open', {}, handle); },
+          });
+        }
+        return createOpenFileResult(false);
+      };
       try {
         // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
         // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
@@ -3737,8 +3751,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isGimpshopProjectFile(file)) {
           if (mode === 'place') {
-            showToast('Project files cannot be placed as layers.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           // Only the exact picker/drop/recent capability passed with this file
@@ -3750,8 +3763,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isOpenRasterFile(file)) {
           if (mode === 'place') {
-            showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           const opened = await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
@@ -3760,8 +3772,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isPhotoshopFileCandidate(file)) {
           if (mode === 'place') {
-            showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });

@@ -44,6 +44,12 @@ export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): s
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
 
+export const OPEN_IN_TAB_LABEL = 'Open in a Tab';
+
+export function placeLayeredRefusalMessage(name: string): string {
+  return `“${name}” has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
+}
+
 export function recentAccessFallbackMessage(name: string): string {
   return `Could not reopen “${name}” automatically. Choose the file again.`;
 }
@@ -76,7 +82,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -90,6 +96,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
+  layered: 'has its own layers: open it in a tab',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 

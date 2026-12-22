@@ -40,7 +40,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { EMPTY_FOLDER_MESSAGE, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -2660,6 +2660,22 @@ describe('hub drop of several photos', () => {
 
     expect(openImage).not.toHaveBeenCalled();
     expect(takeDropProjectRequest()?.files).toHaveLength(2);
+  });
+
+  it('offers to open a layered file that cannot be placed, and lists it with the others in a batch', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+    const { result, openPhotoshop, showToast } = renderDropHook();
+    const psd = new File(['psd'], 'poster.psd');
+
+    await result.current.openPickedFiles([psd], 'place');
+    expect(openPhotoshop).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(placeLayeredRefusalMessage('poster.psd'), 'error', { label: OPEN_IN_TAB_LABEL, run: expect.any(Function) });
+    showToast.mock.lastCall?.[2].run();
+    await waitFor(() => expect(openPhotoshop).toHaveBeenCalledWith(psd, expect.anything()));
+
+    showToast.mockClear();
+    await result.current.openPickedFiles([psd, ...photos(1)], 'place');
+    expect(showToast.mock.calls.map(([message]) => message)).toEqual([openBatchFailureMessage([{ name: 'poster.psd', reason: 'layered' }])]);
   });
 
   it('passes only the first 5,000 loose photos and their matching handles to the drop project', async () => {
