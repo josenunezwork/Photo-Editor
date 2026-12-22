@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { compareDraftSet, measureDraftUrl, type DraftBadge, type DraftMeasure } from './askSetCompare';
 import { ASK_SET_COMPARE_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as REVIEW_COPY } from './askSetReviewCopy';
 import type { AskSetTileView } from './useAskSetController';
 
 export interface AskSetCompareViewProps {
@@ -87,6 +88,16 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
                 <span className="pointer-events-none absolute left-1 top-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary shadow-sm">
                   #{tile.ordinal}
                 </span>
+                {inCompare ? (
+                  <button
+                    type="button"
+                    data-ask-set-compare-inspect={tile.ordinal}
+                    disabled={disabled}
+                    aria-label={REVIEW_COPY.inspectPhoto(tile.ordinal, tile.name)}
+                    onClick={() => onInspect(tile.id)}
+                    className="focus-ring absolute inset-0 cursor-zoom-in rounded disabled:cursor-default"
+                  />
+                ) : null}
                 {badges.length > 0 ? (
                   <div className="absolute inset-x-1 bottom-1 flex flex-wrap gap-1">
                     {badges.map(badge => (
