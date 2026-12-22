@@ -16,7 +16,6 @@ import {
   automationJobLiveStatus,
   automationJobBatchProgress,
   automationJobActiveElapsedMs,
-  automationJobRowTime,
   automationJobModelActivity,
   automationJobModelActivityHandoffText,
   automationJobMissionScopePresentation,

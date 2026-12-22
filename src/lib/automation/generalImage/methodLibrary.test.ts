@@ -1236,6 +1236,8 @@ describe('methodLibrary.versions', () => {
     expect(fromFirst).toMatchObject({ version: 13, parentDigest: saved[0]!.contentDigest });
     expect(await saveNext(fromFirst, [])).toEqual({ status: 'saved' });
     expect(await savedNumbers()).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  });
+});
 
 describe('one row that cannot be read', () => {
   async function saveSecond(version: GeneralImageMethodVersion) {

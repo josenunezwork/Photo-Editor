@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -122,13 +122,6 @@ describe('DocumentTabStrip', () => {
   });
 
   describe('button tooltips', () => {
-    async function tooltipText(element: HTMLElement): Promise<string> {
-      act(() => { element.focus(); });
-      const text = (await screen.findByRole('tooltip')).textContent ?? '';
-      act(() => { element.blur(); });
-      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-      return text;
-    }
   });
 
   describe('keys and presses that belong to the tab, not the canvas', () => {
