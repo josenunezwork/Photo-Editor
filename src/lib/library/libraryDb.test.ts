@@ -1281,7 +1281,7 @@ describe('libraryDb projects', () => {
         ...makeProject({ id }),
         documents: [{ ...makeProject().documents[0], capture }],
       });
-      expect(await loadProject(id)).toBeNull();
+      expect(await loadProject(id)).toMatchObject(photoLeftOut);
     }
   });
 
