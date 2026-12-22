@@ -123,7 +123,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       signal.throwIfAborted();
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
-      if (withoutModel) noteRunWithoutObjectModel(project.id, result.job.id);
+      if (mayNeedModel) noteRunWithoutObjectModel(project.id, result.job.id, !withoutModel);
       // A run the person started here, on this device, may use their remembered choices; any other run binds none.
       await bindPersonStartedRun(project, result.job.id, browserOnly === true);
       return { jobId: result.job.id, unreadable };

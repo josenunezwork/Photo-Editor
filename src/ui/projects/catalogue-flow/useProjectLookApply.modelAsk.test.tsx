@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
-import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, objectModelNotNow, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
 // A run of a look that needs the on-device object model never starts the 176 MB download itself: until the model is
@@ -74,12 +74,13 @@ describe('useProjectLookApply: the model question before a run', () => {
     expect(mocks.plain).toHaveBeenCalledExactlyOnceWith(project, target.version, ['a', 'b']);
     expect(mocks.starts).toBe(1);
     expect(result.current.asksForModel).toBe(false);
-    // Nothing was allowed on the person's behalf, and the run is not one that did without the model.
+    // Nothing was allowed or refused on the person's behalf; the run is noted, so a photo held for the model still asks.
     expect(localStorage.getItem(OBJECT_MODEL_ALLOWED_KEY)).toBeNull();
-    expect(ranWithoutObjectModel('p', 'job')).toBe(false);
+    expect(objectModelNotNow('p')).toBe(false);
+    expect(ranWithoutObjectModel('p', 'job')).toBe(true);
   });
 
-  it.each([
+  it.each<[string, Partial<ProjectLookRunTarget>, () => Promise<boolean>]>([
     ['the photos were learned with logos', { markLearningDocumentIds: ['a'] }, async () => true],
     ['the look was proved on learned logos', { provedWithLearnedMarks: true }, async () => true],
     ['the check fails', {}, async () => { throw new Error('worker'); }],
