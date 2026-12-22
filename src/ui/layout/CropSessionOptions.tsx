@@ -80,6 +80,11 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
   />;
 }
 
+/** Free has no ratio to turn and equal sides read the same turned, so Flip refuses both and its tooltip says so. */
+function ratioCanFlip(session: { custom: boolean; width: number; height: number }, preset: CropAspectRatioPreset): boolean {
+  return session.custom ? session.width !== session.height : preset !== 'free' && preset !== '1:1';
+}
+
 /** Mounted only while Ratio reads Custom, so a stale out-of-range reason cannot come back with it. */
 function CustomAspectFields({ width, height, onCommit }: {
   width: number;
@@ -114,11 +119,12 @@ function CustomAspectFields({ width, height, onCommit }: {
 export function CropSessionOptions({ restart }: { restart: () => void }) {
   const session = useCropSession();
   const preset = useEditorStore((state) => state.toolOptions.cropAspectRatio);
+  const canFlip = ratioCanFlip(session, preset);
   const update = (patch: Partial<typeof session>) => { useCropSession.setState(patch); restart(); };
   return <div className="flex shrink-0 items-center gap-2">
     {session.custom ? <CustomAspectFields height={session.height} onCommit={update} width={session.width} /> : null}
     <Tooltip content={cropOrientationLabel(session, preset)} side="bottom">
-      <button aria-pressed={session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => update({ flipped: !session.flipped })} type="button">{COPY.flip}</button>
+      <button aria-disabled={!canFlip || undefined} aria-pressed={canFlip && session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (canFlip) update({ flipped: !session.flipped }); }} type="button">{COPY.flip}</button>
     </Tooltip>
   </div>;
 }

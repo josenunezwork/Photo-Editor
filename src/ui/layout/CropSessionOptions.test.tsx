@@ -173,3 +173,36 @@ describe('Custom ratio', () => {
     expect(screen.getByRole('spinbutton', { name: COPY.customWidth }).hasAttribute('aria-invalid')).toBe(false);
   });
 });
+
+describe('Flip', () => {
+  const press = () => {
+    const restart = vi.fn();
+    render(<CropSessionOptions restart={restart} />);
+    const flip = screen.getByRole('button', { name: COPY.flip });
+    fireEvent.click(flip);
+    return { flip, restart };
+  };
+
+  it('turns a ratio with two different sides', () => {
+    useCropSession.setState({ custom: true, width: 3, height: 2, flipped: false });
+    const { flip, restart } = press();
+    expect(restart).toHaveBeenCalledOnce();
+    expect(useCropSession.getState().flipped).toBe(true);
+    expect(flip.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('refuses a ratio that reads the same turned, without redrawing the box', () => {
+    useCropSession.setState({ custom: true, width: 2, height: 2, flipped: false });
+    const { flip, restart } = press();
+    expect(flip.getAttribute('aria-disabled')).toBe('true');
+    expect(restart).not.toHaveBeenCalled();
+    expect(useCropSession.getState().flipped).toBe(false);
+  });
+
+  it('refuses Free, where there is no ratio to turn', () => {
+    useCropSession.setState({ custom: false, flipped: false });
+    const { flip, restart } = press();
+    expect(flip.getAttribute('aria-disabled')).toBe('true');
+    expect(restart).not.toHaveBeenCalled();
+  });
+});

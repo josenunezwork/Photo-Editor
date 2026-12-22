@@ -4,7 +4,7 @@ export const cropSessionOptionsCopy = {
   landscape: 'landscape',
   portrait: 'portrait',
   square: 'square',
-  freeRatio: 'Now free ratio',
+  freeRatio: 'Choose a ratio to flip it',
   originalRatio: 'Now original ratio',
   originalRatioTurned: 'Now original ratio, turned',
   /** "Now 4 : 3 landscape" */
