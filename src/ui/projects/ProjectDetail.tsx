@@ -135,6 +135,8 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
+import { sortingIsNext, type ProjectStageSet } from './overview/projectOverview';
+import { useProjectOverview } from './overview/useProjectOverview';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
@@ -194,7 +196,7 @@ import {
   PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
 } from './projectToolbarStyles';
-import { projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoHitNeedsReset, projectPhotoQueryActive, projectStageOfFilter, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
@@ -360,6 +362,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
+
+const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
 
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 
@@ -580,6 +584,7 @@ const REMEMBER_FORGET_FAILED = 'This choice could not be forgotten. Press Forget
 /** Every Forget refuses while remembered drafts are being made, so its count names every photo the choice touched. */
 export const REMEMBER_FORGET_WAIT = 'Drafts with your remembered choices are still being made. Press Forget when they finish.';
 const NO_TARGET_IDS: readonly string[] = [];
+const NO_JOBS: NonNullable<ProjectWaitingInputs['jobs']> = [];
 const NO_LOOKED: ReadonlySet<string> = new Set();
 /** The first row's tiles are this wide whatever the grid's View size, so the row and its policy never depend on the window. */
 const FIRST_ROW_TILE = 104;
@@ -956,7 +961,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, photoFixKinds, delivery?.sameContent);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
+  const shownStage = projectStageOfFilter(photoQuery.query.lookState);
+  useEffect(() => {
+    if (shownStage && overview.ids[shownStage].size === 0) photoQuery.change({ lookState: 'any' });
+  }, [shownStage, overview.ids, photoQuery]);
   const showingChanged = photoQuery.query.lookState === 'changed-since-export';
   useEffect(() => {
     if (showingChanged && changedPhotoIds.size === 0) photoQuery.change({ lookState: 'any' });
@@ -1608,7 +1618,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds, overview.ids)) {
       scrollToHit();
       return undefined;
     }
@@ -2902,7 +2912,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   newPhotosRef.current = newPhotos;
   useEffect(() => (ingestBusy ? registerUnloadGuard(() => true) : undefined), [ingestBusy]);
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
-  const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
+  const cullLeft = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
+  const cullWaiting = sortingIsNext(overview) ? cullLeft : null;
   const hasPhotos = project.documents.length > 0;
   // One reason per export door, read by its tooltip, its accessible name and its click guard.
   // The header door renders only with photos, so an empty exportable list means every photo is a placeholder.
@@ -2927,6 +2938,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!flow) return;
     rememberDialogOpener(opener);
     setMethodsOpen(reviewPhotoId ? { ...flow, reviewPhotoId } : flow);
+  };
+  /** An overview number: exactly its photos, so every other filter and a triage list end. */
+  const showStage = (set: ProjectStageSet | 'added') => {
+    tileCull.cancelFocus();
+    if (triageResult) clearProjectTriage();
+    if (set === 'added') photoQuery.clear();
+    else photoQuery.change({ ...EMPTY_PROJECT_PHOTO_QUERY, lookState: `stage-${set}` });
   };
   const openWaitingDestination = (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => {
     const query = projectWaitingCullQuery(destination);
@@ -4254,6 +4272,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           ) : null}
         </div>
       </div>
+
+      {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
+        jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away}
+        shown={triageResult ? null : !photoQuery.active ? 'added' : projectPhotoQueryActive({ ...photoQuery.query, lookState: 'any' }) ? null : shownStage}
+        onShow={showStage} exportRefusal={exportPhotosRefusal}
+        onExportPending={() => beginProjectExportReview(delivery?.changed?.length ? delivery.changed : undefined)}
+        onOpenRun={(jobId, opener) => openFullReview({ kind: 'review', jobId, section: 'stopped' }, methodsTriggerRef.current ?? opener)} /></Suspense> : null}
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
       {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}

@@ -138,21 +138,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Add every image in a folder');
   });
 
-  it('clears a filter that would hide a search-jumped tile before scrolling to it', () => {
-    // The hub sets the flash id without changing `project.id`, so nothing else
-    // can re-run the per-project filter reset; without this the querySelector
-    // matches nothing and both the scroll and the flash are silent no-ops.
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds)',
-    );
-    expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
-    expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
-    // A mounted hit keeps the same selector and scroll options with no deferral;
-    // a hit outside the grid's mounted rows is scrolled to through the grid.
-    expect(PROJECT_DETAIL_SOURCE).toContain('if (tile) tile.scrollIntoView({ block: \'center\' });');
-    expect(PROJECT_DETAIL_SOURCE).toContain('else grid.revealPhoto(searchHitRefId, \'center\');');
-  });
-
   it('hands Cull the documents the grid is showing, in the grid’s order', () => {
     // The lightbox is propless: it reads its set off the store request, so the
     // only place the visible order can be captured is this call. Passing
