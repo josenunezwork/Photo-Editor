@@ -18,7 +18,7 @@ describe('sharpening drafts match the kept picture', () => {
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
-        const W = 2400, H = 1600, CW = 480, CH = 320;
+        const W = 1200, H = 800, CW = 240, CH = 160;
         const canvas = document.createElement('canvas'); canvas.width = CW; canvas.height = CH;
         const renderer = new engine.Compositor(canvas);
         const gl = canvas.getContext('webgl2')!;
@@ -30,7 +30,7 @@ describe('sharpening drafts match the kept picture', () => {
         const context = art.getContext('2d')!;
         context.fillStyle = '#d8d4cc'; context.fillRect(0, 0, W, H); context.fillStyle = '#40444c';
         // Whole-pixel edges: part-covered ones are drawn differently from machine to machine, and sharpening enlarges that.
-        const weaveTop = 532;
+        const weaveTop = 268;
         for (let x = 0; x < W; x += 6) context.fillRect(x, 0, 2, weaveTop);
         for (let y = weaveTop; y < 2 * H / 3; y += 4) for (let x = (y / 4) % 2 * 3; x < W; x += 6) context.fillRect(x, y, 3, 2);
         context.font = '18px sans-serif';
@@ -117,7 +117,7 @@ describe('sharpening drafts match the kept picture', () => {
           // The kept photo itself, at its own size: a row through the weave.
           const kept: Record<string, number[]> = {};
           for (const name of ['sharpen', 'sharpen, older rule', 'unsharp mask', 'clarity']) {
-            const sample = renderer.captureCompositeRectSample(stacks[name]!(), { x: 600, y: 536, width: 12, height: 1 }, 65_536);
+            const sample = renderer.captureCompositeRectSample(stacks[name]!(), { x: 600, y: 272, width: 12, height: 1 }, 65_536);
             kept[name] = Array.from(sample.data).filter((_, i) => i % 4 === 0);
           }
           return { matches, keptMoved, sampled, slow, kept, error: gl.getError() };
