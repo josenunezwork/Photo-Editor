@@ -531,6 +531,19 @@ export function CommandPalette({
     setNavigation(initialCommandPaletteNavigation());
   };
 
+  /** The Essentials home has cards instead of a list: Down enters them from the search field, Up from the first returns. */
+  const moveBetweenSuggestions = (event: React.KeyboardEvent<HTMLDivElement>): boolean => {
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+    if (step === 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+    const cards = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-contextual-command]'));
+    const from = cards.findIndex((card) => card === event.target);
+    if (from < 0 && !(event.target === inputRef.current && event.key === 'ArrowDown')) return false;
+    const next = from + step;
+    if (next < 0) inputRef.current?.focus();
+    else cards[Math.min(next, cards.length - 1)]?.focus();
+    return true;
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || composingRef.current || event.nativeEvent.keyCode === 229) {
       return;
@@ -546,6 +559,11 @@ export function CommandPalette({
     }
 
     const target = event.target;
+
+    if (showContextualHome && moveBetweenSuggestions(event)) {
+      event.preventDefault();
+      return;
+    }
 
     if (target instanceof HTMLElement && target.closest('button')) {
       // Typing on a chip or a star goes to the search field: focus moves before the browser inserts the letter.
@@ -1216,7 +1234,7 @@ export function CommandPalette({
               <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
                 {selectionMissing ? missingSelectionHint : showContextualHome
-                  ? 'Tab through controls and actions'
+                  ? 'Arrow keys to choose, Enter to run'
                   : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                     ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
                     : footerMeta.runHint}

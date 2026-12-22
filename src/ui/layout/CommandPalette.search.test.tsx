@@ -66,4 +66,20 @@ describe('CommandPalette search', () => {
     expect(fireEvent.keyDown(again, { key: 'k', metaKey: true })).toBe(false);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('walks the Essentials suggestions with the arrow keys and returns to the search field from the first', () => {
+    renderPalette([blur, box], { experienceMode: 'essentials', contextualSuggestions: [
+      { command: blur, rationale: 'Soften the photo.' }, { command: box, rationale: 'Soften it evenly.' },
+    ] });
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-contextual-command]'));
+    act(() => input().focus());
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards[0]);
+    fireEvent.keyDown(cards[0]!, { key: 'ArrowRight' });
+    fireEvent.keyDown(cards[1]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(cards[1]);
+    fireEvent.keyDown(cards[1]!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(cards[0]!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(input());
+  });
 });

@@ -59,9 +59,9 @@ card grid instead of a result list:
 
 Each card names the real command, gives a one-line reason, and shows the command's group — plus its
 shortcut when it has one.
-The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
-keys are not wired on this home — or start typing to switch straight to the full searchable list. The
-footer says so: *Tab through controls and actions*.
+The badge on the right reads *N ready*. Press **↓** to step into the cards and the arrow keys to move
+between them (**↑** from the first returns to the search box), use **Tab**, or start typing to switch
+straight to the full searchable list. The footer says so: *Arrow keys to choose, Enter to run*.
 
 Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
@@ -284,7 +284,7 @@ Its tooltip is *Clear recent commands*.
 | Move between result pages | Next / Previous, or ↑ / ↓ at a page boundary |
 | Run the highlighted result | Enter |
 | Pin or unpin the highlighted result | Option+S / Alt+S |
-| Move between cards on the Essentials home | Tab / Shift+Tab |
+| Move between cards on the Essentials home | Arrow keys, or Tab / Shift+Tab |
 
 ---
 
