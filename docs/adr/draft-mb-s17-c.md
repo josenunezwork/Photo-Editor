@@ -29,6 +29,7 @@ already goes to Recently deleted and stays until the person removes it.
 
 - No migration and no database version change: the store and its key path are unchanged and existing rows are not
   rewritten. A build from before this change ignores the new rows. If such a build permanently deletes the project, it
-  leaves those rows behind.
+  leaves those rows behind; the current build removes them at its next start (`removeDeletedLooksWithoutProject`). If
+  such a build forgets a project's saved context, its deleted looks stay listed until the person removes them.
 - Deleting one version of a look that has others is still final, and says so.
 - Nothing leaves the device.

@@ -4,7 +4,8 @@ import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/ge
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
-import { clearCreativeExampleDataV1, deleteProject, readProjectLookLabels, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, readProjectLookLabels, removeDeletedLooksWithoutProject, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { readSavedProjectMethods, savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
 import { deleteLookPermanently, deleteSavedLook, MAX_DELETED_LOOKS, readDeletedLooks, restoreDeletedLook } from './lookTrash';
 
@@ -200,6 +201,38 @@ it('goes with the project when it is deleted permanently, and with everything a 
   expect(await bytesOf('image-method-deleted', 'other')).toHaveLength(1);
   await clearCreativeExampleDataV1();
   expect(await bytesOf('image-method-deleted', 'other')).toEqual([]);
+});
+
+it('removes deleted looks an older build left behind with a project it deleted, and no others', async () => {
+  await remove(await twoVersions());
+  const other = await sampleTestVersion();
+  expect(await save(other, undefined, 'other')).toEqual({ status: 'saved' });
+  expect((await deleteSavedLook('other', [other])).status).toBe('deleted');
+  await saveProject({ ...(await loadProjectStrict('other'))!, deletedAt: 5 });
+  const [row] = await bytesOf('image-method-deleted');
+  await runImageMethodTransaction('project', 'readwrite', (_incarnation, _rows, store) => {
+    const orphan = JSON.parse(row!) as { id: string };
+    store.put({ ...orphan, id: orphan.id.replace('"project"', '"gone"'), projectId: 'gone' });
+    store.put({ id: JSON.stringify(['image-method', 'gone', 'look', 'digest']) });
+  });
+  expect(await bytesOf('image-method-deleted', 'gone')).toHaveLength(1);
+  expect(await removeDeletedLooksWithoutProject()).toBe(1);
+  expect(await bytesOf('image-method-deleted', 'gone')).toEqual([]);
+  // Only this row family, and never a project that is stored: a live one, or one in Recently deleted.
+  expect(await bytesOf('image-method', 'gone')).toHaveLength(1);
+  expect(await bytesOf('image-method-deleted')).toEqual([row]);
+  expect(await bytesOf('image-method-deleted', 'other')).toHaveLength(1);
+  expect(await removeDeletedLooksWithoutProject()).toBe(0);
+});
+
+it('Forget takes the project\'s deleted looks and leaves the others', async () => {
+  await remove(await twoVersions());
+  const other = await sampleTestVersion();
+  expect(await save(other, undefined, 'other')).toEqual({ status: 'saved' });
+  expect((await deleteSavedLook('other', [other])).status).toBe('deleted');
+  expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+  expect(await bytesOf('image-method-deleted')).toEqual([]);
+  expect(await bytesOf('image-method-deleted', 'other')).toHaveLength(1);
 });
 
 it('needs no migration: same database version and stores, and saved looks from before read and stay as they were', async () => {

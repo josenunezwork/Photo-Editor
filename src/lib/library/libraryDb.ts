@@ -820,6 +820,31 @@ export function imageMethodProjectId(key: IDBValidKey): string | null {
   return imageMethodKeyOwner(key)?.projectId ?? null;
 }
 
+/**
+ * Removes looks in Recently deleted whose project is gone for good. A build from before that row family (an old tab, or a
+ * downgrade) leaves them behind when it permanently deletes a project, and nothing else would ever show or remove them.
+ * Any stored row under the project's key keeps them, so a project in Recently deleted, or one this build cannot read, does.
+ */
+export async function removeDeletedLooksWithoutProject(): Promise<number> {
+  requireIdb('clean up deleted looks');
+  const prefix = '["image-method-deleted",';
+  const readKeys = (store: IDBObjectStore) => idbRequestResult(store.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')), 'Failed to read deleted look keys.');
+  // Almost every start ends here, without a write transaction.
+  if (!(await libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', tx => readKeys(tx.objectStore(IMAGE_METHODS_STORE)))).length) return 0;
+  return libraryDb.transact([PROJECTS_STORE, IMAGE_METHODS_STORE], 'readwrite', async tx => {
+    const store = tx.objectStore(IMAGE_METHODS_STORE);
+    const [keys, projectKeys] = await Promise.all([readKeys(store),
+      idbRequestResult(tx.objectStore(PROJECTS_STORE).getAllKeys(), 'Failed to read Library project keys.')]);
+    const stored = new Set(projectKeys);
+    const orphans = keys.filter(key => {
+      const projectId = imageMethodProjectId(key);
+      return projectId !== null && !stored.has(projectId);
+    });
+    for (const key of orphans) store.delete(key);
+    return orphans.length;
+  });
+}
+
 const METHOD_SETTLEMENT_KEY = 'project-method-journal-v1';
 
 function methodSettlementProjectId(key: IDBValidKey): string | null {
