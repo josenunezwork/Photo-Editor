@@ -5,7 +5,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
   debris: 'Loose bits or debris',
-  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Light halo around product', fringe: 'Color fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
+  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centered', halo: 'Light halo around product', fringe: 'Color fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
 };
 /** What a person sees when a rule does not pass; the numbers behind it stay under Measurements. */
 export const RULE_HELP: Readonly<Record<RuleId, string>> = {

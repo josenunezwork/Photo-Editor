@@ -4,7 +4,8 @@
  */
 
 import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
-import { crisp } from '@/ui/canvas/overlay/markPainters';
+import type { CanvasInk } from './canvasInk';
+import { crisp, drawHandle, strokeCased } from './markPainters';
 
 export interface ScreenBox {
   x: number;
@@ -25,9 +26,26 @@ export function cropShadeFill(dragging: boolean): string {
   return dragging ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.62)';
 }
 
-/** The rule-of-thirds lines: a placement aid during a drag, barely there once the box is at rest. */
-export function cropThirdsInk(dragging: boolean): string {
-  return dragging ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.22)';
+type CropGridMode = 'rest' | 'dragging' | 'turning';
+
+/** Thirds to place the subject by, barely there at rest; a finer grid while the photo turns, to level its edges against. */
+export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, mode: CropGridMode): void {
+  const parts = mode === 'turning' ? 9 : 3;
+  context.save();
+  context.setLineDash([]);
+  context.lineWidth = 1;
+  context.strokeStyle = mode === 'rest' ? 'rgba(236,236,240,0.22)' : mode === 'dragging' ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.4)';
+  context.beginPath();
+  for (let part = 1; part < parts; part += 1) {
+    const x = box.x + (box.w * part) / parts;
+    const y = box.y + (box.h * part) / parts;
+    context.moveTo(x, box.y);
+    context.lineTo(x, box.y + box.h);
+    context.moveTo(box.x, y);
+    context.lineTo(box.x + box.w, y);
+  }
+  context.stroke();
+  context.restore();
 }
 
 type CropGrip = Exclude<RectDragKind, 'draw' | 'move'>;
@@ -117,4 +135,12 @@ export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalP
     context.stroke();
   }
   context.restore();
+}
+
+/** The line a Gradient drag is drawing; the end being dragged is the filled one. The HTML handles take its place on release. */
+export function drawGradientLine(context: CanvasRenderingContext2D, start: LocalPoint, end: LocalPoint, canvasInk: CanvasInk): void {
+  tracePath(context, [start, end]);
+  strokeCased(context, canvasInk);
+  drawHandle(context, 'round', start, canvasInk);
+  drawHandle(context, 'round', end, canvasInk, 'active');
 }

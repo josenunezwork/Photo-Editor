@@ -261,8 +261,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(179);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(179);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(193);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(193);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -2459,8 +2459,8 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    // A side-effect stylesheet import evaluates no module, so it adds no load edge.
-    if (base === undefined || specifier.includes('?') || specifier.endsWith('.css')) return [];
+    // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
+    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }
@@ -2732,6 +2732,7 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
     ['src/lib/automation/recorded/recordedStepContext.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/lib/automation/recorded/recordedBatch.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/ui/hub/BrandKitsDialog.tsx', 'brand-kits', 'project-methods-lazy/'],
+    ['src/ui/projects/SavedLookThumbnail.tsx', 'brand-kits', 'project-methods-lazy/'],
   ])('%s joins %s under %s', (path, chunk, root) => {
     expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(chunk);
     expect(emittedChunkFileName(chunk).startsWith(root)).toBe(true);

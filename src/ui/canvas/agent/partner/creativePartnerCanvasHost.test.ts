@@ -2261,10 +2261,24 @@ it('refuses label-colour treatments before rendering and rechecks a new project 
     vi.mocked(f.adapter.native.prepare).mockClear();
     f.session.client.dispatch({ type: 'steer', text: 'Make it cooler', context: f.session.client.getView().inputContext! });
     await waitForState(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
+    expect(f.session.subjectBackground!.getRefusalCause!()).toBe('project');
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
   } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
 });
 
+
+it('keeps the cause of a layout it cannot draft: no product found, with no subject failure recorded', async () => {
+  const f = fixture(60, 40);
+  const rgba = new Uint8Array(60 * 40 * 4).fill(255);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data: rgba }),
+    deepColorReadbackSupported: () => false } as unknown as Compositor;
+  subjectCutout.compute.mockResolvedValue(null);
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'add a floor shadow', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
+  expect(f.session.subjectBackground!.getRefusalCause!()).toBe('no-product');
+  expect(f.session.subjectBackground!.getFailure!()).toBeNull();
+});
 
 describe('a standing project instruction against what the request does to this photo', () => {
   const WHITE = 'Keep the background white', NEVER_WHITE = 'Background must never be white', LABELS = 'Never change label colours';

@@ -638,7 +638,7 @@ describe('automation jobs view model', () => {
     ).toContain('failed');
     expect(
       automationJobOutcomeSummary(terminalBatch('cancelled'))?.text,
-    ).toContain('cancelled');
+    ).toContain('canceled');
     expect(
       automationJobOutcomeSummary(terminalBatch('interrupted'))?.text,
     ).toContain('interrupted');

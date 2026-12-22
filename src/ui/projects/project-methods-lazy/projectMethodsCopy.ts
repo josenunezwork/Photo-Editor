@@ -139,7 +139,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
-  /** Stored with a method and compared when it is read back, so its spelling stays; the box shows `requestPlaceholder`. */
+  /**
+   * Stored with a method and compared when it is read back, so its spelling stays; the box shows `requestPlaceholder`.
+   * Neither spelling is typed words: read as typed it would fill the box, and the image engine would be sent it.
+   */
   requestDefault: 'White background, product centred, same margin on every photo',
   requestPlaceholder: 'White background, product centered, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
@@ -197,7 +200,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handTitle: 'Set Up the Look on This Device',
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
-  engineNameFallback: 'Catalogue look',
+  engineNameFallback: 'Catalog look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
     `${background} background, product centered with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
@@ -673,7 +676,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
-  otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   importedSamplesNeeded: 'Try these settings on samples from this project.',

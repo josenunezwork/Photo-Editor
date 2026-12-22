@@ -1754,7 +1754,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
     : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
   // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
-  const engineStripSays = headerStatus.full === COPY.replyNeedsEngine && !groupCard && Boolean(engineWords) && !view.engineStarted;
+  const engineStripSays = headerStatus.full === COPY.waitingForEngine(counts.withEngine) && !groupCard && Boolean(engineWords) && !view.engineStarted;
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain

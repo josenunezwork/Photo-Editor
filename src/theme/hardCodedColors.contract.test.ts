@@ -67,6 +67,7 @@ const EXCEPTIONS: readonly Exception[] = [
       'automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx': ['rgb(18 18 24 / .85)', 'text-white', 'white'],
       'canvas/CanvasView.tsx': ['#ececf0', '#ef4444', '#ffffff', 'bg-black/60', 'bg-white'],
+      'canvas/overlay/GradientLineOverlay.tsx': ['border-white'],
       'canvas/overlay/ResultSplitCompare.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'canvas/overlay/overlayPainters.tsx': ['#8b8b90', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)'],
       'canvas/segmentation-lazy/SamSelectionHost.tsx': ['#181818', '#34d399', '#ef4444', '#fbbf24'],
@@ -175,12 +176,6 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskConversation.tsx': ['#000'],
       'projects/catalogue-flow/CatalogueBand.tsx': ['black', 'white'],
-    },
-  },
-  {
-    why: 'Grey words inside an image, which cannot read a token; the light theme darkens the image.',
-    files: {
-      'projects/project-methods-lazy/ProjectMethodShareList.tsx': ['#9ca3af'],
     },
   },
 ];

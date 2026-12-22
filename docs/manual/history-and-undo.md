@@ -317,7 +317,8 @@ runs of whitespace normalized away. From 20 bookmarks the header shows the count
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history bookmark “Before
   regrade”.*
 
-Newest bookmarks are listed first.
+Newest bookmarks are listed first. From the keyboard the list is one Tab stop: **↑** and **↓** change bookmark,
+**→** goes to its menu button and **←** back to the bookmark.
 
 ### Reviewing a named return
 

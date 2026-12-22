@@ -30,6 +30,7 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
@@ -418,10 +419,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
       />}
-      {chosenLook && (chosenLook.samplePreviewDataUrl || chosenLook.settingsSummary) ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
-        {chosenLook.samplePreviewDataUrl ? <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-inset ring-1 ring-inset ring-hairline">
-          <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={chosenLook.samplePreviewDataUrl} />
-        </span> : null}
+      {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
+        <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
         <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
       </div> : null}
       {fieldError('look')}
@@ -450,15 +449,17 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   </form> : null;
 
   // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
-  const footer = form ? <>
+  const footer = <>
+    {/* In the footer, so an outcome never pushes the rows down under the pointer; mounted while empty, so it is spoken when it lands. */}
+    <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
+    {form ? <>
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
     <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
   </> : <>
-    {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
-    {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+    </>}
   </>;
 
   return <>

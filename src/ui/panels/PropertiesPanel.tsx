@@ -149,6 +149,8 @@ import {
 } from '@/state/editorStore';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
+import { useInspectorTextStyle } from '@/ui/panels/properties/useInspectorTextStyle';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -158,6 +160,7 @@ import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
+import { undoColorPick } from './properties/undoColorPick';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
@@ -193,7 +196,7 @@ import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCo
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { LayerStyleParamName, LayerStyleSliderControl } from './properties/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
@@ -304,7 +307,7 @@ function InspectorDisclosure({ children, id, onOpenChange, open, summary, title 
       >
         <Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
         <span className="shrink-0 text-[12px] font-semibold text-primary">{title}</span>
-        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary">{summary}</span>
+        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary" title={summary || undefined}>{summary}</span>
       </button>
       {open ? <div id={contentId}>{children}</div> : null}
     </section>
@@ -351,6 +354,8 @@ interface AddPopoverProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly triggerClassName: string;
+  /** Prevent the default to keep focus off the Add button. */
+  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly triggerRef?: Ref<HTMLButtonElement>;
 }
 
@@ -359,6 +364,7 @@ function AddPopover({
   contentClassName,
   iconClassName,
   label,
+  onCloseAutoFocus,
   onOpenChange,
   open,
   triggerClassName,
@@ -382,6 +388,7 @@ function AddPopover({
             'flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] flex-col overflow-hidden',
           )}
           data-gimpshop-focus-layer="true"
+          onCloseAutoFocus={onCloseAutoFocus}
           sideOffset={6}
         >
           {children}
@@ -520,6 +527,19 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
 
+  // The new adjustment takes focus as the picker closes; the Add button would scroll the panel back to itself.
+  const addedEffectRef = useRef(false);
+  /** Runs an add, then brings the new adjustment's controls into view with focus on the first one. */
+  const addAndOpen = useCallback((add: () => unknown): void => {
+    const before = useEditorStore.getState().selectedEffectId;
+    add();
+    const state = useEditorStore.getState();
+    if (!state.document || !state.activeLayerId || !state.selectedEffectId || state.selectedEffectId === before) return;
+    addedEffectRef.current = addPopoverOpen;
+    state.requestPanelDockFocus('properties', {
+      kind: 'effect', documentId: state.document.id, layerId: state.activeLayerId, nodeId: state.selectedEffectId, firstControl: true,
+    });
+  }, [addPopoverOpen]);
   const closeAddPopover = useCallback(() => {
     setAddPopoverOpen(false);
     setActiveOpType(null);
@@ -548,7 +568,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
         return;
       }
-      if (!addLutEffect(asset, expected)) {
+      let added = false;
+      addAndOpen(() => { added = Boolean(addLutEffect(asset, expected)); });
+      if (!added) {
         actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
         return;
       }
@@ -556,7 +578,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     } catch {
       actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }
-  }, [actions, activeLayer, addLutEffect, canAddToLayer, closeAddPopover, document]);
+  }, [actions, activeLayer, addAndOpen, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const favoriteLooks = useFavoriteLookIds();
@@ -938,11 +960,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   }
 
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
-    if (asAdjustmentLayer || !canAddToLayer) {
-      addAdjustmentLayer(op.type);
-    } else {
-      effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
-    }
+    addAndOpen(() => {
+      if (asAdjustmentLayer || !canAddToLayer) {
+        addAdjustmentLayer(op.type);
+      } else {
+        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
+      }
+    });
 
     closeAddPopover();
   };
@@ -1265,9 +1289,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           tabIndex={-1}
           type="file"
         />
-        <div className="flex min-h-9 items-center gap-1.5 px-3 py-1" data-inspector-effects-header="true">
+        {/* At the dock's 240 px minimum the row fits on one line; anything wider drops the controls to a second line, never over the title. */}
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2 py-1 pl-3 pr-2" data-inspector-effects-header="true">
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
+          <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{EFFECT_WORKSPACE_COPY.sectionTitle}</span>
             {effectCount === 0
               ? <span className="shrink-0 text-[11px] text-secondary">{effectSectionSummary(effectCount)}</span>
@@ -1275,11 +1300,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <span aria-hidden="true">{effectSectionSummary(effectCount)}</span><span className="sr-only">{effectSectionCountLabel(effectCount)}</span>
               </span>}
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <TooltipIconButton
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {/* With no adjustments there is nothing to hide or solo, so Add stands alone. */}
+            {effectCount > 0 ? <><TooltipIconButton
               active={effectStackToggle.active}
               className="h-7 w-6 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              disabled={effectCount === 0 || allEffectsUnavailable}
+              disabled={allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
@@ -1314,11 +1340,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               >
                 Solo
               </button>
-            </Tooltip>
+            </Tooltip></> : null}
             <AddPopover
               contentClassName="z-50 w-[292px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName="h-3.5 w-3.5"
               label="Add adjustment"
+              onCloseAutoFocus={(event) => {
+                if (addedEffectRef.current) event.preventDefault();
+                addedEffectRef.current = false;
+              }}
               open={addPopoverOpen}
               onOpenChange={(open) => {
                 setAddPopoverOpen(open);
@@ -1576,18 +1606,18 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         {activeLayer.effects.length === 0 ? (
           <div className="px-3 pb-2" data-inspector-effects-empty="true">
             <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.emptyLead}</p>
-            <div className="mt-1 flex gap-1">
+            <div className="mt-1 flex flex-wrap gap-1" data-effect-quick-adds="true">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
                   className={BUTTON_CHIP}
                   key={option.type}
-                  onClick={() => {
+                  onClick={() => addAndOpen(() => {
                     if (canAddToLayer) {
                       addEffectToActiveLayer(option.type);
                     } else {
                       addAdjustmentLayer(option.type);
                     }
-                  }}
+                  })}
                   type="button"
                 >
                   {option.label}
@@ -1644,7 +1674,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <SearchInput
               className="h-7 min-w-0 flex-1"
               clearLabel="Clear look preset search"
-              countLabel={visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString()}
+              countLabel={lookPresetSearch.trim() ? visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString() : undefined}
               countTooltip={
                 visibleLookPresetCount.toString() +
                 ' of ' +
@@ -1986,7 +2016,7 @@ function LayerPositionSection({
   return (
     <div className="space-y-2 p-3">
       <LayerTransformFields key={layer.id} layer={layer} showPosition />
-      <div className="grid grid-cols-[auto_1fr] items-center gap-2">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
         <ToggleGroup
           coarse="floor"
           items={[
@@ -2237,10 +2267,10 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
     <div className="border-t border-border px-3 py-0.5" data-layout-frame-controls>
       <div className="flex min-h-7 items-center gap-2">
         <span className="shrink-0 text-[12px] font-semibold text-primary">Digital layout</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{frame ? frame.name : 'None'}</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-secondary" title={frame?.name}>{frame ? frame.name : 'None'}</span>
         {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface-strong aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' max-w-full truncate aria-pressed:bg-accent-surface-strong aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} title={candidate.name} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
         <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
         <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
@@ -2302,6 +2332,8 @@ function TextEditorSection({
     settled: textContentIsSettled,
   });
   const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
+  const typeStyle = useInspectorTextStyle({ actions, layer, runEdit: runInspectorEdit, settled: textContentIsSettled, textarea: contentTextAreaRef });
+  const [letterClamp, setLetterClamp] = useState<(HeldClampNotice & { layerId: string }) | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [textColorDraft, setTextColorDraft] = useState<{ layerId: string; color: string } | null>(null);
   const [textStyleSearch, setTextStyleSearch] = useState('');
@@ -2472,11 +2504,33 @@ function TextEditorSection({
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
-  const boldMeta = textStyleToggleMeta('bold', text.bold);
-  const italicMeta = textStyleToggleMeta('italic', text.italic);
+  const locked = layer.locked;
+  // Null while the text has one style and nothing in it is selected: the layer's own fields then edit it.
+  const letters = typeStyle.summary;
+  const shownColor = textColorDraft?.layerId === layer.id ? textColorDraft.color : letters?.color ?? typeStyle.text?.color ?? text.color;
+  const colorIsMixed = letters?.color === null && textColorDraft?.layerId !== layer.id;
+  const bold = letters ? letters.bold ?? 'mixed' : text.bold;
+  const italic = letters ? letters.italic ?? 'mixed' : text.italic;
+  const boldMeta = textStyleToggleMeta('bold', bold === true);
+  const italicMeta = textStyleToggleMeta('italic', italic === true);
+  const wholeTextTooltip = (tooltip: string) => typeStyle.partial ? SELECTED_TEXT_FORMAT_COPY.wholeTextOnly(tooltip) : tooltip;
+  const letterNumber = (field: 'fontSize' | 'letterSpacing' | 'fontWeight', label: string, min: number, max: number, step: number) => (
+    // Keyed by layer: a figure left half typed never lands on the text selected next.
+    <DraftNumberInput
+      disabled={locked}
+      key={layer.id + ':' + field}
+      label={label}
+      max={max}
+      min={min}
+      mixed={letters?.[field] === null}
+      onClamp={(typed, committed) => setLetterClamp({ ...heldClampNotice(label, typed, committed), layerId: layer.id })}
+      onCommit={(value) => { setLetterClamp(null); typeStyle.apply({ [field]: value }); }}
+      step={step}
+      value={Math.round((letters?.[field] ?? typeStyle.text?.[field] ?? (typeStyle.text?.bold ? 700 : 400)) * 10) / 10}
+    />
+  );
   const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
   const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
-  const locked = layer.locked;
   const canEditOnCanvas = active && !locked && !!actions?.editActiveTextOnCanvas
     && !!currentDocument && layerHasVisibleAncestry(currentDocument, layer);
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
@@ -2528,6 +2582,7 @@ function TextEditorSection({
           contentDraftRef.current = next;
           setContentDraft(next);
         }}
+        onSelect={typeStyle.readSelection}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -2604,80 +2659,30 @@ function TextEditorSection({
         </div>
       </div>
       <div className="border-t border-border pt-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <div className="flex min-h-5 items-center gap-2">
+          <p className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            {typeStyle.partial ? SELECTED_TEXT_FORMAT_COPY.selectedTitle : letters ? SELECTED_TEXT_FORMAT_COPY.wholeTitle : SELECTED_TEXT_FORMAT_COPY.defaultsTitle}
+          </p>
+          {typeStyle.phrase ? <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{SELECTED_TEXT_FORMAT_COPY.phrase(typeStyle.phrase)}</span> : null}
+          {typeStyle.canStyleWholeText ? <button className="btn btn-ghost focus-ring mo-press ml-auto h-5 shrink-0 rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            onClick={typeStyle.styleWholeText} type="button">{SELECTED_TEXT_FORMAT_COPY.styleWhole}</button> : null}
+        </div>
         <p className="mt-1 text-[11px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
           <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
         </p>
       </div>
       <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
-        <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
-      </div>
-      <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="x"
-            label={textPlacementCopy.boxX}
-            max={maxTextX}
-            min={0}
-            step={1}
-            value={Math.round(text.x)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="y"
-            label={textPlacementCopy.boxY}
-            max={maxTextY}
-            min={0}
-            step={1}
-            value={Math.round(text.y)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="boxWidth"
-            label="Box width"
-            max={textSourceSize.w}
-            min={1}
-            step={1}
-            value={Math.round(text.boxWidth ?? textSourceSize.w)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="boxHeight"
-            label="Box height"
-            max={textSourceSize.h}
-            min={1}
-            step={1}
-            value={Math.round(text.boxHeight ?? textSourceSize.h)}
-          />
-        </div>
-        <div className="mt-2 grid grid-cols-[64px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Overflow</span>
-          <Select
-            disabled={locked}
-            disabledTooltip={textPlacementCopy.unlockToStyle}
-            label="Text box overflow"
-            onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
-            options={[
-              { value: 'visible', label: 'Visible' },
-              { value: 'clip', label: 'Clip' },
-              { value: 'auto-fit', label: 'Auto-fit' },
-            ]}
-            tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
-            value={text.overflow ?? 'visible'}
-          />
-        </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
+        <FontBrowser
+          disabled={locked}
+          mixed={letters?.fontFamily === null}
+          onChange={(fontFamily) => { if (letters) typeStyle.apply({ fontFamily }); else update({ fontFamily }); }}
+          value={letters?.fontFamily ?? typeStyle.text?.fontFamily ?? text.fontFamily}
+        />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <TextMetricField
+        {letters ? letterNumber('fontSize', 'Size', 6, 400, 1) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="fontSize"
@@ -2686,7 +2691,7 @@ function TextEditorSection({
           min={6}
           step={1}
           value={text.fontSize}
-        />
+        />}
         <TextMetricField
           disabled={locked}
           entry={metricEntry}
@@ -2699,7 +2704,7 @@ function TextEditorSection({
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <TextMetricField
+        {letters ? letterNumber('letterSpacing', 'Letter spacing', -20, 80, 0.5) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="letterSpacing"
@@ -2708,8 +2713,8 @@ function TextEditorSection({
           min={-20}
           step={0.5}
           value={Math.round(text.letterSpacing * 10) / 10}
-        />
-        <TextMetricField
+        />}
+        {letters ? letterNumber('fontWeight', 'Weight', 1, 1000, 1) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="fontWeight"
@@ -2718,6 +2723,67 @@ function TextEditorSection({
           min={1}
           step={1}
           value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
+        />}
+      </div>
+      {letters ? <ClampNotice text={letterClamp?.layerId === layer.id
+        ? heldClampText(letterClamp, { Size: letters.fontSize, 'Letter spacing': letters.letterSpacing, Weight: letters.fontWeight }) : null} /> : null}
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+        <span className="text-[11px] text-muted">Color</span>
+        <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
+          <PickerSwatch
+            disabled={locked}
+            disabledReason={textPlacementCopy.unlockToStyle}
+            hideLabel
+            label="Text color"
+            onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
+            mixed={colorIsMixed}
+            onClose={(color) => { setTextColorDraft(null); if (letters) typeStyle.apply({ color }); else update({ color }); }}
+            onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
+            value={shownColor}
+          />
+          <span className="font-mono text-[11px] uppercase text-secondary">{colorIsMixed ? '—' : shownColor}</span>
+        </div>
+      </div>
+      <div className="flex gap-1">
+        <TextStyleToggleButton
+          active={bold}
+          ariaLabel={boldMeta.ariaLabel}
+          disabled={locked}
+          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => { if (letters) typeStyle.apply({ bold: bold !== true }); else update({ bold: !text.bold }); }}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={italic}
+          ariaLabel={italicMeta.ariaLabel}
+          disabled={locked}
+          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => { if (letters) typeStyle.apply({ italic: italic !== true }); else update({ italic: !text.italic }); }}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.underline ?? false}
+          ariaLabel={underlineMeta.ariaLabel}
+          disabled={locked}
+          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ underline: !(text.underline ?? false) })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip(underlineMeta.tooltip)}
+        />
+        <TextStyleToggleButton
+          active={text.strikethrough ?? false}
+          ariaLabel={strikethroughMeta.ariaLabel}
+          disabled={locked}
+          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip(strikethroughMeta.tooltip)}
+        />
+        <TextStyleToggleButton
+          active={(text.caps ?? 'none') === 'all'}
+          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
+          disabled={locked}
+          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip((text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case')}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -2735,7 +2801,7 @@ function TextEditorSection({
           Variable fonts map Weight to wght and Width to wdth.
         </div>
       </div>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
         <ToggleGroup
           coarse="floor"
@@ -2798,7 +2864,7 @@ function TextEditorSection({
         />
       </div>
       <p className="text-[11px] leading-4 text-muted">These apply to every paragraph. A negative indent hangs the first line.</p>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
           disabled={locked}
@@ -2813,63 +2879,67 @@ function TextEditorSection({
           value={text.caps ?? 'none'}
         />
       </div>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-        <span className="text-[11px] text-muted">Color</span>
-        <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-          <PickerSwatch
+      <div className="border-t border-border pt-2">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <TextMetricField
             disabled={locked}
-            disabledReason={textPlacementCopy.unlockToStyle}
-            hideLabel
-            label="Text color"
-            onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
-            onClose={(color) => { setTextColorDraft(null); update({ color }); }}
-            onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
-            value={textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}
+            entry={metricEntry}
+            field="x"
+            label={textPlacementCopy.boxX}
+            max={maxTextX}
+            min={0}
+            step={1}
+            value={Math.round(text.x)}
           />
-          <span className="font-mono text-[11px] uppercase text-secondary">{textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}</span>
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="y"
+            label={textPlacementCopy.boxY}
+            max={maxTextY}
+            min={0}
+            step={1}
+            value={Math.round(text.y)}
+          />
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxWidth"
+            label="Box width"
+            max={textSourceSize.w}
+            min={1}
+            step={1}
+            value={Math.round(text.boxWidth ?? textSourceSize.w)}
+          />
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxHeight"
+            label="Box height"
+            max={textSourceSize.h}
+            min={1}
+            step={1}
+            value={Math.round(text.boxHeight ?? textSourceSize.h)}
+          />
         </div>
-      </div>
-      <div className="flex gap-1">
-        <TextStyleToggleButton
-          active={text.bold}
-          ariaLabel={boldMeta.ariaLabel}
-          disabled={locked}
-          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ bold: !text.bold })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.italic}
-          ariaLabel={italicMeta.ariaLabel}
-          disabled={locked}
-          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ italic: !text.italic })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.underline ?? false}
-          ariaLabel={underlineMeta.ariaLabel}
-          disabled={locked}
-          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ underline: !(text.underline ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : underlineMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.strikethrough ?? false}
-          ariaLabel={strikethroughMeta.ariaLabel}
-          disabled={locked}
-          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : strikethroughMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={(text.caps ?? 'none') === 'all'}
-          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
-          disabled={locked}
-          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
-        />
+        <div className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+          <span className="text-[11px] text-muted">Overflow</span>
+          <Select
+            disabled={locked}
+            disabledTooltip={textPlacementCopy.unlockToStyle}
+            label="Text box overflow"
+            onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
+            options={[
+              { value: 'visible', label: 'Visible' },
+              { value: 'clip', label: 'Clip' },
+              { value: 'auto-fit', label: 'Auto-fit' },
+            ]}
+            tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
+            value={text.overflow ?? 'visible'}
+          />
+        </div>
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <InspectorInlineDisclosure
         id="text-styles"
@@ -2935,12 +3005,12 @@ function TextEditorSection({
 
             return (
             <span
-              className={CHIP_REMOVABLE}
+              className={CHIP_REMOVABLE + ' max-w-full'}
               key={preset.id}
               data-type-preset-id={preset.id}
             >
               <TooltipButton
-                className={CHIP_REMOVABLE_ACTION}
+                className={CHIP_REMOVABLE_ACTION + ' min-w-0 truncate'}
                 disabled={locked}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
@@ -3183,7 +3253,8 @@ function TextStyleToggleButton({
   onClick,
   tooltip,
 }: {
-  active: boolean;
+  /** 'mixed' when only some of the letters have it. */
+  active: boolean | 'mixed';
   ariaLabel: string;
   disabled?: boolean;
   icon: ReactNode;
@@ -3198,8 +3269,9 @@ function TextStyleToggleButton({
         aria-pressed={active}
         className={clsx(
           'btn btn-ghost focus-ring mo-press grid h-7 flex-1 place-items-center rounded text-[12px] font-medium transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-muted text-primary' : 'bg-button-fill text-secondary',
-          !disabled && !active && 'hover:bg-button-fill-hover hover:text-primary',
+          active === true ? 'bg-accent-muted text-primary' : 'bg-button-fill text-secondary',
+          active === 'mixed' && 'relative ' + MIXED_STYLE_MARK_CLASS,
+          !disabled && active !== true && 'hover:bg-button-fill-hover hover:text-primary',
         )}
         onClick={disabled ? (event) => event.preventDefault() : onClick}
         type="button"
@@ -3329,15 +3401,28 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     undoDocument: Document;
     owned: { document: Document | null; history: object; replacementEpoch: number } | null;
   } | null>(null);
-  const lastWritten = useRef<string | null>(null);
+  const pickColors = useRef<{ start: string; latest: string } | null>(null);
+  const shownColor = useRef(value);
+  shownColor.current = value;
   // Owner changes remount this control, so its first pick must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
 
   const endGesture = useCallback(() => {
     gesture.current = null;
-    lastWritten.current = null;
+    pickColors.current = null;
   }, []);
+  const cancelPick = () => {
+    const open = gesture.current;
+    endGesture();
+    undoColorPick(open && { key: open.key, document: open.owned?.document ?? null });
+  };
+  /** A pick that ends on the color it started from is not an edit. */
+  const settlePick = () => {
+    const colors = pickColors.current;
+    if (colors && colors.latest.toLowerCase() === colors.start.toLowerCase()) cancelPick();
+    else endGesture();
+  };
 
   const write = useCallback((next: string) => {
     if (!admitEdit()) {
@@ -3368,7 +3453,7 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     }
 
     const openGesture = gesture.current;
-    lastWritten.current = next;
+    pickColors.current = { start: pickColors.current?.start ?? shownColor.current, latest: next };
     onSet(next, { coalesceKey: openGesture.key, undoDocument: openGesture.undoDocument });
     const after = useEditorStore.getState();
     openGesture.owned = { document: after.document, history: after.history, replacementEpoch: after.documentReplacementEpoch };
@@ -3376,7 +3461,7 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
 
   return (
     <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-      <PickerSwatch hideLabel label={accessibleLabel} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={value} />
+      <PickerSwatch hideLabel label={accessibleLabel} onCancel={cancelPick} onChange={write} onOpenChange={(open) => { if (!open) settlePick(); }} value={value} />
       <span className="font-mono text-[11px] uppercase text-secondary">{value}</span>
     </div>
   );
@@ -3501,9 +3586,9 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   return (
     <>
       <div ref={styleSectionRef} className="space-y-2 p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-secondary">Styles on this layer</span>
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] text-secondary" title="Styles on this layer">Styles on this layer</span>
+        <div className="flex shrink-0 items-center gap-1">
           {copiedStyleCount > 0 ? (
             <TooltipIconButton
               className="h-6 w-6"
@@ -3760,8 +3845,8 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   >
                     <CardChevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
                     <span className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
-                      <span className="block truncate text-[12px] font-medium text-primary">{styleIdentity}</span>
-                      <span className="block truncate text-[11px] text-muted">{layerStyleMetaText(style)}</span>
+                      <span className="block truncate text-[12px] font-medium text-primary" title={styleIdentity}>{styleIdentity}</span>
+                      <span className="block truncate text-[11px] text-muted" title={layerStyleMetaText(style)}>{layerStyleMetaText(style)}</span>
                     </span>
                   </button>
                 </div>
@@ -3800,7 +3885,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   if (spec.kind === 'color') {
                     const hex = typeof value === 'string' ? value : '#000000';
                     return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2" key={spec.name}>
                         <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <LayerStyleColorControl
                           accessibleLabel={styleIdentity + ' ' + spec.label}
@@ -3817,7 +3902,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
                   if (spec.kind === 'choice') {
                     return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2" key={spec.name}>
                         <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>
@@ -3833,7 +3918,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                           accessibleLabel={styleIdentity + ' ' + spec.label}
                           admitEdit={admitEdit}
                           defaultValue={numericDefault}
-                          onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                          onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
                           spec={spec}
                           styleId={style.id}
                           value={numeric}
@@ -3960,12 +4045,12 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <span
-              className={CHIP_REMOVABLE}
+              className={CHIP_REMOVABLE + ' max-w-full'}
               key={preset.id}
               data-fx-preset-id={preset.id}
             >
               <TooltipButton
-                className={CHIP_REMOVABLE_ACTION}
+                className={CHIP_REMOVABLE_ACTION + ' min-w-0 truncate'}
                 label={presetMeta.ariaLabel}
                 onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}

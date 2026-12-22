@@ -116,3 +116,36 @@ it('says which project each row’s Restore and Delete Permanently act on', () =
   expect(described(COPY.restore)).toEqual(['Campaign', 'Spring line']);
   expect(described(COPY.permanent)).toEqual(['Campaign', 'Spring line']);
 });
+
+it('offers a search field only once the list is long, and narrows it by any words of the name', () => {
+  const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ ...project, id: `p${index.toString()}`, name: `Shoot ${index.toString()} Café`, deletedAt: index + 1 }));
+  useLibraryStore.setState({ projects: rows(8) });
+  const short = render(<ProjectLifecycleList view="deleted" />);
+  expect(screen.queryByRole('textbox', { name: COPY.find('deleted') })).toBeNull();
+  short.unmount();
+  useLibraryStore.setState({ projects: rows(12) });
+  render(<ProjectLifecycleList view="deleted" />);
+  const field = screen.getByRole<HTMLInputElement>('textbox', { name: COPY.find('deleted') });
+  fireEvent.change(field, { target: { value: 'cafe 11' } });
+  expect([...document.querySelectorAll('[data-project-row]')].map(row => row.getAttribute('data-project-row'))).toEqual(['p11']);
+  expect(document.querySelector('[data-lifecycle-find-count]')?.textContent).toBe('1 of 12 shown');
+
+  fireEvent.change(field, { target: { value: 'zebra' } });
+  expect(screen.getByText(COPY.findEmpty('deleted', 'zebra')).textContent).toBe('No recently deleted projects match “zebra”.');
+  expect(document.querySelector('[data-lifecycle-empty]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.findClear }));
+  expect(document.querySelectorAll('[data-project-row]')).toHaveLength(12);
+  expect(document.activeElement).toBe(field);
+
+  // The first Escape clears, the next leaves the field; neither reaches the Hub, which would close.
+  const outside = vi.fn();
+  window.addEventListener('keydown', outside);
+  fireEvent.change(field, { target: { value: 'a' } });
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(field.value).toBe('');
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(document.activeElement).not.toBe(field);
+  window.removeEventListener('keydown', outside);
+  expect(outside).not.toHaveBeenCalled();
+});

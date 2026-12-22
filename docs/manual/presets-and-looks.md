@@ -145,7 +145,7 @@ is what you get: preset node ids and any procedural seeds are derived from the d
 document revision, layer id, and preset id, so the audition and the commit produce identical
 nodes. Grain and noise do not jump when the preview becomes editable.
 
-One history command is created, labelled `Apply Vivid` (the preset's own label). One undo removes
+One history command is created, labeled `Apply Vivid` (the preset's own label). One undo removes
 the entire look. The last node of the applied stack becomes the selected effect, so the node
 editor below is already showing something you can tune.
 
@@ -159,8 +159,9 @@ set the node's **Seed** by hand if you need two layers to match.
 
 ### Searching the looks
 
-The search box is labelled **Search look presets** with the placeholder `Search looks…`. A
-counter next to it shows `visible/total` and its tooltip spells it out (`24 of 24 looks`). Matching is deliberately broad — a query matches when it is contained in:
+The search box is labeled **Search look presets** with the placeholder `Search looks…`. While you
+search, a counter shows `visible/total` and its tooltip spells it out (`24 of 24 looks`). Matching is deliberately
+broad — a query matches when it is contained in:
 
 - the preset label (`portra`, `teal`),
 - the node count phrasing (`3`, `3 nodes`), or the words `look` / `preset`,
@@ -208,10 +209,10 @@ are excluded from the counts.
 
 | Command | Node added | What it does to the histogram |
 | --- | --- | --- |
-| **Auto Levels** | Levels | Stretches the **red, green, and blue** channels independently between their own black and white points. Gamma stays at 1. Corrects flat contrast per channel, and will shift colour balance as a side effect. |
+| **Auto Levels** | Levels | Stretches the **red, green, and blue** channels independently between their own black and white points. Gamma stays at 1. Corrects flat contrast per channel, and will shift color balance as a side effect. |
 | **Auto Color** | Levels | Same per-channel stretch, **plus** a per-channel gamma chosen so that channel's mean lands on the midpoint. This is the cast remover. Gamma is clamped to 0.25–4. |
-| **Auto Contrast** | Levels | Stretches the **composite value channel only**, using the luminance histogram. Colour relationships are left alone. |
-| **Auto White Balance** | Channel Mixer | Grey-world balance: sets the `Red ← Red`, `Green ← Green`, and `Blue ← Blue` gains to `overall mean / channel mean`, clamped to 0.4–2.5. |
+| **Auto Contrast** | Levels | Stretches the **composite value channel only**, using the luminance histogram. Color relationships are left alone. |
+| **Auto White Balance** | Channel Mixer | Gray-world balance: sets the `Red ← Red`, `Green ← Green`, and `Blue ← Blue` gains to `overall mean / channel mean`, clamped to 0.4–2.5. |
 
 The black and white points are found by clipping **0.4% of samples** from each end of the
 histogram, so a handful of specular pixels or one crushed shadow does not define the endpoints.
@@ -248,7 +249,7 @@ content. It is collapsed by default and its summary counts the styles currently 
 | --- | --- |
 | **Soft Shadow** | Drop Shadow |
 | **Hard Shadow** | Drop Shadow (tight, high-contrast) |
-| **Outline** | Stroke, centred |
+| **Outline** | Stroke, centered |
 | **Neon Glow** | Outer Glow, Stroke |
 | **Sticker** | Stroke (outside, 10 px white), Drop Shadow |
 | **Glow Pop** | Color Overlay, Outer Glow |
@@ -267,7 +268,7 @@ tooltip and accessible name both state the size of what you are about to add:
 
 > Apply Neon Glow - appends 2 editable layer effects to the active layer
 
-The search box is labelled **Search layer style presets** with the placeholder
+The search box is labeled **Search layer style presets** with the placeholder
 `Search style presets…`. It matches the preset label, the style count phrasing (`2`,
 `2 effects`), the words `fx` and `preset`, and any contained style's type id or display label —
 so `bevel`, `shadow`, `outer-glow`, or `Gradient Overlay` all narrow the row. With no matches:
@@ -282,9 +283,9 @@ shows the whole style stack and names how many styles that is.
 ## Type Style presets
 
 A Type Style is a typography bundle: font family, size, weight/bold, italic, alignment, line
-height, letter spacing, and colour. There are six built-ins.
+height, letter spacing, and color. There are six built-ins.
 
-| Style | Font | Size | Weight | Align | Line | Track | Colour |
+| Style | Font | Size | Weight | Align | Line | Track | Color |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Hero** | Sans (Inter) | 72 px | Bold | Left | 1.08 | -1 | `#FFFFFF` |
 | **Poster** | Display | 96 px | Bold | Center | 0.95 | 0 | `#F8FAFC` |
@@ -306,8 +307,8 @@ available (`6 styles`). Clicking a chip rewrites that layer's typography, re-ren
 and creates one history command named `Apply Hero text style`.
 
 **Tool Options bar → Type style preset** (Text tool active) sets the **tool's** defaults for the
-*next* text you create, and also sets the foreground colour to the preset's colour. It does not
-touch any existing layer. The dropdown is grouped: **Current** (a single entry labelled
+*next* text you create, and also sets the foreground color to the preset's color. It does not
+touch any existing layer. The dropdown is grouped: **Current** (a single entry labeled
 `None`, always listed, and selected whenever your settings match no preset), **Built-in**,
 and — if you have saved any — **Custom**. Selecting the `None` entry does nothing; it is the
 "you have edited these by hand" state.
@@ -321,9 +322,9 @@ apply time.
 
 ### Searching
 
-The search box is labelled **Search Type Styles** with the placeholder `Search type styles…`.
+The search box is labeled **Search Type Styles** with the placeholder `Search type styles…`.
 It matches the preset id, the label, the font label *and* the raw font family string, the
-alignment, the weight description (`bold`, `italic`, `bold italic`, `regular`), the colour in
+alignment, the weight description (`bold`, `italic`, `bold italic`, `regular`), the color in
 either case, and several phrasings of the numbers (`72`, `72 px`, `size 72`, `line 1.08`,
 `track -1`), plus the words `type style` and `typography`. Empty result:
 `No Type Styles match “xyz”. Clear Search to show every Type Style.`
@@ -374,7 +375,7 @@ without applying it. A layer with no styles cannot supply an FX preset.
 
 **+ Save Type** — tooltip *Save this text layer's typography as a reusable preset* — opens the
 **Save Type Style** dialog, pre-filled with the layer's name plus ` Type` (or `Type Style`). It
-captures alignment, bold, colour, font family, font size, font weight, font stretch, italic,
+captures alignment, bold, color, font family, font size, font weight, font stretch, italic,
 letter spacing, and line height from the selected text layer. It does not capture the text
 content, layer position or rich-text overrides. The review shows the actual font stack and values.
 **Show in Presets** reveals the saved result without changing any text. Finish a retained text edit
@@ -485,10 +486,10 @@ instead: a versioned, self-describing record carrying the *complete effective pa
 every node, including a deterministic seed where the operation uses one. Snapshots are schema
 version 2 against op engine `op-registry-v2`, are bounded (at most 64 presets, at most 64 nodes
 per preset), and are validated field-by-field against the operation registry's parameter schemas
-before use. A snapshotted job never falls back to the live registry — editing or deleting an
+before use. A snapshotted run never falls back to the live registry — editing or deleting an
 editor preset after a plan was approved cannot change that plan's result.
 
-**Custom presets and automation.** A queued job can resolve a custom look by id from your
+**Custom presets and automation.** A queued run can resolve a custom look by id from your
 editor state, but the closed portable-look policy — the one used by AI Treatment plans  — carries **built-in looks only**. Custom looks are not
 admissible there.
 
@@ -500,12 +501,12 @@ custom look, or a phase-order violation is rejected locally before anything runs
 
 ## What can go wrong
 
-**The look chips are greyed out.**
+**The look chips are grayed out.**
 No layer is selected, or the selected layer is a group. The disabled tooltip reads
 *Select a raster or adjustment layer to apply Vivid as editable layer effects*. Select a raster
 or adjustment layer.
 
-**A saved look is greyed out even with a good layer selected.**
+**A saved look is grayed out even with a good layer selected.**
 Its stored nodes reference operation types this build does not have, so nothing survived
 filtering. The tooltip is explicit: *Vivid cannot be previewed or applied because it has no
 supported adjustment nodes*. The preset cannot be repaired from the UI; delete it.
@@ -536,9 +537,9 @@ added, nothing ran.
 Its gains are clamped to 0.4–2.5. A severe cast can exceed that. Follow it with Auto Color, or
 open the Channel Mixer node and set the gains yourself.
 
-**Auto Levels shifted the colours.**
+**Auto Levels shifted the colors.**
 That is what it does — it stretches R, G, and B independently. Use **Auto Contrast** when you
-want tone corrected and colour relationships preserved.
+want tone corrected and color relationships preserved.
 
 **Save Effect Preset… / + Save styles is disabled.**
 The layer has nothing to save. Tooltips: *Add an effect before saving a reusable effect preset* and
@@ -568,7 +569,7 @@ carrying an out-of-range number is clamped without a warning.
 
 **The Type style dropdown in the Tool Options bar did not change my selected text.**
 By design. That control configures the Text tool for the *next* text layer and sets the
-foreground colour. To restyle an existing layer, use **Adjust → Type styles**.
+foreground color. To restyle an existing layer, use **Adjust → Type styles**.
 
 ---
 
@@ -589,7 +590,7 @@ foreground colour. To restyle an existing layer, use **Adjust → Type styles**.
   selected layer through its own effect stack; they ignore other layers, the composite, and the
   active selection.
 - **Auto corrections are not scene-aware.** They are histogram statistics — endpoint clipping,
-  per-channel gamma, and grey-world gain. They have no notion of skin, sky, or subject, and are
+  per-channel gamma, and gray-world gain. They have no notion of skin, sky, or subject, and are
   not a "fix my photo" model.
 - **FX presets need a raster layer** in the Adjust panel; adjustment layers have no Layer Styles
   section.
@@ -597,6 +598,6 @@ foreground colour. To restyle an existing layer, use **Adjust → Type styles**.
   layer, because there is no text content left to restyle.
 - **No custom preset is reachable by an agent.** The audited portable-look and layer-style policies
   are closed lists of built-ins.
-- **A look preset is not a colour-managed LUT.** These are stacks of the editor's own operations
+- **A look preset is not a color-managed LUT.** These are stacks of the editor's own operations
   evaluated in the renderer's working space. A document-local `.cube` LUT is deliberately excluded
   when saving a reusable Look because its binary asset cannot travel with that preset.

@@ -25,6 +25,7 @@ import { ProjectCard, type CardIngestPhase } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
 
 const original = useLibraryStore.getState();
 const project = (id: string, extra: Partial<LibraryProject> = {}): LibraryProject =>
@@ -149,6 +150,23 @@ describe('Project card menu lifecycle rows', () => {
     await user.click(refused);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('stays open and says why when photos start arriving after the dialog opened, then deletes on the next press', async () => {
+    seed([project('a')]);
+    const view = render(<Grid />);
+    const user = userEvent.setup();
+    await user.click(opener('a'));
+    await user.click(await deleteItem());
+    const dialog = await screen.findByRole('alertdialog');
+    view.rerender(<Grid ingest={{ a: 'adding' }} />);
+    await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_CHANGE_STILL_FINISHING);
+    expect(remove).not.toHaveBeenCalled();
+    view.rerender(<Grid />);
+    await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(remove).toHaveBeenCalledWith('a');
   });
 
   it('never deletes a different project that took the id while the dialog was open', async () => {

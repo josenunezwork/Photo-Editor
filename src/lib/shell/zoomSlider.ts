@@ -17,6 +17,20 @@ export function zoomToSliderPosition(zoom: number): number {
   return Math.log(clamped / ZOOM_SLIDER_MIN) / ZOOM_SLIDER_RANGE;
 }
 
+/** About one pixel of slider travel each side of 100%: closer than a hand can aim. */
+const ACTUAL_SIZE_BAND = 0.04;
+
+/**
+ * Where a slider move from `current` to `next` lands. 100% is the zoom people aim for and its place on the track is
+ * narrower than a pixel, so a move that nears it or passes it stops there. A move away from it always leaves, so the
+ * arrow keys never stick.
+ */
+export function settleSliderZoom(current: number, next: number): number {
+  const passes = (current - 1) * (next - 1) < 0;
+  const nears = Math.abs(next - 1) <= ACTUAL_SIZE_BAND && Math.abs(next - 1) < Math.abs(current - 1);
+  return passes || nears ? 1 : next;
+}
+
 /** Map a 0..1 slider position back to a zoom fraction on a log scale. */
 export function sliderPositionToZoom(position: number): number {
   const clamped = clampNumber(position, 0, 1);

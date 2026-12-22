@@ -550,7 +550,7 @@ export function automationJobOutcomeSummary(
     };
   if (job.status === 'cancelled')
     return {
-      text: `This run was cancelled with ${targetLabel}.`,
+      text: `This run was canceled with ${targetLabel}.`,
       hasMetrics: false,
     };
   return {
@@ -799,9 +799,9 @@ export function automationJobModelActivityHandoffText(
  */
 export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
   finished:
-    'This run finished before the cancel applied. Nothing was cancelled.',
+    'This run finished before the cancel applied. Nothing was canceled.',
   stopped:
-    'This run had already stopped before the cancel applied. Nothing was cancelled.',
+    'This run had already stopped before the cancel applied. Nothing was canceled.',
 } as const;
 
 /**

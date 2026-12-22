@@ -18,7 +18,7 @@ import {
 
 describe('inline text editor key hint', () => {
   it('spells the chord for the platform: glyphs on a Mac, Ctrl+Enter elsewhere', () => {
-    expect(inlineTextEditorKeyHintFor('MacIntel')).toBe('Esc cancels · ⌘↵ applies');
+    expect(inlineTextEditorKeyHintFor('MacIntel')).toBe('Esc cancels · ⌘Enter applies');
     expect(inlineTextEditorKeyHintFor('Win32')).toBe('Esc cancels · Ctrl+Enter applies');
     expect(inlineTextEditorKeyHintFor('Linux x86_64')).toContain('Ctrl+Enter');
   });

@@ -15,6 +15,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
@@ -24,7 +26,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, projectOpenedAt, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
@@ -114,7 +116,7 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
-  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  /** The list's sort: Last opened, Date created and Stored size put their own value on the meta line, so the order can be read. */
   sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
@@ -440,7 +442,10 @@ export function ProjectCard({
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
   const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
-  const meta = sortedBy === 'created'
+  const openedAt = sortedBy === 'opened' ? projectOpenedAt(project) : null;
+  const meta = openedAt !== null
+    ? PROJECT_CARD_COPY.cardMetaOpened(documentCount, summary.allPhotos, formatRecentRelativeTime(openedAt))
+    : sortedBy === 'created'
     ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
     : sortedBy === 'size'
       ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))
@@ -544,10 +549,12 @@ export function ProjectCard({
   const confirmDelete = async () => {
     const library = useLibraryStore.getState();
     const current = library.projects.find((candidate) => candidate.id === project.id);
-    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined) {
       setDeleting(false);
       return;
     }
+    // Photos began arriving after the dialog opened; closing here would read as deleted.
+    if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);

@@ -309,10 +309,9 @@ function aiVerificationBadgeClass(state: AiVerificationBadgeState): string {
 }
 
 function creativeBriefPlanSummary(result: AutomationCreativeBriefAgentPlan): string {
-  return result.summary.jobCount.toString()
-    + ' jobs / '
-    + result.summary.bundleCount.toString()
-    + ' bundles'
+  return countNoun(result.summary.jobCount, 'run')
+    + ' / '
+    + countNoun(result.summary.bundleCount, 'bundle')
     + (result.summary.warningCount > 0 ? ' / ' + result.summary.warningCount.toString() + ' warning' + (result.summary.warningCount === 1 ? '' : 's') : '');
 }
 
@@ -760,7 +759,7 @@ export function AutomationPanel() {
 
     if (parsed.errors.length > 0) {
       setParameterErrors(parsed.errors);
-      actions?.showToast('Job parameters need valid JSON before running.', 'error');
+      actions?.showToast('Run parameters need valid JSON before running.', 'error');
       return null;
     }
 
@@ -898,7 +897,7 @@ export function AutomationPanel() {
       if (!validation.plan) throw new Error(validation.errors.join('\n'));
       const receipt = await submitProjectBatch(projectAutomationSubmission(validation.plan));
       actions.showToast(
-        (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Jobs to track it.',
+        (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Activity to track it.',
         'success',
       );
     } catch {
@@ -1698,10 +1697,10 @@ export function AutomationPanel() {
         });
         setAgentCommandResult(receipt.status === 'deduped'
           ? matchingSavedProjectAutomationJobResult(receipt.jobId)
-          : 'Queued project automation job ' + receipt.jobId + '. Open Jobs to track progress and results.');
+          : 'Queued project run ' + receipt.jobId + '. Open Activity to track progress and results.');
         actions?.showToast(receipt.status === 'deduped'
           ? MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST
-          : 'Queued project automation. Open Jobs to track it.', 'success');
+          : 'Queued project run. Open Activity to track it.', 'success');
         return;
       }
 
@@ -2185,13 +2184,13 @@ export function AutomationPanel() {
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-primary">Job Parameters</div>
+              <div className="truncate text-[12px] font-medium text-primary">Run Parameters</div>
               <div className="numeric mt-0.5 text-[11px] text-muted">{parameterIds.join(', ')}</div>
             </div>
             <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           </div>
           <textarea
-            aria-label="Automation job parameters"
+            aria-label="Automation run parameters"
             className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
             onChange={(event) => {
               setParameterText(event.currentTarget.value);
@@ -2330,7 +2329,7 @@ export function AutomationPanel() {
               />
             </div>
             <div className="mb-1.5 text-[11px] leading-4 text-muted">
-              Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
+              Project runs continue locally. Follow them in Activity. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
               className="btn btn-quiet focus-ring mo-press inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
@@ -2459,7 +2458,7 @@ export function AutomationPanel() {
         </button>
       </div>
 
-      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan jobs</div>
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan runs</div>
       <div
         className="rounded-floating bg-control-fill p-3"
         data-automation-creative-brief="ready"
@@ -2527,7 +2526,7 @@ export function AutomationPanel() {
           type="button"
         >
           <Bot aria-hidden="true" className="h-3.5 w-3.5" />
-          <span className="truncate">Load First Job Into Agent Command</span>
+          <span className="truncate">Load First Run Into Agent Command</span>
         </button>
         {creativeBriefResult ? (
           <>
@@ -2578,7 +2577,7 @@ export function AutomationPanel() {
                   <div className="mt-0.5 text-[11px] leading-4 text-muted">{pack.task}</div>
                 </div>
                 <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] text-muted">
-                  {pack.command.command === 'create-and-run-recipe-json-variants' ? pack.command.payload.jobs.length.toString() + ' jobs' : '1 job'}
+                  {pack.command.command === 'create-and-run-recipe-json-variants' ? countNoun(pack.command.payload.jobs.length, 'run') : '1 run'}
                 </span>
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">

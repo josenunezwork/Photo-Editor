@@ -50,7 +50,7 @@ export function stripResultBarTrailingPeriod(name: string): string {
 }
 
 /**
- * An amount on its own ("24 px", "45 px blocks", "+6 %", "−0.5 EV", "+2.1°"). Ask names one edit as
+ * An amount on its own ("24 px", "45 px blocks", "+6%", "−0.5 EV", "+2.1°"). Ask names one edit as
  * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
  */
 const BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;

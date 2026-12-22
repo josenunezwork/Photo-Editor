@@ -7,6 +7,7 @@ import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
+import { crispPan } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -70,6 +71,7 @@ import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import { waitGpuFenceAsync } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -2914,7 +2916,7 @@ export class Compositor {
       this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
-      this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+      this.presentProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
@@ -2969,7 +2971,7 @@ export class Compositor {
     this.comparisonOverlayProgram.setUniform('uBeforeScreen', { kind: 'sampler2D', value: 0 });
     this.comparisonOverlayProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
     this.comparisonOverlayProgram.setUniform('uDocumentSize', [document.width, document.height]);
-    this.comparisonOverlayProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+    this.comparisonOverlayProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
     this.comparisonOverlayProgram.setUniform('uZoom', viewport.zoom);
     this.comparisonOverlayProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
     this.comparisonOverlayProgram.setUniform('uSplit', split);
@@ -6295,6 +6297,20 @@ export class Compositor {
       height,
       signal,
     ));
+  }
+
+  /** Waits, without blocking the page, for everything drawn so far; a stopped wait simply resolves. */
+  async whenGpuIdle(signal?: AbortSignal): Promise<void> {
+    const gl = this.gl;
+    if (signal?.aborted || this.disposed || this.isContextLost() || typeof gl.fenceSync !== 'function') return;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    try {
+      await waitGpuFenceAsync(gl, sync, signal);
+    } finally {
+      gl.deleteSync(sync);
+    }
   }
 
   /**

@@ -1,7 +1,7 @@
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentFlag, documentRating } from './browserModel';
-import { filterProjectPhotos, type ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { searchProjectPhotos, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
 export type ProjectTileCullEdit =
   | { kind: 'rating'; value: number | null }
@@ -39,7 +39,7 @@ export function classifyProjectTileCullResult(target: ProjectTileCullTarget, edi
   const returnedValue = edit.kind === 'rating' ? documentRating(ref) : documentFlag(ref);
   const confirmed = result.status === 'changed' && returnedValue === edit.value;
   return { target, edit, returnedValue, status: result.status === 'changed' && !confirmed ? 'unconfirmed' : result.status,
-    excluded: confirmed && filterProjectPhotos([ref], { ...query, lookState: 'any' }).length === 0 };
+    excluded: confirmed && searchProjectPhotos([ref], { ...query, lookState: 'any' }).length === 0 };
 }
 
 export function projectTileCullNeighbor(target: ProjectTileCullTarget, shown: readonly LibraryDocumentRef[]): string | null {

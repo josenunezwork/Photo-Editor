@@ -672,6 +672,11 @@ describe('typed words on this device', () => {
     expect(document.querySelector('[data-project-method-request-understood]')).toBeNull();
   });
 
+  it('still reads the suggestion as untyped in a Look saved with its earlier spelling', () => {
+    render(<Request localOnly={false} initialSettings={{ request: 'White background, product centred, same margin on every photo' }} />);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel }).value).toBe('');
+  });
+
   it('does not read a saved description the person did not type here', () => {
     const tried: HandBuiltMethodSettings[] = [];
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ request: 'Light grey, more room' }} />);

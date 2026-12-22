@@ -126,6 +126,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }), [projectId, documents]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
+  // This page's own removal is running, as opposed to other work holding the reservation.
+  const removingRef = useRef(false);
+  const [removing, setRemoving] = useState(false);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
   // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
   // first would make a later Cmd+Z restore a value from before the result.
@@ -280,11 +283,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     };
   };
   const stopRemovalRef = useRef(false);
+  const setRemovingNow = (value: boolean) => { removingRef.current = value; setRemoving(value); };
   const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
     stopRemovalRef.current = false;
+    if (operation.kind === 'remove') setRemovingNow(true);
     setResult(null); setResultChange(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
     try {
       let completed: ProjectDocumentBatchResult;
@@ -359,6 +364,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         return true;
       }
     } finally {
+      if (operation.kind === 'remove') setRemovingNow(false);
       request.finish();
     }
     return false;
@@ -500,11 +506,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       anchorId: id,
       rangeIds: new Set([id]),
     })),
-    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false) =>
+    /** `origin` is the photo a keyboard range starts on: with no anchor yet, it is the range's first photo. */
+    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false, origin?: string) =>
       setSelection(value => {
         const targetIndex = shown.findIndex(ref => ref.id === id);
         if (targetIndex < 0) return value;
         let anchorIndex = value.anchorId ? shown.findIndex(ref => ref.id === value.anchorId) : -1;
+        if (anchorIndex < 0 && origin !== undefined) anchorIndex = shown.findIndex(ref => ref.id === origin);
         if (anchorIndex < 0) {
           anchorIndex = shown.findIndex(ref => value.ids.has(ref.id));
         }
@@ -544,6 +552,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: adding ? new Set([id]) : new Set<string>(),
       };
     }),
+    /** The whole selection at once, as a dragged box sets it; leaves Select mode as it is. */
+    replace: (next: ReadonlySet<string>, anchorId: string | null) => setSelection(value => ({
+      ...value, ids: new Set(next), anchorId, rangeIds: new Set<string>(),
+    })),
     selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
       if (shown.length === 0) return value;
       return {
@@ -616,7 +628,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     stopRemoval: () => { stopRemovalRef.current = true; },
-    closeRemoval: () => { if (!owner.current) setRemoval(null); },
+    closeRemoval: () => { if (!removingRef.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
     /** The shown result's change while it can be undone. */
     undoable,
@@ -626,6 +638,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     /** Clears the current notice (or only the notice matching `id`, so an expired timer never wipes a newer one). */
     clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
+    removing,
     result: result?.projectId === projectId ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
   };

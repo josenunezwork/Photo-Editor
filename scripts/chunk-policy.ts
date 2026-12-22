@@ -15,6 +15,17 @@
 // hand-built graphs. Rollup's `ModuleInfo` satisfies `ChunkPolicyModuleInfo`
 // structurally, so vite.config.ts passes its `getModuleInfo` straight in.
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Module Lookup Types            — The injected graph lookup every rule reads.
+//   2. Shared and Boot Source Lists   — Sources pinned to the runtime, first-use and editor boot chunks.
+//   3. On-Demand Chunk Names          — Fail-closed names (and a few source lists) of chunks loaded on first use.
+//   4. Chunk Name to Output Root      — Which folder each on-demand chunk and worker file is emitted to.
+//   5. Startup Reachability           — Which modules and icons start-up code reaches by static import, then the later roots.
+// Search for "── N." to jump.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Module Lookup Types ───────────────────────────────────────────────────
+
 export interface ChunkPolicyModuleInfo {
   readonly isEntry: boolean;
   /** Modules that STATICALLY import this one — the edges the walk follows. */
@@ -26,6 +37,8 @@ export interface ChunkPolicyModuleInfo {
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
+
+// ── 2. Shared and Boot Source Lists ──────────────────────────────────────────
 
 /**
  * The automation host loads these shared modules at startup. Keeping its
@@ -296,6 +309,21 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/libraryDb.ts',
   'src/lib/library/libraryRecordGuards.ts',
   // Library writes and the canvas share these small boundaries from boot.
+  'src/lib/library/brandKitColors.ts',
+  // Small shared controls and copy the start-up page already fetches, each in a chunk of its own until now.
+  'src/lib/project/photoshopCopy.ts',
+  'src/lib/library/searchFold.ts',
+  'src/lib/shell/gridRoving.ts',
+  'src/ui/hooks/useThrottledLiveAnnouncement.ts',
+  'src/ui/primitives/ProgressFill.tsx',
+  'src/ui/primitives/beforeCompare.tsx',
+  'src/ui/primitives/textFieldClass.ts',
+  'src/engine/gl/gradientFillShape.ts',
+  'src/ui/primitives/SteadyLabel.tsx',
+  'src/ui/primitives/ToggleGroup.tsx',
+  'src/ui/primitives/buttonStyles.ts',
+  'src/ui/primitives/menuStyles.ts',
+  'src/ui/primitives/useGlidingMark.ts',
   'src/lib/library/libraryNotifications.ts',
   'src/lib/library/projectDocumentAccess.ts',
   'src/lib/library/projectPhotoHead.ts',
@@ -418,6 +446,8 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/projects/folderScanCopy.ts',
   'src/ui/projects/projectImportResultModel.ts',
 ] as const);
+
+// ── 3. On-Demand Chunk Names ─────────────────────────────────────────────────
 
 /**
  * Stable, fail-closed names for chunks that are truly owned by Agent Run's
@@ -822,6 +852,7 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/activityHistory.ts',
   // Only the dialog imports the Exports section; left off, it became a precached orphan of this chunk.
   'src/ui/automation/jobs/ActivityExportsSection.tsx',
+  'src/ui/automation/jobs/RunStarterNote.tsx',
   'src/ui/automation/jobs/activityExports.ts',
   'src/ui/automation/jobs/AutomationJobControlOutcome.tsx',
   'src/ui/automation/jobs/automationJobControlOutcomes.ts',
@@ -1007,6 +1038,8 @@ export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-
  */
 export const AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-provider'] as const);
 
+
+// ── 4. Chunk Name to Output Root ─────────────────────────────────────────────
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
@@ -1286,6 +1319,8 @@ export function workerEntryFileName(chunk: { readonly name: string }): string {
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
 }
+
+// ── 5. Startup Reachability ──────────────────────────────────────────────────
 
 const ICON_REEXPORT = /export \{([^}]*)\} from ['"]\.\/icons\/([\w-]+)\.js['"]/gu;
 const ICON_IMPORT = /import\s*([^'";]*?)\s*from\s*['"]lucide-react['"]/gu;

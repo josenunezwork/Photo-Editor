@@ -397,7 +397,7 @@ describe('Project Detail import ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(options?.signal?.aborted).toBe(true);
     expect(document.querySelector('[data-ingest-progress]')?.textContent).toContain(PROJECT_INGEST_STOPPING);
-    expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Stop' }).getAttribute('aria-disabled')).toBe('true');
 
     await act(async () => resolveIngest({ added: 1, skipped: [], total: 1, stopped: true }));
     expect(document.querySelector('[data-ingest-progress]')).toBeNull();
@@ -588,7 +588,7 @@ describe('Project Detail confirmation recovery', () => {
     const confirm = await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
     await user.click(confirm);
     expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.removeDocumentFailed);
-    expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }).textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Portrait', { name: 'Portrait project' }));
+    expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }).textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(project().documents[0]!, { name: 'Portrait project' }));
     expect(remove).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1');
 
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }));

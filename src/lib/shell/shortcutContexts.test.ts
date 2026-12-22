@@ -9,7 +9,7 @@ import {
   detectShortcutContext,
 } from './shortcutContexts';
 import { KEYBOARD_SHORTCUT_SECTIONS, filterShortcutSections, shortcutSectionsForContext } from './shortcutHelp';
-import { SHORTCUTS } from './shortcutLabels';
+import { SHORTCUTS, shortcutDisplayLabel } from './shortcutLabels';
 
 describe('Review and check-strip shortcut hints', () => {
   it('describes A as moving on after Set Aside, not Keep', () => {
@@ -76,8 +76,14 @@ describe('Keys the screens act on are listed', () => {
   });
 
   it('lists the layer rename key and the canvas keys that take a point or a guide away', () => {
-    expect(lists('editor', 'Layer')).toContain('F2');
+    expect(lists('editor', 'Layer')).toContain('F2 / Enter');
     expect(lists('editor', 'Canvas and Pointer')).toEqual(expect.arrayContaining(['Delete / Backspace', 'Shift+click']));
+  });
+
+  it('lists the keys and the drag that act while text is typed on the photo', () => {
+    expect(lists('editor', 'Canvas and Pointer')).toEqual(expect.arrayContaining([
+      shortcutDisplayLabel('Cmd+B / Cmd+I'), shortcutDisplayLabel('Cmd+drag'),
+    ]));
   });
 
   it('lists the bare slash for Ask in the editor only, where it works', () => {
@@ -128,9 +134,9 @@ describe('Searching the sheet', () => {
   const found = (query: string) => filterShortcutSections(editor, query).flatMap(section => section.rows.map(row => row.action));
 
   it('reads one character as a key', () => {
-    expect(found('b')).toEqual(['Brush', 'Color Balance adjustment']);
+    expect(found('b')).toEqual(['Brush', 'Bold or italic while typing text on the photo', 'Color Balance adjustment']);
     expect(found('Z')).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Zoom']));
-    expect(found('/')).toEqual(['Open Ask']);
+    expect(found('/')).toEqual(['Open Ask', 'Find a project or photo']);
     expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));
     expect(found('?')).toEqual(['Keyboard shortcuts']);
     expect(found('3')).toEqual(['Set layer or active paint tool opacity']);

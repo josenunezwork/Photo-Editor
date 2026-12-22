@@ -115,7 +115,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h3 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h2 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
   });
 
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {

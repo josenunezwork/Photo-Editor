@@ -1,3 +1,4 @@
+import { needsConnection } from '@/lib/segmentation/modelStart';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import { bindAskSet } from './scope/askSetScope';
@@ -335,6 +336,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       let hasFace = false;
       /** What the cut itself found, before any override: what the photo shows when the click does not land again. */
       let cutHasFace = false;
+      /** The product finder could not load without a connection, so nothing is known about this photo's product. */
+      let finderOffline = false;
       let cutSeed = cutoutSeed;
 
       if (segmentationMod && !cutoutSeed) {
@@ -351,8 +354,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             hasFace = click.hasFace;
             cutoutSeed = { ...cutoutSeed, hasFace: click.hasFace };
           }
-        } catch {
+        } catch (error) {
           if (signal.aborted) return 'aborted' as const;
+          finderOffline = needsConnection(error);
         }
       }
 
@@ -415,7 +419,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const kind = filteredBySubject || isRefSource ? 'set-aside' as const
         : !pointLanded && (scene || chooseProduct) ? 'choose' as const : 'draft' as const;
       return { working, cutoutSeed, hasFace, analyzed, toneSample, pointLanded, isProductCutout, choosableFace, filteredBySubject,
-        isRefSource, scene, kind };
+        isRefSource, scene, finderOffline, kind };
     },
     [readWorkingPixelsForTarget],
   );
@@ -462,7 +466,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       try {
         const read = await analyzeSetTarget(entry, ctx, inputs, signal, mode, chosen);
         if (read === 'aborted') return 'aborted';
-        const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene } = read;
+        const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene, finderOffline } = read;
         internal.sourceStamp = working.sourceStamp;
         internal.workingWidth = working.width;
         internal.workingHeight = working.height;
@@ -512,7 +516,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
 
         if (read.kind === 'choose') {
           const pointable = !scene && analyzed.plainBackdrop;
-          const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
+          const note = finderOffline ? COPY.noteFinderOffline : !pointable ? hasFace ? COPY.noteScenePerson : COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
           patchTile(entry.id, prev => ({
@@ -1131,7 +1135,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setReplyRef.current = null;
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
-          reply(COPY.replyNeedsEngine, false);
+          reply(COPY.replyNeedsEngine(unkeptTargetCount), false);
         }
         return;
       }

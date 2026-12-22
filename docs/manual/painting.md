@@ -68,8 +68,8 @@ and then hold Shift.
 In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
-single-channel greyscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
-not restricted by the paint target and write every colour channel.
+single-channel grayscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
+not restricted by the paint target and write every color channel.
 Strokes on a layer mask or in Quick Mask are never restricted, because those already have a single
 channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
@@ -79,7 +79,7 @@ wording is **"Select an unlocked pixel layer to paint."**; for Dodge / Burn, Spo
 and Smudge it is **"Select an unlocked pixel layer to use this brush."**; Clone says **"Select an
 unlocked pixel layer to clone."**, Healing Brush **"Select an unlocked pixel layer to heal."**, and
 Liquify **"Select an unlocked pixel layer to liquify."** When the tool *is* usable, the same hint
-tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
+tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source first, then drag to
 paint pixels."**
 
 ### While Quick Mask is on
@@ -154,10 +154,10 @@ status bar says how to open, paste or create a document.
 Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
 when space is tight, then returning to the bar when space is available):
 
-- **Sliders** (labelled `Size`, `Hardness`, `Opacity`, `Flow`, `Smoothing`, `Exposure`, `Rate`, `Strength`,
+- **Sliders** (labeled `Size`, `Hardness`, `Opacity`, `Flow`, `Smoothing`, `Exposure`, `Rate`, `Strength`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
-- **Compact numbers** (labelled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
+- **Compact numbers** (labeled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
   scrub grip with a click-to-type field. Typed values are clamped to the control's range.
 
 Every scrub handle behaves the same way: drag horizontally to change the value, hold **Shift** while
@@ -208,7 +208,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Radial style | Rotations | Rotations / Mirrored |
 | Mode (paint blend mode) | Normal | Normal / Multiply / Screen |
 | Clone source alignment | Same spot | Same spot / Aligned |
-| Clone sample source | This layer | This layer / All layers |
+| Clone sample | This layer | This layer / All layers |
 | Dodge / Burn mode, range, exposure | Dodge, Midtones, 50 | — / — / 0–100 |
 | Sponge mode, rate | Saturate, 50 | — / 0–100 |
 | Blur / Sharpen mode, rate | Blur, 50 | — / 0–100 |
@@ -242,9 +242,10 @@ one History step — **Brush stroke** or **Pencil stroke**.
   **Edge comes from the tip** pill.
 - **Opacity** — the ceiling applied once to the whole finished stroke. Tooltip: *Caps how opaque each stroke can get.*
 - **Flow** — how quickly coverage builds while you drag. Tooltip: *How quickly the stroke builds up as you
-  drag.* Within a single stroke, coverage rises toward the Flow value and
-  stops there, so painting back and forth over the same spot in one drag levels off rather than
-  darkening without limit. Releasing and painting again starts a new stroke, which can build further.
+  drag.* One dab lays down the Flow value, a single pass a little more, and going back and forth
+  over the same spot without lifting keeps building toward Opacity, never past it. At the default 35%,
+  one pass reaches about 41%, three about 56% and ten about 84%. At 100% the first pass is
+  already full.
 - **Spacing** — distance between dabs, as a percentage of brush size. Tooltip: *Gap between dabs, as a
   share of brush size; higher leaves a dotted line.* Low values give a continuous
   line; high values give a dotted trail.
@@ -277,7 +278,7 @@ at the same 192 px diameter.
 ## Brush tips
 
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
-the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
+the Tool Options bar — the button is labeled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
 by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
 through the list and Enter picks. The popover is headed **Brush tips** and, once you import one, shows how
@@ -393,12 +394,16 @@ estimate; the fill itself is exact. There is no outline while painting a mask.
   past the threshold; it has no effect when the threshold is 0.
 - **Opacity** — *How opaque the fill is.*
 
+**The outline under the pointer.** As the pointer moves over the photo, an outline shows the area a click
+would fill with the current options. There is none while painting a mask from its own pixels, or at 0% opacity.
+Clicking a spot the layer does not reach says so instead of doing nothing.
+
 **Interaction with selections.** The matched region is multiplied by the current selection, so a
 bucket click can never paint outside the selection.
 
 **Filling a whole selection.** There is no Edit ▸ Fill menu item, though keyboard shortcuts fill
-directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground colour
-and **Cmd/Ctrl+Backspace** fills with the background colour. With Bucket Fill, you can also set
+directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground color
+and **Cmd/Ctrl+Backspace** fills with the background color. With Bucket Fill, you can also set
 **Fill by** to `Composite`, switch the scope to **Everywhere**, and raise **Threshold** to `255` — every
 pixel then matches, and the selection provides the boundary.
 
@@ -410,9 +415,19 @@ written and nothing enters History.
 ## Gradient
 
 Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
-*"Drag from where the gradient should start to where it should end; Shift snaps to 45°."* Holding
-**Shift** turns the line to the nearest 45° step at the same length. One drag commits one
-**Gradient fill** step.
+*"Drag from where it should start to where it should end, then adjust its handles; Shift
+snaps to 45°."* The gradient paints as you drag, and a small readout shows the line's length and angle.
+Holding **Shift** turns the line to the nearest 45° step at the same length. Escape during the drag puts
+the pixels back and leaves History as it was.
+
+**Editing it on the canvas.** After the drag the line stays on the canvas. Drag either end to move the
+gradient, or click an end to change its color. With **Custom colors** the stops sit beside the line: drag one
+to slide it, pull it well away from the line to remove it, click it to change its color, or click the line to add
+one. The arrow keys move a focused handle (hold Shift for ten times the step), and Delete removes a focused
+stop. Changing the shape, colors, opacity or any other option redraws the same gradient. All of this stays
+**one** History step, named for its shape (**Linear gradient**, **Radial gradient**, **Conical gradient** or
+**Reflected gradient**), so one Undo removes it. Enter, Escape, a plain click, another edit or another tool
+puts the handles away and keeps the gradient.
 
 - **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the
   drag axis; Radial uses distance from the start point; Conical sweeps the angle around the start
@@ -422,7 +437,7 @@ Gradient (`G`) is a drag: press where the ramp should start, release where it sh
 - **Gradient blend space** — **sRGB** (*Blend evenly to the eye*) or
   **Linear light** (*Blend the way light mixes, with brighter middles*). The default
   is sRGB.
-- **Reverse** — *Swap the gradient start and end colors for the next drag.*
+- **Reverse** — *Swap the start and end colors.*
 - **Dither** — *Add subtle noise to reduce visible banding in smooth gradients.* It is on by default.
 - **Opacity** — the same fill-opacity slider the Bucket uses.
 
@@ -435,7 +450,7 @@ Clicking it opens the **Custom gradient** editor:
 - Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
   delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
 - **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
-  shows there, so nothing changes until you edit it.
+  shows there, so nothing changes until you edit it. Clicking the ramp adds one right there.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default
   three-stop ramp.
 
@@ -466,12 +481,12 @@ the canvas or press “Set source” in Tool Options."**
 
 **Options:**
 
-- **Set source** — *Set the clone source with the next canvas press*. The pointer route to step 1.
+- **Set source** — *The next canvas press sets the source*. The pointer route to step 1.
 
 - **Same spot / Aligned** — *Every stroke copies from the source you set*, or *The source follows the
   brush from one stroke to the next*. Changing the source point with
   Alt-click always resets the aligned offset.
-- **This layer / All layers** — *Clone from the active layer only*, or *Clone from
+- **This layer / All layers** — *Sample the active layer only*, or *Sample
   everything you see*.
 - **New layer** — adds an empty **Retouch** layer and switches to **All layers**, so the photo below
   stays untouched. Undo removes the layer. The Healing Brush has the same button.
@@ -509,7 +524,7 @@ The Size control, status chip and cursor all show the actual repair diameter, up
 Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
-tiles, including overlapping dabs. A cancelled stroke restores its tiles without writing History.
+tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.
 The tool refuses a dab if its brush boundary, source footprint, or transformed layer cannot be represented safely.
 
 In Ask, “remove the spot”, “remove this blemish” and “clean up the dust” arm Spot Healing. Click the spot to apply one repair; Ask returns with Undo beside the receipt.
@@ -530,7 +545,7 @@ canvas, and updates the buffer.
 - Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Drags color** pill.
   Smudge is deliberately iterative: overlapping passes keep pulling color further.
 - Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
-- There is no paint-colour flow and no GIMP-style *no-erasing* option in this version.
+- There is no paint-color flow and no GIMP-style *no-erasing* option in this version.
 - Each stroke retains a full-layer snapshot for Undo, which is why long smudge strokes on a large
   layer are one of the usual causes of history-budget trimming.
 
@@ -623,7 +638,7 @@ nearby texture. Success toast: *Content-aware fill applied*. It commits as **Con
 values. Use it for gradients, skies, and other areas with no texture to reproduce. Success toast:
 *Smooth fill applied*. It commits as **Smooth fill**.
 
-Both work at full size, match the light, colour and grain around the selection, and blend a feathered
+Both work at full size, match the light, color and grain around the selection, and blend a feathered
 edge by its own strength. A large selection on a large photo takes a few seconds; the canvas shows
 progress, and **Cancel** or Escape stops it with nothing changed. Both leave every pixel outside the
 selection untouched, and both preserve the layer's alpha.
@@ -678,9 +693,9 @@ on* above, and the Selections chapter for the full workflow.
 | Search Commands | `Cmd+K` |
 
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
-is active temporarily previews the Eyedropper cursor and colour loupe; a click, or a drag and
-release, samples the foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
-Brush keep **Alt/Option-click** for setting their sample source.)
+is active temporarily previews the Eyedropper cursor and color loupe; a click, or a drag and
+release, samples the foreground color without switching tools, mutating pixels, or writing History. (Clone and Healing
+Brush keep **Alt/Option-click** for setting their source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 px, by 10 px from 96 px, by 20 px from 200 px and by 50 px from 500 px,
 clamped to 1–1000 px — the same range the **Size** slider in the options bar covers.
@@ -696,7 +711,7 @@ All of these are suppressed while focus is inside a text field.
 **History.** Every completed gesture is one row in the History panel with a plain label: *Brush
 stroke*, *Pencil stroke*, *Erase stroke*, *Dodge stroke*, *Burn stroke*, *Sponge stroke*, *Blur
 stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stamp*, *Healing brush*, *Bucket fill*,
-*Gradient fill*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
+*Linear gradient*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
 carry composite thumbnails: **hovering a row, or moving keyboard focus to it, scrubs that past state
 onto the canvas without committing anything**, and moving away restores the current state. Clicking
 the row is what actually jumps there.
@@ -744,7 +759,7 @@ when you select a different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or
-switch the sample source between **This layer** and **All layers**.
+switch the sample between **This layer** and **All layers**.
 
 **"Brush tip library is full. Delete a custom tip before importing another."** You are at the 24-tip
 limit.

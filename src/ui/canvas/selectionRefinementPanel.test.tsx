@@ -101,7 +101,7 @@ describe('Refine Selection panel', () => {
     renderPanel('grow', 0, { applied: true });
     expect(screen.getByRole('button', { name: COPY.repeat }).getAttribute('aria-disabled')).toBeNull();
   });
-  it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
+  it('marks only the chosen adjustment, as the raised segment', () => {
     renderPanel('shrink', 2);
     const group = screen.getByRole('group', { name: COPY.operation });
     const pressed = Array.from(group.querySelectorAll('button[aria-pressed="true"]'));

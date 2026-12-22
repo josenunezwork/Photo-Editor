@@ -140,7 +140,9 @@ export const ASK_SET_REVIEW_COPY = {
   chosenProductBadge: 'Chosen Product',
   noteChooseProduct: 'Point to the product to prepare its cutout.',
   noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
-  noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
+  noteScenePhoto: 'The background is too busy to find the product. Skip this photo to leave it as is.',
+  noteScenePerson: 'This photo may show a person or pet, so no product was cut out. Skip this photo to leave it as is.',
+  noteFinderOffline: 'Finding the product needs to load once while you’re online. Connect, then ask again.',
   noteWithSubject: (note: string, subject: string | null) => subject ? `${note} · ${subject}` : note,
   replyNeedsSubject: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} still need a draft before they can be included.`,
@@ -245,7 +247,9 @@ export const ASK_SET_REVIEW_COPY = {
   sendToEngine: 'Send to Image Engine',
   sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
-  replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
+  /** Said once, in the conversation; the review's own status is the count below. */
+  replyNeedsEngine: (count: number) => `${count === 1 ? 'This photo needs' : 'These photos need'} the image engine. Review the options in the set.`,
+  waitingForEngine: (count: number) => `${count} waiting for the image engine`,
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
