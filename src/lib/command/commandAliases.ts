@@ -37,6 +37,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'close document': 'quit exit leave tab file photo image',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',
+  'revert to saved': 'revert go back last saved version restore original discard changes start over',
   'quick export': 'fast download last format image render publish',
   'quick export png': 'save download image png render export for web publish share social fast',
   'export for web': 'save download render image png jpg jpeg webp avif tiff pdf bmp export for web publish optimize quality share social print compress',

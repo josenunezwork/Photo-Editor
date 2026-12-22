@@ -2578,6 +2578,7 @@ describe('File and View task regrouping', () => {
     expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
     expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
     expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
     expect(fileSections[4]).toEqual([
       'Quick Export',
       'Quick Export PNG',

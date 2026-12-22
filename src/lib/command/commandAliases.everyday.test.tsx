@@ -6,6 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import { askEditorCommands } from './askEditorCommands';
+import { commandAliasKeywords } from './commandAliases';
 import { rankPaletteCommands } from './commandPalette';
 import { commandPaletteDisplayTitle } from './commandPaletteCopy';
 import { uniquePaletteActions, type PaletteCommand } from './commandPaletteCore';
@@ -31,11 +32,14 @@ vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
 
-/** MenuBar adds this one to the palette only; Ask never receives it. */
-const PALETTE_ONLY: PaletteCommand = {
+/** MenuBar adds these to the palette only; Ask never receives them. */
+const PALETTE_ONLY: readonly PaletteCommand[] = [{
   id: 'human:inspector:looks', title: 'Browse Effect Presets', group: 'Effect Presets',
   keywords: 'looks presets styles filter gallery preview audition', enabled: true, run: () => {},
-};
+}, {
+  id: 'editor.file.revert-to-saved', title: 'Revert to Saved', group: 'File',
+  keywords: commandAliasKeywords('Revert to Saved'), enabled: true, run: () => {},
+}];
 
 /** Every command runnable, so the order under test is what the words name and not what this blank document allows. */
 async function registeredCommands(state: Partial<ReturnType<typeof useEditorStore.getState>> = {}): Promise<PaletteCommand[]> {
@@ -59,11 +63,12 @@ beforeAll(async () => {
 }, 30_000);
 
 const firstResult = (from: readonly PaletteCommand[], query: string): string | null =>
-  rankPaletteCommands([...uniquePaletteActions(from), PALETTE_ONLY], query, 1, [], commandPaletteDisplayTitle)[0]?.command.title ?? null;
+  rankPaletteCommands([...uniquePaletteActions(from), ...PALETTE_ONLY], query, 1, [], commandPaletteDisplayTitle)[0]?.command.title ?? null;
 const askOffers = (query: string): string[] => askEditorCommands(commands, query).map((command) => command.title);
 
 /** Command title, then the searches that must list it first. */
 const EVERYDAY: ReadonlyArray<readonly [title: string, queries: string]> = [
+  ['Revert to Saved', 'revert | revert to saved | restore original | discard changes'],
   ['Crop', 'crop | crop tool | crop picture | aspect ratio'],
   ['Crop: Square (1:1)', 'square | make square | crop for instagram'],
   ['Straighten', 'straighten | level horizon | crooked | straighten picture'],
@@ -114,7 +119,7 @@ const EVERYDAY: ReadonlyArray<readonly [title: string, queries: string]> = [
   ['Magic Wand', 'magic wand | magic wand tool'],
   ['Lasso', 'lasso | lasso tool | freehand'],
   ['Liquify', 'liquify | slim'],
-  ['Undo', 'undo | go back | revert'],
+  ['Undo', 'undo | go back'],
   ['Redo', 'redo'],
   ['Zoom In', 'zoom in'],
   ['Zoom Out', 'zoom out'],

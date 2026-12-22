@@ -90,6 +90,14 @@
             "opensDialog": true
           },
           {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
             "label": "-"
           },
           {
@@ -2859,6 +2867,14 @@
             "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -5753,6 +5769,14 @@
             "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "There is no saved copy to go back to",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"

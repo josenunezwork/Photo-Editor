@@ -162,7 +162,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "Edit > Save Recent Colors to Palette",
           "Edit > Save Last Picked Color",
           "Select > Save Selection",
-          "Edit > Paste Saved Palette",
+          "File > Revert to Saved",
         ],
         "select all": [
           "Edit > Copy Editor Handoff Pack",

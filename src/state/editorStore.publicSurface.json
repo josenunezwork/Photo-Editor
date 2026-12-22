@@ -70,6 +70,7 @@
   "commitCompletedDocumentResourceCommand",
   "commitCompletedResourceCommand",
   "commitDocumentChange",
+  "commitDocumentRevert",
   "commitEffectParamChange",
   "commitLayerOpacityChange",
   "commitMaskPropertiesDraft",
