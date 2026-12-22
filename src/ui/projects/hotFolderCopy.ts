@@ -23,6 +23,8 @@ export const HOT_FOLDER_COPY = {
   pause: 'Pause',
   resume: 'Resume',
   stop: 'Stop Watching',
+  /** Nothing is watching, but a folder from before is still remembered. */
+  removeSaved: 'Remove Saved Folder',
   /** Without the person's tick, while saved Looks load, or when the running Look is no longer saved: never a raw id. */
   watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   counts: (queued: number, done: number, failed: number) => [

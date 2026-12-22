@@ -405,6 +405,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
     setSaved(null);
   };
 
+  // Nothing is running here: the saved folder goes, and the form stops showing it. The button leaves with it, so focus
+  // moves to the field it emptied.
+  const removeSaved = async () => {
+    const savedGrantId = saved?.grantId;
+    await stop();
+    if (!live.current) return;
+    setGrant(current => (current?.id === savedGrantId ? null : current));
+    (chooseFolderButtonRef.current ?? emptyPrimaryRef.current ?? popoverContentRef.current)?.focus();
+  };
+
   const handleOpenLooks = () => {
     setOpen(false);
     findEnabledLooksLauncher()?.click();
@@ -688,8 +698,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
             ) : !canWatch ? (
               <>
                 {saved ? (
-                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
-                    {COPY.stop}
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void removeSaved(); }} type="button">
+                    {COPY.removeSaved}
                   </button>
                 ) : null}
                 {readError ? (
@@ -734,8 +744,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
             ) : (
               <>
                 {saved ? (
-                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
-                    {COPY.stop}
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void removeSaved(); }} type="button">
+                    {COPY.removeSaved}
                   </button>
                 ) : null}
                 <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
@@ -749,7 +759,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   ref={primaryActionRef}
                   type="button"
                 >
-                  {saved ? COPY.resume : COPY.start}
+                  {COPY.start}
                 </button>
               </>
             )}

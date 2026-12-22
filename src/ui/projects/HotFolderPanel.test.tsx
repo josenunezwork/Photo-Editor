@@ -14,6 +14,7 @@ import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
 import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 import type { ProjectMenuOpener } from './projectMenuOpener';
@@ -231,6 +232,24 @@ describe('HotFolderPanel', () => {
     expect(Boolean(intro.compareDocumentPosition(screen.getByText(COPY.noFolder)) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByText('Photos stay on this device. Nothing is uploaded.')).toBeTruthy();
     expect(document.querySelector('details')).toBeNull();
+  });
+
+  it('with a saved folder and nothing running, offers Start Watching and Remove Saved Folder', async () => {
+    localStorage.clear();
+    saveHotFolder(localStorage, runningConfig);
+    render(<HotFolderPanel project={project} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole('button', { name: COPY.start })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
+    expect(screen.queryByText(COPY.noFolder)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.removeSaved })); });
+    expect(readSavedHotFolder(localStorage, 'p1')).toBeNull();
+    expect(screen.getByText(COPY.noFolder)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.removeSaved })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.chooseFolder }));
+    expect(fake.switchOn).not.toHaveBeenCalled();
   });
 
   it('puts the unattended tick after the Look field while setting up', async () => {
