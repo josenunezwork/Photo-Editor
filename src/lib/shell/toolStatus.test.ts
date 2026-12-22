@@ -140,13 +140,13 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Text line height',
       defaultValue: 1.25,
       label: 'Line height',
-      tooltip: 'Text line height controls vertical spacing between text lines',
+      tooltip: 'Space between lines, as a multiple of the text size',
     });
     expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
-      ariaLabel: 'Text tracking',
+      ariaLabel: 'Letter spacing',
       defaultValue: 0,
-      label: 'Tracking',
-      tooltip: 'Text tracking controls extra space between letters in pixels',
+      label: 'Letter spacing',
+      tooltip: 'Extra space between letters, in pixels',
     });
   });
 

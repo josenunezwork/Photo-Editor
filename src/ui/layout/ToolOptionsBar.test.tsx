@@ -1318,8 +1318,8 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then Style and the placeholder field.
-  it('orders the Text bar with Style after Tracking, the placeholder field last, and the unmatched preset named "None"', () => {
+  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Letter spacing, then Style and the placeholder field.
+  it('orders the Text bar with Style after Letter spacing, the placeholder field last, and the unmatched preset named "None"', () => {
     renderReadyBar('text');
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Text') });
     const all = Array.from(region.querySelectorAll('*'));
@@ -1756,7 +1756,7 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('button', { name: 'Turn bold text on' }).getAttribute('aria-pressed')).toBe('false');
 
     const lineHeight = screen.getByRole('spinbutton', { name: 'Text line height' }) as HTMLInputElement;
-    const tracking = screen.getByRole('spinbutton', { name: 'Text tracking' }) as HTMLInputElement;
+    const tracking = screen.getByRole('spinbutton', { name: 'Letter spacing' }) as HTMLInputElement;
     fireEvent.change(lineHeight, { target: { value: '0.1' } });
     fireEvent.blur(lineHeight);
     fireEvent.change(tracking, { target: { value: '81' } });

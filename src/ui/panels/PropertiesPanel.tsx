@@ -2512,7 +2512,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="lineHeight"
-          label="Line"
+          label="Line height"
           max={3}
           min={0.5}
           step={0.05}
@@ -2524,7 +2524,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="letterSpacing"
-          label="Track"
+          label="Letter spacing"
           max={80}
           min={-20}
           step={0.5}

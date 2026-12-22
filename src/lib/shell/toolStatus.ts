@@ -240,16 +240,16 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     tooltip: 'Text font size sets the inserted text size in pixels',
   },
   'text-letter-spacing': {
-    ariaLabel: 'Text tracking',
+    ariaLabel: 'Letter spacing',
     defaultValue: 0,
-    label: 'Tracking',
-    tooltip: 'Text tracking controls extra space between letters in pixels',
+    label: 'Letter spacing',
+    tooltip: 'Extra space between letters, in pixels',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line height',
-    tooltip: 'Text line height controls vertical spacing between text lines',
+    tooltip: 'Space between lines, as a multiple of the text size',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',

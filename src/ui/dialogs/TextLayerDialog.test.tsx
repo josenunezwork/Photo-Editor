@@ -332,9 +332,9 @@ describe('TextLayerDialog', () => {
 
     expect(screen.queryByText('Tracking')).toBeNull();
     const spacing = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel });
-    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Spacing');
+    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Letter spacing');
     const row = spacing.closest('.grid');
-    expect(row?.firstElementChild?.textContent).toBe('Spacing');
+    expect(row?.firstElementChild?.textContent).toBe('Letter spacing');
   });
 
   it('takes arithmetic in Size, Line height and Spacing and prints each unit outside the value', async () => {
@@ -415,7 +415,7 @@ describe('TextLayerDialog', () => {
     await user.click(spacing);
     await user.clear(spacing);
     await user.type(spacing, '-500{Enter}');
-    expect(screen.getByRole('status').textContent).toBe('Spacing set to the -20 px minimum.');
+    expect(screen.getByRole('status').textContent).toBe('Letter spacing set to the -20 px minimum.');
 
     await user.clear(spacing);
     await user.type(spacing, '4');

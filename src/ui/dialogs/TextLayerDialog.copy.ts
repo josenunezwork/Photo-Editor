@@ -2,8 +2,8 @@ export const TEXT_LAYER_DIALOG_COPY = {
   fallbackSubtitle: 'Place editable type on a new layer',
   fontSizeInputLabel: 'Font size in pixels',
   letterSpacingInputLabel: 'Letter spacing in pixels',
-  /** Visible row label for letter spacing; short enough for the 72px label column. */
-  letterSpacingRowLabel: 'Spacing',
+  /** The same name the options bar and the Inspector use. */
+  letterSpacingRowLabel: 'Letter spacing',
   lineHeightInputLabel: 'Line height',
   previewLabel: 'Text style preview',
   previewPlaceholder: 'New text',
