@@ -396,7 +396,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
   const settings = {
     '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--tone-scope': toneScope,
-    '--tone-anchors': hardware ? 'hardware' : 'off', '--formats': inputFormats,
+    '--tone-anchors': hardware ? 'hardware' : 'off',
     '--hero contents': presentation ? batchDigest({ spec: presentation.spec, evidence: presentation.evidence }) : null,
     '--comparable-views contents': comparableViewsPath ? hash(await batchRead(comparableViewsPath)) : null,
   };

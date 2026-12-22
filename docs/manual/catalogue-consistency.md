@@ -39,7 +39,8 @@ retry failed photos, run the same command again with the same `--out`; no flag i
 
 - A photo is kept when its original, its settings and its output files are all unchanged. Photos that were
   in progress, failed, changed, missing or damaged are made again.
-- `--concurrency` and `--on-error` may change between runs. If another setting differs from the one recorded
+- `--concurrency`, `--on-error`, `--formats` and `--include-webp` may change between runs; the report covers the photos
+  of the latest run. If another setting differs from the one recorded
   in `--out`, the command stops and names it. Add `--resume` to continue with the new settings (photos they
   change are made again), `--fresh` to make every photo again, or use another folder. For `catalogue:fix`
   the settings are those of the report; a report measured again after you added photos continues.

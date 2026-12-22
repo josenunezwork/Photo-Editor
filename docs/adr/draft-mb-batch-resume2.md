@@ -22,18 +22,25 @@ A plain rerun into an existing `--out` stopped with a raw `EEXIST`. A tool that 
    files it did not make.
 5. For `catalogue:fix` the settings are the report's size, margin, tone and hero choices, not the report's digest. A
    report measured again after photos were added continues; photos whose targets moved are made again.
-6. `--limit` and `--include-webp` count as settings, because they change which photos the report covers.
+6. `--limit`, `--include-webp` and `--formats` do not count as settings: they change which photos are taken, not how
+   one is made, so a preview of ten can be continued to all. `report.json` covers the photos of the latest run.
+   Paths (`--mask-dir`, the SAM runtime, the folder of a custom profile) do not count either; each photo's own digest
+   covers its mask and runtime. The photo folder is still bound to `--out`.
 7. `--fresh` makes every photo again and deletes nothing.
-8. A folder with files but no run record is refused. The record is the first file a run writes, so those files are not
+8. A folder with files but no run record is refused before anything is written to it. The record is the first file a run writes, so those files are not
    from an interrupted run and could be somebody's originals.
 9. The end summary counts already finished photos that still need review, also in `catalogue:prepare`.
 
+10. A lock whose process number now belongs to a program that started after the lock was written is taken over. A
+    heartbeat was rejected: it stops while the computer sleeps, and a second run could then start beside a live one.
+11. In `marketplace:batch` two photos whose names differ only in letter case or extension (`Mug.png`, `mug.jpg`) get
+    different output names. They shared one file on Mac and Windows disks, so one photo was lost.
+
 ## What does not change
 
-Pixels, file names, the report formats, exit codes, stdout of the two catalogue commands, and what is sent anywhere.
+Pixels, other file names, the report formats, exit codes, stdout of the two catalogue commands, and what is sent anywhere.
 
 ## Not covered
 
 An update of GIMPshop that changes pixels without changing a recorded tool revision does not redo finished photos;
-`--fresh` does. A run killed so hard that its lock stays, whose process number was then given to another program, is
-refused; the message names the lock file to delete.
+`--fresh` does. While a run is unfinished, `report.json` is still the one of the run before; the exit code says so.

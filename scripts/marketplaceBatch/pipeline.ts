@@ -160,15 +160,19 @@ async function listInputs(inDir: string, limit: number | null, includeWebp: bool
   return { files: limit === null ? files : files.slice(0, limit), skippedWebp: !includeWebp && limit === null ? photos.filter(webp) : [] };
 }
 
-/** Stems are unique within a run: a second file with the same stem gets its extension appended. */
+/**
+ * Stems are unique within a run: a second file with the same stem gets its extension appended. Letter case does not make
+ * a stem different: on a Mac or Windows disk Mug.jpg and mug.png would share one output file, and one would be lost.
+ */
 function uniqueStems(files: readonly string[]): Map<string, string> {
   const seen = new Set<string>(); const out = new Map<string, string>();
+  const taken = (stem: string) => seen.has(stem.toLowerCase());
   for (const file of files) {
     let stem = basename(file, extname(file)).replace(/[^A-Za-z0-9._-]+/g, '_') || 'image';
-    if (seen.has(stem)) stem = stem + '-' + extname(file).slice(1).toLowerCase();
+    if (taken(stem)) stem = stem + '-' + extname(file).slice(1).toLowerCase();
     let n = 2; const base = stem;
-    while (seen.has(stem)) stem = base + '-' + (n++).toString();
-    seen.add(stem); out.set(file, stem);
+    while (taken(stem)) stem = base + '-' + (n++).toString();
+    seen.add(stem.toLowerCase()); out.set(file, stem);
   }
   return out;
 }
@@ -232,19 +236,22 @@ async function planBatch(args: BatchArgs): Promise<BatchPlan> {
   return { preset, profiles, promptMap: await loadPromptMap(args.promptMap) };
 }
 
-/** Concurrency, output format of the messages and the error policy are left out: they change no photo. */
+/**
+ * Left out, because they change no photo's look: concurrency, message format, error policy, and which photos are taken
+ * (--limit, --include-webp). Paths are left out too, since they differ by machine; each photo's own digest covers its
+ * mask and the SAM runtime.
+ */
 async function batchSettings(args: BatchArgs): Promise<BatchSettings> {
   const contents = async (paths: readonly string[]) => paths.length
     ? batchDigest(await Promise.all(paths.map(path => batchRead(path).then(sha256Hex)))) : null;
   return {
-    '--profile': args.profiles.join(','),
+    '--profile': args.profiles.map(profile => profile.toLowerCase().endsWith('.json') ? basename(profile) : profile).join(','),
     '--profile file contents': await contents(args.profiles.filter(profile => profile.toLowerCase().endsWith('.json'))),
     '--format': args.format, '--walmart-min': args.walmartMin, '--shadow': args.shadow,
-    '--sam': args.sam, '--sam31-checkpoint': args.sam31?.checkpoint ?? null, '--text-prompt': args.textPrompt,
+    '--sam': args.sam, '--text-prompt': args.textPrompt,
     '--prompt-map contents': await contents(args.promptMap ? [args.promptMap] : []),
-    '--mask-dir': args.maskDir && await batchInput(args.maskDir),
+    '--mask-dir': args.maskDir !== null,
     '--subject-policy': args.subjectPolicy ?? 'auto', '--hole-policy': args.holePolicy ?? 'background',
-    '--limit': args.limit, '--include-webp': args.includeWebp ?? false,
   };
 }
 

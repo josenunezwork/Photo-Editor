@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -68,6 +68,9 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   await unlock();
   await run('out');
   expect(asked).toEqual([]);
+  // Fewer photos is not a change of settings: nothing is refused or made again.
+  expect((await run('out', '--limit', '1')).report.images).toHaveLength(1);
+  expect(asked).toEqual([]);
   await run('out', '--fresh');
   expect(asked).toEqual(names);
   expect(await images(join(root, 'out/images/shopify'))).toEqual(expected);
@@ -98,3 +101,23 @@ it('catalogue:consistency and catalogue:fix continue without a flag and refuse a
   await measure(join(root, 'other'), { ...policy, margin: 0.2 });
   await expect(fix(fixed, join(root, 'other'))).rejects.toThrow("the report's margin was 0.1, now 0.2");
 }, 120_000);
+
+it('takes over the lock of a killed run whose process number another program now has', async () => {
+  const locks = join(root, '.batch-locks'), left = join(locks, `${process.pid}-00000000-0000-4000-8000-000000000000`);
+  await mkdir(locks);
+  await writeFile(left, '');
+  await expect(batchLock(root)).rejects.toThrow('locked by another run');
+  const beforeThisProcess = new Date(Date.now() - process.uptime() * 1000 - 3_600_000);
+  await utimes(left, beforeThisProcess, beforeThisProcess);
+  await (await batchLock(root))();
+  expect(await readdir(locks)).toEqual([]);
+});
+
+it('leaves a folder of somebody else exactly as it was', async () => {
+  const out = join(root, 'mine');
+  await mkdir(out);
+  await writeFile(join(out, 'report.json'), 'my own');
+  await expect(runMarketplaceBatch(parseBatchArgs(['--in', input, '--out', out, '--profile', 'shopify', '--resume']))).rejects.toThrow('Use a new or empty folder');
+  expect(await readdir(out)).toEqual(['report.json']);
+  expect(await readFile(join(out, 'report.json'), 'utf8')).toBe('my own');
+});
