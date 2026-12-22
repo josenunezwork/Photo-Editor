@@ -385,7 +385,7 @@ async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: 
   }
 
   while (queueCount() < count) {
-    await user.click(screen.getByRole('button', { name: 'Add size' }));
+    await user.click(screen.getByRole('button', { name: 'Add Size' }));
   }
 }
 
@@ -1576,10 +1576,10 @@ describe('ExportDialog', () => {
 
     const queueCount = () =>
       screen.getByRole('list', { name: 'Queued export sizes' }).getAttribute('data-export-size-count');
-    // The control keeps "Add size" as the visible label and the start of its
+    // The control keeps "Add Size" as the visible label and the start of its
     // accessible name; once the queue is full the refusal is appended, because a
     // greyed control that cannot open its own tooltip has nowhere else to say why.
-    const addSize = () => screen.getByRole('button', { name: /^Add size/u }) as HTMLButtonElement;
+    const addSize = () => screen.getByRole('button', { name: /^Add Size/u }) as HTMLButtonElement;
 
     for (const quickScale of ['50%', '200%', '300%']) {
       await user.click(screen.getByRole('button', { name: quickScale }));
@@ -1601,7 +1601,7 @@ describe('ExportDialog', () => {
 
     expect(queueCount()).toBe('8');
     expect(addSize().getAttribute('aria-disabled')).toBe('true');
-    expect(addSize().getAttribute('aria-label')).toBe('Add size. The export queue is full');
+    expect(addSize().getAttribute('aria-label')).toBe('Add Size. The export queue is full');
   });
 
   it('captures and submits the selected export scope rather than silently using the document', async () => {
@@ -2081,8 +2081,8 @@ describe('Export for Web names the reason a queue control is refused', () => {
 
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
 
-    expect(screen.getByRole('button', { name: /^Add size/u }).getAttribute('aria-label'))
-      .toBe('Add size. 16-bit TIFF locks the size queue');
+    expect(screen.getByRole('button', { name: /^Add Size/u }).getAttribute('aria-label'))
+      .toBe('Add Size. 16-bit TIFF locks the size queue');
     expect(screen.getByRole('button', { name: /^Remove export size 1/u }).getAttribute('aria-label'))
       .toBe('Remove export size 1. 16-bit TIFF locks the size queue');
   });
@@ -2148,7 +2148,7 @@ describe('Export for Web size chips keep desktop density', () => {
   it('keeps Add size at 28 px and quick scales at 24 px', () => {
     renderExportDialog();
 
-    const addSize = screen.getByRole('button', { name: /^Add size/u });
+    const addSize = screen.getByRole('button', { name: /^Add Size/u });
     const quickScales = ['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label }));
 
     // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).

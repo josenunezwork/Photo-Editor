@@ -4,7 +4,7 @@ import { ACCOUNTS_COPY } from './accountsCopy';
 describe('ACCOUNTS_COPY', () => {
   it('tells the person to choose Check again after installing Colima', () => {
     expect(ACCOUNTS_COPY.sandboxHowTo).toBe(
-      'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
+      'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check Again.',
     );
     expect(ACCOUNTS_COPY.sandboxHowTo).toContain(ACCOUNTS_COPY.checkAgain);
     expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen');
@@ -13,7 +13,7 @@ describe('ACCOUNTS_COPY', () => {
 
   it('uses the Unicode ellipsis consistently: omitted on inline disclosure, kept on further-input and progress labels', () => {
     expect(ACCOUNTS_COPY.sandboxHowToSummary).toBe('How to install');
-    expect(ACCOUNTS_COPY.signIn).toBe('Sign in…');
+    expect(ACCOUNTS_COPY.signIn).toBe('Sign In…');
     expect(ACCOUNTS_COPY.plannerNone).toBe('Choose…');
     expect(ACCOUNTS_COPY.saving).toBe('Saving…');
     expect(ACCOUNTS_COPY.testing).toBe('Testing…');

@@ -57,7 +57,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
   const name = tool?.name ?? null;
   switch (problem.kind) {
     case 'cli-signed-out':
-      if (desktop) return `The ${name ?? 'engine’s'} command-line tool isn’t signed in. In ${ACCOUNTS}, choose Sign in… for ${name ?? 'it'}, then send again.`;
+      if (desktop) return `The ${name ?? 'engine’s'} command-line tool isn’t signed in. In ${ACCOUNTS}, choose Sign In… for ${name ?? 'it'}, then send again.`;
       return tool?.command
         ? `The ${name} command-line tool isn’t signed in. Run ${tool.command} in Terminal and sign in, then send again.`
         : 'The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.';

@@ -432,7 +432,7 @@ selection, so exporting one row from a larger queue preserves the reviewed suffi
   preview intact. Pressing Enter in a size field commits that field without starting an export.
 - Scale is clamped to 1%–800%.
 - Quick-add buttons offer **50%**, **100%**, **200%**, **300%**. Each disables itself once its scale
-  is queued, so **Add size** beside the counter is how you fill the remaining slots: it queues the
+  is queued, so **Add Size** beside the counter is how you fill the remaining slots: it queues the
   next free size in the ladder and selects it, ready for the Scale, Width and Height fields. Its
   tooltip says why it is unavailable — *The export queue is full* at eight sizes, *16-bit TIFF locks
   the size queue* in deep colour.

@@ -30,8 +30,8 @@ describe('engine problem words: one sentence with the next step, per closed reas
   });
 
   it('in the desktop app, points at its own Accounts and Restart Image Engine instead of Terminal', () => {
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude Code command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude Code, then send again.');
-    expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for it, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude Code command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign In… for Claude Code, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign In… for it, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences → Accounts…, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences → Accounts… and choose Restart Image Engine.');
     expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences → Accounts…, then choose Restart Image Engine.');

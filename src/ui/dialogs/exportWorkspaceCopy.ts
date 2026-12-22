@@ -16,7 +16,7 @@ export const EXPORT_WORKSPACE_COPY = {
   includeAllHint: 'Include every prepared size in the next export',
   inclusionHint: 'Checked sizes export; the selected size drives the preview.',
   noneSelected: 'Select at least one queued size before exporting.',
-  addSize: 'Add size',
+  addSize: 'Add Size',
   addSizeHint: 'Queue another export size',
   queueFull: 'The export queue is full',
   keepOne: 'Keep at least one export size',
