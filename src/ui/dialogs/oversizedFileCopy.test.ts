@@ -9,7 +9,7 @@ const picture = (name: string, outcome: Plan['pictures'][number]['outcome']): Pl
 const plan = {
   document: { name: 'poster copy', layers: Array.from({ length: 6 }) },
   pictures: [picture('Sky', 'full'), picture('Lake', 'reduced'), picture('n'.repeat(60), 'empty'), picture('Levels', 'mask-left-out')],
-  selectionLeftOut: true, tooLargeToSave: true, warning: null,
+  selectionLeftOut: true, mayBeTooLargeToSave: true, editingChangesSize: true, warning: null,
 } as unknown as Plan;
 
 it('names every layer that changed, after what concerns the whole copy', () => {
@@ -17,12 +17,17 @@ it('names every layer that changed, after what concerns the whole copy', () => {
   expect(reason).toBe('The file is 1.3 GB, above the 512 MB limit.');
   expect(facts.map(({ label, value }) => value ? `${label}: ${value}` : label)).toEqual([
     '3 layers unchanged',
-    'Too large to save as one project file until you make it smaller with Image Size',
+    'May be too large to save as one project file. Image Size makes it smaller',
+    'Text and shapes on reduced layers change size if you edit them',
     'Selection: Left out',
     'Lake: Reduced to 4000 × 3000 px',
     `${'n'.repeat(20)}…${'n'.repeat(19)}: Left empty`,
     'Levels: Without its mask',
   ]);
+});
+
+it('gives only the limit when the reader stopped before it knew the whole size', () => {
+  expect(oversizedFileReview(plan, { code: 'total-expanded-limit', actual: 1.1 * 1024 ** 3, limit: 1024 ** 3 }).reason).toBe('Unpacked, it is over the 1.0 GB limit.');
 });
 
 it('sums the result up in one line', () => {

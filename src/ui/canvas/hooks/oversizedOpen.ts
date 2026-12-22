@@ -77,7 +77,8 @@ async function planFor(file: File, kind: OversizedKind, budget?: OversizedBudget
     throw error;
   }
   const empty = plan.pictures.filter((picture) => picture.outcome === 'empty').length;
-  if (empty > 0 && empty === plan.document.layers.length) throw new FileOpenRefusal(OVERSIZED_FILE_COPY.refused(file.name));
+  // Groups and adjustments with no picture left to act on are not worth a copy.
+  if (empty > 0 && empty === plan.document.layers.filter((layer) => layer.type === 'raster').length) throw new FileOpenRefusal(OVERSIZED_FILE_COPY.refused(file.name));
   return plan;
 }
 
@@ -142,7 +143,9 @@ async function uploadMask(plan: OversizedDocumentPlan, compositor: Compositor, l
   let mask: { width: number; height: number; data: Float32Array };
   if (picture.factor > 1) {
     const { width, height, data } = await decodeReducedPng(plan.archive.chunks(asset), expectedSize(picture), picture.factor, 'coverage');
-    mask = { width, height, data: Float32Array.from({ length: width * height }, (_, index) => data[index * 4]! / 255) };
+    const coverage = new Float32Array(width * height);
+    for (let index = 0; index < coverage.length; index += 1) coverage[index] = data[index * 4]! / 255;
+    mask = { width, height, data: coverage };
   } else {
     const image = await decodeBlobToImageData(await plan.archive.blob(asset, 'image/png'));
     assertLayerAssetFitsTextureLimit(layer, image, compositor.caps.maxTextureSize, 'mask');

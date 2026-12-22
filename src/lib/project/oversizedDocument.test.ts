@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 
 import { createGimpshopArchive, parseGimpshopProject } from './gimpshop';
@@ -78,7 +78,7 @@ describe('planOversizedDocument', () => {
     expect(plan.document).toMatchObject({ name: 'shelf copy', width: SIDE, height: SIDE });
     expect(plan.viewport).toEqual({ zoom: 2, panX: 3, panY: 4 });
     expect(plan.selection).toMatchObject({ width: SIDE, height: SIDE });
-    expect(plan).toMatchObject({ selectionLeftOut: false, tooLargeToSave: false });
+    expect(plan).toMatchObject({ selectionLeftOut: false, mayBeTooLargeToSave: false });
     const blob = await plan.archive.blob(plan.pictures[0]!.raster!, 'image/png');
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(encodeRgba8Png(noise('a')));
   });
@@ -92,6 +92,20 @@ describe('planOversizedDocument', () => {
     expect(plan.document.layers[1]!.sourceSize).toEqual({ w: SIDE, h: SIDE });
   });
 
+  it('shrinks effects and mask feather with the pixels they count in, and warns about live text', async () => {
+    const blur = { id: 'blur', type: 'gaussian-blur' as const, enabled: true, params: { stdDevX: 8, stdDevY: 8 } };
+    const layer = { ...raster('a', { hasMask: true }), effects: [blur], maskProperties: { feather: 6 }, text: createTextContent(SIDE, SIDE) };
+    const archive = await archiveOf([layer, raster('b')]);
+    const totalBytes = unzipSync(archive)['manifest.json']!.byteLength + 7_000;
+    const plan = await planOversizedDocument(file(archive), 'project', { ...roomy, totalBytes });
+    expect(outcomes(plan)).toEqual(['reduced 2', 'full 1']);
+    expect(plan.document.layers[0]).toMatchObject({ effects: [{ params: { stdDevX: 4, stdDevY: 4 } }], maskProperties: { feather: 3 } });
+    expect(plan.editingChangesSize).toBe(true);
+    const whole = await planOversizedDocument(file(archive), 'project', roomy);
+    expect(whole.document.layers[0]).toMatchObject({ effects: [{ params: { stdDevX: 8 } }], maskProperties: { feather: 6 } });
+    expect(whole.editingChangesSize).toBe(false);
+  });
+
   it('leaves a named empty layer where even an eighth does not fit, and drops a mask that cannot shrink', async () => {
     const adjustment = { ...createAdjustmentLayer({ id: 'adj', name: 'Levels', width: SIDE, height: SIDE, effects: [] }), hasMask: true };
     const plan = await planOversizedDocument(file(await archiveOf([raster('a', { hasMask: true }), adjustment])), 'project', { ...roomy, pictureBytes: 60 });
@@ -102,7 +116,7 @@ describe('planOversizedDocument', () => {
 
   it('says so when the selection is left out and when the copy cannot be saved as it is', async () => {
     const plan = await planOversizedDocument(file(await archiveOf([raster('a')], true)), 'project', { ...roomy, pictureBytes: 4_096 + 200, fileBytes: 4_000 });
-    expect(plan.tooLargeToSave).toBe(true);
+    expect(plan.mayBeTooLargeToSave).toBe(true);
     const small = await planOversizedDocument(file(await archiveOf([raster('a')], true)), 'project', { ...roomy, pictureBytes: 1_100 });
     expect(small).toMatchObject({ selection: null, selectionLeftOut: true });
   });

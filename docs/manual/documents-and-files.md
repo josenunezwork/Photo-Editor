@@ -438,7 +438,8 @@ A file over one of the three size limits is not lost. **This File Is Too Large t
 would hold, and **Open a Copy** opens it as a new, unsaved document. Layers that fit open unchanged. When
 they do not all fit, the largest are reduced to between a half and an eighth of their width and height, in
 the same place on the canvas; one that still does not fit becomes an empty layer with “(left empty)” after
-its name. The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
+its name. Effects on a reduced layer are scaled with it; live text and shapes on one change size if edited.
+The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
 file at a time. Damaged files, files with too many entries, and small files that unpack to more than the
 limits are still refused.
 

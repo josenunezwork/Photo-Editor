@@ -17,12 +17,13 @@ export interface SizeRefusal {
   readonly limit: number;
 }
 
-type PlanFacts = Pick<OversizedDocumentPlan, 'document' | 'pictures' | 'selectionLeftOut' | 'tooLargeToSave' | 'warning'>;
+type PlanFacts = Pick<OversizedDocumentPlan, 'document' | 'pictures' | 'selectionLeftOut' | 'mayBeTooLargeToSave' | 'editingChangesSize' | 'warning'>;
 
 function whyTooLarge({ code, actual, limit }: SizeRefusal): string {
   const [size, sizeLimit] = byteSizeAndLimit(actual, limit);
-  if (code === 'entry-expanded-limit') return `One layer or mask in it needs ${size}, above the ${sizeLimit} limit.`;
-  if (code === 'total-expanded-limit') return `Its layers and masks need ${size}, above the ${sizeLimit} limit.`;
+  if (code === 'entry-expanded-limit') return `One picture in it needs ${size}, above the ${sizeLimit} limit.`;
+  // The reader stops at the entry that breaks the total, so only the limit is known then, not the whole size.
+  if (code === 'total-expanded-limit') return `Unpacked, it is over the ${sizeLimit} limit.`;
   return `The file is ${size}, above the ${sizeLimit} limit.`;
 }
 
@@ -37,7 +38,8 @@ export function oversizedFileReview(plan: PlanFacts, refusal: SizeRefusal): Over
   const facts: DialogFact[] = [];
   if (whole > 0) facts.push({ label: `${countNoun(whole, 'layer')} unchanged`, tone: 'success' });
   // Before the layers: the list folds after five rows, and these concern the whole copy.
-  if (plan.tooLargeToSave) facts.push({ label: 'Too large to save as one project file until you make it smaller with Image Size', tone: 'warn' });
+  if (plan.mayBeTooLargeToSave) facts.push({ label: 'May be too large to save as one project file. Image Size makes it smaller', tone: 'warn' });
+  if (plan.editingChangesSize) facts.push({ label: 'Text and shapes on reduced layers change size if you edit them', tone: 'warn' });
   if (plan.selectionLeftOut) facts.push({ label: 'Selection', value: 'Left out', tone: 'danger' });
   if (plan.warning) facts.push({ label: plan.warning, tone: 'warn' });
   for (const { name: fullName, outcome, to } of plan.pictures) {

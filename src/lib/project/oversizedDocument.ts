@@ -1,6 +1,7 @@
 import { ArchiveLimitError, MAX_ARCHIVE_COMPRESSED_BYTES, MAX_ARCHIVE_ENTRY_EXPANDED_BYTES, MAX_ARCHIVE_TOTAL_EXPANDED_BYTES } from '@/lib/platform/archiveLimits';
 import { EMBEDDED_SOURCE_PREFIX } from './embeddedSourceArchive';
 import { DEEP_RASTER_HEADER_BYTES } from './deepRasterArchive';
+import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -66,8 +67,10 @@ export interface OversizedDocumentPlan {
   readonly pictures: readonly OversizedPicture[];
   readonly selection: { readonly asset: string; readonly width: number; readonly height: number; readonly feather: number } | null;
   readonly selectionLeftOut: boolean;
-  /** The pictures kept at full size already pass the limit for one saved file. */
-  readonly tooLargeToSave: boolean;
+  /** What the copy holds may pass the limit for one saved file. An estimate: saving packs the pictures again. */
+  readonly mayBeTooLargeToSave: boolean;
+  /** A reduced layer holds live text or shapes, whose sizes count in the layer's own pixels. */
+  readonly editingChangesSize: boolean;
   /** What the format could not carry over, as a normal open says it. */
   readonly warning: string | null;
 }
@@ -87,17 +90,20 @@ export interface PictureNeed {
   readonly reducible: boolean;
 }
 
+const pixels = (need: PictureNeed, factor: number): number => {
+  const { w, h } = reducedSize(need.size, factor);
+  return w * h * RGBA_BYTES;
+};
+
+/** Unpacked bytes of a layer's pictures at `factor`, at most. */
+const cost = (need: PictureNeed, factor: number | null): number =>
+  factor === null ? 0 : factor === 1 ? need.bytes : Math.min(need.bytes, pixels(need, factor) * need.pictureCount);
+
 /**
  * How many times smaller each layer opens: 1 is full size, `null` is left out. A layer shrinks only when it breaks the
  * per-picture limit itself, or, while the total is over, when it is the largest one left that can shrink.
  */
 export function planReductions(needs: readonly PictureNeed[], budget: OversizedBudget, fixedBytes: number): (number | null)[] {
-  const pixels = (need: PictureNeed, factor: number): number => {
-    const { w, h } = reducedSize(need.size, factor);
-    return w * h * RGBA_BYTES;
-  };
-  const cost = (need: PictureNeed, factor: number | null): number =>
-    factor === null ? 0 : factor === 1 ? need.bytes : Math.min(need.bytes, pixels(need, factor) * need.pictureCount);
   const factors = needs.map((need): number | null => {
     if (need.largestBytes <= budget.pictureBytes) return 1;
     if (!need.reducible) return null;
@@ -173,7 +179,7 @@ export async function planOversizedDocument(file: File, kind: OversizedKind, bud
       ? { layerId: layer.id, name: layer.name, outcome: 'empty', from, to: reducedSize(from, MAX_REDUCTION), factor: MAX_REDUCTION, raster: null, mask: null }
       : { layerId: layer.id, name: layer.name, outcome: factor === 1 ? 'full' : 'reduced', from, to: reducedSize(from, factor), factor, raster, mask };
   });
-  const fullBytes = needs.reduce((sum, need, index) => sum + (factors[index] === 1 ? need.bytes : 0), 0);
+  const copyBytes = needs.reduce((sum, need, index) => sum + cost(need, factors[index]!), fixedBytes);
   const byLayer = new Map(pictures.map((picture) => [picture.layerId, picture]));
 
   return {
@@ -189,16 +195,29 @@ export async function planOversizedDocument(file: File, kind: OversizedKind, bud
     pictures,
     selection: selectionLeftOut ? null : selection,
     selectionLeftOut,
-    tooLargeToSave: fullBytes > budget.fileBytes,
+    mayBeTooLargeToSave: copyBytes > budget.fileBytes,
+    editingChangesSize: layers.some((layer) => byLayer.get(layer.id)?.outcome === 'reduced' && Boolean(layer.text ?? layer.vector)),
     warning: source.warning,
   };
 }
 
-/** `size` is where a layer shows; `sourceSize` is only how many pixels fill it, so a reduced layer stays in place. */
+/**
+ * `size` is where a layer shows; `sourceSize` is only how many pixels fill it, so a reduced layer stays in place. Its
+ * effects and mask feather count in those pixels, so they shrink with it to look as they did.
+ */
 function copyLayer(layer: Layer, picture: OversizedPicture | undefined): Layer {
   if (!picture || picture.outcome === 'full') return layer;
   if (picture.outcome === 'mask-left-out') return { ...layer, hasMask: false };
-  if (picture.outcome === 'reduced') return { ...layer, sourceSize: picture.to };
+  if (picture.outcome === 'reduced') {
+    const { from, to } = picture;
+    const { maskProperties } = layer;
+    return {
+      ...layer,
+      sourceSize: to,
+      effects: scaleAdjustmentEffectsForPreview(layer.effects, { x: to.w / from.w, y: to.h / from.h }),
+      ...(maskProperties?.feather ? { maskProperties: { ...maskProperties, feather: maskProperties.feather / picture.factor } } : {}),
+    };
+  }
   return { ...layer, name: `${layer.name} (left empty)`, sourceSize: picture.to, hasMask: false };
 }
 

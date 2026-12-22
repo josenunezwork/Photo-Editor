@@ -93,7 +93,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   unsupported: 'file type not supported',
   damaged: 'empty or damaged',
   'too-large': 'too large for this device',
-  oversized: 'too large to open whole: open it on its own to get what fits',
+  oversized: 'too large to open whole: open it on its own to see what fits',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
