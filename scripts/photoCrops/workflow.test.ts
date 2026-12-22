@@ -75,6 +75,8 @@ describe.sequential('checked ordinary workflow', () => {
     for (const folder of ['shop', 'masks']) await mkdir(join(root, folder));
     for (const name of ['left+mug@2x.png', 'other.png', 'unmarked.png']) await writeFile(join(root, 'shop', name), paint(300, 200, () => true));
     await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, (x, y) => x >= 20 && x < 90 && y >= 60 && y < 140));
+    // Another photo's mask, although a Mac opens it as unmarked.png.
+    await writeFile(join(root, 'masks/Unmarked.png'), paint(300, 200, x => x < 50));
     await writeFile(join(root, 'masks/other.png'), paint(200, 200, x => x < 50));
     const prepared = await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'masked'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
     expect(prepared.status).toBe(2); expect(prepared.results.map(r => r.verdict)).toEqual(['pass', 'held', 'look']);

@@ -20,6 +20,7 @@ export interface Render { version: 1; kind: 'photo-crop-render'; implementation:
   framingPath: string; framingSha256: string; framing: Framing; rows: Row[] }
 interface Delivery { version: 1; kind: 'photo-crop-delivery'; implementation: string; renderPath: string; render: string;
   selectionPath: string; selectionSha256: string; selection: Selection; files: { name: string; sha256: string; bytes: number }[] }
+const CHANGED = 'implementation-changed: The crop tool has changed since this job was prepared. Prepare it again into a new folder.';
 type Writer = (name: string, bytes: string | Uint8Array) => Promise<void>;
 async function scan(input: string, state: Snapshot, pass: Pass, consume: (p: Photo, bytes: Buffer, raster: Raster | null) => Promise<void>, colours = new Map<string, string>()): Promise<Photo[]> {
   const oversized = state.entries.find(e => e.size > CAPS.file);
@@ -80,7 +81,7 @@ async function folders(folder: OutputFolder): Promise<void> {
 async function fenceJob(job: Job, pass: Pass): Promise<void> {
   if (job.version === 2) await checkDraft(job.draft, job.photos, pass);
   if (job.marks) await fenceMarks(job.marks);
-  await pass.check(); await sourceFence(job.input, job.snapshot, job.photos); demand(await implementation() === job.implementation, 'implementation-changed');
+  await pass.check(); await sourceFence(job.input, job.snapshot, job.photos); demand(await implementation() === job.implementation, CHANGED);
 }
 export async function prepare(inputPath: string, ts: Target[], out: string, draftRequest?: DraftRequest, markRequest?: MarkRequest) {
   const pass = new Pass();
@@ -111,7 +112,7 @@ async function loadJob(path: string, pass: Pass): Promise<Job> {
   demand('draft' in plan === (plan.version === 2) && 'marks' in plan === (plan.version === 3), 'invalid-job-draft-schema');
   demand((plan.version === 1 || plan.version === 2 || plan.version === 3) && plan.kind === 'photo-crop-job' && plan.approvedSrgb === true && plan.grantCrop === true
     && typeof plan.nonce === 'string' && /^[a-f0-9]{32}$/u.test(plan.nonce) && typeof plan.input === 'string' && plan.input === localPath(plan.input), 'invalid-prepared-job');
-  targets(plan.targets); demand(plan.implementation === await implementation(), 'implementation-changed');
+  targets(plan.targets); demand(plan.implementation === await implementation(), CHANGED);
   const state = await snapshot(plan.input); demand(json(state) === json(plan.snapshot), 'source-snapshot-changed');
   reserve(state, targets(plan.targets));
   demand(Array.isArray(plan.photos) && plan.photos.length === state.entries.length, 'invalid-job-photos');
@@ -178,14 +179,14 @@ export async function render(jobPath: string, framingFile: string | null, out: s
     return { status: status(rows), render: hash(plan), planned: rows.length, ready: rows.filter(r => r.status === 'ready').length, verdicts: verdicts.verdicts, results: verdicts.photos, ...pass.finish() };
   } finally { pass.close(); }
 }
-async function verifyJob(path: string, pass: Pass): Promise<Job> {
+async function verifyJob(path: string, pass: Pass): Promise<{ job: Job; verdicts: Report }> {
   const job = await loadJob(path, pass), root = await outputIdentity(path), expected = new Set<string>(), write = verifier(root, expected);
   await write('RUNNING.json', json({ kind: job.kind }));
   const colours = new Map<string, string>();
   const photos = await scan(job.input, job.snapshot, pass, async (p, bytes) => { if (p.preview) await write(p.preview, bytes); }, colours);
   demand(json(photos) === json(job.photos), 'source-admission-changed');
-  await writeJob(job, prepareReport(job, colours), write);
-  await exactInventory(path, expected); await fenceJob(job, pass); return job;
+  const verdicts = prepareReport(job, colours); await writeJob(job, verdicts, write);
+  await exactInventory(path, expected); await fenceJob(job, pass); return { job, verdicts };
 }
 async function verifyRender(path: string, pass: Pass): Promise<{ plan: Render; job: Job }> {
   const { root, plan } = await openArtifact(path); pass.roots.push(root.path);
@@ -242,7 +243,7 @@ export async function verify(path: string) {
   try {
     path = localPath(path); const { root, plan } = await openArtifact(path); exactKeys(plan, ['version', 'kind'], Object.keys(plan as object).filter(k => !['version', 'kind'].includes(k)));
     let result: { status: number; planned: number; ready?: number; selected?: number };
-    if (plan.kind === 'photo-crop-job') { const job = await verifyJob(path, pass); result = { status: status(job.photos) || (job.marks?.rows.some(r => r.reason) ? 2 : 0), planned: job.photos.length }; }
+    if (plan.kind === 'photo-crop-job') { const { job, verdicts } = await verifyJob(path, pass); result = { status: verdicts.verdicts.held ? 2 : 0, planned: job.photos.length }; }
     else if (plan.kind === 'photo-crop-render') { const { plan: r } = await verifyRender(path, pass); result = { status: status(r.rows), planned: r.rows.length, ready: r.rows.filter(r => r.status === 'ready').length }; }
     else {
       exactKeys(plan, ['version', 'kind', 'implementation', 'renderPath', 'render', 'selectionPath', 'selectionSha256', 'selection', 'files']);

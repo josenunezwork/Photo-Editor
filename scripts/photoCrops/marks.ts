@@ -1,8 +1,9 @@
-import { lstat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
 import { CAPS, demand, exactKeys, json, parse, sha256, type Frame, type Framing, type Photo, type Target } from './contract';
+import { boundedPng } from './admission';
 import { geometry, validMarks, type Box, type Size } from './geometry';
 import { readFile, localPath } from './io';
 
@@ -33,6 +34,7 @@ export function maskBox(bytes: Buffer, size: Size): { box: Box } | { reason: str
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
   // Checked from the header, so a mask can never allocate more than its own photo did.
   if (width !== size.width || height !== size.height) return { reason: `mask-size-mismatch: The mask is ${width} × ${height} px and the photo is ${size.width} × ${size.height} px. They must match.` };
+  if (!boundedPng(bytes)) return { reason: 'mask-unreadable: The mask PNG is damaged.' };
   let data: Uint8Array;
   try { data = PNG.sync.read(bytes).data; } catch { return { reason: 'mask-unreadable: The mask PNG is damaged.' }; }
   let left = width, top = height, right = 0, bottom = 0, soft = 0, solid = 0;
@@ -53,14 +55,6 @@ function frameFor(p: Photo, box: Box, ts: Target[], scope: string): Frame {
   const fits = (margin: number, t: Target): boolean => geometry(p, t, { ...frame, margin }).status === 'ready';
   return ts.every(t => fits(frame.margin, t) || !fits(0, t)) ? frame : { ...frame, margin: 0 };
 }
-async function firstFile(folder: string, names: string[]): Promise<{ file: string; bytes: Buffer } | null> {
-  for (const file of names) {
-    const path = join(folder, file);
-    if (!(await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; }))) continue;
-    return { file, bytes: await readFile(path, CAPS.file) };
-  }
-  return null;
-}
 export async function readMarks(request: MarkRequest, photos: Photo[], ts: Target[]): Promise<SuppliedMarks> {
   const maskDir = request.maskDir === null ? null : localPath(request.maskDir), boxesPath = request.boxesPath === null ? null : localPath(request.boxesPath);
   if (maskDir) demand((await lstat(maskDir).catch(() => null))?.isDirectory(), 'mask-folder-not-found: ' + maskDir);
@@ -70,6 +64,8 @@ export async function readMarks(request: MarkRequest, photos: Photo[], ts: Targe
     demand(isRecord(value), 'marks-file-must-map-photo-names-to-boxes'); boxes = value; boxesSha256 = sha256(bytes);
     for (const name of Object.keys(boxes)) demand(photos.some(p => p.name === name), 'marks-file-names-a-photo-that-is-not-in-the-folder: ' + JSON.stringify(name));
   }
+  // Names as the folder spells them: on a Mac, opening mug.png also finds Mug.png, which may be another photo's mask.
+  const present = new Set(maskDir ? await readdir(maskDir) : []);
   const stems = maskStems(photos.map(p => p.name)), rows: MarkRow[] = [];
   for (const p of photos) {
     const row: MarkRow = { id: p.id, file: null, sha256: null, frame: null, reason: null }; rows.push(row);
@@ -84,13 +80,13 @@ export async function readMarks(request: MarkRequest, photos: Photo[], ts: Targe
       continue;
     }
     if (!maskDir) continue;
-    const names = [`${p.sha256}.png`, `${stems.get(p.name)}.png`];
-    let found: Awaited<ReturnType<typeof firstFile>>;
-    try { found = await firstFile(maskDir, names); }
+    const names = [`${p.sha256}.png`, ...(stems.has(p.name) ? [`${stems.get(p.name)}.png`] : [])];
+    const file = names.find(n => present.has(n)); if (!file) continue;
+    let bytes: Buffer;
+    try { bytes = await readFile(join(maskDir, file), CAPS.file); }
     catch { row.reason = 'mask-unreadable: The mask file could not be read.'; continue; }
-    if (!found) continue;
-    row.file = found.file; row.sha256 = sha256(found.bytes);
-    const result = maskBox(found.bytes, p);
+    row.file = file; row.sha256 = sha256(bytes);
+    const result = maskBox(bytes, p);
     if ('box' in result) row.frame = frameFor(p, result.box, ts, 'Product area from the supplied mask'); else row.reason = result.reason;
   }
   return { version: 1, kind: 'photo-crop-marks', maskDir, boxesPath, boxesSha256, rows };

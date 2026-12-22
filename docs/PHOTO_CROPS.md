@@ -52,6 +52,7 @@ A box wins over a mask for the same photo:
 These photos arrive marked and authorized in `review.html` and in `framing.json` inside
 the job, which `render` uses when `--framing` is left out. Photos with neither a mask nor
 a box stay blank: mark them on the page and pass its download with `--framing` as below.
+Mask names must match exactly, capitals included: `Mug.png` is not the mask for `mug.jpg`.
 Masks and boxes must stay in place unchanged, and cannot be combined with a previous framing.
 
 ### Verdicts

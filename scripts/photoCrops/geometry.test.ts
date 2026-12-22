@@ -7,7 +7,9 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { embedPngIccProfile } from '@/lib/export/metadata';
 import { buildMatrixTrcIccProfile, srgbIccProfile } from '@/lib/export/srgbProfile';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/documentColorSettings';
-import type { Raster } from '../graphicsPack/decode';
+import { crc32, type Raster } from '../graphicsPack/decode';
+import { parse } from './contract';
+import { deflateSync } from 'node:zlib';
 
 /** Exhaustive integer rectangles use cross products and containment, without the production interval algebra. */
 function scalar(s: Size, t: Size, m: Marks): Box | null {
@@ -83,5 +85,22 @@ describe('colour profiles', () => {
     for (const profile of [srgbIccProfile().slice(0, 60), huge]) {
       expect(await tagged(profile)).toMatchObject({ ok: false, reason: expect.stringContaining('colour-profile-unreadable') });
     }
+  });
+});
+describe('hostile files', () => {
+  const chunk = (type: string, body: Buffer): Buffer => { const out = Buffer.alloc(12 + body.length); out.writeUInt32BE(body.length); out.write(type, 4, 'latin1');
+    body.copy(out, 8); out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length); return out; };
+  const header = (side: number, interlace: number): Buffer => { const b = Buffer.alloc(13); b.writeUInt32BE(side); b.writeUInt32BE(side, 4); b.set([8, 2, 0, 0, interlace], 8); return chunk('IHDR', b); };
+  const png = (inflated: number, ...headers: Buffer[]): Buffer => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...headers, chunk('IDAT', deflateSync(Buffer.alloc(inflated))), chunk('IEND', Buffer.alloc(0))]);
+  it('holds a PNG whose later header or interlaced data asks for more than its first header says', async () => {
+    expect(await admitPhoto(png(207, header(8, 1)))).toMatchObject({ ok: true });
+    for (const bytes of [png(1 << 20, header(8, 1)), png(64 * 193, header(8, 0), header(64, 0))]) {
+      expect(await admitPhoto(bytes)).toMatchObject({ ok: false, reason: expect.stringContaining('photo-unreadable') });
+    }
+  });
+  it('reads back the JSON of a full 512-photo job and still refuses repeated keys', () => {
+    const rows = Array.from({ length: 2048 }, (_, i) => ({ id: String(i), crop: { left: 0, top: 0, right: i, bottom: i }, note: 'a "quoted": {brace}' }));
+    expect(parse(Buffer.from(JSON.stringify(rows)))).toEqual(rows);
+    expect(() => parse(Buffer.from('{"a":{"b":1},"\\u0061":2}'))).toThrow('duplicate-json-key');
   });
 });
