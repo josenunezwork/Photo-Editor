@@ -6,14 +6,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DELETE_LOOK_COPY, DELETED_LOOKS_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), remove: vi.fn(), use: vi.fn(), removeLook: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), remove: vi.fn(), use: vi.fn(), removeLook: vi.fn(), deletedLooks: vi.fn(), restore: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -22,10 +22,11 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: ports.use, readLookKeptPhotos: async () => null }));
 vi.mock('@/ui/projects/look-versions/wholeLookUse', () => ({ readWholeLookUse: async () => ({ kept: 0, drafts: 0, running: false }) }));
-vi.mock('@/ui/projects/look-versions/deleteSavedLook', () => ({ deleteSavedLook: ports.removeLook }));
+vi.mock('@/ui/projects/look-versions/lookTrash', () => ({ MAX_DELETED_LOOKS: 20, deleteSavedLook: ports.removeLook, deleteLookPermanently: vi.fn(),
+  readDeletedLooks: ports.deletedLooks, restoreDeletedLook: ports.restore }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
 
-beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
+beforeEach(() => { vi.stubGlobal('crypto', webcrypto); ports.deletedLooks.mockResolvedValue([]); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | null>, newerOtherContent = false) {
@@ -37,8 +38,11 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   })) };
   // With `newerOtherContent`, a later saved version of other content follows the one deleted.
   const newer = { ...version, version: version.version + 1, contentDigest: `${version.contentDigest.slice(0, -1)}${version.contentDigest.endsWith('0') ? '1' : '0'}` };
+  // Without it, an earlier version stays behind: deleting a look's only version deletes the look instead.
+  const earlier = { ...newer, version: 0 };
   const method = { methodId: version.methodId, name: version.definition.name,
-    versions: newerOtherContent ? [{ version, proof, stale: false }, { version: newer, proof, stale: false }] : [{ version, proof, stale: false }] };
+    versions: newerOtherContent ? [{ version, proof, stale: false }, { version: newer, proof, stale: false }]
+      : [{ version: earlier, proof, stale: false }, { version, proof, stale: false }] };
   ports.saved.mockResolvedValue({ methods: [method] });
   ports.coverage.mockReturnValue(new Map());
   ports.remove.mockResolvedValue(undefined);
@@ -48,7 +52,7 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
-  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion })).at(-1)!);
+  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion })).at(newerOtherContent ? -1 : 0)!);
   const dialog = await screen.findByRole('alertdialog');
   return { user, version, project, dialog, confirm: within(dialog).getByRole('button', { name: COPY.deleteAction }) };
 }
@@ -200,7 +204,7 @@ it('offers Delete… last in the look\'s More menu, asks about the whole look, a
   expect(rows.at(-1)!.textContent).toBe(DELETE_LOOK_COPY.launch);
   await user.click(rows.at(-1)!);
   const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
-  await waitFor(() => expect(dialog.textContent).toContain('and all 2 of its versions? No photo in this project was made with it. This cannot be undone.'));
+  await waitFor(() => expect(dialog.textContent).toContain('and all 2 of its versions to Recently deleted? No photo in this project was made with it. You can restore it until you delete it permanently.'));
   await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.cancel }));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.reviewMore })));
   expect(ports.remove).not.toHaveBeenCalled();
@@ -214,11 +218,63 @@ it('after a look is deleted, moves focus to the list and not to the row that is 
   await user.click((await screen.findAllByRole('menuitem')).at(-1)!);
   // The list is still being read again when the question closes, so the row is still there.
   ports.saved.mockReturnValue(new Promise(() => {}));
-  ports.removeLook.mockResolvedValue(true);
+  ports.removeLook.mockResolvedValue({ status: 'deleted', deletionId: 'deletion' });
   const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
-  await waitFor(() => expect(dialog.textContent).toContain('This cannot be undone.'));
+  await waitFor(() => expect(dialog.textContent).toContain('You can restore it'));
   await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.action }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(ports.removeLook).toHaveBeenCalledWith(project.id, expect.any(Array));
   await waitFor(() => expect(document.activeElement?.id).toBe('project-methods-saved'));
+});
+
+async function deleteOnlyLook() {
+  const version = await sampleTestVersion();
+  const { proof } = await sampleTestProof(version, 5);
+  const method = { methodId: version.methodId, name: 'Studio', versions: [{ version, proof, stale: false }] };
+  const deleted = { deletionId: 'deletion', methodId: version.methodId, name: 'Studio', versions: 1, deletedAt: Date.now() };
+  ports.saved.mockResolvedValue({ methods: [method] });
+  ports.coverage.mockReturnValue(new Map());
+  ports.use.mockResolvedValue(new Map());
+  const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  const user = userEvent.setup();
+  await screen.findByText('Studio');
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
+  await user.click(await screen.findByRole('button', { name: COPY.deleteVersion }));
+  // The look's only version is the look, so the question is the look's.
+  const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
+  await waitFor(() => expect(dialog.textContent).toContain('Move “Studio” to Recently deleted?'));
+  ports.removeLook.mockResolvedValue({ status: 'deleted', deletionId: 'deletion' });
+  ports.saved.mockResolvedValue({ methods: [] });
+  ports.deletedLooks.mockResolvedValue([deleted]);
+  await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.action }));
+  return { user, method };
+}
+
+it('stays on the list after the last look is deleted, and Undo brings it back with focus on its More', async () => {
+  const { user, method } = await deleteOnlyLook();
+  expect(await screen.findByText(DELETED_LOOKS_COPY.moved('Studio'))).toBeTruthy();
+  expect(await screen.findByText(COPY.noSaved)).toBeTruthy();
+  expect(ports.remove).not.toHaveBeenCalled();
+  ports.restore.mockResolvedValue('restored');
+  ports.saved.mockResolvedValue({ methods: [method] });
+  ports.deletedLooks.mockResolvedValue([]);
+  await user.click(screen.getByRole('button', { name: DELETED_LOOKS_COPY.undo }));
+  expect(await screen.findByText(DELETED_LOOKS_COPY.restored('Studio'))).toBeTruthy();
+  expect(ports.restore).toHaveBeenCalledExactlyOnceWith('shop', expect.objectContaining({ deletionId: 'deletion', methodId: method.methodId }));
+  expect(screen.queryByText(DELETED_LOOKS_COPY.moved('Studio'))).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.reviewMore })));
+});
+
+it('opens on the list, not on samples, when every look is in Recently deleted', async () => {
+  ports.saved.mockResolvedValue({ methods: [] });
+  ports.coverage.mockReturnValue(new Map());
+  ports.deletedLooks.mockResolvedValue([{ deletionId: 'deletion', methodId: 'studio', name: 'Studio', versions: 2, deletedAt: Date.now() }]);
+  const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: DELETED_LOOKS_COPY.toggle(1) }));
+  expect(screen.getByText('2 versions · Deleted just now')).toBeTruthy();
+  expect(screen.getByRole('button', { name: DELETED_LOOKS_COPY.restore })).toBeTruthy();
 });

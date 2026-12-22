@@ -68,6 +68,8 @@ import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
 import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
+import { readDeletedLooks } from '@/ui/projects/look-versions/lookTrash';
+import { DeletedLooks } from '@/ui/projects/look-versions/DeletedLooks';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -749,6 +751,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [deletingLook, setDeletingLook] = useState<SavedProjectMethod | null>(null);
+  // The look just deleted: its line above the list offers Undo.
+  const [undoDeletion, setUndoDeletion] = useState<string | null>(null);
   // The pre-trial room warning shows only when saving a new version would really be refused for room.
   const versionSlotBlocked = useLookVersionSlotBlocked(project.id, base);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
@@ -1029,10 +1033,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setView('request');
         return;
       }
-      const otherAvailable = await hasOtherProjectMethods(project.id);
+      const [otherAvailable, deletedLooks] = await Promise.all([hasOtherProjectMethods(project.id), readDeletedLooks(project.id)]);
       if (!live.current) return;
       setHasOtherLooks(otherAvailable);
-      if (!otherAvailable) setView('samples');
+      // The list is the only place that shows Recently deleted, so it stays reachable when every look was deleted.
+      if (!otherAvailable && !deletedLooks?.length) setView('samples');
     }
   };
   useEffect(() => {
@@ -1665,6 +1670,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
         {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
+        <DeletedLooks offered={!newPhotoLimit && !fixedScope} onRestored={async () => { onLooksChanged?.(); await rereadSaved(true); }}
+          onUndoDone={() => setUndoDeletion(null)} projectId={project.id} savedLook={savedLookMenuTrigger} undoDeletion={undoDeletion}>
         <ul className="grid gap-2">
           {(savedLooks ?? []).map(method => {
             const latest = method.versions.at(-1)!;
@@ -1854,13 +1861,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     }} type="button">
                       {entry.stale ? COPY.retryStaleLook : COPY.applyVersion(entry.version.version)}
                     </button> : null}
-                    <button className={DANGER_GHOST} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
+                    {/* The only version is the look itself, so it goes to Recently deleted like any deleted look. */}
+                    <button className={DANGER_GHOST} onClick={() => { if (method.versions.length > 1) setDeleting(entry.version); else setDeletingLook(method); }} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
               </ul></div> : null}
             </li>;
           })}
         </ul>
+        </DeletedLooks>
         {savedGroupState ? <ProjectMethodUncoveredSizeGroups documentById={documentById} donorName={savedGroupState.donor.name}
           donorSize={savedGroupState.donor.size} groups={savedGroupState.uncovered}
           onStartGroup={group => startGroupFromDonor(group, savedGroupState.donor.settings)} /> : null}
@@ -2327,7 +2336,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div>
     </Dialog> : null}
     {deletingLook ? <DeleteLookDialog key={deletingLook.methodId} look={deletingLook} onClose={() => setDeletingLook(null)}
-      onDeleted={() => { onLooksChanged?.(); void reload(); }} project={project}
+      onDeleted={deletionId => { setUndoDeletion(deletionId); onLooksChanged?.(); void rereadSaved(true); }} project={project}
       returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
