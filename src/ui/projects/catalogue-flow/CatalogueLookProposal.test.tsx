@@ -87,7 +87,8 @@ it('hands the look to Ask once per click on Change with Ask, and never opens the
   const onChangeWithAsk = vi.fn();
   const onChange = vi.fn();
   render(panel({ onChange, onChangeWithAsk }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.changeWithAsk }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.describeChangeInAsk }));
   expect(onChangeWithAsk).toHaveBeenCalledTimes(1);
   expect(onChangeWithAsk).toHaveBeenCalledWith(handoff);
   expect(onChange).not.toHaveBeenCalled();
@@ -97,12 +98,15 @@ it('hands the look to Ask once per click on Change with Ask, and never opens the
 it('offers no Change button on a page that has not given it Ask, and holds it while the look is being saved', () => {
   strip();
   render(panel());
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  expect(screen.queryByRole('button', { name: COPY.describeChangeInAsk })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.changeWithAsk })).toBeNull();
   cleanup();
   strip({ committing: true });
   const onChangeWithAsk = vi.fn();
   render(panel({ onChangeWithAsk }));
-  const button = screen.getByRole('button', { name: COPY.changeWithAsk });
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  const button = screen.getByRole('button', { name: COPY.describeChangeInAsk });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(button);
   expect(onChangeWithAsk).not.toHaveBeenCalled();
@@ -142,14 +146,20 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   // No fill until hover: the ghost recipe, the same as the two controls before it.
   expect(notNow.className).toBe(`${GHOST} ml-auto`);
-  // One quiet row under the primary: Change with Ask, Adjust, then Not Now pushed to the right end.
+  // One quiet row under the primary: Adjust at the left, Not Now pushed to the right end; Ask's button waits in the Adjust row.
   const quietRow = notNow.parentElement!;
   expect(quietRow.contains(use)).toBe(false);
   expect(use.nextElementSibling!.nextElementSibling).toBe(quietRow);
   expect([...quietRow.querySelectorAll('button')].map(button => button.getAttribute('data-catalogue-look-proposal-change-with-ask') !== null ? 'ask'
-    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['ask', 'adjust', 'not-now']);
+    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['adjust', 'not-now']);
   expect(notNow.classList.contains('ml-auto')).toBe(true);
-  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')!.className).toBe(GHOST);
+  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')).toBeNull();
+  fireEvent.click(quietRow.querySelector('[data-catalogue-look-adjust]')!);
+  const row = document.querySelector('[data-catalogue-look-adjust-row]')!;
+  const ask = row.querySelector<HTMLElement>('[data-catalogue-look-proposal-change-with-ask]')!;
+  expect(ask.className).toBe(GHOST);
+  expect(ask.textContent).toBe('Describe a Change in Ask');
+  expect(row.lastElementChild!.contains(ask)).toBe(true);
   expect(quietRow.querySelector('[data-catalogue-look-adjust]')!.className).toBe(GHOST);
   // The row reaches 12 px past the column on each side, so the ghosts' labels line up with the primary's edges.
   expect(quietRow.classList.contains('-mx-3')).toBe(true);
@@ -280,7 +290,8 @@ it('offers no primary and tells Ask of no look when every photo is left alone', 
   expect(screen.queryByRole('button', { name: /Use This Look/ })).toBeNull();
   // The rest of the strip stays: the look in words and the way to change it.
   expect(summary()).toBe('White · Landscape · Roomy framing');
-  expect(screen.getByRole('button', { name: COPY.changeWithAsk })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  expect(screen.getByRole('button', { name: COPY.describeChangeInAsk })).toBeTruthy();
   expect(askProjectStanding('shop')).toBeNull();
 });
 

@@ -571,6 +571,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const adjustReason = holdAdjust ? (committing ? COPY.adjustWaitSaving : COPY.adjustWaitSamples) : undefined;
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const adjustable = shown !== null && !nothingToShow;
+  // Under Adjust, at the end of its row, once that row can open; with no Adjust it stays in the quiet row so Ask is never out of reach.
+  const changeWithAskButton = onChangeWithAsk ? <button aria-disabled={committing || undefined} className={GHOST} data-catalogue-look-proposal-change-with-ask
+    onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{adjustable ? COPY.describeChangeInAsk : COPY.changeWithAsk}</button> : null;
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
   const stuckHeld = !ready && step.kind === 'stuck';
@@ -637,8 +640,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
       {/* The filled primary stands alone; the quieter choices share one row under it, Not Now at its right end. */}
       <div className="-mx-3 flex flex-wrap items-center gap-x-1">
-        {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={GHOST} data-catalogue-look-proposal-change-with-ask
-          onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}
+        {adjustable ? null : changeWithAskButton}
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
         {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className={GHOST}
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
@@ -649,6 +651,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </div>
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
+      {changeWithAskButton ? <span className="ml-auto">{changeWithAskButton}</span> : null}
     </div> : null}
   </section>;
 }
