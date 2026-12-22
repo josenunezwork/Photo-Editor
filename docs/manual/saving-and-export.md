@@ -51,7 +51,7 @@ there — open a document first.
 3. Inspect the results and their checks. **Open Result** opens the current photo's rendered PNG
    in a new document tab; when several profiles produced files, each button names its profile.
    This is a flattened image for further editing, not a layered copy of the source.
-4. Use **Download** for passing images and **Download report (JSON)** for the report. **Include
+4. Use **Download** for passing images and **Download Report** for the report. **Include
    warnings** includes warned outputs in the download choice. Opening a result does not certify
    that a marketplace will accept it.
 
@@ -115,16 +115,15 @@ from the new saved identity.
 
 For a standalone document, the status bar's save-state control opens **Project Save Details**.
 It separates **Next Save**
-(opened file or browser download), **Last Savepoint**, and **Latest Ordinary Save Attempt**.
+(opened file or Downloads folder), **Last File Save**, and **Last Saved Version**.
 Reading these details does not request permission or read a device file.
 
 An attempt retains refusal, delivery and incomplete editor-bookkeeping evidence. A past receipt
 does not certify later edits or saved-selection changes. A failed write or close may still have
 changed the opened file; an uncertain download may already have reached the browser.
 
-Review the file or downloads before acknowledging another save, then deliberately choose
-**Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save Current
-Document** (**Save Again** once an attempt exists), with the save as its one primary. Save As opens
+Review the file or downloads before acknowledging another save, then deliberately choose **Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save**
+(**Save Again** once an attempt exists), with the save as its one primary. Save As opens
 its existing Save Copy workflow. It can
 stop ordinary Save from updating the original file even if a later editor step fails; review
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
@@ -207,26 +206,25 @@ measure what you are about to ship.
 quality, publish, share*. The palette also lists it under its automation alias **Export As**; its
 command id is `editor.file.export-as`.
 
-A queue of several sizes reports the file it is working on — *Encoding 3 of 8…* — and **Cancel**
-becomes **Stop** while it runs. After Stop, the button is disabled and shows **Stopping…** while the
+A queue of several sizes reports the file it is working on — *Encoding 3 of 8…* — and **Cancel** becomes **Stop** while it runs. After Stop, the button is disabled and shows **Stopping…** while the
 current file finishes. Stop takes effect between files and cannot interrupt the current encode.
 If that file finishes successfully, its download is requested. When targets remain, the dialog
-stays open to report *Requested downloads for 3 of 8 files.* This count does not confirm that the
+stays open to report *Downloaded 3 of 8 files.* This count does not confirm that the
 files reached disk. The header close button stays disabled until the run settles, so the batch
 reports before it can be closed.
 
 The dialog is titled **Export Image**. Nothing you do inside it modifies the document.
 
-In the Essentials workspace it opens in a **simple form**: the preview with its encoded size, the
-**File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
-**Height** for the export size, then **Cancel** and **Export**. One **More export options** control
+In the Essentials workspace it opens in a **simple form**: the preview with its file size, the **Export preset** list, the **File name**,
+**Format**, **Quality** when the format has one, and **Scale %**, **Width** and **Height** for the
+export size, then **Cancel** and **Export Image**. One **More export options** control
 switches to the **full form** described in the rest of this section, and back; the choice is
 remembered on this device. In Pro the dialog always opens in the full form. In the full form,
 **Format**, **Quality**, and **Scale % / Width / Height** stay prominent above independently
 collapsible **Source and Color**, **Batch and File Limits**, metadata, **Saved Presets**, and
 delivery sections. Both forms show the same settings, so **Export** writes exactly what the full
 form would. When the simple form is hiding a setting that is active — Selection or Layer scope,
-more than one size or edited size settings, companion formats, a size limit, a white or black matte,
+more than one size or edited size settings, extra formats, a size limit, a white or black background,
 16-bit, or metadata — one line beside **More export options** names it, for example *“Also
 exporting: 3 sizes · JPEG copies · size limit”*.
 
@@ -237,15 +235,15 @@ footer to close the dialog.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
-<sub>Pro, so the full form · Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
+<sub>Pro, so the full form · Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured file size · click for full resolution</sub>
 
 ### The preview pane
 
-The **Reviewed source** names the captured document revision and active layer; the simple form
+The **Exporting** line names the captured photo and what is being exported; the simple form
 shows it only when the source needs reviewing again. The left half renders
 a preview from a real compositor snapshot of that source, re-rendered after a short debounce when
-scope, format, matte, quality, metadata or scale changes. A document edit, active-layer change or
-replacement retires the old preview. Choose **Use Current Source** to review the new source while
+scope, format, background, quality, metadata or scale changes. A document edit, active-layer change or
+replacement retires the old preview. Choose **Use Current Photo** to update the preview while
 keeping export settings. This does not start an export. Metadata also stays with those settings
 across source refreshes and later dialog visits; review it before the next download.
 
@@ -260,22 +258,21 @@ Under the image:
 - **Show preview on** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
   only how you view the preview; it never changes the exported pixels. Use it to inspect edge halos
   and semi-transparent areas.
-- **Encoded size** — the measured byte size of the file you are about to produce, encoded with the
+- **File size** — the measured byte size of the file you are about to produce, encoded with the
   exact settings selected (including density and metadata, which both change file size). For a
   native-size PNG with no metadata the app reports the snapshot's own byte size directly.
 
 The preview's header shows the output pixel dimensions.
 
-Encoded size is skipped in two honest cases:
+Two cases do not show a measured size:
 
-- Above 16 megapixels (source or target): *"Measured size is skipped above 16 megapixels to keep the
-  editor responsive."* The preview itself still renders, capped at 960 px on its long edge.
+- For large outputs the size may be marked `≈`: *"Estimated from encoded sample tiles; the final file
+  size may differ."*
 - For 16-bit TIFF: *"The file size is not shown for 16-bit TIFF because the preview works in 8-bit
   color."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
   declines.
 
-When measurement fails for another reason the note becomes *"Preview ready, but encoded size could
-not be measured: …"* and the preview still works. **Try Again** requests a fresh capture
+When measurement fails for another reason, the original preview stays visible and the note says the export size could not be measured. **Try Again** requests a fresh capture
 after a capture or measurement failure; it also retires an older pending preview so that result
 cannot replace the retry.
 
@@ -283,21 +280,21 @@ Every selected file uses the same reviewed source and submitted settings. If the
 before a later file is captured, the already captured file may finish and request its download;
 the selected uncaptured remainder is **Not requested**. Stop still acts between files. The retained run
 details keep earlier requested filenames visible. **Remaining** requires the same valid source
-review and settings; after **Use Current Source**, review and start a new export.
+review and settings; after **Use Current Photo**, review and start a new export.
 
 ### Comparing encodings
 
-Choose **Compare Encodings…**, wait for the current encoded preview to settle, then choose
+In the full form, choose **Compare Formats…**, wait for the current encoded preview to settle, then choose
 **Hold Reference**. Switch between **Reference** and **Current** in the same viewport and backdrop
 while changing format or quality. The comparison lists the actual preview dimensions, encoding
 and byte size. **Use Reference Settings** restores only its format and quality.
 
-Comparison accepts browser-displayable encoded previews up to 4 megapixels and 8 MiB. TIFF/PDF
+Comparison accepts browser-displayable encoded previews up to 2,048 px on the long edge, 4 megapixels and 8 MiB. TIFF/PDF
 source-pixel fallbacks and pending or failed previews cannot become references. Ordinary export
 limits remain unchanged.
 
 **Clear Reference** releases the held image. Changing the source, selected queue row, scale, scope,
-output matte or authored metadata also releases it, as does closing Export. The final export
+background or authored metadata also releases it, as does closing Export. The final export
 captures and encodes again; a matching preview does not prove identical output bytes or disk delivery.
 
 ### Export scope
@@ -332,20 +329,18 @@ Changing scope or the document does not reuse dimensions from a different captur
   if the browser actually encodes it: the app encodes a 1×1 test image and inspects the result,
   because browsers silently fall back to PNG for MIME types they do not support. If a remembered
   AVIF choice is unsupported, the format resets to PNG.
-- **Output matte** (full form) — **Alpha** (keep transparency), **W** (flatten onto white), **B** (flatten onto
-  black). JPEG and BMP always flatten; when exported alone the **Alpha** option is disabled with the
-  tooltip *"JPEG requires an opaque matte"* / *"BMP requires an opaque matte"*, and a remembered
-  transparent choice becomes white.
-- **Quality** — a 1–100 slider (default 92). Hidden for PNG, TIFF, BMP, and for PDF when the matte
-  is transparent, because those paths are lossless; a lossy delivery companion exposes it too.
+- **Background** (full form) — **Transparent** (keep transparency), **White** or **Black** (fill
+  transparent areas). JPEG and BMP always flatten, so only White and Black apply when they are
+  exported alone, and a remembered transparent choice becomes white.
+- **Quality** — a 1–100 slider (default 92). Hidden for PNG, TIFF, BMP, and for PDF when the background is transparent, because those paths are lossless; an extra lossy format exposes it too.
 - **Bit depth** (full form) — TIFF only: **8-bit** or **16-bit**. See below.
 
 The summary line above the preview restates the encoding as, for example, `PNG lossless`,
 `TIFF lossless`, `BMP lossless`, `PDF lossless`, `PDF JPEG 92%`, `JPEG 92%`, `WebP 80%`, `AVIF 60%`.
 
-When a lossy format uses a white matte, **Use PNG for Exact White** switches to a lossless PNG
+When a lossy format uses a white background, **Use PNG for Exact White** switches to a lossless PNG
 so the white background stays white. **Use Lossless WebP** sets WebP quality to 100% and
-keeps transparency when Alpha is selected.
+keeps transparency when Transparent is selected.
 
 ### Exporting square project photos
 
@@ -354,16 +349,16 @@ length in pixels. The export centers the whole photo and pads the remaining spac
 chosen background. Photos smaller than the square stay at their original scale. Long-edge
 sizes still cap the largest dimension and preserve the photo's aspect ratio.
 
-### Delivery formats
+### Several formats at once
 
-With PNG, JPEG or WebP as the primary format, choose companions under **Delivery formats** to
+With PNG, JPEG or WebP as the main format, tick extra formats under **Also save as** (in **Batch and File Limits**) to
 export several encodings of the selected sizes together. **Planned Files** lists the exact names,
-dimensions, effective matte, quality and metadata inclusion. The complete set must
+dimensions, effective background, quality and metadata inclusion. The complete set must
 contain at most eight files; reduce sizes or formats if it exceeds that limit. Files are never
 dropped automatically. Order follows the full size queue, with the primary format first at each size.
 
 The preview and measured size describe the primary format only. Choosing companions performs no
-encoding or download. One quality value applies to lossy files. Alpha remains available for a set
+encoding or download. One quality value applies to lossy files. Transparent remains available for a set
 with transparent formats: JPEG uses white for that choice, while PNG and WebP keep transparency.
 Each planned file states whether it carries authored metadata. Other primary formats retain their
 single-format workflow.
@@ -375,20 +370,18 @@ the format choices stay fixed; per-file settings remain in Export details for re
 ### 16-bit TIFF (deep colour)
 
 **Bit depth ▸ 16-bit** is offered only when the device's WebGL2 provides the float compositing
-pipeline. Where it does not, the option is disabled with the reason *"16-bit output needs the float
-compositing pipeline, which this device's WebGL2 lacks"* — it is never silently downgraded to an
+pipeline. Where it does not, the option is disabled with the reason *"This device cannot export at 16-bit color. Choose 8-bit to export here."* It is never silently downgraded to an
 8-bit file wearing a 16-bit label.
 
 Choosing it changes three things:
 
-- The size queue locks to one native-size file: *"16-bit TIFF locks the queue to one native-size
-  file — the resampling path is 8-bit only."* The resampler is an 8-bit canvas, and one pass through
+- The size queue locks to one native-size file: *"16-bit TIFF exports one full-size file and keeps your 8-bit sizes for presets."* The resampler is an 8-bit canvas, and one pass through
   it would destroy the deliverable.
-- Encoded size is not measured (above).
+- File size is not measured (above).
 - The 16-bit choice is deliberately **not** stored in export presets and resets to 8-bit every time
   you open the dialog.
 
-The preset area shows the retained **8-bit queue** and its suffixes. Saving a preset uses that
+The preset area shows the **8-bit sizes saved with this preset** and their suffixes. Saving a preset uses that
 queue, while the current deep TIFF export remains one native-size file. If the retained queue is
 invalid, switch to 8-bit to repair it before saving the preset. Applying a preset uses 8-bit output.
 
@@ -418,8 +411,7 @@ You can prepare up to **8** output sizes and choose which ones to export in one 
 Each row has an inclusion checkbox independent of the row used for preview and size editing.
 **Include All** selects every prepared size. New visits, width-set replacements and added rows begin
 included. Delivery presets restore each size's inclusion; older presets include all saved sizes.
-The footer shows selected and queued counts; **Export N Selected Files** uses
-the selected subset. With none selected, export stays unavailable and explains what to choose.
+The footer shows selected and queued counts; **Export N Files** uses the selected subset. With none selected, export stays unavailable and explains what to choose.
 Unchecking a size keeps its settings and suffix. Full-queue filename resolution happens before
 selection, so exporting one row from a larger queue preserves the reviewed suffix and order.
 
@@ -457,31 +449,29 @@ becomes 1275×1650 px on a 4.25×5.5 in page.
 
 ### Preparing several pixel widths
 
-Choose **Prepare Width Set…** to enter 1–8 integer widths separated by commas or newlines. Review
-the requested width, resulting dimensions, scale and filename for every output. Proposed suffixes
+Choose **Prepare Widths…** to enter 1–8 whole widths separated by commas or new lines, then **Check Widths**. Review the requested width, resulting dimensions, scale and filename for every output. Proposed suffixes
 such as `-320w` identify each width. The review keeps your order and reports duplicate or unattainable
 sizes instead of silently substituting them.
 
-**Replace Size Queue** replaces the current sizes and custom suffixes together after showing what
+**Replace Size List** replaces the current sizes and custom suffixes together after showing what
 will be displaced. Cancel keeps the queue unchanged. This prepares settings only; export remains a
 separate action. Existing export presets continue to store relative scales, so their pixel sizes
 can change with the source. Native-size 16-bit TIFF keeps its existing size restriction.
 
 ### Metadata
 
-The collapsible **Metadata** section (marked *Optional*) offers exactly three fields: **Author**
-(up to 256 characters), **Copyright** (512), and **Description** (2,048). Its own copy states the
-boundary, the second half as the fields' accessible description:
+**Privacy** chooses between **Include author and copyright** and **Leave them out**. The collapsible
+**Author and copyright** section offers exactly three fields: **Author** (up to 256 characters),
+**Copyright** (512), and **Description** (2,048). PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF,
+and BMP do not. The dialog states the boundary:
 
-> PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No
-> location, camera details, or timestamps are added.
+> Location and camera details are always removed. Only the author and copyright below can be kept.
 
 Points worth knowing:
 
 - Entries apply to **eligible selected files**; PNG/JPEG companions can carry them when WebP is primary.
-- If no selected format can carry metadata, the fields are disabled and the panel says
-  *"GIMPshop Web does not embed metadata in <FORMAT> exports. Entries stay available if you switch
-  formats."* Nothing is silently dropped; nothing is silently written either.
+- If no selected format can carry metadata, the header summary says so and the entries stay
+  available if you switch formats. Nothing is silently dropped; nothing is silently written either.
 - The header summary reads, for example, "2 fields set · Included in PNG", "1 field retained · Not
   included in BMP", "Available for TIFF", or "Not included in WebP".
 - **Clear Fields** empties all three fields; the status line confirms *"Metadata cleared."*
@@ -495,8 +485,7 @@ Points worth knowing:
 
 ### Saved presets
 
-**Saved preset** stores a named setup — export scope, primary and companion formats, authored output
-matte, quality, preview backdrop, the whole size queue with its inclusion choices, and the maximum
+**Saved preset** stores a named setup — export scope, main and extra formats, background, quality, preview backdrop, the whole size queue with its inclusion choices, and the maximum
 file size — in this browser, up to 12 presets, names up to 40 characters.
 Type a name in **Name this setup** and press **Save** (or Enter). If that name already exists,
 review the proposed settings and choose **Replace Preset** or **Cancel**. Changing the proposed preset
@@ -527,10 +516,8 @@ preset storage is unavailable, and refresh never retries a write for you.
 
 ### Running the export
 
-The footer states the count once — `1 selected file / 1 queued file · <name>`, or `N selected files /
-M queued files` — and the action button reads **Export 1 Selected File** or **Export N Selected
-Files**. In the simple form with exactly one file, the footer shows only the file name and the
-button reads **Export**. Invalid rows still count toward
+The footer states the count once — `1 file · <name>`, or `2 of 3 files` when some are left out — and
+the action button reads **Export 1 File** or **Export N Files**. In the simple form with exactly one file, the footer shows only the file name and the button reads **Export Image**. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
 reads **Encoding…** and the dialog cannot be closed.
 
@@ -553,7 +540,7 @@ also remains visible after a later attempt because a duplicate may have been req
 
 Remaining uses the originally included, unfinished files while the exact reviewed source generation,
 settings, delivery formats and file inclusion still match. Changing only quality or the maximum
-size can offer **Export Revised Remaining**, with the proposed changes shown for each unfinished
+size can offer **Export the Rest with New Settings**, with the proposed changes shown for each unfinished
 file. Requested and omitted files keep their historical settings and outcomes. Unconfirmed requests
 must be explicitly omitted before revised continuation; restore unchanged settings to retry them.
 Changing the source, file plan, inclusion or other settings still requires **Restart Selected**.
@@ -561,21 +548,22 @@ It uses the current subset, settings and a valid reviewed source, and warns that
 requested files may download again. Excluded queue sizes never appear as failed or unrequested
 files in that run's receipts. Single-file, first-file and final-file failures retain recovery choices.
 
-Complete delivery now **stays open** with **Done** and **Configure New Delivery**. **Done** returns
-to editing with the latest report retained. **Configure New Delivery** ends the live recovery plan,
+A finished export **stays open** with **Done** and **Export Again**. **Done** returns
+to editing with the latest report retained. **Export Again** (**Set Up a New Export** after an
+export that did not finish) ends the live recovery plan,
 keeps the current settings as a fresh draft and returns to configuration. That gesture starts no
 encoding or download. A later export can request previously requested or uncertain files again,
 so check browser downloads first. Warnings, omissions and earlier uncertainty remain inspectable.
 If export cannot start, the footer explains the refusal and the dialog stays open.
 
-### Inspecting the last delivery
+### Inspecting the last export
 
-**Last Delivery** retains one detached report for the latest settled plan, including continuations.
+**Last Export** retains one detached report for the latest settled plan, including continuations.
 It survives closing and reopening Export while the Export workspace remains loaded. It is replaced
-by the next settled plan, removed by **Clear Last Delivery**, or lost when that workspace unloads;
+by the next settled plan, removed by **Clear Last Export**, or lost when that workspace unloads;
 nothing is written to browser storage.
 
-Choose **Review Last Delivery…** to load **Historical Delivery Details** on demand. The report shows
+Choose **Show Last Export…** to load the **File details** on demand. The report shows
 captured source metadata, submitted scope and per-file settings, planned dimensions and names,
 native returned names where available, latest statuses, omissions and earlier uncertainty. It
 describes a plan, not a complete attempt history or a frozen batch of pixels. A requested download
@@ -585,7 +573,7 @@ disk arrival or correspondence to the photo currently open.
 Detailed retention is limited to **8 files and 65,536 UTF-16 units** of copied metadata. When details
 cannot be retained, the latest counts and an explicit unavailable-details explanation replace the
 older report; the app does not substitute old details. If the detail surface fails to load, the
-summary remains and **Try Loading Delivery Details Again…** retries presentation only.
+summary remains and **Try Showing Details Again…** retries presentation only.
 
 Historical review offers no retry or export action. **Export Remaining** and uncertainty decisions
 belong only to the original live export visit; reopening or inspecting a report cannot restore
@@ -747,7 +735,7 @@ Times New Roman, or Courier New at regular/bold weight, including italic without
 decorations, retains editable metadata and its raster preview; cross-application redraw may change
 layout. Other losses include non-destructive scale/rotation and perspective (source pixels
 and position are written without the transform), the document selection, and the source ICC profile
-(*"cannot be written through ag-psd and was omitted"*). Blend modes with no faithful PSD equivalent
+(*"The source ICC profile cannot be written in PSD exports and was omitted."*). Blend modes with no faithful PSD equivalent
 export as Normal, with a warning naming the mode.
 
 Enabled drop/inner shadows, outer/inner glows, bevel, stroke, colour overlay and gradient overlay
@@ -768,13 +756,12 @@ above 512 MB is likewise refused rather than handed over.
 - **Image ▸ Flatten Image** and **Layer ▸ Stamp Visible** flatten *inside* the document, as undoable
   history commands. They read the same canonical composite the exporters read.
 - **Export OpenRaster — Flattened** (above) flattens into a file.
-- **Save Flattened Snapshot** is the Library fallback. When you add a document to a Library project
-  and an editable capture would exceed this device's transient or durable budget, the app offers a
-  confirmation dialog titled **Save Flattened Snapshot?** whose body reads: *"This will save one
-  rendered layer. The original layers, masks, and effects will not remain separately editable in this
-  Library snapshot."* The confirm button is **Save Flattened Snapshot**. Nothing degrades silently:
-  an editable request that cannot fit fails with *"This editable snapshot is too large for this
-  device. Choose Save Flattened Snapshot to continue."* and waits for your decision.
+- **Save Flattened** is the project fallback. When you save a photo to a project and an editable
+  capture would exceed this device's memory or storage budget, the app offers a confirmation dialog
+  titled **Save Flattened Version?** whose body reads: *"This saves the photo as one layer. Its
+  layers, masks, and effects won't stay separately editable in this version."* The confirm button is
+  **Save Flattened**. Nothing degrades silently: an editable request that cannot fit waits for your
+  decision.
 
 ## Clipboard delivery
 
@@ -822,12 +809,12 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   placeholder documents whose bytes live on another device. Limits: 512 MiB compressed, 4,096
   entries, 512 manifest documents, 512 MiB per expanded entry, 1 GiB total expanded.
 - When some documents could not be included, the export stops for review rather than downloading
-  silently. **Partial Archive** offers **Request Download** after reviewing the captured exclusions;
-  **Archive Has No Documents** explains how to recover sources before exporting again. Very large
+  silently. **Partial Backup** offers **Download** after reviewing the captured exclusions;
+  **Backup Has No Photos** explains how to recover sources before exporting again. Very large
   metadata can exceed the detail limit, which is disclosed instead of showing a partial list as
-  complete. **View Archive Details** retains one receipt during this Project Detail visit. It
+  complete. **View Backup Details** retains one receipt during this Project Detail visit. It
   separates included sources, exclusions and browser-request status. Closing releases prepared
-  bytes; **Export Project Again…** makes a fresh archive, and eligible projects can **Recover Sources…**.
+  bytes; **Back Up Again…** makes a fresh backup, and eligible projects can **Recover Sources…**.
   A browser-request error may follow an actual request, so inspect downloads before retrying.
   Archives read stored sources sequentially and exclude saved versions, Undo and live unsaved edits.
 
@@ -860,7 +847,7 @@ an exported, flattened, copied, or snapshotted image:
 
 ## What can go wrong
 
-**"Open a document before configuring export dimensions."** — The Export dialog has no document.
+**"Open or create a document to configure export dimensions"** — The Export dialog has no document.
 Open or create a document to enable **Export Image**.
 
 **"Each queued export must use a different scale."** / **"Each queued export must resolve to a unique
@@ -872,9 +859,7 @@ requested output is too large. Individual sides are capped at 32,767 px and the 
 (1 GB for 16-bit). Reduce the scale.
 
 **"Preview unavailable"** — The preview panel shows this heading with a specific cause underneath:
-*"The compositor preview hook is still starting. Try again in a moment."*, *"The compositor did not
-return an export preview."*, or *"Export preview failed."* The encoded-size note becomes *"Encoded
-size is unavailable because preview capture failed."* Close and reopen the dialog; if the WebGL
+*"The compositor preview hook is still starting. Try again in a moment."*, or *"The compositor did not return an export preview."* Close and reopen the dialog; if the WebGL
 context was lost, the canvas must recover first.
 
 **"Make a selection before exporting the selection."** / **"Select a layer before exporting the
@@ -882,10 +867,10 @@ active layer."** / **"Adjustment layers need a backdrop and cannot be exported a
 pixels."** — Scope preconditions. The dialog normally prevents these by disabling the scope button
 and falling back to Document with a visible notice.
 
-**"16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks."** — Deep
+**"This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here."** — Deep
 colour is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
 
-**"16-bit TIFF exports at the native document size only."** — A scaled 16-bit export was requested.
+**"16-bit TIFF exports use the photo's original size."** — A scaled 16-bit export was requested.
 The dialog normally locks the queue to prevent this.
 
 **"The browser could not encode the image."** / **"The browser could not encode the PDF image as
@@ -901,20 +886,20 @@ clear the fields; the dialog normally disables the fields first.
 characters."** / **"…contains invalid Unicode."** — Shorten the field, or remove control characters
 and unpaired surrogates.
 
-**"Export could not start."** — The submit path failed before encoding. The footer shows the specific
-message and the dialog stays open so nothing is lost.
+**"The export could not finish. Your photo is unchanged and no download was requested. Review the
+settings and try again."** — The export failed before a file was made. The dialog stays open so nothing is lost.
 
-**"Save failed."** — Project archive creation failed. A common specific cause is *"Unable to read
-pixels for layer "<name>"."* or *"Unable to read mask for layer "<name>"."*, which means the GPU
-readback did not return; recovering the WebGL context and retrying is the remedy.
+**"Unable to read pixels for layer "<name>"."** / **"Unable to read mask for layer "<name>"."** — The
+project file was not made because the GPU readback did not return; recovering the WebGL context and retrying is the remedy.
 
-**"Downloaded <file name>, but the tab changed during save and remains unsaved."** — The archive was
+**"Requested a browser download for “<file name>”, but the tab changed during save. Review the editor
+before saving again."** — The archive was
 produced and downloaded, but the document changed while it was being written, so the tab is not
 marked saved. The downloaded file is still valid for the revision it captured; save again to mark
 the current state.
 
-**"OpenRaster export failed."** / **"Photoshop export failed."** / **"Flattened OpenRaster export
-failed."** — The interchange writer refused. Specific causes it can report include a merged readback
+**"The layered file could not be prepared. No download was requested. Review the document and try
+again."** — The OpenRaster or Photoshop writer refused. Specific causes it can report include a merged readback
 that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
 the 1 GB limit, and a PSD output above the 512 MB limit.
 
@@ -922,12 +907,12 @@ the 1 GB limit, and a PSD output above the 512 MB limit.
 export was refused before it started because the canvas renderer was unavailable. Check the current
 canvas status before trying OpenRaster, Photoshop, or Flattened OpenRaster again.
 
-**"Copying images to the clipboard is not supported in this browser."** / **"Copy to clipboard
-failed."** — Use an export instead.
+**"Copying images to the clipboard is not supported in this browser."** / **"The photo could not be
+copied…"** — Check the browser's clipboard permission, or use an export instead.
 
-**"Export failed."** (Library) — A project or document export could not complete. For batch runs the
+**"The export could not finish…"** (projects) — A project or document export could not complete. For batch runs the
 summary line reports how many documents succeeded and how many could not be exported; for archives,
-the **Partial Archive** dialog names skipped documents and reasons when the complete details fit.
+the **Partial Backup** dialog names skipped photos and reasons when the complete details fit.
 If the metadata exceeds its retention limit, it preserves captured totals and request status and
 explicitly reports that full details are unavailable.
 
