@@ -409,7 +409,8 @@ successful recovery action can return focus from its still-focused numeric edito
 recovery summary. Focus moved elsewhere is preserved. Later gestures and document changes retire
 earlier completion feedback. Turning a layer's visibility on or off is announced: the Layers panel states the result —
 including how many selected layers changed, and whether a group above is still keeping the layer off
-the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
+the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). A wait shows nothing for its
+first 0.3 seconds, then a placeholder in the shape of what is coming, and after eight seconds a sentence saying why. The
 service-worker update banner announces that a new version is ready politely, with a
 **Reload** button beside it. While an automation runs an isolated variant, a polite status says
 *Working on your image. Editing is temporarily unavailable.*

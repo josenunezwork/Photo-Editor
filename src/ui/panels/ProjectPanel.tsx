@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { ProjectPhotoConflictLink } from '@/ui/projects/projectPhotoConflictPlacement';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -523,11 +524,11 @@ export function ProjectPanel() {
       <ProjectCleanupNotice />
       <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
-      {projects.length === 0 ? (
+      {!hydrated && projects.length === 0 ? <WaitRows local className="" name="projects" rowClassName="h-10" /> : projects.length === 0 ? (
         <div data-project-empty="true">
           <DialogEmptyState
             icon={FolderKanban}
-            message={hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+            message="No projects yet. Create one to group related documents."
           />
         </div>
       ) : (

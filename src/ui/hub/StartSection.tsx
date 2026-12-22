@@ -1,3 +1,4 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { Suspense, useState } from 'react';
@@ -199,7 +200,7 @@ export function StartSection({
           </>,
         }} />
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
-        <Suspense fallback={null}>
+        <Suspense fallback={<DialogWait name="Marketplace Batch" shape={{ widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 }} onClose={() => setMarketplaceOpen(false)} />}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
         </Suspense>
       </div>

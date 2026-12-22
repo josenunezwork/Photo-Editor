@@ -85,6 +85,7 @@ const ExportRecordSheet = retryableSurface(
   () => import('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'),
   'Exported Files',
   'dialog',
+  { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 5, title: null },
 );
 
 /** A link that is part of the band's line, so it is set at the line's own size (`!` because the recipe sets a smaller one). */

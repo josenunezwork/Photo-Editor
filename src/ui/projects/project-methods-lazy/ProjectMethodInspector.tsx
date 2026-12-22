@@ -97,6 +97,7 @@ const ShortcutsDialog = retryableSurface(
   async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }),
   'Keyboard Shortcuts',
   'dialog',
+  { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10 },
 );
 
 export function ProjectMethodInspector(props: InspectorProps) {
@@ -379,7 +380,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   } : readDraft;
   if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
     controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
-  if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
+  if (!result) return <p className="wait-quiet p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
     subjectRoute: result.receipt.subject?.route,
     capability: {
@@ -392,7 +393,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
     reference={reference ? { disabledReason: reference.disabledReason } : null} />, controlsSlot) : null;
   if (side === 'reference' && reference) {
     const pinned = reference.load?.candidate;
-    if (!pinned) return <>{controls}<p className="p-4 text-[13px]" role="status">{COPY.referenceLoading}</p></>;
+    if (!pinned) return <>{controls}<p className="wait-quiet p-4 text-[13px]" role="status">{COPY.referenceLoading}</p></>;
     const current = result.record.candidate;
     const pair = reference.swapped
       ? { left: current, right: pinned, leftLabel: COPY.thisSide, rightLabel: COPY.referenceSide }

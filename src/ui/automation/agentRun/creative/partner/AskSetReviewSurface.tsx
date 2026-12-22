@@ -188,7 +188,7 @@ function CompareUnavailable() {
 
 // Compare and its set measurements download on the first switch to Compare, not with the review.
 const AskSetCompareView = lazy(() => import('./AskSetCompareView').catch(() => ({ default: CompareUnavailable })));
-const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLookSave'), LOOK_COPY.title);
+const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLookSave'), LOOK_COPY.title, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-32px))]', rows: 6 });
 
 type ReviewMode = 'results' | 'compare';
 
@@ -2156,9 +2156,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   return <>
     {portalHost ? createPortal(surface, portalHost) : surface}
-    {lookOffer ? <Suspense fallback={<Dialog open title={LOOK_COPY.title} onOpenChange={open => { if (!open) setLookOffer(null); }}>
-      <p role="status" className="text-[12px]">{LOOK_COPY.preparing}</p>
-    </Dialog>}>
+    {lookOffer ? <Suspense fallback={null}>
       <AskSetProjectLookSave offer={lookOffer} onClose={() => setLookOffer(null)} onSaved={name => {
         setSavedLook({ intent: view.intent, name, projectId: lookOffer.project.id });
         setLookOffer(null);

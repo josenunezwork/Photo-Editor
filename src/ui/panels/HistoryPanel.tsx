@@ -1,3 +1,5 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -1608,7 +1610,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       {clearHistoryWorkflow.review ? (
         <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
           <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
-            <Suspense fallback={null}>
+            <Suspense fallback={<DialogWait name="Clear History" shape={{ rows: 2, title: null }} onClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />}>
               <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
             </Suspense>
           </HistoryClearLoadBoundary>
@@ -1644,7 +1646,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      {recipeWorkflow.review && !RecipeRecorder ? <p className="text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
+      {recipeWorkflow.review && !RecipeRecorder ? <p className="wait-quiet text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
       {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
         <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
         <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
@@ -2390,10 +2392,12 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      className="relative h-7 w-9 shrink-0 overflow-hidden rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill"
       data-history-thumbnail-status={status}
       role="img"
-    />
+    >
+      {status === 'pending' ? <span className="wait-quiet absolute inset-0"><SkeletonSheen /></span> : null}
+    </span>
   );
 }
 

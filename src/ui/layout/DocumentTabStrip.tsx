@@ -23,7 +23,7 @@ import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
-const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator');
+const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
 
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
@@ -537,7 +537,7 @@ export function DocumentTabStrip() {
       </div>
       {navigator.visit ? (
         <DocumentNavigatorLoadBoundary key={navigator.visit.id} visit={navigator.visit} onFailure={navigator.failDocumentNavigatorLoad}>
-          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>
+          <Suspense fallback={null}>
             <DocumentNavigatorHost onLoadClose={() => navigator.closeDocumentNavigator(navigator.visit!)}
               visit={navigator.visit} onClose={navigator.closeDocumentNavigator} />
           </Suspense>

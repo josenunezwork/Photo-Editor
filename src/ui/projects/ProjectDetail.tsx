@@ -1,3 +1,5 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
+import { ProjectGridWait } from './ProjectWait';
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
 import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
@@ -315,7 +317,7 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
-const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
+const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 
@@ -324,7 +326,7 @@ const ProjectDocumentSelectionInspector = retryableSurface(() => import('@/ui/pr
 const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/projects/ProjectDocumentSelectionResults'), PROJECT_DOCUMENT_SELECTION_COPY.results, 'inline');
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
-const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH, 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]', rows: 8, title: null });
 // Saved recorded automations: the picker and its routing load on first use.
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
@@ -346,12 +348,12 @@ const RememberLine = retryableSurface(async () => ({ default: (await import('@/u
 const AskAgainLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/AskAgainLine')).AskAgainLine }), 'Remember this', 'inline');
 const RememberedBandLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedBandLine')).RememberedBandLine }), 'Remembered', 'inline');
 const RememberedList = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedList')).RememberedList }), 'Remembered', 'inline');
-const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/ForgetDialog')).ForgetDialog }), 'Forget');
+const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/ForgetDialog')).ForgetDialog }), 'Forget', 'dialog', { rows: 1, title: null });
 // The two command-line cards under Project options. They know nothing of the project: no names, photos or looks.
-const CommandLineCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line/CommandLineCard')).CommandLineCard }), 'Copy the Command');
-const CommandLineResultsCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line-results/CommandLineResultsCard')).CommandLineResultsCard }), 'Command-Line Results');
+const CommandLineCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line/CommandLineCard')).CommandLineCard }), 'Copy the Command', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-32px))]', title: null });
+const CommandLineResultsCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line-results/CommandLineResultsCard')).CommandLineResultsCard }), 'Command-Line Results', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-32px))]', title: null });
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
-const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
+const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results', 'dialog', { frameClass: 'fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 12, title: null });
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
 
 
@@ -4190,7 +4192,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div> : null}
 
       {contextOpen ? <section className="mt-3 overflow-hidden rounded bg-input" data-project-context-section="true" id="project-context-return">
-        <Suspense fallback={<p role="status" className="p-3 text-[12px] text-secondary">{PROJECT_CONTEXT_RETURN_COPY.loading}</p>}>
+        <Suspense fallback={<WaitRows className="p-3" name="the project context" rows={3} status={PROJECT_CONTEXT_RETURN_COPY.loading} />}>
           <ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />
         </Suspense>
       </section> : null}
@@ -4394,7 +4396,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       ) : grid.scope.groupByProduct ? (<>
         {renderNeedYouBlock()}
-        <Suspense fallback={null}>
+        <Suspense fallback={<ProjectGridWait size={grid.size} />}>
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
             fixKinds={photoFixKinds}
@@ -4617,14 +4619,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </h2>
         {briefOpen ? (
           <Suspense
-            fallback={(
-              <p
-                className="border-t border-border px-3 py-2 text-[11px] text-secondary"
-                role="status"
-              >
-                Loading instructions for Ask…
-              </p>
-            )}
+            fallback={<WaitRows className="border-t border-border p-3" name="the instructions for Ask" rows={2} rowClassName="h-14" />}
           >
             <AgentProjectBriefEditor
               consentCopy={PROJECT_BRIEF_CONSENT_COPY}

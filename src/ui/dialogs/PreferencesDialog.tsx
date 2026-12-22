@@ -1,3 +1,4 @@
+import { AccountsDialogWait } from './accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
@@ -268,7 +269,7 @@ export function PreferencesDialog({
       </div>
     </Dialog>
     {accountsOpen ? (
-      <Suspense fallback={null}>
+      <Suspense fallback={<AccountsDialogWait onClose={closeAccounts} />}>
         <DesktopAccountsDialog
           host={host}
           onOpenChange={(next) => { if (!next) closeAccounts(); }}

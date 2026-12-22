@@ -5,6 +5,7 @@ import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/pl
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { DialogWait, type DialogWaitShape } from '@/ui/primitives/Waiting';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
 /**
@@ -245,16 +246,30 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
 
 interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
-/** Latched surfaces stay mounted on close; only the active seat displays a failed load. */
-export function retryableSurface<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, name: string, presentation: SurfacePresentation = 'dialog', { catches, group }: Pick<LazySurfaceBoundaryProps, 'catches' | 'group'> = {}) {
+/**
+ * Latched surfaces stay mounted on close; only the active seat displays a failed load.
+ *
+ * An open dialog whose code is still loading holds its own place (`DialogWait`), so no mount site has to remember a
+ * fallback. `wait` gives that place the dialog's shape; `false` leaves the wait to the host's own Suspense. Any other
+ * presentation always leaves it to the host, which knows the seat.
+ */
+export function retryableSurface<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, name: string,
+  presentation: SurfacePresentation = 'dialog', wait: DialogWaitShape | false = {},
+  { catches, group }: Pick<LazySurfaceBoundaryProps, 'catches' | 'group'> = {}) {
   const Surface = retryableLazy(load);
   function RetryableSurface(props: Props & SurfaceControls) {
     const { loadOpen, onLoadClose, ...surfaceProps } = props;
-    const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; title?: string };
+    const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; request?: unknown; title?: string };
     const closed = loadOpen === false || controls.open === false || controls.active === false;
-    return <LazySurfaceBoundary visible={!closed} name={controls.title ?? name} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group}
-      onClose={onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined)}>
-      {createElement(Surface, surfaceProps as Props)}
+    const title = controls.title ?? name;
+    const close = onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined);
+    const surface = createElement(Surface, surfaceProps as Props);
+    // A surface latched on `request` is closed while it is null.
+    const waiting = wait !== false && !closed && controls.request !== null;
+    return <LazySurfaceBoundary visible={!closed} name={title} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} onClose={close}>
+      {presentation === 'dialog' && wait !== false
+        ? <Suspense fallback={waiting ? <DialogWait name={title} shape={wait} onClose={close} /> : null}>{surface}</Suspense>
+        : surface}
     </LazySurfaceBoundary>;
   }
   RetryableSurface.preload = Surface.preload;

@@ -1,3 +1,4 @@
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useCallback, useRef, type ReactNode } from 'react';
 
 import { ImageIcon } from 'lucide-react';
@@ -10,7 +11,7 @@ import { CullPreviewCanvas } from './CullPreviewCanvas';
 import { documentSourceBadge } from './detailModel';
 import type { useCullPaneZoom } from './useCullPaneZoom';
 import type { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import {
   CULL_PREVIEW_LOADING,
   CULL_PREVIEW_LOAD,
@@ -65,7 +66,7 @@ export function CullPreviewPane({
     previewControlRef.current = element;
     if (!element && previous && document.activeElement === previous) onFocusedControlRemoved(previous);
   }, [onFocusedControlRemoved]);
-  const storedThumbnail = useLibraryThumbnailSource(current.thumbnail);
+  const { source: storedThumbnail, pending: thumbnailPending } = useLibraryThumbnail(current.thumbnail);
   const hasStoredThumbnail = hasLibraryThumbnail(current.thumbnail);
   const isSnapshot = current.source.kind === 'snapshot';
   const isHandle = isAnyLinkedSource(current.source);
@@ -122,7 +123,7 @@ export function CullPreviewPane({
             data-cull-preview-thumbnail="true"
             src={storedThumbnail}
           />
-        ) : (
+        ) : waiting || thumbnailPending ? <WaitBlock className="wait-quiet h-40 w-56" /> : (
           <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
             <ImageIcon aria-hidden="true" className="h-10 w-10" />
           </div>
@@ -137,7 +138,7 @@ export function CullPreviewPane({
           ) : null}
           <span aria-live="polite" className="truncate" data-cull-preview-status="true" role="status">
             {waiting ? (
-              <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
+              <span className="wait-quiet inline-flex items-center gap-1.5" data-cull-preview-loading="true">
                 <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
                 {CULL_PREVIEW_LOADING}
               </span>

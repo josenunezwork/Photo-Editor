@@ -8,7 +8,6 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   reviewTabsWaiting: 'Available once the document switch finishes.',
   reviewTabsComposing: 'Available once you finish typing.',
   reviewTabsNoDocuments: 'Open a document to review tabs.',
-  loading: 'Opening document finder…',
   loadFailure: 'The document finder could not load. Your documents are still open.',
   dismissLoadFailure: 'Dismiss document finder notice',
   dismiss: 'Dismiss',

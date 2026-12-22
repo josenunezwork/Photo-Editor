@@ -46,7 +46,7 @@ export function ProjectMethodInspectorDraft({ ordinal, read, mode, side, control
     return () => { active = false; };
   }, [ordinal]);
   const viewport = useMemo(() => draft ? draftViewport(draft) : null, [draft]);
-  if (draft === undefined) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
+  if (draft === undefined) return <p className="wait-quiet p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (!draft || !viewport) return <p className="p-4 text-[13px]" role="status">{COPY.noPreview}</p>;
   const fullSize = !draft.deferredRaster;
   const shown = fullSize ? mode : 'fit';

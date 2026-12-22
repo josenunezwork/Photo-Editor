@@ -293,7 +293,7 @@ describe('retryable lazy surfaces', () => {
     const surface = (name: string) => retryableSurface<object>(async () => {
       if (missing) throw failure();
       return { default: () => <p>{name} ready</p> };
-    }, name, 'seat-below', { group });
+    }, name, 'seat-below', false, { group });
     const Tools = surface('Toolbar');
     const Tabs = surface('Document Tabs');
     render(<><Suspense fallback={null}><Tools /></Suspense><Suspense fallback={null}><Tabs /></Suspense></>);
@@ -309,7 +309,7 @@ describe('retryable lazy surfaces', () => {
 
   it('passes the shared notice on when the surface showing it goes away', async () => {
     const group = new SurfaceGroup('Editing Tools');
-    const surface = (name: string) => retryableSurface<object>(() => Promise.reject(failure()), name, 'seat-below', { group });
+    const surface = (name: string) => retryableSurface<object>(() => Promise.reject(failure()), name, 'seat-below', false, { group });
     const First = surface('Toolbar');
     const Second = surface('Document Tabs');
     const view = (first: boolean) => <>{first ? <Suspense fallback={null}><First /></Suspense> : null}<Suspense fallback={null}><Second /></Suspense></>;

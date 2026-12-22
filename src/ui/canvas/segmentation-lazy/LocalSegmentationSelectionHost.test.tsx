@@ -82,7 +82,7 @@ describe('LocalSegmentationSelectionHost readiness fence', () => {
     expect(screen.queryByText(/not read or changed/)).toBeNull();
   });
 
-  it('shows immediate loading feedback with Cancel for Select Sky and disposes the runtime before capture on Cancel', async () => {
+  it('shows a Select Sky skeleton with Cancel once the wait is noticeable and disposes the runtime before capture on Cancel', async () => {
     const user = userEvent.setup();
     let resolveInitialize!: () => void;
     let initSignal = null as AbortSignal | null;
@@ -106,11 +106,11 @@ describe('LocalSegmentationSelectionHost readiness fence', () => {
       </TooltipProvider>,
     );
 
-    expect(screen.getByRole('dialog', { name: 'Select Sky' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Preparing local selection…');
+    expect(document.querySelector('[data-dialog-wait]')).toBeNull();
+    expect((await screen.findByRole('status')).textContent).toBe('Loading Select Sky…');
     expect(capture).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel opening Select Sky' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(initSignal?.aborted).toBe(true);
     expect(activeRuntime.dispose).toHaveBeenCalledTimes(1);

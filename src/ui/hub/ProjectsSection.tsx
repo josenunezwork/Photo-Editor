@@ -1,3 +1,5 @@
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { ProjectPageWait } from '@/ui/projects/ProjectWait';
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
@@ -86,7 +88,6 @@ import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFil
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
 //   2. Projects section component — The lazy detail boundary and the Projects browser: grid, ingest, creation and detail.
-//   3. Detail skeleton — Fallback shown while the detail chunk loads.
 // Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
 
 // ── 1. Status, sort and drop helpers ─────────────────────────────────────────
@@ -256,8 +257,9 @@ const DropLandingTileView = memo(function DropLandingTileView({ name, src, state
             decoding="async" draggable={false} loading="lazy" src={src}
             style={{ opacity: lit ? 1 : 0.4, filter: lit ? 'none' : 'saturate(0.5)' }} />
         ) : (
-          <div aria-hidden="true" className={'h-full w-full rounded bg-panel-raised' + (state === 'waiting' ? ' animate-pulse motion-reduce:animate-none' : '')}
-            data-hub-drop-tile-skeleton="true" />
+          <div aria-hidden="true" className="relative h-full w-full overflow-hidden rounded bg-panel-raised" data-hub-drop-tile-skeleton="true">
+            {state === 'waiting' ? <SkeletonSheen /> : null}
+          </div>
         )}
       </div>
       <div className="mt-2 flex h-7 min-w-0 flex-col px-1.5">
@@ -1589,7 +1591,7 @@ export function ProjectsSection() {
       ) : !selectedProject && lifecycleView !== 'active' ? (
         <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
-        <Suspense fallback={<ProjectDetailSkeleton />}>
+        <Suspense fallback={<ProjectPageWait />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
             focusAfterCreation={creationFocusProject.current === selectedProject.id}
@@ -1851,26 +1853,6 @@ export function ProjectsSection() {
       {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}
 
       {creation.view ? <ProjectCreateDialog nameId="project-create-name" workflow={creation} /> : null}
-    </div>
-  );
-}
-
-// ── 3. Detail skeleton ───────────────────────────────────────────────────────
-/** Lightweight fallback while the lazy detail chunk loads on card-open. */
-function ProjectDetailSkeleton() {
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail-skeleton="true">
-      <div className="h-7 w-40 animate-pulse rounded bg-panel-raised" />
-      <div className="mt-3 h-5 w-32 animate-pulse rounded bg-panel-raised" />
-      <div className="mt-4 h-[72px] w-full animate-pulse rounded bg-panel-raised" />
-      <div
-        className="mt-5 grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
-      >
-        {[0, 1, 2].map((index) => (
-          <div className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
-        ))}
-      </div>
     </div>
   );
 }

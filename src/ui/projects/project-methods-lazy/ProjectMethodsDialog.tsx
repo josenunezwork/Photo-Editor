@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check } from 'lucide-react';
@@ -2112,7 +2113,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'run' ? <section aria-labelledby="project-methods-run" className={SECTION}>
         <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
-        {!runTarget && !runProgress ? <p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p> : null}
+        {!runTarget && !runProgress ? <WaitRows local className="" name="the saved Look" rows={5} status={COPY.loadingSavedLook} /> : null}
         {runTarget ? <>
           {/* The look reads as its row in Saved Looks does, so it is plainly the one that was chosen there. */}
           <div className="flex min-w-0 items-center gap-3" data-project-method-run-look="true">
@@ -2244,7 +2245,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div> : null}
 
       {__AGENTIC_PROVIDERS__ && view === 'teach-step' && teachStepContext && LazyProjectMethodTeachStep ? (
-        <Suspense fallback={<p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p>}>
+        <Suspense fallback={<WaitRows className="" name="the saved Look" rows={5} status={COPY.loadingSavedLook} />}>
           <LazyProjectMethodTeachStep
             editingStep={teachStepContext.returnTo === 'list' ? teachStepContext.editingStep : undefined}
             group={teachStepContext.returnTo === 'review' ? teachStepContext.group : undefined}

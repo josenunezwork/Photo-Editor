@@ -111,11 +111,13 @@ describe('openJobProjectDestination', () => {
     expect(source).toContain('replaceJobsExactTarget(null);');
   });
 
-  it('shows the loading seat as the skeleton pulse, not the app\'s only spinner, and keeps its name', () => {
+  it('shows the loading seat as a quiet skeleton, not the app\'s only spinner, and keeps its name', () => {
     const source = readFileSync(join(process.cwd(), 'src/automationRuntime/AutomationWorkspaceHost.tsx'), 'utf8');
     expect(source).toContain('aria-label="Loading activity"');
     expect(source).toContain('h-11 w-11');
-    expect(source).toContain('<span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" />');
+    expect(source).toContain('<span aria-label="Loading activity" className={`wait-quiet ');
+    expect(source).toContain('<span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span>');
+    expect(source).not.toContain('animate-pulse');
     expect(source).not.toContain('Loader2');
     expect(source).not.toContain('animate-spin');
   });
