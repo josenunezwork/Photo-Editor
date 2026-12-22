@@ -1,7 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
-import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
@@ -31,6 +31,10 @@ export interface PanState {
   startY: number;
   panX: number;
   panY: number;
+  lastX: number;
+  lastY: number;
+  /** The view this drag last wrote. Any other view means something else moved the camera mid-drag. */
+  written: Viewport;
 }
 
 export interface PinchGesture {
