@@ -1044,8 +1044,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
-  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage. */
-  /** `strength` (0..1, 1 when omitted) fades the whole look for this one use. */
+  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage; `strength` (0..1) fades it for this use. */
   applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions, strength?: number) => void;
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;

@@ -179,8 +179,8 @@ describe('look preset preview documents', () => {
   it('fades every effect of a look by the chosen strength, and a new strength is a new preview', () => {
     const document = previewDocument();
     const preset = getPreset('portra-soft')!;
-    const full = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(null))!;
-    const half = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(null), null, 0.5)!;
+    const full = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(0))!;
+    const half = createLookPresetPreview(document, 'subject', preset, nextTransientRenderRevision(0), null, 0.5)!;
     expect(half.nodes.map((node) => node.id)).toEqual(full.nodes.map((node) => node.id));
     expect(half.nodes.map((node) => node.params)).toEqual(full.nodes.map((node) => node.params));
     half.nodes.forEach((node, index) => expect(node.opacity).toBeCloseTo((full.nodes[index]!.opacity ?? 1) / 2));

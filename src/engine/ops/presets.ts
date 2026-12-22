@@ -184,8 +184,8 @@ export function validOpPresetNodeCount(preset: Pick<OpPreset, 'nodes'>): number 
   return preset.nodes.filter(isSupportedOpPresetNode).length;
 }
 
-function editableNodeCountLabel(count: number): string {
-  return count.toString() + ' editable adjustment ' + (count === 1 ? 'node' : 'nodes');
+function effectCountLabel(count: number): string {
+  return count.toString() + (count === 1 ? ' effect' : ' effects');
 }
 
 export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, canApplyToLayer: boolean): OpPresetButtonMeta {
@@ -199,16 +199,16 @@ export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, ca
   const validNodeCount = validOpPresetNodeCount(preset);
   if (validNodeCount === 0) {
     return {
-      ariaLabel: preset.label + ' look preset has no supported adjustment nodes',
-      tooltip: preset.label + ' cannot be previewed or applied because it has no supported adjustment nodes',
+      ariaLabel: preset.label + ' has no effects this version can use',
+      tooltip: preset.label + ' cannot be previewed or applied: it has no effects this version can use',
     };
   }
 
-  const nodeCount = editableNodeCountLabel(validNodeCount);
+  const nodeCount = effectCountLabel(validNodeCount);
 
   return {
-    ariaLabel: 'Apply ' + preset.label + ' look preset, ' + nodeCount,
-    tooltip: 'Apply ' + preset.label + ' - appends ' + nodeCount + ' to the active layer',
+    ariaLabel: 'Apply ' + preset.label + ', ' + nodeCount,
+    tooltip: 'Apply ' + preset.label + ' - adds ' + nodeCount + ' to the active layer',
   };
 }
 

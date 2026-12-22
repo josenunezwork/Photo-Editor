@@ -352,18 +352,18 @@ describe('opPresetButtonMeta', () => {
 
   it('zero-valid-nodes branch reports the preset is unusable', () => {
     const meta = opPresetButtonMeta({ label: 'Bogus', nodes: [{ type: 'x' as OpPresetNode['type'] }] }, true);
-    expect(meta.ariaLabel).toContain('no supported adjustment nodes');
+    expect(meta.ariaLabel).toContain('has no effects this version can use');
     expect(meta.tooltip).toContain('cannot be previewed or applied');
   });
 
   it('applicable branch reports the editable node count with correct pluralization', () => {
     const many = opPresetButtonMeta(preset, true);
     expect(many.ariaLabel).toContain('Apply Vivid');
-    expect(many.ariaLabel).toContain('2 editable adjustment nodes');
+    expect(many.ariaLabel).toContain('2 effects');
 
     const single = opPresetButtonMeta({ label: 'One', nodes: [{ type: 'vibrance' }] }, true);
-    expect(single.ariaLabel).toContain('1 editable adjustment node');
-    expect(single.ariaLabel).not.toContain('nodes');
+    expect(single.ariaLabel).toContain('1 effect');
+    expect(single.ariaLabel).not.toContain('effects');
   });
 });
 
