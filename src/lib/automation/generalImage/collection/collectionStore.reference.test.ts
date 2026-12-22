@@ -1,6 +1,7 @@
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject, clearCreativeExampleDataV1 } from '@/lib/library/libraryDb';
+import { readProjectIncarnationV1, runImageMethodTransaction, saveProject, deleteProject, clearCreativeExampleDataV1 } from '@/lib/library/libraryDb';
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { imageCollectionUsage, IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from '@/lib/library/imageCollectionSchema';
 import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';

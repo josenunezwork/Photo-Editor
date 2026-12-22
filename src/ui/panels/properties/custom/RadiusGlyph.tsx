@@ -5,7 +5,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export type RadiusGlyphVariant = 'blur' | 'radius' | 'size';
 
@@ -20,6 +20,8 @@ export interface RadiusGlyphProps {
   /** Soft dot (blur), ring (radius) or solid dot (size). */
   variant?: RadiusGlyphVariant;
   suffix?: string;
+  /** Shows, speaks and takes a 0..1 value as 0..100%. */
+  percent?: boolean;
   /** Typed entry in the readout; a drag or key press goes through `createGesture` instead. */
   onSet: (value: number) => void;
   /** Told of every live value of a drag or key press, after the gesture accepted it. */
@@ -88,7 +90,7 @@ export function RadiusMark({ max, min, value, variant }: { max: number; min: num
  * A live glyph for a radius, blur or size slider: it grows with the value, and pressing it and dragging toward or away
  * from the middle scrubs the value. The drag is relative to where the press began, so a click never jumps the value.
  */
-export function RadiusGlyph({ createGesture, label, value, min, max, step, defaultValue, variant = 'radius', suffix, onSet, onChange }: RadiusGlyphProps) {
+export function RadiusGlyph({ createGesture, label, value, min, max, step, defaultValue, variant = 'radius', suffix, percent = false, onSet, onChange }: RadiusGlyphProps) {
   const still = usePrefersReducedMotion();
   const [dragging, setDragging] = useState(false);
   const [clampNotice, setClampNotice] = useState(null as string | null);
@@ -96,7 +98,9 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
   const keys = useRef({ held: new Set<string>(), handle: null as EffectGesture<number> | null, last: value });
   const range = max - min;
   const t = range > 0 ? clamp((value - min) / range, 0, 1) : 0;
-  const trimmed = suffix?.trim();
+  const trimmed = percent ? '%' : suffix?.trim();
+  const shownScale = percent ? 100 : 1;
+  const shown = (stored: number) => tidy(stored * shownScale);
 
   useEffect(() => () => {
     const current = drag.current;
@@ -187,7 +191,8 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
     onChange?.(target);
   };
 
-  const readout = formatNumber(value, step) + (trimmed ? ' ' + trimmed : '');
+  const readout = formatNumber(shown(value), shown(step)) + (percent ? '%' : trimmed ? ' ' + trimmed : '');
+  const typedGesture = percent ? mapEffectGesture(createGesture, (next: number) => tidy(next / shownScale)) : createGesture;
   const defaultNumber = defaultValue;
 
   return <div className="space-y-1" data-radius-glyph={variant}>
@@ -222,10 +227,10 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
       <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={createGesture} defaultValue={defaultNumber} label={label}
           scrub={{ min, max, step }} value={value} />
-        <span className="flex min-w-0 items-center gap-0.5">
-          <EffectNumberInput createGesture={createGesture} inline label={label + ' value'} max={max} min={min}
+        <span className={'flex min-w-0 items-center ' + (percent ? '' : 'gap-0.5')}>
+          <EffectNumberInput createGesture={typedGesture} inline label={label + ' value'} max={shown(max)} min={shown(min)}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(label, typed, committed, trimmed))}
-            onSet={next => { setClampNotice(null); onSet(next); }} step={step} value={value} />
+            onSet={next => { setClampNotice(null); onSet(tidy(next / shownScale)); }} step={shown(step)} value={shown(value)} />
           {trimmed ? <span aria-hidden="true" className="text-muted">{trimmed}</span> : null}
         </span>
       </div>

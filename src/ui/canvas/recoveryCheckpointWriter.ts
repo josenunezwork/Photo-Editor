@@ -18,6 +18,7 @@ type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
   | 'readLayerPixels'
   | 'readLayerPixelsRegion'
+  | 'readLayerDeepPixels'
   | 'readMaskPixels'
   | 'readLayerPixelRevision'
   | 'readLayerDirtyRect'
@@ -37,6 +38,10 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
   return {
     readLayerPixels: layer => compositor.readLayerPixelsSrgbAsync(layer),
     readLayerPixelsRegion: (layer, rect) => compositor.readLayerRegionPixelsSrgbAsync(layer, rect),
+    ...(compositor.caps?.colorBufferFloat ? { readLayerDeepPixels: async (layer, rect) => {
+      const half = await compositor.readLayerHalfPixelsAsync(layer, rect);
+      return half && { width: half.width * 2, height: half.height, data: new Uint8Array(half.data.buffer, half.data.byteOffset, half.data.byteLength) };
+    } } satisfies Pick<Pixels, 'readLayerDeepPixels'> : {}),
     readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
     readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
     readLayerDirtyRect: (layer, previousRevision) => compositor.getLayerDirtyRectSince(layer.id, previousRevision),

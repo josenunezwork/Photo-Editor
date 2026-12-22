@@ -48,8 +48,8 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
         />
       ) : null}
       <div className="flex items-center gap-2">
-        <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
-        <div data-geometry-position-field="true" className={`w-[88px] ${FIELD_SEAT}`}>
+        {tool === 'move' ? <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span> : null}
+        <div data-geometry-position-field="true" className={`w-[88px] max-[1180px]:w-[80px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('x', shownGeometry(position?.x ?? 0))}
             aria-label={xMeta.ariaLabel}
@@ -63,7 +63,7 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
             unit="px"
           />
         </div>
-        <div data-geometry-position-field="true" className={`w-[88px] ${FIELD_SEAT}`}>
+        <div data-geometry-position-field="true" className={`w-[88px] max-[1180px]:w-[80px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('y', shownGeometry(position?.y ?? 0))}
             aria-label={yMeta.ariaLabel}
@@ -79,7 +79,7 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
         </div>
       </div>
       {tool === 'transform' ? (
-        <div className={`w-[104px] ${FIELD_SEAT}`}>
+        <div className={`w-[104px] max-[1180px]:w-[92px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('angle', shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI))))}
             aria-label={angleMeta.ariaLabel}

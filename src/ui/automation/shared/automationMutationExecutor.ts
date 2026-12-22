@@ -5,8 +5,17 @@ import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRec
 import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/recipe/reports';
 import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/automation/recipe/commands';
-import type { AutomationEditorCommandRunRequest, EditorCommandOutcomeV1 } from '@/lib/automation/recipe/editorCommands';
-import { EditorCommandRefusalError, executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import type {
+  AutomationEditorCommand,
+  AutomationEditorCommandRunRequest,
+  EditorCommandOutcomeV1,
+  EditorCommandSource,
+} from '@/lib/automation/recipe/editorCommands';
+import {
+  EditorCommandRefusalError,
+  executePreparedEditorCommand,
+  prepareEditorCommandExecution,
+} from '@/lib/automation/recipe/editorCommandExecution';
 import { type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';

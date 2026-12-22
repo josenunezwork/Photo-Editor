@@ -1,5 +1,5 @@
-/** The sentences `imageImportNoteCopy.reducedTo8Bit` and `rawDeveloped` write, found inside a joined warning. */
-const DEPTH_NOTE = /This (?:\d+-bit(?: HDR)? image was reduced to 8 bits per channel for editing|camera RAW was developed to 8 bits per channel with the camera’s own white balance)\./u;
+/** The sentences `imageImportNoteCopy.reducedTo8Bit`, `rawDeveloped` and `keptAt16Bit` write, found inside a joined warning. */
+const DEPTH_NOTE = /This (?:\d+-bit(?: HDR)? image was reduced to 8 bits per channel for editing|camera RAW was developed to 8 bits per channel with the camera’s own white balance)\.|Opened in 16 bits per channel, .+ use 8 bits\./u;
 const said = new Set<string>();
 
 /**

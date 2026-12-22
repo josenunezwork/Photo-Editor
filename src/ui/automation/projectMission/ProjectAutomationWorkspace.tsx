@@ -41,7 +41,7 @@ import {
   type ProjectAutomationSourceSummary,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';

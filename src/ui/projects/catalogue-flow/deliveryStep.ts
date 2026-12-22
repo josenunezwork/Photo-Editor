@@ -5,7 +5,8 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectChangeUndone, recordedWrite, retireProjectChange, takeBackProjectChange } from '@/state/projectChangeOrder';
 import { groupDecisionRowKey, type GroupDecisionSnapshot, type GroupDecisionStore } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { clearFixes, loadFixes, recordFixesReplacing, type RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { loadFixes, type RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFixesReplacing, clearFixes } from '@/ui/projects/projectMethodFixRecords';
 import type { CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 type ProjectKey = Pick<LibraryProject, 'id' | 'createdAt'>;

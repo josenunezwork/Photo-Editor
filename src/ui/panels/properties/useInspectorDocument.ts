@@ -4,25 +4,20 @@ import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
-import { sameDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { sameDocumentWhileDrafting } from '@/state/effectPreviewDocument';
 
 const selectDocument = (state: EditorState) => state.document;
 
-function sameWhileEffectDraftActive(held: Document | null, next: Document | null): boolean {
-  if (held === next) return true;
-  return useEditorStore.getState().effectDraft?.phase === 'active' && sameDocumentExceptEffectPreview(held, next);
-}
-
 /**
- * The document for the Properties panel shell. While an effect parameter or opacity slider
- * or scrub is live it holds the document from before the drag, so the panel does not
+ * The document for the Properties panel shell. While an effect parameter, effect opacity or
+ * layer opacity drag is live it holds the document from before the drag, so the panel does not
  * re-render on every pointer event. The few places that print live values subscribe on
  * their own: the node editor (`useLiveEffectNode`), the opacity control and the effect
  * row's percentage (`useLiveEffectOpacity`). Commit, cancel, Undo and a draft in conflict
  * publish a real change and re-render the panel once.
  */
 export function useInspectorDocument(): Document | null {
-  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameWhileEffectDraftActive);
+  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameDocumentWhileDrafting);
 }
 
 function findLiveNode(state: EditorState, layerId: string, nodeId: string): AdjustmentNode | null {

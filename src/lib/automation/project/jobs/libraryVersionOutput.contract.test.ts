@@ -27,8 +27,8 @@ import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
  * proves the counter moves when a target legitimately runs.
  */
 const runnerCalls = vi.hoisted(() => ({ runs: [] as string[] }));
-vi.mock('@/lib/automation/recipe/runtime', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/automation/recipe/runtime')>();
+vi.mock('@/lib/automation/recipe/projectLookRuntime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/automation/recipe/projectLookRuntime')>();
   return {
     ...actual,
     runProjectLookExecutableRecipeV1: vi.fn(async (

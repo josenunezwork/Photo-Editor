@@ -1,4 +1,4 @@
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { collectionForgetKey, IMAGE_COLLECTION_ERASE_ID } from '@/lib/library/imageCollectionSchema';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';

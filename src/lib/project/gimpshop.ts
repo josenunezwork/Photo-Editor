@@ -49,7 +49,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
+import { createDeepRasterCollector, parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { DocumentFileRefusal } from './documentFileRefusal';
@@ -282,7 +282,7 @@ export async function createGimpshopArchive({
   Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
-  const deepCandidates: DeepRasterCandidate[] = [];
+  const deep = createDeepRasterCollector(readLayerDeepPixels, DEFAULT_ARCHIVE_LIMITS, onDeepRasterSkipped);
 
   for (const layer of document.layers) {
     if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
@@ -294,11 +294,7 @@ export async function createGimpshopArchive({
       const pixels = readLayerPixels(layer);
       if (!pixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       pixelAssets.push({ asset: rasterAsset, pixels });
-      const deepPixels = readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
-      if (deepPixels && (deepPixels.width !== layer.sourceSize.w || deepPixels.height !== layer.sourceSize.h)) {
-        throw new Error(`Deep pixels for layer "${layer.name}" do not match its size.`);
-      }
-      if (deepPixels) deepCandidates.push({ manifestIndex: layerManifests.length, asset: `layers/${layer.id}.deep.bin`, pixels: deepPixels });
+      deep.add(layer, layerManifests.length);
     }
     if (maskAsset) {
       const maskPixels = readMaskPixels(layer);
@@ -486,10 +482,11 @@ export async function createGimpshopArchive({
   try {
     assertPlannedArchiveReadable(plannedEntries({ ...files, [MANIFEST_PATH]: manifestBytes }), ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
     // Deep assets are extra: `zipWithDeepRasterAssets` drops the ones that would take the file over the same limits.
-    const archive = deepCandidates.length > 0
-      ? zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped })
+    const archive = deep.candidates.length > 0
+      ? zipWithDeepRasterAssets({ candidates: deep.candidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: deep.skip })
       : zip({ ...files, [MANIFEST_PATH]: manifestBytes });
     assertArchiveReadable(archive, ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
+    deep.report();
     return archive;
   } catch (error) {
     if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', documentFileRefusalCopy.projectTooLarge(error));
@@ -505,7 +502,6 @@ function assertManifestReopens(manifestBytes: Uint8Array, files: Zippable): void
     throw Object.assign(new DocumentFileRefusal('content', documentFileRefusalCopy.projectUnreadable), { cause: error });
   }
 }
-
 
 /**
  * Project pixels are written with the exact PNG writer, not the canvas encoder.
@@ -599,8 +595,8 @@ export async function assembleGimpshopProject(
     width: manifest.document.width,
     height: manifest.document.height,
     dpi: manifest.document.dpi,
-    colorSettings,
-    embeddedColorProfile,
+    colorSettings, embeddedColorProfile,
+    ...(manifest.layers.some((layer) => layer.deepRasterAsset !== undefined) ? { bitDepth: 16 as const } : {}),
     guides: manifest.document.guides,
     layoutFrames: manifest.document.layoutFrames ?? [],
     annotations: manifest.document.annotations ?? [],

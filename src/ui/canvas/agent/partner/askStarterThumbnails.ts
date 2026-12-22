@@ -1,5 +1,6 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { fillsClearPixels, readAskPhotoFacts, type AskPhotoFacts } from './askPhotoFacts';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
@@ -12,9 +13,9 @@ import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creative
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import {
   analysePhotoStatistics,
-  autoCorrection,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { autoCorrection } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import type {
   CreativeAssignmentAttemptV1,
   CreativeAssignmentGraphV1,

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { PROJECT_IMPORT_RESULT_LIMITS, projectImportResult, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { PROJECT_IMPORT_RESULT_LIMITS, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { projectImportResult } from '@/ui/projects/projectImportResult';
 
 import {
   FOLDER_IMPORT_MAX_TRANSFER_BYTES,

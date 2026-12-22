@@ -115,7 +115,7 @@ export const RECOVERY_REVIEW_COPY = {
   subtitle: 'Bring back work from an earlier session.',
   about: 'How it works',
   aboutFacts: [
-    'Pixels come back at 8 bits per channel; full float precision is not kept.',
+    'A photo opened in 16 bits comes back in 16 when its recovery copy had room; any other comes back at 8 bits per channel.',
     'Named selections come back too, though older recovery copies may lack them.',
     'Undo history starts empty.',
     RECOVERY_REVIEW_EXCLUSION,

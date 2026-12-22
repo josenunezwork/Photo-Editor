@@ -8,9 +8,9 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import {
   scopedExportPixels,
   scopedExportPixelsAsync,
-  scopedExportPixels16,
   selectedLayerPixelsToClipboardBuffer,
 } from './exportRegions';
+import { scopedExportPixels16 } from './exportRegions16';
 
 type Rgba = readonly [number, number, number, number];
 

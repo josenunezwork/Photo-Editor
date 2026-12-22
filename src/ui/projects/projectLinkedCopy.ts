@@ -13,6 +13,7 @@ export const PROJECT_LINKED_COPY = {
   saveProjectFile: 'Save Project File',
   viewProject: 'View Project',
   savedToProjects: (name: string) => `Saved “${name}” to Projects.`,
+  savedIn8Bit: 'Projects keep 8 bits per channel, so this 16-bit photo was saved there in 8. Save Project As… keeps 16.',
   firstSaveFailed: 'Could not confirm the save. Your edits are still open. Check Projects before trying again.',
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
