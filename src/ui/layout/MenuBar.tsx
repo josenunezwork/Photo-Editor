@@ -4508,13 +4508,13 @@ export function MenuBar() {
 
     paletteCommands.push({
       id: 'human:inspector:looks',
-      title: 'Browse Effect Presets',
-      group: 'Effect Presets',
-      keywords: 'looks presets styles filter gallery preview audition',
+      title: 'Browse Looks',
+      group: 'Looks',
+      keywords: 'looks effect presets styles filter gallery preview audition',
       humanOnly: true,
       managesFocusOnClose: true,
       enabled: hasActiveLayer,
-      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse Effect Presets' : menuCommandsCopy.openOrCreateDocument }),
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse looks' : menuCommandsCopy.openOrCreateDocument }),
       run: openLooks,
     });
 

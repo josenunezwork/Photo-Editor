@@ -19,7 +19,7 @@ import {
   useActiveAskArea,
   useAskAreaSurfaceFocused,
 } from './askAreaState';
-import { useAskAreaFinderQuestion } from './askAreaFinderQuestion';
+import { useAskAreaFinderQuestion, useAskAreaFinderSendHeld } from './askAreaFinderQuestion';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
@@ -154,6 +154,7 @@ export function AskAreaComposerBar({
   const draftShowing = useCanvasDraftPresent();
   const download = useAskAreaSelectorDownload();
   const finderQuestion = useAskAreaFinderQuestion();
+  const sendHeld = useAskAreaFinderSendHeld();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
   const areaLinked = useAskAreaLinked() !== null;
@@ -195,7 +196,7 @@ export function AskAreaComposerBar({
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
-  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none') {
+  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld) {
     return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
   }
 
@@ -227,6 +228,8 @@ export function AskAreaComposerBar({
           <AskAreaFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
         </Suspense>
       ) : null}
+      {/* While the question is open, the line beside it says this. */}
+      {sendHeld && finderQuestion !== 'ask' ? <p role="alert" className="text-[12px] leading-4 text-primary" data-ask-area-pick="send-held">{ASK_AREA_COPY.pickSendHeld}</p> : null}
       {shownHint ? (
         // "Finding object…" is said, not drawn: the photo already shows the find at the click, and a line appearing
         // for that second grows the composer and shoves the thread above it.

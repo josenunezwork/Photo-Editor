@@ -505,7 +505,7 @@
     {
       "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
       "row": "7a42265ae6e146c695671ab911e5e42e8572efa641405fcaaa302a8da01890e2",
-      "accepted": "7a42265ae6e146c695671ab911e5e42e8572efa641405fcaaa302a8da01890e2"
+      "accepted": "a584149e815ecfc307971d379c3f0f90509d458ab5797fe00eadd3746bfd1126"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts",

@@ -206,6 +206,7 @@ import {
   cornersScaledFromHandle,
   cropCursorClass,
   cropPressTurns,
+  cropTurnCursor,
   cursorClassForTransformHandle,
   turningCursorClass,
   hitCropTarget,
@@ -7289,7 +7290,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
         if (startRectPointer(event, {
           ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
-        })) setCropHoverTarget('turn');
+        })) setCropHoverTarget(cropTurnCursor(docPoint, document));
         return;
       }
     }
@@ -8143,7 +8144,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          return hitCropTarget(cropRect, docPoint, viewport.zoom) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? 'turn' : null);
+          return hitCropTarget(cropRect, docPoint, viewport.zoom) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
         })()
       : null;
 
@@ -9853,7 +9854,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => setWheelTarget(null);
   }, [containerRef, setWheelTarget]);
 
-  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.turn ? 'turn' : interaction.drag?.kind ?? cropHoverTarget : null;
+  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.turn && document ? cropTurnCursor(interaction.current, document) : interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'

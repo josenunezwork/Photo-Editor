@@ -91,6 +91,21 @@ describe('editorStore.commitTextSplices', () => {
     expect(useEditorStore.getState().document?.layers[0]?.text?.boxWidth).toBe(60);
   });
 
+  it('takes an origin just above the layer only to keep recolored letters in place', () => {
+    const commit = (y: number, recolored: boolean) => {
+      const { document, layer } = installTextDocument('Sale');
+      expect(useEditorStore.getState().commitTextSplices(layer.id, {
+        documentId: document.id, expectedDocument: document, baseRevision: document.revision,
+        baseContent: 'Sale', splices: [], finalContent: 'Sale', layout: { y, fontSize: 32, italic: true },
+        ...(recolored ? { runs: [{ start: 0, end: 2, style: { color: '#ff0044' } }] } : {}),
+      })).toBe('committed');
+      return useEditorStore.getState().document!.layers[0]!.text!.y;
+    };
+    expect(commit(-4, true)).toBe(-4);
+    expect(commit(-4, false)).toBe(0);
+    expect(commit(-40, true)).toBe(0);
+  });
+
   it('publishes inline Bold, Italic, Align, and Font changes in one reversible command and preserves omitted style fields', () => {
     const { document, layer } = installTextDocument('Sale');
     expect(useEditorStore.getState().commitTextSplices(layer.id, {
