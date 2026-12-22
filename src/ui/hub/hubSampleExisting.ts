@@ -1,5 +1,5 @@
 import type { LibraryProject } from '@/lib/library/types';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from './hubSampleProducts';
+import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from './hubSampleProductSpecs';
 
 const photoName = (name: string) => name.replace(/\.jpe?g$/iu, '');
 

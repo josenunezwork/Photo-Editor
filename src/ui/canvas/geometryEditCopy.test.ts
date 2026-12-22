@@ -31,19 +31,20 @@ const OPERATIONS: readonly DocumentGeometryOperation[] = [
 
 describe('geometry edit copy', () => {
   it('names the operation the user asked for in every outcome sentence', () => {
-    expect(geometryEditSuccessMessage(CROP)).toBe('Crop applied.');
-    expect(geometryEditSuccessMessage({ kind: 'rotate-90-cw' })).toBe('Rotate 90° Right applied.');
-    expect(geometryEditSuccessMessage(RESIZE)).toBe('Canvas size applied.');
+    expect(geometryEditSuccessMessage(SCALE)).toBe('Scale image applied.');
     expect(geometryEditFailedMessage({ kind: 'flip-vertical' })).toBe('Flip Vertical could not be applied.');
     expect(geometryEditRecoveryRequiredMessage(SCALE)).toBe(
       'Scale image could not be undone safely. Editing is blocked until you reload.',
     );
   });
 
+  it('says nothing after an edit the canvas already shows, such as a crop', () => {
+    for (const operation of OPERATIONS.filter(({ kind }) => kind !== 'scale-image')) expect(geometryEditSuccessMessage(operation)).toBeNull();
+  });
+
   it('derives every outcome sentence from the History label so the toast and the row cannot drift', () => {
     for (const operation of OPERATIONS) {
       const label = geometryEditHistoryLabel(operation);
-      expect(geometryEditSuccessMessage(operation)).toBe(`${label} applied.`);
       expect(geometryEditFailedMessage(operation)).toBe(`${label} could not be applied.`);
       expect(geometryEditRecoveryRequiredMessage(operation)).toBe(
         `${label} could not be undone safely. Editing is blocked until you reload.`,

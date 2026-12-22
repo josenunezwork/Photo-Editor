@@ -113,7 +113,7 @@ describe('ProjectCollectionAppendDialog', () => {
     expect(within(strip).getAllByRole('img')).toHaveLength(2);
 
     // Only ONE accent-surface box exists (the selected destination card), not two stacked boxes.
-    const accentBoxes = dialog.querySelectorAll('.bg-accent-surface-strong');
+    const accentBoxes = dialog.querySelectorAll('.bg-accent-surface');
     expect(accentBoxes).toHaveLength(1);
     expect(within(dialog).getByText('0 photos → 2 photos · Local project')).toBeTruthy();
 

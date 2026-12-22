@@ -53,7 +53,7 @@ it('shows which look the strength scales beside the slider, and nothing when it 
   const { bar, rendered, props, resize } = mountBar();
   const look = () => bar.querySelector('[data-ask-strength-look]')?.textContent ?? null;
   expect(look()).toBeNull();
-  rendered.rerender(<AskDraftBar {...props} name="Straightened" strengthLook="Brighter, +20 %." />);
+  rendered.rerender(<AskDraftBar {...props} name="Straightened" strengthLook="Brighter, +20%." />);
   expect(look()).toBe('Brighter');
   // Too narrow for it beside the slider: it joins the draft's name on the row above.
   resize(400);
@@ -143,7 +143,7 @@ it('says a short Keeping beside the name while a Keep settles, so the name keeps
 });
 
 it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
-  const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'];
+  const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6%', 'more contrast +20%'];
   const full = clauses.join(', ');
   expect(askDraftBarReply(full, false)).toBe(full);
   expect(askDraftBarReply(full, true)).toBe(`${clauses[0]} ${ASK_COPY.draftMoreParts(2)}`);
@@ -154,12 +154,12 @@ it('reads one edit named with its amount as one edit, never as "…and 1 more"',
   // Short of room, a word after the amount's unit goes first; the number and the unit stay.
   expect(askDraftBarReply('Pixelated, 45 px blocks.', true)).toBe('Pixelated, 45 px');
   expect(askDraftBarReply('Pixelated, 45 px blocks.', false)).toBe('Pixelated, 45 px blocks');
-  for (const one of ['Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12 %', 'Warmer, +6 %', 'Brighter, −0.5 EV']) {
+  for (const one of ['Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12%', 'Warmer, +6%', 'Brighter, −0.5 EV']) {
     expect(askDraftBarReply(`${one}.`, true)).toBe(one);
   }
-  expect(askDraftBarReply('Pixelated, 45 px blocks; Warmer, +6 %', true)).toBe(`Pixelated, 45 px blocks ${ASK_COPY.draftMoreParts(1)}`);
-  expect(askDraftBarReply('Adjusted all blues in this area: richer, +20 %; Warm highlights and cool shadows, 30 %', true))
-    .toBe(`Adjusted all blues in this area: richer, +20 % ${ASK_COPY.draftMoreParts(1)}`);
+  expect(askDraftBarReply('Pixelated, 45 px blocks; Warmer, +6%', true)).toBe(`Pixelated, 45 px blocks ${ASK_COPY.draftMoreParts(1)}`);
+  expect(askDraftBarReply('Adjusted all blues in this area: richer, +20%; Warm highlights and cool shadows, 30%', true))
+    .toBe(`Adjusted all blues in this area: richer, +20% ${ASK_COPY.draftMoreParts(1)}`);
 });
 
 it('remeasures the full reply on one line and keeps it available when the visible summary fits', () => {

@@ -21,6 +21,7 @@ import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partn
 import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPill';
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
 import {
   generalImageAreaClipPath,
@@ -34,12 +35,14 @@ import {
   useGeneralImageScaledPreview,
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep, PILL_DOT, PILL_OF } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
-import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
+import { EnergyEdge, EnergyMark, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
+import { BUTTON_ICON_MINI, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
@@ -595,7 +598,8 @@ export function GeneralImageCanvasProgress({
       // A floor width with the clock pinned right keeps both ends still as the words and clock change; a new place glides.
       // One transition list, so the move does not drop the exit fade (each duration collapses under reduced motion).
       style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)', transition: 'left var(--mo-swap) var(--ease-out), top var(--mo-swap) var(--ease-out), opacity var(--mo-exit) var(--ease-out)' }}>
-      <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      {/* The step's own glyph, still: the photo's edge already carries the moving light. */}
+      {pill.step ? <GeneralImagePhaseGlyph step={pill.step} status="live" paused={false} still /> : null}
       <span className="text-left font-medium">{pill.label}</span>
       {pill.trailing ? <span className="numeric ml-auto tabular-nums text-secondary">{pill.trailing}</span> : null}
     </div> : null}
@@ -970,14 +974,14 @@ function GeneralImageCanvasLoupe({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <div role="group" aria-label={COPY.loupeRegion} className="inline-flex items-center gap-1">
+        <div role="group" aria-label={COPY.loupeRegion} className={SEGMENT_TRACK}>
           {modes.map(item => (
             <button
               key={item}
               type="button"
               data-general-image-loupe-mode={item}
               aria-pressed={effectiveMode === item}
-              className={`focus-ring rounded px-2 py-0.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${effectiveMode === item ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+              className={BUTTON_SEGMENT}
               onClick={() => setMode(item)}
             >
               {labelForMode(item)}
@@ -987,7 +991,7 @@ function GeneralImageCanvasLoupe({
         <button
           type="button"
           aria-label={COPY.loupeClose}
-          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className={BUTTON_ICON_MINI}
           onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
         >
           <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round"><path d={ASK_BARE_CROSS_PATH} /></svg>
@@ -1337,6 +1341,8 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
           height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
         }}
       >{reducedMotion ? null : <DoubtScan working={resultLineInput?.stillImproving === true} />}</div> : null}
+      {/* The frame can start outside the view when zoomed in, so the pill keeps to the part of the photo on screen. */}
+      {shown && before && !swapPending ? <BeforePill style={{ left: Math.max(0, -frame.left) + 8, top: Math.max(0, -frame.top) + 8 }} /> : null}
       {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
     </div>
     {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none" style={{
@@ -1344,7 +1350,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
-      <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      <EnergyMark view={askEnergyForKeep(true, keepProgress)} ask={false} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric ml-auto tabular-nums text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}

@@ -120,7 +120,7 @@ it('draws only the tile whose menu opens, with every other product to move to', 
   expect(new Set(drawn.ids)).toEqual(new Set(['p0']));
   act(() => document.querySelector<HTMLElement>('[data-product-family-move="p0"]')!.focus());
   await user.keyboard('{ArrowRight}');
-  expect(await screen.findAllByText(/Family \d+/u, { selector: '[role="menuitem"]' })).toHaveLength(COUNT / PER_FAMILY - 1);
+  expect(await screen.findAllByRole('menuitem', { name: /Family \d+/u })).toHaveLength(COUNT / PER_FAMILY - 1);
 });
 
 it('gives a tile that did not draw again the page\'s newest handlers', () => {

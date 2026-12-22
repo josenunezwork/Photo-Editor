@@ -20,7 +20,7 @@ changing the current layout.
 
 Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a
-photo; **Open File…** and **Create Document** let you choose what to work on without losing your words.
+photo; **Open File…** and **New Canvas** let you choose what to work on without losing your words.
 
 On desktop, Ask sits beside the photo. At widths of at least 1280 px, it can share the row with
 the editor panels if at least 560 px remains for the canvas. Its shared-row width starts at
@@ -29,10 +29,11 @@ windows can show a sheet instead. **Show Editor Panels** returns to the tools wi
 your draft or unsent words. Reopen Ask to continue. **View Photo**, where offered, uncovers the
 photo while retaining a small return strip.
 
-The first screen offers **Enhance**, **Quick fixes**, **Moods** and **Finishing touches**.
-Click a starting point once to draft it. Hovering a supported starting point gives a temporary
-look at the result; moving away restores the photo. **More Moods** reveals further choices.
-When an area is selected, only the starting points that can work there are offered.
+The first screen offers a short list of ideas, such as **Clean up**, **White background**, **Remove something…**,
+**Blur background** and **Add a shadow**. **Styles** opens the moods and finishing touches. Typing narrows
+the list and finds more. Click an idea once to use it. Hovering a supported idea shows a temporary look at
+the result; moving away restores the photo. Ideas that need the image engine or use paid images say so. When an area is
+selected, only the ideas that can work there are offered.
 Secondary controls stay in **More Options**.
 
 ## What you can say
@@ -45,14 +46,14 @@ checked through the local planner; whether a draft can be shown also depends on 
 | Try saying | Examples | What changes |
 | --- | --- | --- |
 | Light and contrast | “too dark”, “too bright”, “more contrast”, “less contrast”, “slightly brighter”, “softer light” | Lighten or darken the photo; increase or soften contrast. |
-| Warmth and colour | “too yellow”, “less yellow”, “too blue”, “warmer”, “cooler”, “pink tint”, “green tint”, “magenta tint”, “richer colours”, “more vivid”, “less saturated” | Adjust the overall warmth, green–magenta tint or colour intensity. These words do not recolour one object. |
-| Black and white | “black and white”, “black & white”, “b&w” | Remove colour. “More colour” brings some back on the next request. |
+| Warmth and color | “too yellow”, “less yellow”, “too blue”, “warmer”, “cooler”, “pink tint”, “green tint”, “magenta tint”, “richer colors”, “more vivid”, “less saturated” | Adjust the overall warmth, green–magenta tint or color intensity. These words do not recolor one object. |
+| Black and white | “black and white”, “black & white”, “b&w” | Remove color. “More color” brings some back on the next request. |
 | Shadows and highlights | “lift the shadows”, “open shadows”, “deepen the shadows”, “recover the highlights”, “tame highlights”, “the sky is blown out”, “more dynamic range” | Lift or deepen dark tones and soften bright tones; dynamic range combines shadow lift and highlight recovery. This cannot recreate clipped detail. |
-| Moods | “golden hour”, “noir”, “cinematic”, “pastel”, “vintage”, “night look”, “high key”, “low key”, “winter”, “autumn”, “moody”, “matte fade” | Try a named combination of light, contrast and colour settings. See the mood guide below. |
-| Finishing touches | “vignette”, “grain”, “glow”, “sepia”, “film grain”, “white vignette”, “dreamy”, “invert”, “sharper”, “clarity” | Add a vignette, monochrome grain, sepia or glow; invert colours, sharpen detail or adjust clarity. |
+| Moods | “golden hour”, “noir”, “cinematic”, “pastel”, “vintage”, “night look”, “high key”, “low key”, “winter”, “autumn”, “moody”, “matte fade” | Try a named combination of light, contrast and color settings. See the mood guide below. |
+| Finishing touches | “vignette”, “grain”, “glow”, “sepia”, “film grain”, “white vignette”, “dreamy”, “invert”, “sharper”, “clarity” | Add a vignette, monochrome grain, sepia or glow; invert colors, sharpen detail or adjust clarity. |
 | Noise | “reduce noise”, “too noisy”, “denoise” | Clean up noise with the same filter as **Image ▸ Repair & Detail ▸ Denoise…**. **Keep** cleans every pixel at full size; the draft shows a smaller copy. |
 | Combinations | “noir with vignette”, “golden hour with grain”, “warm it up and lift the shadows a little” | Put supported changes together in one draft. |
-| Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colours”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and colour, instead of applying one fixed look. |
+| Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colors”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and color, instead of applying one fixed look. |
 
 A look and a crop or turn can go together, in one message (“rotate it 3 degrees and make it warmer”)
 or one after the other, and Ask applies them in the order you asked. On a light background a look
@@ -61,18 +62,18 @@ pairs are still refused, and Ask says why: a turn after a look was kept to the p
 vignette, grain or pixel pattern on a photo with a see-through background, and noise reduction with
 a crop.
 
-### Colours by name and split toning
+### Colors by name and split toning
 
 Try “make the sky bluer”, “deeper blues”, “greener grass”, “greener leaves”, “bluer water”,
-“less red”, “brighter yellows” or “turn the blues teal”. These change a colour range:
+“less red”, “brighter yellows” or “turn the blues teal”. These change a color range:
 **all blues in the photo**, for example, including a blue shirt as well as the sky.
 Ask's reply names that range. Sky, water, grass and leaves do not create object selections.
 Orange shares the yellow range. If the local sample finds almost none of the requested
-colour, Ask says so and adds no new draft.
+color, Ask says so and adds no new draft.
 
 “Teal and orange” and “warm highlights and cool shadows” apply split toning: orange in
 bright tones and teal in dark tones. “Cool highlights and warm shadows” reverses it.
-Use Strength or more/less to steer the amount. This is a colour treatment, not an object recolour.
+Use Strength or more/less to steer the amount. This is a color treatment, not an object recolor.
 
 Overall balance requests still work: “too yellow” or “less yellow” reduces warmth,
 “too blue” adds warmth, and “pink tint” moves the green–magenta balance.
@@ -103,19 +104,19 @@ request if Ask asks you to.
 
 ### Enhance looks at this photo
 
-**Enhance** also auditions its correction when you hover, once the local measurements are ready.
-Moving away restores the photo. With a selected area, Enhance is offered when the correction
+The **Clean up** idea does the same as typing “enhance”. It previews its correction when you hover, once the
+local measurements are ready. Moving away restores the photo. With a selected area, it is offered when the correction
 can work inside it; its measurements use that area. Click to make the correction a draft.
 
-**Enhance**, “make it better”, “fix the lighting” and “fix the colours” use a small sample of the
+“Enhance”, “make it better”, “fix the lighting” and “fix the colors” use a small sample of the
 current photo, computed on the device. Ask looks at dark and bright tones, midtone exposure,
-contrast, colour strength and likely colour casts. It uses the whole visible composite, or the
+contrast, color strength and likely color casts. It uses the whole visible composite, or the
 covered pixels when a selection applies, rather than assuming the selected layer is the photo.
 
 It can lift shadows or reduce highlights when one end of the range needs help, adjust overall
-exposure, add contrast to a flat photo, or gently balance a colour cast. It avoids treating strong
-intentional colour as a neutral reference when there is not enough evidence. “Fix the lighting”
-limits the correction to light; “fix the colours” limits it to colour. A balanced photo can receive
+exposure, add contrast to a flat photo, or gently balance a color cast. It avoids treating strong
+intentional color as a neutral reference when there is not enough evidence. “Fix the lighting”
+limits the correction to light; “fix the colors” limits it to color. A balanced photo can receive
 **No Change Recommended** instead of an invented edit. Choose **Use Current Photo** to continue.
 The sample is an estimate: judge the result on the photo. Highlight recovery cannot reconstruct
 detail that was clipped out of the source.
@@ -133,8 +134,8 @@ detail that was clipped out of the source.
    “half as much” or “twice as much”. These change the draft, not the document. If several changes
    make the reference unclear, name the adjustment, such as “less contrast”. Inversion is an
    on/off change, so it has no strength to scale.
-4. **Compare.** Hold **Hold to See Before** with the mouse, Space or Enter to see the photo before
-   the draft. Release it to return. Fit leaves room for the review bar above the photo.
+4. **Compare.** Click **Before** to see the photo without the draft, and click it again to return. A
+   longer press, or holding **H**, shows Before only until you let go. Fit leaves room for the review bar above the photo.
 5. **Decide.** **Discard** drops the whole unkept draft, including its accumulated changes; the next
    request starts from the actual photo. **Keep** applies the checked result as one editable
    History step. Previewing, steering and discarding add no History entries.
@@ -144,10 +145,19 @@ detail that was clipped out of the source.
 
 ### Revisit and revise a request
 
-The latest request and reply stay prominent. Earlier requests become compact summaries
-with their replies beneath them; hover shortened text to read its full wording.
-Discarding marks the request **Discarded** so its old reply does not look like a current draft.
-The conversation stays available while you continue working in this session.
+The latest request and reply stay prominent. Each earlier request is one line that ends with its
+outcome: **Kept**, **Discarded**, **Undone** or **No change**. Click a line to read the full words and
+reply. **Ask Again**, at the right of a line when you point at it, puts its words back in the box; it
+never sends them.
+
+Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
+the heading over the earlier steps names the photo. A project photo's conversation is there when you
+come back to it later, under **Earlier session**. Only the words are saved, so a line there says
+**Kept** when the photo still carries that edit and otherwise says nothing about the outcome.
+
+**Clear Steps** removes the earlier lines from the conversation, and **Undo** beside
+**Earlier steps cleared.** puts them back until your next request or until you leave the photo. Your
+kept edits and History are not touched.
 
 With an empty composer, **Up arrow** recalls the last request without sending it. Further Up
 presses move through earlier requests; **Down arrow** moves forward and can return to an empty
@@ -166,18 +176,18 @@ applying them to a different source.
 ### Subject and background requests
 
 On a supported photo with a clear subject, try **“blur the background”**, **“darken the background”**,
-**“brighten the subject”**, **“warm the subject”**, **“colour pop”** or **“make the subject pop”**.
-“Color pop” keeps the subject coloured and makes the background black and white. Ask finds the
+**“brighten the subject”**, **“warm the subject”**, **“color pop”** or **“make the subject pop”**.
+“Color pop” keeps the subject colored and makes the background black and white. Ask finds the
 subject on the device and shows the proposed area with the draft. It does not change your ordinary
 selection. More/Less and Strength keep the same area while adjusting the treatment.
 
 This works best with a clear person or a subject against a plain background. The same local cutout
 checks used for marketplace images reject a missing or unreliable subject. Ask then says it could
-not find a clear subject and offers selection tools. A local model may need to download on first
+not find the subject and offers Brush, so you can mark it and ask again. A local model may need to download on first
 use, but the photo and request stay on your device: nothing is uploaded for these drafts.
 Inspect the boundary carefully. A bright object touching the subject can be taken as part
-of it, staying sharp during background blur or coloured during colour pop. Fine hair and
-similar foreground/background colours can also be missed. Blur uses one background radius;
+of it, staying sharp during background blur or colored during color pop. Fine hair and
+similar foreground/background colors can also be missed. Blur uses one background radius;
 it does not model depth or reconstruct the hidden background.
 
 Subject/background drafts need a supported photo. Ask also accepts a single unlocked,
@@ -230,7 +240,7 @@ opaque source. Flattening is an explicit editor action.
 
 If the editor has the right tool, Ask offers a button for it: “rotate left”, “crop” and
 “remove the background” are examples. A **Crop: Square (1:1)** or another ratio command opens a
-centred crop frame for you to adjust; nothing is cropped until **Apply crop**. See
+centered crop frame for you to adjust; nothing is cropped until **Apply crop**. See
 [Crop presets](transform-and-crop.md#crop-presets-from-ask-or-search-commands).
 
 A tool button runs its named editor action when you click it. Unlike an Ask draft, some editor
@@ -248,11 +258,10 @@ When a request needs the image engine and none is connected, Ask gives one reply
 **Turn On Image Engine…**. It does not add a second **Still to Address** card for that same
 unmade request. Choose the connection action to open setup; connecting alone starts no edit.
 
-If an image engine is connected, Ask can offer it for changes such as object removal, recolouring
+If an image engine is connected, Ask can offer it for changes such as object removal, recoloring
 or placing a product in a scene. For other unsupported edits, a connection offer can open the
 engine setup before it is connected. Opening that setup does not upload or start work. The first engine send
-card shows your words, the source, the service and the spending limit. Choose **Send, and Let It
-See the Photo** or **Send Without Showing It** deliberately. Later requests can reuse your tab's
+card shows your words, the source, the service and the spending limit. Choose **Send with photo** or **Send only words to the planner** deliberately. Later requests can reuse your tab's
 choices. Inspect **More Options** to review setup and sharing. [The engine workflow](general-image-editing.md)
 has separate resource and service limits; the on-device limits above are not engine limits.
 
@@ -301,7 +310,7 @@ from Library Cloud backup and from the image engine's send card.
 
 After an eligible Keep, **Do the rest like this** opens review for a local Library project.
 Choose a saved example matching the kept photo, then select up to 23 other photos. Where offered,
-confirm comparable-lighting groups and choose which photos should retain their own colour mood.
+confirm comparable-lighting groups and choose which photos should retain their own color mood.
 
 **Prepare Series Drafts** leaves the sources unchanged. Compare each source and draft, choose the
 ones to keep, then **Review Selected Drafts → Keep These … Drafts** saves new Library versions
@@ -310,7 +319,7 @@ an exact prior version; later manual work is not silently overwritten. Only loca
 sources in projects with Cloud backup off qualify for this workflow.
 
 Each photo in the review uses the same status words as Activity: **Draft ready, not saved**,
-**Draft on the way, not saved**, **Waiting for your choice**, **Saved as a new version**,
+**Draft on the way, not saved**, **Needs you**, **Saved as a new version**,
 **Earlier version put back**, **Left as it was**, **Couldn’t finish** and **May not have
 finished**. The **Needs You** filter shows the photos that need you.
 
@@ -342,7 +351,7 @@ requires another review; it does not silently substitute new instructions.
 ## Activity
 
 **More Options → Activity** shows assignment and Series outcomes, including unfinished work.
-Opening an outcome inspects it; it does not repeat an edit or restart a job.
+Opening an outcome inspects it; it does not repeat an edit or restart a run.
 
 ## Stopping and continuing
 
@@ -361,7 +370,8 @@ before reloading the editor.
 ## What leaves your device
 
 On-device interpretation, photo statistics, subject masks, draft checks and saved Ask context
-stay on this device. Downloading the local model is not uploading your photo. Optional model or
+stay on this device. Downloading the local model is not uploading your photo, and the one behind **Point** and
+**Brush** marks downloads only after you press **Download**. Optional model or
 image-engine work uses the explicit sharing choices described above. Including saved context
 never authorizes a send on its own. Cloud backup has its own separate per-project opt-in.
 

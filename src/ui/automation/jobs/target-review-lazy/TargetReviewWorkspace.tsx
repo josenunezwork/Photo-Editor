@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import { Select } from '@/ui/primitives/Select';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import { TargetResultsTable } from './TargetResultsTable';
 import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultsPageSummary } from './targetResultsLabels';
@@ -77,7 +79,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
     <div className="flex flex-wrap items-end gap-2">
       <label className="inline-flex w-64 max-w-full flex-col gap-1">
         <span>{copy.search}</span>
-        <input aria-describedby={`${id}-scope`} className="control-field focus-ring min-h-8 w-full rounded bg-control-fill px-3 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+        <input aria-describedby={`${id}-scope`} className={TEXT_FIELD_CLASS.dialog}
           maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
           placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
       </label>
@@ -94,7 +96,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
       <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
-        <input aria-describedby={`${id}-ordinal-help`} className="control-field focus-ring min-h-8 w-28 max-w-full rounded bg-control-fill px-3 tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+        <input aria-describedby={`${id}-ordinal-help`} className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-28 max-w-full'}
           inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -127,26 +129,16 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
         <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
           onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
       </div>
-      <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
-        <button
-          aria-pressed={viewMode === 'grid'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-          onClick={() => setViewMode('grid')}
-          type="button"
-        >
-          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-          {basicCopy.gridView}
-        </button>
-        <button
-          aria-pressed={viewMode === 'table'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-          onClick={() => setViewMode('table')}
-          type="button"
-        >
-          <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
-          {basicCopy.tableView}
-        </button>
-      </div>
+      <ToggleGroup
+        items={[
+          { value: 'grid', label: basicCopy.gridView, icon: <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /> },
+          { value: 'table', label: basicCopy.tableView, icon: <TableIcon aria-hidden="true" className="h-3.5 w-3.5" /> },
+        ]}
+        coarse="floor"
+        label={basicCopy.viewModeLabel}
+        onValueChange={value => setViewMode(value as typeof viewMode)}
+        value={viewMode}
+      />
     </div>
     <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
     {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{copy.noMatches}</p>

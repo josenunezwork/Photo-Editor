@@ -6,6 +6,7 @@ import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_TOOL_ON_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
 import { AskAreaChip } from './AskAreaChip';
@@ -18,6 +19,7 @@ import {
   useActiveAskArea,
   useAskAreaSurfaceFocused,
 } from './askAreaState';
+import { useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
@@ -27,12 +29,14 @@ import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepa
 // The mark's own menu on the photo (Remove object · More) draws once something is marked; it loads as
 // agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
 const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+// The download question is met once per device, so the line and the project screens' button styles load with it.
+const AskAreaFinderAsk = retryableSurface(async () => ({ default: (await import('./AskAreaFinderAsk')).AskAreaFinderAsk }), 'Object finder', 'inline');
 /** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
 export function preloadAskMarkMenu(): Promise<void> { return AskAreaPhotoTag.preload(); }
 
 /**
  * Hovering or focusing Brush starts the photo's quick-pick matte so a stroke finds it warm;
- * the one-time object-finder download starts only on click, never on hover.
+ * the object finder's download starts only after the person presses Download (AskAreaFinderAsk.tsx).
  */
 const warmQuickPick = () => { prepareAskAreaQuickPick(); };
 
@@ -42,13 +46,13 @@ export interface AskAreaComposerBarProps {
 }
 
 /**
- * Ghost tools inside the composer surface; the one that is on takes a wash and an edge in the Ask hue, the same hue
- * as the composer's own ring and focus ring round it, so the control never carries two accents.
+ * Ghost tools inside the composer surface; the one that is on takes the Ask tint (`ASK_TOOL_ON_CLASS`), the hue of the
+ * composer's own ring round it, so the control never carries two accents.
  */
 function toggleButtonClass(active: boolean): string {
-  return `btn focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded border border-transparent px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${
+  return `btn focus-ring ask-focus-ring mo-press inline-flex h-7 items-center gap-1 rounded border border-transparent px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${
     active
-      ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]'
+      ? ASK_TOOL_ON_CLASS
       : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'
   }`;
 }
@@ -60,8 +64,10 @@ function toggleButtonClass(active: boolean): string {
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
+  // A click waiting on the download question holds nothing back: brushing by hand is one way past it.
+  const asking = useAskAreaFinderQuestion() === 'ask';
   if (!openDocument) return null;
-  const unavailableReason = area.finding ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
+  const unavailableReason = area.finding && !asking ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
 
   return (
     <div
@@ -146,21 +152,20 @@ export function AskAreaComposerBar({
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   const draftShowing = useCanvasDraftPresent();
-  const rawDownload = useAskAreaSelectorDownload();
+  const download = useAskAreaSelectorDownload();
+  const finderQuestion = useAskAreaFinderQuestion();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
   const areaLinked = useAskAreaLinked() !== null;
   const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
-  // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
-  const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
   const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
   // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
   // and Brush hints are instructions that a warning about the mark may cover.
   const liveHint = download
     ? ASK_AREA_COPY.selectorDownload(percent)
-    : area.finding
+    : area.finding && finderQuestion !== 'ask'
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
@@ -190,7 +195,7 @@ export function AskAreaComposerBar({
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
-  if (!includeTools && !area.hasArea && shownHint === null) {
+  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none') {
     return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
   }
 
@@ -216,6 +221,11 @@ export function AskAreaComposerBar({
           ) : null}
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
+      ) : null}
+      {finderQuestion !== 'none' ? (
+        <Suspense fallback={null}>
+          <AskAreaFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
+        </Suspense>
       ) : null}
       {shownHint ? (
         // "Finding object…" is said, not drawn: the photo already shows the find at the click, and a line appearing

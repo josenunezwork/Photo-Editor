@@ -3,6 +3,7 @@ import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePre
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { MOTION_MS } from '@/ui/primitives/motion';
+import { ASK_CORNER_SPARK, ASK_FRAME_OPEN_PATH } from '@/ui/primitives/askSpark';
 
 /** Motion tokens this file uses, in ms; `sparkDelay` is when the spark follows the drawn frame. */
 const MO = { swap: MOTION_MS.swap, arrive: MOTION_MS.arrive, stagger: MOTION_MS.stagger, sparkDelay: 200 } as const;
@@ -15,9 +16,7 @@ const EASE_OUT = 'var(--ease-out)';
  */
 const DRAG_QUIET_MS = 1200;
 
-const FRAME_OPEN = 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8';
 const HORIZON = 'M2.25 11L5.5 7.75L8.25 10.25L10 8.75L13.75 10.75';
-const CORNER_SPARK = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
 
 const GLYPH_PX = 32;
 const GLYPH_STROKE_PX = 2;
@@ -127,9 +126,9 @@ function OpenPhotoGlyph({ still, lifted }: { still: boolean; lifted: boolean }) 
       fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE_PX * 16 / GLYPH_PX} strokeLinecap="round" strokeLinejoin="round"
       aria-hidden="true" focusable="false" className="shrink-0 text-secondary"
       style={{ transform: lifted ? 'translateY(-2px)' : 'translateY(0)', transition: still ? undefined : `transform ${MO.swap}ms ${EASE_OUT}` }}>
-      <path d={FRAME_OPEN} {...draw(0)} />
+      <path d={ASK_FRAME_OPEN_PATH} {...draw(0)} />
       <path d={HORIZON} {...draw(1)} />
-      <path data-ask-spark="true" d={CORNER_SPARK} fill="var(--ask)" stroke="none" style={sparkStyle} />
+      <path data-ask-spark="true" d={ASK_CORNER_SPARK} fill="var(--ask)" stroke="none" style={sparkStyle} />
     </svg>
   );
 }

@@ -16,6 +16,7 @@ export { historyRecipeDigestV1 } from './historyRecipeDigest';
 export const HISTORY_RECIPE_MINT_VERSION = 'operator-history-recipe-mint-v1' as const;
 export const HISTORY_RECIPE_MINT_TAG = HISTORY_RECIPE_MINT_VERSION;
 export const HISTORY_RECIPE_MINT_ID = 'operator-history-minted-recipe' as const;
+export const HISTORY_RECIPE_DEFAULT_DESCRIPTION = 'Saved from History.';
 
 export interface HistoryRecipeMintEnvelopeV1 {
   readonly source: typeof HISTORY_RECIPE_MINT_VERSION;
@@ -123,9 +124,9 @@ export function mintHistoryRecipeV1(
   const recipe: AutomationRecipe | null = blockers.length === 0 && steps.length > 0
     ? {
       id: HISTORY_RECIPE_MINT_ID,
-      name: details.name.trim() || 'Recorded History Recipe',
+      name: details.name.trim() || 'My Steps',
       description: details.description.trim()
-        || 'Recorded locally from selected editor history steps. Queueing still requires project review, a test photo, and an explicit queue action.',
+        || HISTORY_RECIPE_DEFAULT_DESCRIPTION,
       loop: 'product-cleanup',
       tags: [...new Set([HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG, ...lineage.map((entry) => 'history-parent:' + (entry.parentRecipeId ?? 'local'))])],
       steps,
@@ -143,28 +144,8 @@ export function mintHistoryRecipeV1(
 
 export function historyRecipeMintBlockerCopy(blocker: HistoryRecipeMintBlockerV1): string {
   return blocker.reason === 'missing-exact-step'
-    ? 'This command did not retain an exact reusable recipe step.'
+    ? 'This step can’t be repeated on other photos.'
     : blocker.reason === 'duplicate-exact-step'
-      ? 'This exact history command was selected more than once.'
-      : 'This command retained values that no longer satisfy the closed recipe grammar.';
-}
-
-export function historyRecipeStepLabel(step: AutomationRecipeStep): string {
-  switch (step.type) {
-    case 'minted-effect-add': return 'Add effect: ' + step.op;
-    case 'minted-adjustment-add': return 'Add adjustment: ' + step.op;
-    case 'minted-layer-property': return 'Set layer properties';
-    case 'apply-photo-action': return 'Apply photo action: ' + step.action;
-    case 'apply-look-preset': return 'Apply look preset: ' + step.presetId;
-    case 'apply-layer-style-preset': return 'Apply layer style preset: ' + step.presetId;
-    case 'apply-text-style-preset': return 'Apply text style preset: ' + step.presetId;
-    case 'add-text-layer': return 'Add text layer';
-    case 'set-foreground-color': return 'Set foreground color';
-    case 'set-background-color': return 'Set background color';
-    case 'resize-canvas': return 'Resize canvas';
-    case 'isolate-subject': return 'Isolate subject';
-    case 'fit-to-window': return 'Fit to window';
-    case 'export': return 'Export';
-    case 'operator-note': return 'Operator note';
-  }
+      ? 'This step was picked twice.'
+      : 'This step’s settings can’t be saved. Undo it, do it again, then save.';
 }

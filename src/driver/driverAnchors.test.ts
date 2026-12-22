@@ -113,6 +113,8 @@ describe('driver anchors catalogue', () => {
   it('covers the controls the brief names, including hub nav, automation jobs and inspector add', () => {
     expect(driverAnchorIds()).toEqual(expect.arrayContaining(['hub-nav', 'automation-job', 'inspector-add', 'inspector-search', 'automation-sheet']));
     expect(DRIVER_ANCHORS['hub-nav'].selector).toBe('[data-hub-nav]');
+    // The rows on Ask's empty state; `data-ask-starter` is only on the chips after a refusal.
+    expect(DRIVER_ANCHORS['ask-starter'].selector).toBe('[data-ask-job-row]');
   });
 
   it('keeps the recorded sheet found without editing its file (that file is being redesigned elsewhere)', () => {

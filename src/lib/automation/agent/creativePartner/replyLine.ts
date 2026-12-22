@@ -1,5 +1,5 @@
-import { dimensionText } from '@/lib/shell/copyFormat';
-import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type ColourCast } from './namedProblems';
+import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
+import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
@@ -23,7 +23,7 @@ import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentG
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentAlreadySatisfiedKindV1,
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, readCreativeAssignmentTargetPartV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, namesCreativeAssignmentChangeToUndoV1, readCreativeAssignmentTargetPartV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -42,7 +42,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backgroundWhitened: 'Cleaner and whiter',
   surfaceRecolored: (color: string) => `Made it ${color}.`,
   backgroundReplaced: (label: string, percent?: number, area?: string) =>
-    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent}%` : ''}.`,
+    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percentText(percent / 100)}` : ''}.`,
   framedEvenMargin: 'Centered with an even margin.',
   framedEvenMarginReply: 'Centered with an even margin.',
   extendedSquare: 'Extended to 1:1',
@@ -143,10 +143,11 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
+  sharpenedLostFocus: (change: string) => `${change}. Sharpening helps a little, but it cannot bring back lost focus.`,
   /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
   backToKept: 'Back to what you kept.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
-  skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part' : 'Some parts'} weren’t applied here.`,
+  skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part wasn’t' : 'Some parts weren’t'} applied here.`,
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
   skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part needs' : 'Some parts need'} the image engine.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
@@ -290,11 +291,11 @@ const signed = (value: number, digits: number): string => `${value > 0 ? '+' : v
 function amount(change: CreativeAssignmentFieldChangeV1): string {
   if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
-  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)}%`;
+  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return percentText(Math.abs(change.to) / 1000);
   if (change.field === 'exposureMilliEv') return Math.abs(change.to) < 400 ? 'a little' : Math.abs(change.to) < 1000 ? 'a fair amount' : 'a lot';
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   if (change.kind === 'pixelate') return `${change.to} px blocks`;
-  return `${signed(Math.round(change.to / 10), 0)}%`;
+  return signedPercentText(Math.round(change.to / 10));
 }
 
 type Phrase = Readonly<{ part: CreativeAssignmentReplyPartV1; words: string; reduction: boolean; change: CreativeAssignmentFieldChangeV1 }>;
@@ -405,13 +406,16 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
     return Object.freeze({ kind: 'draft' as const, text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: replyParts, skipped });
   };
-  if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
+  if (input.undone === true || changes.length > 0 && namesCreativeAssignmentChangeToUndoV1(repairedInput.text)) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   const newLayer = after.operations.find(op => op.kind === 'layer-from-area');
   if (newLayer?.kind === 'layer-from-area' && !before.operations.some(op => op.kind === 'layer-from-area' && op.cut === newLayer.cut)) {
     return reply(newLayer.cut === 1 ? copy.liftedToLayer : copy.duplicatedArea, false);
   }
   if (changes.length === 0) return reply(copy.noChange);
+  if (changes.length === 1 && changes[0]!.kind === 'sharpen' && changes[0]!.to > changes[0]!.from && complainsOfLostFocus(repairedInput.text)) {
+    return reply(copy.sharpenedLostFocus(`${capitalise(listed[0]!.words)}, ${amount(changes[0]!)}`));
+  }
   if (changes.length === 1 && changes[0]!.kind === 'mark-removal') {
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
@@ -582,7 +586,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       });
       descriptions.push(...details);
     }
-    if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)}%`));
+    if (split) descriptions.push(copy.splitTone(split.to < 0, percentText(Math.abs(split.to) / 1000)));
     return reply(descriptions.join('; '), colourTarget === undefined);
   }
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
@@ -752,7 +756,7 @@ export function describeCreativeAssignmentInspectionV1(
     if (range) items.push(`${range} (${amount(change)})${scopeSuffix(change.scope)}`);
   }
   const split = changes.find(c => c.kind === 'split-tone');
-  if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)}%`)));
+  if (split) items.push(lower(copy.splitTone(split.to < 0, percentText(Math.abs(split.to) / 1000))));
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
     const outputEdge = curCrop?.outputSquarePixels ?? 0;

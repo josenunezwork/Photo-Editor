@@ -29,7 +29,7 @@ afterEach(() => {
 
 const NEVER_ON_SCREEN = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale)\b/i;
 const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
-  ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, download: vi.fn(), ...change });
+  ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, cancellable: false, goesOn: false, download: vi.fn(), withdraw: vi.fn(), ...change });
 
 it('asks once with the size and one Download button, and the click downloads once', () => {
   const ask = model({});
@@ -39,6 +39,11 @@ it('asks once with the size and one Download button, and the click downloads onc
   expect(button.getAttribute('type')).toBe('button');
   fireEvent.click(button);
   expect(ask.download).toHaveBeenCalledTimes(1);
+});
+
+it('asks for another model in that model’s own words and size', () => {
+  render(<ObjectModelAsk ask={model({ megabytes: 97 })} question={megabytes => `Ask needs ${megabytes} MB.`} />);
+  expect(screen.getByRole('status').textContent).toBe('Ask needs 97 MB.');
 });
 
 it('says how many new photos wait when they came by themselves', () => {
@@ -95,7 +100,7 @@ it('draws one ring before the download sentence: filling with the bytes reported
 });
 
 it('puts no never-on-screen word in any sentence it can show', () => {
-  const texts = [COPY.download, COPY.failed, COPY.offline, COPY.tryAgain, COPY.ask(176), COPY.waiting(1, 176), COPY.waiting(3, 176)];
+  const texts = [COPY.download, COPY.notNow, COPY.cancel, COPY.goesOn, COPY.failed, COPY.offline, COPY.tryAgain, COPY.ask(176), COPY.waiting(1, 176), COPY.waiting(3, 176)];
   for (const state of ['ask', 'downloading', 'failed'] as const) {
     for (const offline of [false, true]) {
       const view = objectModelAskView(model({ state, offline }), 3);
@@ -127,4 +132,50 @@ it('fills Download while it asks and Try Again after a failure: each is the one 
   const retry = screen.getByRole('button', { name: 'Try Again' }).className;
   expect(download).toContain(PRIMARY);
   expect(retry).toContain(PRIMARY);
+});
+
+it('offers Not Now where the question stopped the person: it takes back any yes and downloads nothing', () => {
+  for (const state of ['ask', 'failed'] as const) {
+    const ask = model({ state });
+    const onNotNow = vi.fn();
+    render(<ObjectModelAsk ask={ask} onNotNow={onNotNow} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+    expect(ask.withdraw, state).toHaveBeenCalledTimes(1);
+    expect(onNotNow, state).toHaveBeenCalledTimes(1);
+    expect(ask.download, state).not.toHaveBeenCalled();
+    cleanup();
+  }
+});
+
+it('cancels only a download the person started', () => {
+  const ask = model({ state: 'downloading', cancellable: true });
+  render(<ObjectModelAsk ask={ask} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(ask.withdraw).toHaveBeenCalledTimes(1);
+  cleanup();
+  render(<ObjectModelAsk ask={model({ state: 'downloading' })} />);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('takes no answer from the second press of a double click that began on Apply, Download or Cancel', () => {
+  const ask = model({});
+  const onNotNow = vi.fn();
+  render(<ObjectModelAsk ask={ask} onNotNow={onNotNow} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }), { detail: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Not Now' }), { detail: 2 });
+  expect(ask.download).not.toHaveBeenCalled();
+  expect(onNotNow).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }), { detail: 1 });
+  expect(ask.download).toHaveBeenCalledTimes(1);
+  cleanup();
+  const running = model({ state: 'downloading', cancellable: true });
+  render(<ObjectModelAsk ask={running} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }), { detail: 2 });
+  expect(running.withdraw).not.toHaveBeenCalled();
+});
+
+it('says why a cancelled download is still running', () => {
+  render(<ObjectModelAsk ask={model({ state: 'downloading', goesOn: true, progress: { loaded: 40, total: 100 } })} />);
+  expect(screen.getByRole('status').textContent).toBe('The download continues because other work needs it.');
+  expect(screen.queryByRole('button')).toBeNull();
 });

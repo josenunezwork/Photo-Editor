@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The driver against Ask's real set controller, not a made port: the controller decides what startEngine sends, when
 // a draft lands and when its picture arrives. A made worker answers; nothing leaves the test and nothing is spent.
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import * as pixels from '@/lib/automation/generalImage/pixels';

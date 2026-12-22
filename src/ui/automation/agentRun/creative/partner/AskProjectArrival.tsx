@@ -9,6 +9,7 @@ import { ASK_CONTROL_CLASS } from './askCopy';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY } from './askProjectNextStepCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { ASK_RETURN_ARROW_PATH, ASK_RETURN_HEAD_PATH } from '@/ui/primitives/askSpark';
 
 const MO = { arrive: MOTION_MS.arrive, reveal: MOTION_MS.reveal, rise: 6 } as const;
 const EASE_AI = MOTION_EASE.ai;
@@ -22,8 +23,8 @@ export function AskReturnArrow({ size = 16, className }: { readonly size?: 14 | 
   return <svg data-ask-glyph="return" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 16 16"
     fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={(1.5 * 16) / size}
     className={className ? `shrink-0 ${className}` : 'shrink-0'}>
-    <path d="M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4" />
-    <path d="M6.6 3.8L4.2 6.2L6.6 8.6" />
+    <path d={ASK_RETURN_ARROW_PATH} />
+    <path d={ASK_RETURN_HEAD_PATH} />
   </svg>;
 }
 
