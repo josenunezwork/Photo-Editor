@@ -1,7 +1,8 @@
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { Select } from '@/ui/primitives/Select';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
   MAX_LIBRARY_PROJECT_DECISIONS,
@@ -24,7 +25,18 @@ import {
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
-import { readProjectBriefDraft, retainProjectBriefDraft, discardProjectBriefDraft, type ProjectBriefDraft as ProjectBriefDraftV1 } from './projectBriefDrafts';
+import {
+  discardProjectBriefDraft,
+  markProjectBriefDraft,
+  readProjectBriefDraft,
+  readProjectBriefDraftStatus,
+  readProjectDecisionNote,
+  retainProjectBriefDraft,
+  retainProjectDecisionNote,
+  subscribeProjectBriefDrafts,
+  type ProjectBriefDraft as ProjectBriefDraftV1,
+} from '@/ui/projects/projectBriefDrafts';
+import { projectBriefProtection } from './projectBriefProtection';
 
 type EditorNotice = Readonly<{
   readonly tone: 'error' | 'success' | 'neutral';
@@ -148,7 +160,10 @@ export function AgentProjectBriefEditor({
   const appendProjectDecision = useLibraryStore((state) => state.appendProjectDecision);
 
   const [draft, setDraft] = useState<ProjectBriefDraftV1>(() => readProjectBriefDraft(projectId) ?? draftFromBrief(brief));
-  const [decisionNote, setDecisionNote] = useState('');
+  const draftStatus = useSyncExternalStore(subscribeProjectBriefDrafts, () => readProjectBriefDraftStatus(projectId));
+  /** This editor has stored something, so "nothing waiting" may be called Saved. */
+  const [savedHere, setSavedHere] = useState(false);
+  const [decisionNote, setDecisionNote] = useState(() => readProjectDecisionNote(projectId));
   const [decisionVerdict, setDecisionVerdict] = useState<LibraryProjectDecisionV1['verdict']>('kept');
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
@@ -156,7 +171,7 @@ export function AgentProjectBriefEditor({
   const [clearedDraft, setClearedDraft] = useState<ProjectBriefDraftV1 | null>(null);
   const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
-  const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<string | null>(null);
   const goalRef = useRef<HTMLTextAreaElement>(null);
 
   const mounted = useRef(true);
@@ -200,6 +215,10 @@ export function AgentProjectBriefEditor({
     const prior = saveInFlight.current;
     const operation = (async () => {
       if (prior) await prior;
+      // A retry keeps the failure on screen until it is known to have worked.
+      if (readProjectBriefDraftStatus(pending.projectId) !== 'failed') {
+        markProjectBriefDraft(pending.projectId, pending.draft, 'saving');
+      }
       try {
         if (draftHasContent(pending.draft)) {
           await setProjectBrief(pending.projectId, briefFieldsFromDraft(pending.draft));
@@ -207,17 +226,13 @@ export function AgentProjectBriefEditor({
           await clearProjectBrief(pending.projectId);
         }
         discardProjectBriefDraft(pending.projectId, pending.draft);
-        if (mounted.current && pending.revision === draftRevision.current) {
-          setPersistenceError(null);
-        }
+        if (mounted.current) setSavedHere(true);
         return true;
       } catch {
         if (pendingSave.current === null && pending.revision === draftRevision.current) {
           pendingSave.current = pending;
         }
-        if (mounted.current && pending.revision === draftRevision.current) {
-          setPersistenceError(PROJECT_BRIEF_EDITOR_COPY.saveFailed);
-        }
+        markProjectBriefDraft(pending.projectId, pending.draft, 'failed');
         return false;
       }
     })();
@@ -233,7 +248,10 @@ export function AgentProjectBriefEditor({
   useEffect(() => {
     mounted.current = true;
     setClosePending(false);
+    const flushOnLeave = () => { void flushBrief(); };
+    window.addEventListener('pagehide', flushOnLeave);
     return () => {
+      window.removeEventListener('pagehide', flushOnLeave);
       mounted.current = false;
       closeRequest.current = null;
       void flushBrief();
@@ -253,11 +271,10 @@ export function AgentProjectBriefEditor({
     const revision = draftRevision.current + 1;
     draftRevision.current = revision;
     draftRef.current = next;
-    retainProjectBriefDraft(projectId, next);
     setDraft(next);
     setClearedDraft(null);
     setNotice(null);
-    setPersistenceError(null);
+    setClearError(null);
     cancelScheduledSave();
 
     const nextStorageError = storageError(next);
@@ -267,9 +284,11 @@ export function AgentProjectBriefEditor({
       nextBrief,
       decisions,
     );
-    if (nextStorageError !== null) return;
-    if (draftHasContent(next) && !nextInspection.ok) return;
-
+    if (nextStorageError !== null || (draftHasContent(next) && !nextInspection.ok)) {
+      retainProjectBriefDraft(projectId, next, 'blocked');
+      return;
+    }
+    retainProjectBriefDraft(projectId, next, 'queued');
     pendingSave.current = { draft: next, projectId, revision };
     saveTimer.current = window.setTimeout(() => {
       void flushBrief();
@@ -278,6 +297,36 @@ export function AgentProjectBriefEditor({
 
   const invalidCopy = evaluation.storageError
     ?? (evaluation.inspection.ok ? null : compilerFailureCopy(evaluation.inspection.code));
+
+  // A blocked draft can become storable with no edit here: the project is renamed, or a newer decision pushes one out.
+  useEffect(() => {
+    const retained = readProjectBriefDraft(projectId);
+    if (draftStatus !== 'blocked' || invalidCopy !== null || !retained) return;
+    pendingSave.current = { draft: retained, projectId, revision: draftRevision.current };
+    markProjectBriefDraft(projectId, retained, 'queued');
+    void flushBrief();
+  }, [draftStatus, flushBrief, invalidCopy, projectId]);
+
+  // Ask, another tab or a script can add a line while this is open. With nothing unsaved here, show what is stored:
+  // the next edit writes every field, so it would otherwise erase that line.
+  useEffect(() => {
+    if (readProjectBriefDraft(projectId) !== undefined) return;
+    const stored = draftFromBrief(brief);
+    if (JSON.stringify(briefFieldsFromDraft(stored)) === JSON.stringify(briefFieldsFromDraft(draftRef.current))) return;
+    draftRef.current = stored;
+    setDraft(stored);
+    if (brief) setClearedDraft(null);
+  }, [brief, projectId]);
+
+  const saveAgain = () => {
+    const retained = readProjectBriefDraft(projectId);
+    // The save that failed may belong to an earlier mount, which took its pending copy with it.
+    if (retained) pendingSave.current ??= { draft: retained, projectId, revision: draftRevision.current };
+    // The button leaves once the save lands, so focus moves to the words it saved.
+    goalRef.current?.focus();
+    void flushBrief();
+  };
+
   const clearBrief = async () => {
     if (closeRequest.current || clearBusy) return;
     const preClearRevision = draftRevision.current;
@@ -296,7 +345,7 @@ export function AgentProjectBriefEditor({
       draftRef.current = emptyDraft;
       setDraft(emptyDraft);
       if (draftHasContent(capturedDraft)) setClearedDraft(capturedDraft);
-      setPersistenceError(null);
+      setClearError(null);
       setNotice({
         tone: 'neutral',
         text: 'Instructions cleared. Saved decisions remain on this device.',
@@ -328,7 +377,7 @@ export function AgentProjectBriefEditor({
           };
         }
       }
-      setPersistenceError('These instructions could not be cleared on this device.');
+      setClearError('These instructions could not be cleared on this device.');
     } finally {
       setClearBusy(false);
     }
@@ -355,6 +404,7 @@ export function AgentProjectBriefEditor({
     try {
       await appendProjectDecision(projectId, { note, verdict: decisionVerdict });
       setDecisionNote('');
+      retainProjectDecisionNote(projectId, '');
       setNotice({ tone: 'success', text: 'Decision recorded on this device.' });
     } catch {
       setNotice({ tone: 'error', text: 'The decision could not be recorded on this device.' });
@@ -363,6 +413,11 @@ export function AgentProjectBriefEditor({
     }
   };
 
+  const protection = projectBriefProtection(evaluation.nextBrief);
+  // Nothing while a line below already says the words are not stored.
+  const saveState = clearBusy || clearError ? null
+    : draftStatus === 'queued' || draftStatus === 'saving' ? PROJECT_BRIEF_EDITOR_COPY.saving
+      : draftStatus === null && savedHere && !clearedDraft ? PROJECT_BRIEF_EDITOR_COPY.saved : null;
   const draftBusy = clearBusy;
   const editedDraftUnsaveable = draftRevision.current > 0 && (
     evaluation.storageError !== null ||
@@ -443,7 +498,7 @@ export function AgentProjectBriefEditor({
   return (
     <div className="border-t border-border p-3" data-project-brief-editor="true" id="project-brief-editor">
       <p className="text-[11px] leading-4 text-primary">
-        Ask follows these for every photo in this project.
+        {PROJECT_BRIEF_EDITOR_COPY.intro}
       </p>
       <p className="mt-1 text-[11px] leading-4 text-secondary" id="project-brief-consent-copy">
         {consentCopy}
@@ -468,9 +523,9 @@ export function AgentProjectBriefEditor({
       </label>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        {listField('keep', 'Keep', 'Details Ask should preserve')}
+        {listField('keep', 'Keep', PROJECT_BRIEF_EDITOR_COPY.keepHelp)}
         {listField('avoid', 'Avoid', PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)}
-        {listField('successChecks', 'Final Checks', 'Visible checks for the finished work')}
+        {listField('successChecks', 'Final Checks', PROJECT_BRIEF_EDITOR_COPY.checksHelp)}
       </div>
 
       {invalidCopy && (draftHasContent(draft) || decisions.some((decision) => decision.verdict === 'kept')) ? (
@@ -479,23 +534,17 @@ export function AgentProjectBriefEditor({
           data-project-brief-validation="error"
           role="alert"
         >
-          {PROJECT_BRIEF_EDITOR_COPY.unsaved(invalidCopy)}
+          {draftStatus === null ? PROJECT_BRIEF_EDITOR_COPY.nextEditBlocked(invalidCopy) : PROJECT_BRIEF_EDITOR_COPY.unsaved(invalidCopy)}
         </p>
       ) : null}
-      {persistenceError ? (
+      {clearError || draftStatus === 'failed' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-danger bg-danger-surface px-2.5 py-2 text-[11px] leading-4 text-primary">
-          <p className="min-w-0 flex-1" role="alert">{persistenceError}</p>
-          {persistenceError === PROJECT_BRIEF_EDITOR_COPY.saveFailed ? (
-            <button
-              className={BUTTON_SECONDARY}
-              data-project-brief-retry="true"
-              // The button leaves once the save lands, so focus moves to the words it saved.
-              onClick={() => { goalRef.current?.focus(); void flushBrief(); }}
-              type="button"
-            >
+          <p className="min-w-0 flex-1" role="alert">{clearError ?? PROJECT_BRIEF_EDITOR_COPY.saveFailed}</p>
+          {clearError ? null : (
+            <button className={BUTTON_SECONDARY} data-project-brief-retry="true" onClick={saveAgain} type="button">
               {PROJECT_BRIEF_EDITOR_COPY.saveAgain}
             </button>
-          ) : null}
+          )}
         </div>
       ) : null}
       {notice ? (
@@ -516,8 +565,8 @@ export function AgentProjectBriefEditor({
       ) : null}
 
       {/* One button, so focus stays put as Clear turns into its own undo. The second click of a double click does nothing. */}
-      {draftHasContent(draft) || clearBusy || clearedDraft ? <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
+      {draftHasContent(draft) || clearBusy || clearedDraft || saveState ? <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2">
+        {draftHasContent(draft) || clearBusy || clearedDraft ? <button
           aria-disabled={draftBusy || closePending || undefined}
           className={BUTTON_SECONDARY}
           data-project-brief-clear="true"
@@ -529,8 +578,37 @@ export function AgentProjectBriefEditor({
           type="button"
         >
           {clearBusy ? 'Clearing…' : clearedDraft ? PROJECT_BRIEF_EDITOR_COPY.undoClear : 'Clear Instructions'}
-        </button>
+        </button> : null}
+        {saveState ? <span className="text-[11px] text-muted" data-project-brief-save-state="true">{saveState}</span> : null}
       </div> : null}
+
+      <section className="mt-4 border-t border-border pt-3" data-project-brief-effects="true">
+        <h4 className="text-[11px] font-semibold text-primary">{PROJECT_BRIEF_EDITOR_COPY.effects}</h4>
+        {protection.labels.length + protection.white.length > 0 ? (
+          <ul className="mt-1.5 space-y-1.5 text-[11px] leading-4 text-secondary">
+            {([['white', protection.white], ['labels', protection.labels]] as const).map(([rule, lines]) => lines.length > 0 ? (
+              <li className="flex items-start gap-1.5" data-project-brief-protected={rule} key={rule}>
+                <ShieldCheck aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-success" />
+                <span className="min-w-0 break-words">
+                  <span className="font-medium text-primary">{PROJECT_BRIEF_EDITOR_COPY.protected}: </span>
+                  {PROJECT_BRIEF_EDITOR_COPY[rule]}{' '}
+                  <span className="text-muted">{lines.map(line => `“${line}”`).join(' ')}</span>
+                </span>
+              </li>
+            ) : null)}
+          </ul>
+        ) : (
+          <div className="mt-1 text-[11px] leading-4 text-secondary" data-project-brief-unprotected="true">
+            <p>{PROJECT_BRIEF_EDITOR_COPY.nothingProtected}</p>
+            <ul className="mt-0.5 list-disc pl-4">
+              <li>{PROJECT_BRIEF_EDITOR_COPY.whiteExample}</li>
+              <li>{PROJECT_BRIEF_EDITOR_COPY.labelsExample}</li>
+            </ul>
+          </div>
+        )}
+        {protection.noted > 0 ? <p className="mt-1.5 text-[11px] leading-4 text-secondary">{PROJECT_BRIEF_EDITOR_COPY.noted(protection.noted)}</p> : null}
+        <p className="mt-1.5 text-[11px] leading-4 text-muted">{PROJECT_BRIEF_EDITOR_COPY.scope}</p>
+      </section>
 
       <section className="mt-4 border-t border-border pt-3" data-project-brief-decisions="true">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -596,7 +674,9 @@ export function AgentProjectBriefEditor({
               disabled={decisionBusy || closePending}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
               onChange={(event) => {
-                if (!closeRequest.current) setDecisionNote(event.currentTarget.value);
+                if (closeRequest.current) return;
+                setDecisionNote(event.currentTarget.value);
+                retainProjectDecisionNote(projectId, event.currentTarget.value);
               }}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;

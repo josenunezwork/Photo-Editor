@@ -1496,8 +1496,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // these surfaces have been preloaded.
   ...([
     'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx',
-    'src/ui/automation/agentRun/projectBriefDrafts.ts',
     'src/ui/automation/agentRun/projectBriefEditorCopy.ts',
+    'src/ui/automation/agentRun/projectBriefProtection.ts',
     'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx',
     'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx',
     'src/ui/automation/agentRun/creative/references/referenceCopy.ts',
