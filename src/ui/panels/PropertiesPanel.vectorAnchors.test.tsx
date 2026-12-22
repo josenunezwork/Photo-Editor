@@ -126,8 +126,8 @@ describe('Inspector vector anchor commands', () => {
 
     expect(screen.getByText('4 anchors · none selected')).toBeTruthy();
 
-    for (const name of ['Convert anchor', 'Delete anchor']) {
-      const control = screen.getByLabelText(name);
+    for (const name of ['Make smooth', 'Delete anchor']) {
+      const control = screen.getByRole('button', { name });
       expect(control.getAttribute('aria-disabled')).toBe('true');
     }
   });
@@ -191,7 +191,7 @@ describe('Inspector vector anchor commands', () => {
     renderInspectorWithShapeLayer();
     act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Convert anchor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make smooth' }));
 
     expect(historyLabels()).toEqual(['Add shape layer', 'Convert anchor']);
     const anchor = useEditorStore.getState().document?.layers
@@ -200,6 +200,7 @@ describe('Inspector vector anchor commands', () => {
     expect(anchor?.hIn).toBeDefined();
     expect(anchor?.hOut).toBeDefined();
     expect(screen.getByText('Anchor 2 of 4 · smooth')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Make corner' })).toBeTruthy();
   });
 
   it('deletes down to the closed-subpath minimum and then refuses with the reason', () => {
@@ -215,7 +216,7 @@ describe('Inspector vector anchor commands', () => {
 
     // 3 anchors is the closed-subpath minimum: the command is now disabled and
     // its label carries the refusal reason, BEFORE any click.
-    const control = screen.getByLabelText('Delete anchor');
+    const control = screen.getByRole('button', { name: 'Delete anchor' });
     expect(control.getAttribute('aria-disabled')).toBe('true');
     expect(useEditorStore.getState().document?.layers
       .find((layer) => layer.id === useEditorStore.getState().document?.activeLayerId)

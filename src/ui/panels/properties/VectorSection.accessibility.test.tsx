@@ -177,7 +177,7 @@ describe('VectorSection accessible tree', () => {
     expect(vectorSection).not.toBeNull();
     expect(accessibleTreeProjection(vectorSection!)).toBe(
       [
-        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnCurrent colour #ff0000#FF0000GradientOffStrokeOnCurrent colour #00ff00#00FF00WidthStroke widthpxAlignCenterCapRoundJoinRoundDashStroke dashpx${VECTOR_STYLE_COPY.wholeLayer}Anchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
+        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnCurrent colour #ff0000#FF0000GradientOffStrokeOnCurrent colour #00ff00#00FF00WidthStroke widthpxAlignCenterCapRoundJoinRoundDashStroke dashpxTo selectionRasterizeAnchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30Make smoothDelete anchor"`,
         'group "Appearance shape"',
         '  status ""',
         'status ""',
@@ -191,7 +191,6 @@ describe('VectorSection accessible tree', () => {
         'combobox "Stroke cap" [aria-expanded=false]',
         'combobox "Stroke join" [aria-expanded=false]',
         'spinbutton "Stroke dash" [value="0"]',
-        'paragraph ""',
         'button "Vector path to selection"',
         'button "Rasterize vector layer"',
         'group "Anchor navigator"',
@@ -211,7 +210,7 @@ describe('VectorSection accessible tree', () => {
         '  button "Nudge selected anchor up" [aria-disabled=true]',
         '  button "Nudge selected anchor down" [aria-disabled=true]',
         '  button "Nudge selected anchor right" [aria-disabled=true]',
-        'button "Convert anchor" [aria-disabled=true]',
+        'button "Make smooth" [aria-disabled=true]',
         'button "Delete anchor" [aria-disabled=true]',
       ].join('\n'),
     );

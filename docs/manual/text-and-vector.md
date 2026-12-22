@@ -596,7 +596,7 @@ names its shape, subpath and anchor, and uses positions in layer pixels, measure
 layer's scale, rotation and perspective. Choose the anchor or one of its incoming/outgoing
 handles, then enter X/Y values; fractions and negative values are allowed, from −1,000,000 to
 1,000,000 px. A handle the anchor does not have yet cannot be edited here; use the Adjust panel's
-Convert controls to create it first.
+**Make smooth** button to create it first.
 
 Moving an anchor carries its handles. Moving a handle can keep the opposite handle aligned while
 keeping its length, or leave it independent. Typing, clicking away, switching point, **Reset Draft**
@@ -612,9 +612,9 @@ The Adjust panel's vector section reflects the selection (for example `Anchor 2 
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
 live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow
 keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
-anchor. Its Convert and Delete controls remain available without a canvas pointer hit.
+anchor. Its smooth/corner and Delete controls remain available without a canvas pointer hit.
 
-- **Convert anchor** — corner → smooth derives handles from the neighbouring anchors (one
+- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighbouring anchors (one
   third of each adjacent segment, the conventional choice); smooth → corner drops both
   handles. One History step, *Convert anchor*.
 - **Delete anchor** — one History step, *Delete anchor*. The delete refuses rather than leave
@@ -681,10 +681,10 @@ with the chosen shape. Each edit preserves the other shapes; an edit that would 
 authored fields is refused. After an undo or an edit elsewhere, choose a shape again; a layer with
 one shape keeps it chosen.
 
-- **Path to Selection and Rasterize apply to the whole layer**, regardless of the appearance target.
-- Every fill/stroke control — and **Rasterize vector layer** — is disabled on a locked layer,
+- **To selection and Rasterize apply to the whole layer**, regardless of the appearance target.
+- Every fill/stroke control — and **Rasterize** — is disabled on a locked layer,
   with the tooltip *Unlock the vector layer to edit its fill and stroke* (the rasterize button
-  says *Unlock the active vector layer first*). **Vector path to selection** stays available,
+  says *Unlock the active vector layer first*). **To selection** stays available,
   because it only reads.
 
 ### Vector path to selection

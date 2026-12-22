@@ -1,7 +1,7 @@
-import { type KeyboardEvent, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useRef } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Spline, SquareDashed, Trash2 } from 'lucide-react';
 
 import {
   rasterizeVectorLayerDisabledReason,
@@ -24,6 +24,7 @@ import {
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
@@ -171,18 +172,20 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
 
-      <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p>
+      {multiShape ? <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p> : null}
       <div className="grid grid-cols-2 gap-1">
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.toSelection}
           disabled={toSelectionDisabledReason !== null}
-          icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+          icon={<SquareDashed aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Vector path to selection"
           onClick={() => vectorLayerToSelection(layer.id)}
           tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
         />
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.rasterize}
           disabled={rasterizeDisabledReason !== null}
-          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
+          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Rasterize vector layer"
           onClick={() => rasterizeVectorLayer(layer.id)}
           tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
@@ -276,10 +279,10 @@ export function VectorSection({ layer }: { layer: Layer }) {
       </div>
 
       <div className="grid grid-cols-2 gap-1">
-        <TextActionButton
+        <VectorCommandButton
+          caption={selectedAnchorIsSmooth ? VECTOR_STYLE_COPY.makeCorner : VECTOR_STYLE_COPY.makeSmooth}
           disabled={selectionDisabledReason !== null}
-          icon={<Spline aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Convert anchor"
+          icon={<Spline aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           onClick={() => {
             if (!selection) {
               return;
@@ -294,12 +297,12 @@ export function VectorSection({ layer }: { layer: Layer }) {
             }
           }}
           tooltip={selectionDisabledReason
-            ?? (selectedAnchorIsSmooth ? 'Convert the selected anchor to a corner' : 'Convert the selected anchor to a smooth point')}
+            ?? (selectedAnchorIsSmooth ? 'Drop the anchor’s handles' : 'Give the anchor handles that follow its neighbors')}
         />
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.deleteAnchor}
           disabled={deleteDisabledReason !== null}
-          icon={<Trash2 aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Delete anchor"
+          icon={<Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           onClick={() => {
             if (!selection || !deletePreview) {
               return;
@@ -311,5 +314,30 @@ export function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
     </div>
+  );
+}
+
+/** A command that says what it does. `label` is only for a fuller spoken name, which must contain the caption. */
+function VectorCommandButton({ caption, disabled, icon, label, onClick, tooltip }: {
+  caption: string;
+  disabled: boolean;
+  icon: ReactNode;
+  label?: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-disabled={disabled || undefined}
+        aria-label={label}
+        className="btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+        onClick={() => { if (!disabled) onClick(); }}
+        type="button"
+      >
+        {icon}
+        <span className="truncate">{caption}</span>
+      </button>
+    </Tooltip>
   );
 }
