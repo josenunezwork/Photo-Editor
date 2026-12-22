@@ -22,7 +22,6 @@ import {
   isLocalEdgeOrRimFinding,
   isVisibleArtifactFinding,
 } from './generalImageBestEffortDelivery';
-import { generalImageMinorFindingDelivery } from './generalImageDeadlineReserve';
 
 const W = 8, H = 8;
 function raster(paint: (x: number, y: number) => readonly [number, number, number, number] = () => [100, 120, 140, 255]): GeneralImagePixels {
@@ -113,10 +112,6 @@ describe('best-effort eligibility', () => {
   it('returns null only when every candidate is ineligible', () => {
     expect(pickId([])).toBeNull();
     expect(pickId([candidate(1, { hard: 'failed' }), candidate(2, { facts: { sourceAlphaPreserved: false } }), candidate(3, { findings: [finding('major', 'introduced')] }), accepted(4)], { gate: entry => entry.id === 'candidate-4' ? FAIL : { pass: true, failures: [], measured: [] } })).toBeNull();
-  });
-  it('keeps the minor-only delivery unchanged beside it', () => {
-    expect(generalImageMinorFindingDelivery([majorOnly(1), rejected(2)], 1)).toBeNull();
-    expect(generalImageMinorFindingDelivery([minorOnly(1), majorOnly(2)], 1)?.id).toBe('candidate-1');
   });
 });
 

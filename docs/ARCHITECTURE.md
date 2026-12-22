@@ -700,8 +700,7 @@ Two things follow, and both are enforced rather than advisory:
 
 Automation parses untrusted provider output, so "is this a record?" is a security question and not a
 convenience. IMP56 found that predicate existing as **23 private copies** that had drifted into
-**six semantics under two names** — including one in
-`src/lib/automation/provider/structuredOutcome.ts` *named*
+**six semantics under two names** — including one in a since-removed provider module *named*
 `isPlainRecord` whose body performed no prototype check at all.
 
 The vocabulary is now three tiers, and picking the right one is a real decision:

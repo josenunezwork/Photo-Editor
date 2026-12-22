@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeAskWorkspaceDraft, publishAskWorkspaceDraft, setAskWorkspaceComposerOccupied, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
-import { consumeAgentWorkspaceGoalDraft, publishAgentWorkspaceGoalDraft, useAgentWorkspaceGoalDraftStore } from '@/lib/shell/agentWorkspaceGoalDraft';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
@@ -45,7 +44,6 @@ function draftFailureStatus() {
 
 beforeEach(() => {
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false, nextSequence: 1 });
-  useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: false });
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
 });
@@ -106,7 +104,6 @@ describe('CommandPalette Ask draft offer', () => {
   });
 
   it('publishes only to Ask and defers opening until the palette closes', async () => {
-    publishAgentWorkspaceGoalDraft('a legacy reviewed brief');
     const { commands, openAsk, runGaussian } = paletteCommands();
     const { onOpenChange } = renderPalette(commands);
     typeQuery(OUTCOME_QUERY);
@@ -115,7 +112,6 @@ describe('CommandPalette Ask draft offer', () => {
     await waitFor(() => expect(openAsk).toHaveBeenCalledOnce());
     const pending = useAskWorkspaceDraftStore.getState().pending!;
     expect(consumeAskWorkspaceDraft(pending.sequence)).toBe(OUTCOME_QUERY);
-    expect(consumeAgentWorkspaceGoalDraft()).toBe('a legacy reviewed brief');
     expect(runGaussian).not.toHaveBeenCalled();
     expect(localStorage.getItem(RECENT_COMMANDS_STORAGE_KEY) ?? '').not.toContain('agent-goal-offer');
   });

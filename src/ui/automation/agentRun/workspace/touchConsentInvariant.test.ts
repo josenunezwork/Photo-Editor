@@ -62,7 +62,6 @@ function reviewSurface(relativePath: string): string {
 
 /** Every review surface the invariant covers, keyed by repo-relative name. */
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
-  ['agentRun/AgentDiffViewer.tsx', reviewSurface('agentRun/AgentDiffViewer.tsx')],
   ['agentRun/workspace/AgentWorkspaceShell.tsx', reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx')],
   ['agentRun/workspace/AgentWorkspacePeekContext.tsx', reviewSurface('agentRun/workspace/AgentWorkspacePeekContext.tsx')],
   ['../canvas/editor-coach-lazy/EditorGuardLine.tsx', reviewSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx')],
@@ -89,7 +88,6 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
   'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
-  'agentRun/AgentDiffViewer.tsx': ['onChange=', 'onClick=', 'onKeyDown=', 'onLostPointerCapture=', 'onPointerCancel=', 'onPointerDown=', 'onPointerMove=', 'onPointerUp='],
   '../canvas/editor-coach-lazy/EditorGuardLine.tsx': ['onBlur=', 'onClick=', 'onFocus=', 'onKeyDown=', 'onPointerDown=', 'onPointerEnter=', 'onPointerLeave='],
 };
 
@@ -124,18 +122,6 @@ describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => 
         ).toContain(handler);
     },
   );
-});
-
-describe('the touch-consent invariant (clause 3: pointer handlers live on the divider only)', () => {
-  it('gives AgentDiffViewer exactly one onPointerDown, owned by the wipe slider', () => {
-    const source = surface('agentRun/AgentDiffViewer.tsx');
-    // The AX33 restructure lifted the 44px handle out of the overflow-hidden
-    // stage; this pin keeps that restructure from ever arming the image stage
-    // itself with a pointer handler (a tap-to-position stage would let an
-    // accidental brush move the divider the Keep/Undo evidence rests on).
-    expect(source.match(/onPointerDown=/gu)).toHaveLength(1);
-    expect(source).toContain('role="slider"');
-  });
 });
 
 describe('the touch-consent invariant (clause 9: the second peek owner asks, it never acts)', () => {
