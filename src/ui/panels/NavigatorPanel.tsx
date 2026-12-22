@@ -586,7 +586,7 @@ export function NavigatorPanel() {
               <button
                 aria-label={actualSizeMeta.label}
                 className={TEXT_BUTTON_CLASS + ' h-8 [@media(pointer:coarse)]:h-11'}
-                onClick={actualSize}
+                onClick={() => actualSize()}
                 type="button"
               >
                 100%

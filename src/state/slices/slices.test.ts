@@ -301,6 +301,27 @@ describe('viewport slice', () => {
     expect(get().viewport).toEqual({ zoom: 1, panX: -1500, panY: -1100 });
   });
 
+  it('actual size keeps the photo point under the pointer where it is, from a Fit view too', () => {
+    const document = createBlankDocument(4000, 600, 'Large');
+    const { get, slice } = viewportHarness(document);
+    slice.setCanvasSize({ width: 1000, height: 800, dpr: 1 });
+    slice.fitToWindow();
+    const { panX, zoom } = get().viewport;
+    const pointer = { x: panX + 1500 * zoom, y: 400 };
+    slice.actualSize(pointer.x, pointer.y);
+    expect(get().viewport.zoom).toBe(1);
+    expect(Math.abs(get().viewport.panX + 1500 - pointer.x)).toBeLessThanOrEqual(1);
+    expect(get().viewport.panY).toBe(100);
+    const actual = get().viewport;
+    slice.actualSize(pointer.x, pointer.y);
+    expect(get().viewport).toBe(actual);
+
+    // Near the photo's edge no pasteboard slides in.
+    slice.setViewport({ zoom: 4, panX: 0, panY: 0 });
+    slice.actualSize(900, 10);
+    expect(get().viewport.panX).toBe(0);
+  });
+
   it('actual size centres an axis where the photo fits the box and anchors the other', () => {
     const document = createBlankDocument(4000, 600, 'Wide');
     const { get, slice } = viewportHarness(document);

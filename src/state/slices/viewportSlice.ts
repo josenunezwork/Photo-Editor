@@ -141,7 +141,8 @@ export interface ViewportSlice {
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
   fitToWindow: () => void;
-  actualSize: () => void;
+  /** The optional point, in canvas-box pixels, is the one whose photo detail stays put; without it, the box centre. */
+  actualSize: (pointX?: number, pointY?: number) => void;
   setCanvasSize: (canvasSize: InsetCanvasSize) => void;
 }
 
@@ -208,25 +209,28 @@ export function createViewportSlice<State extends ViewportSliceState>(
         };
       });
     },
-    actualSize: () => { assertWorkspaceMutationAllowed(); return set((state) => {
+    actualSize: (pointX, pointY) => { assertWorkspaceMutationAllowed(); return set((state) => {
         if (!state.document) {
           return { viewport: viewportOrSame(state.viewport, { ...state.viewport, zoom: 1 }), pendingInitialFit: false, viewportFollowsCanvas: false };
         }
 
-        // A held view keeps the photo point at the box centre on any axis where the
-        // photo overflows the box at 100 %, clamped so no pasteboard slides in; an
-        // axis that fits, or an untouched Fit view, centres the photo.
+        // The photo point under the given point (else, in a held view, at the box
+        // centre) stays put on any axis where the photo overflows the box at 100 %,
+        // clamped so no pasteboard slides in. An axis that fits centres the photo, and
+        // so does an untouched Fit view with no point given.
         const { width, height } = state.canvasSize;
         const { zoom, panX, panY } = state.viewport;
-        const held = !state.viewportFollowsCanvas && hasMeasuredCanvas(state.canvasSize) && Number.isFinite(zoom) && zoom > 0;
-        const axisPan = (box: number, size: number, pan: number) => held && size > box
-          ? Math.min(0, Math.max(box - size, Math.round(box / 2 - (box / 2 - pan) / zoom)))
-          : Math.round((box - size) / 2);
+        const anchorable = hasMeasuredCanvas(state.canvasSize) && Number.isFinite(zoom) && zoom > 0;
+        const axisPan = (box: number, size: number, pan: number, point?: number) => {
+          if (!anchorable || size <= box || (point === undefined && state.viewportFollowsCanvas)) return Math.round((box - size) / 2);
+          const anchor = point ?? box / 2;
+          return Math.min(0, Math.max(box - size, Math.round(anchor - (anchor - pan) / zoom)));
+        };
         return {
           viewport: viewportOrSame(state.viewport, {
             zoom: 1,
-            panX: axisPan(width, state.document.width, panX),
-            panY: axisPan(height, state.document.height, panY),
+            panX: axisPan(width, state.document.width, panX, pointX),
+            panY: axisPan(height, state.document.height, panY, pointY),
           }),
           pendingInitialFit: false,
           viewportFollowsCanvas: false,

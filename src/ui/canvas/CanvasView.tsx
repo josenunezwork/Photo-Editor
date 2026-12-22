@@ -221,6 +221,7 @@ import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { canvasPointer } from '@/state/canvasPointerStore';
 import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
@@ -2088,7 +2089,14 @@ export function CanvasView() {
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
-  const actualSize = useEditorStore((state) => state.actualSize);
+  // Cmd/Ctrl+1 holds the detail under the pointer. A click on a menu or button has left the photo, so it has no pointer.
+  const actualSize = useCallback(() => {
+    const state = useEditorStore.getState();
+    const pointer = canvasPointer();
+    const { panX, panY, zoom } = state.viewport;
+    if (pointer) state.actualSize(panX + (pointer.x + 0.5) * zoom, panY + (pointer.y + 0.5) * zoom);
+    else state.actualSize();
+  }, []);
   const resizeCanvasInStore = useEditorStore((state) => state.resizeCanvas);
   const addGuide = useEditorStore((state) => state.addGuide);
   const moveGuide = useEditorStore((state) => state.moveGuide);
