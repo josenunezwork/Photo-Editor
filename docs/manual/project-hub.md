@@ -722,9 +722,10 @@ Keys:
 | **Esc** | Close cull mode |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
-reaching for the mouse; clearing deliberately stays put so you can re-judge. After a durable
-keyboard rating or pick/reject on the final photo, Cull enters a completion boundary. It keeps that
-photo selected and offers **Review final photo**; choose it before making another Cull change.
+reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
+rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
+photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
+to the last photo and change it.
 Clicking the
 stars or flag buttons with the mouse never advances, so you can keep adjusting the same
 photo. The digits **6**–**9** are deliberately swallowed while culling so the global

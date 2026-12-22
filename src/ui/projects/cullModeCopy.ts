@@ -76,10 +76,11 @@ export function cullTallySummary(tally: CullTally): string {
 }
 
 export const CULL_DONE_LABEL = 'Done';
-/** Goes back to the last photo inside Cull (Done is the button that leaves for the grid); the tally sentence above carries the counts, so the filter buttons carry none. */
-export const CULL_REENTER_LABEL = 'Back to Last Photo';
-export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects';
-export const CULL_SHOW_PICKS_LABEL = 'Show Picks';
+/** Shown at the end of Cull: the filmstrip and ← are the way back, so the band carries no button for it. */
+export const CULL_COMPLETE_BACK_HINT = '← goes back to the last photo';
+/** Both leave Cull; the tally sentence beside them carries the counts. */
+export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects in Grid';
+export const CULL_SHOW_PICKS_LABEL = 'Show Picks in Grid';
 export const CULL_SAVING_INLINE_LABEL = 'Saving…';
 
 export function cullUndoStatus(

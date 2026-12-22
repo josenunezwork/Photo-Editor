@@ -499,7 +499,7 @@ describe('CullMode persistence', () => {
 
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Last Photo' }));
+    fireEvent.keyDown(root, { key: 'ArrowLeft' });
     expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);

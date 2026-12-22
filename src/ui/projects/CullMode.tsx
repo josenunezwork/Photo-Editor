@@ -41,10 +41,10 @@ import {
   CULL_COMPARE_PIN,
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
+  CULL_COMPLETE_BACK_HINT,
   CULL_DONE_LABEL,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
-  CULL_REENTER_LABEL,
   CULL_SHOW_PICKS_LABEL,
   CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
@@ -892,22 +892,24 @@ export function CullMode() {
     [],
   );
 
+  /** Leaves the end band with the last photo still selected. */
+  const reenterFinalPhoto = useCallback(() => {
+    completedRef.current = null;
+    setCompletedDocumentId(null);
+    setLiveStatus('');
+    rootRef.current?.focus();
+  }, []);
+
   const navigate = useCallback((delta: number) => {
     if (selectionBlocked()) return;
     if (completedRef.current !== null) {
-      if (delta < 0) {
-        completedRef.current = null;
-        setCompletedDocumentId(null);
-        setLiveStatus('');
-        const next = neighbouringSelection(selectionRef.current, -1, documentsRef.current);
-        if (next) commitSelection(next);
-        else rootRef.current?.focus();
-      }
+      // The end band stands after the last photo, so one step back is that photo.
+      if (delta < 0) reenterFinalPhoto();
       return;
     }
     const next = neighbouringSelection(selectionRef.current, delta, documentsRef.current);
     if (next) commitSelection(next);
-  }, [commitSelection, selectionBlocked]);
+  }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
 
   const selectIndex = useCallback((nextIndex: number) => {
     if (selectionBlocked()) return;
@@ -1337,13 +1339,6 @@ export function CullMode() {
   // Done is the next step once every photo is sorted, so it takes focus.
   useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
 
-  const reenterFinalPhoto = useCallback(() => {
-    completedRef.current = null;
-    setCompletedDocumentId(null);
-    setLiveStatus('');
-    rootRef.current?.focus();
-  }, []);
-
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     trapModalTabKey(event, rootRef.current);
@@ -1768,16 +1763,14 @@ export function CullMode() {
       {isComplete ? (
         <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
           <div className="flex min-w-0 items-center gap-3">
-            <DialogIconTile icon={Check} tone="success" />
+            {tally.unflagged === 0 ? <DialogIconTile icon={Check} tone="success" /> : null}
             <div className="min-w-0">
               <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, tally)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
+              <p className="text-[12px] leading-4 text-muted">{CULL_COMPLETE_BACK_HINT}</p>
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
-              {CULL_REENTER_LABEL}
-            </button>
             {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}

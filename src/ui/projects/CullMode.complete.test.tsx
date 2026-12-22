@@ -84,6 +84,8 @@ describe('CullMode end band', () => {
     ]);
     expect(band).not.toBeNull();
     expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
+    // No green tick while photos are still unflagged.
+    expect(band?.querySelector('svg.lucide-check')).toBeNull();
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
     // The header carried the same marks all along.
@@ -97,6 +99,7 @@ describe('CullMode end band', () => {
   it('says all photos are sorted only when every photo is flagged', async () => {
     const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c', 'pick'), documentRef('d', 'reject'), documentRef('e')]);
     expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
+    expect(band?.querySelector('svg.lucide-check')).not.toBeNull();
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('3 picks · 2 rejects');
   });
 
@@ -110,15 +113,15 @@ describe('CullMode end band', () => {
     expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
 
-  it('offers Show Rejects and Show Picks (no counts) when non-zero and sets the matching exit filter', async () => {
+  it('offers the picks and rejects in the grid (no counts) when non-zero and sets the matching exit filter', async () => {
     await cullToTheEnd([
       documentRef('a', 'pick'),
       documentRef('b', 'reject'),
       documentRef('c', 'reject'),
       documentRef('d'),
     ]);
-    const showPicks = screen.getByRole('button', { name: 'Show Picks' });
-    const showRejects = screen.getByRole('button', { name: 'Show Rejects' });
+    const showPicks = screen.getByRole('button', { name: 'Show Picks in Grid' });
+    const showRejects = screen.getByRole('button', { name: 'Show Rejects in Grid' });
     expect(showPicks).toBeTruthy();
     expect(showRejects).toBeTruthy();
 
@@ -131,21 +134,24 @@ describe('CullMode end band', () => {
     });
   });
 
-  it('lays the end band out as Back to Last Photo, Show Rejects, Show Picks, Done, with Done filled', async () => {
+  it('lays the end band out as Show Rejects in Grid, Show Picks in Grid, Done, with Done filled and the way back in words', async () => {
     const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c')]);
     const names = [...band!.querySelectorAll('button')].map((button) => button.textContent);
-    expect(names).toEqual(['Back to Last Photo', 'Show Rejects', 'Show Picks', 'Done']);
+    expect(names).toEqual(['Show Rejects in Grid', 'Show Picks in Grid', 'Done']);
+    expect(band!.textContent).toContain('← goes back to the last photo');
     expect(band!.querySelector('[data-cull-done]')!.className).toContain('btn-solid');
   });
 
   it('omits Show Rejects when there are no rejects, and allows ArrowLeft and filmstrip clicks to return to a photo', async () => {
     await cullToTheEnd([documentRef('a', 'pick'), documentRef('b')]);
     expect(screen.queryByRole('button', { name: /Show Rejects/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show Picks' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show Picks in Grid' })).toBeTruthy();
 
-    // ArrowLeft leaves End-of-Cull and moves to the previous photo.
+    // ArrowLeft leaves End-of-Cull for the last photo; a second one steps to the photo before it.
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     expect(document.querySelector('[data-cull-complete]')).toBeNull();
+    expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('b');
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
     expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('a');
 
     // Navigate back to the end and verify clicking a filmstrip thumbnail also leaves End-of-Cull.
