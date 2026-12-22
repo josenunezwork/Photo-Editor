@@ -45,6 +45,7 @@ import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { PRIMARY as KIT_PRIMARY } from './projectMethodsStyles';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { motionStill } from '@/ui/primitives/motion';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 
 /**
@@ -397,6 +398,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   /** The panel's one primary for its state: run, continue, or export once every photo has a result. */
   const primaryButton = useRef<HTMLButtonElement>(null);
   const stopButton = useRef<HTMLButtonElement>(null);
+  /** Counts finished previews: each brings the approval row into view, which a short window leaves below the fold. */
+  const [previewed, setPreviewed] = useState(0);
+  const approveRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewed) approveRow.current?.scrollIntoView?.({ block: 'nearest', behavior: motionStill() ? 'auto' : 'smooth' });
+  }, [previewed]);
   /** The last control focused in a run panel; when it leaves the page, focus goes to the control that took its place. */
   const lastFocus = useRef<Element | null>(null);
   /** Thumbnails made during a run from the pixels it handed over, keyed by that run's row object (never matches another run). */
@@ -902,11 +909,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const named = recorded.length === 1 && (program === recorded[0]!.program || method !== null)
     && savedMethods.every(item => item.methodId === method?.methodId) ? recorded[0]!.name : null;
   return <section className="grid gap-3 rounded bg-panel p-3" aria-label={COPY.heading} onFocus={event => { lastFocus.current = event.target; }}>
+    {named ? <h3 className="truncate text-[13px] font-medium text-primary" title={named}>{named}</h3> : null}
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.noMatch}</p>
         : <DialogEmptyState message={COPY.empty} spot="looks" /> : null}
-    {named ? <h3 className="truncate text-[13px] font-medium text-primary" title={named}>{named}</h3> : null}
     {recorded.length && !named ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
@@ -989,6 +996,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           setSamples(previous => [...previous, card]);
         }
         setMessage('');
+        setPreviewed(version => version + 1);
       }, COPY.loadFailed)}>{COPY.reviewSamples}</button>
       {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded bg-control-fill p-2 text-[12px]">
         <p className="truncate font-medium" title={title(photo.photoId)}>{title(photo.photoId)}</p>
@@ -1008,7 +1016,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
               setApproved(approved.filter(item => item.photoId !== photo.photoId));
             }}>{COPY.pickAnother}</button></div>}
       </li>)}</ul> : null}
-      {samples.length ? <div className="flex flex-wrap items-center gap-2">
+      {samples.length ? <div className="flex flex-wrap items-center gap-2" ref={approveRow}>
       <button className={PRIMARY} type="button" disabled={busy || !stored || !approved.length} title={!approved.length ? COPY.saveHint : undefined} onClick={() => void perform(async signal => {
         const fresh: ProjectRolePhoto[] = [];
         for (const photo of approved) {
