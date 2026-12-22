@@ -88,3 +88,13 @@ it('calls an unnamed run "recorded steps" in every Activity line, matching the p
     expect(ACTIVITY_COPY.progress(status, null, { completed: 1, total: 3 })).not.toMatch(/recipe/i);
   }
 });
+
+it('titles the results review in photos while the CSV keeps its column headings', async () => {
+  const { TARGET_RESULTS_REVIEW_COPY: screen, automationJobTargetResultsPageSummary } = await import('./target-review-lazy/targetResultsLabels');
+  const { AUTOMATION_JOB_TARGET_RESULTS_COPY: csv } = await import('./automationJobTargetResultsCopy');
+  expect([screen.title, screen.ordinal, screen.name, screen.downloads]).toEqual(['Results', '#', 'Photo', 'Downloads requested']);
+  expect(automationJobTargetResultsPageSummary(0, 1, 9)).toBe('Page 1 of 1 · 9 photos');
+  expect([csv.ordinal, csv.name, csv.status, csv.downloads, csv.reason, csv.evidence])
+    .toEqual(['Ordinal', 'Target Name', 'Status', 'Download Requests', 'Reason', 'Evidence']);
+  expect(screen.description).toContain('download requests do not confirm that files saved');
+});
