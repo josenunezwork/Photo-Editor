@@ -139,7 +139,7 @@ describe('PropertiesPanel effect stack', () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
 
     // Looks starts expanded by default so Save Look is reachable immediately.
-    const save = button('Save 2 effects as a look preset');
+    const save = button('Save 2 effects as an effect preset');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
     const dialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
@@ -157,7 +157,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
     fireEvent.click(button(SAVE_LOOK_COPY.done));
 
-    fireEvent.click(button('Save 2 effects as a look preset'));
+    fireEvent.click(button('Save 2 effects as an effect preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
     const beforeCount = useEditorStore.getState().customPresets.length;
     const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');

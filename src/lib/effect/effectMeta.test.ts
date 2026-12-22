@@ -87,36 +87,36 @@ describe('effectStackToggleMeta', () => {
 describe('effectPresetSaveMeta', () => {
   it('refuses stacks with no portable effect and groups with effects', () => {
     expect(effectPresetSaveMeta(1, 0)).toMatchObject({
-      ariaLabel: 'No effects on this layer can be saved as a look preset',
+      ariaLabel: 'No effects on this layer can be saved as an effect preset',
       disabled: true,
     });
     expect(effectPresetSaveMeta(2, 2, true)).toMatchObject({
-      ariaLabel: 'Group effects cannot be saved as a look preset',
+      ariaLabel: 'Group effects cannot be saved as an effect preset',
       disabled: true,
     });
   });
 
   it('names only portable effects and explains excluded effects in the dialog', () => {
     expect(effectPresetSaveMeta(3, 2)).toEqual({
-      ariaLabel: 'Save 2 effects as a look preset',
+      ariaLabel: 'Save 2 effects as an effect preset',
       disabled: false,
-      tooltip: 'Save 2 effects from this layer as a reusable look preset; 1 effect excluded',
+      tooltip: 'Save 2 effects from this layer as a reusable effect preset; 1 effect excluded',
     });
   });
 
   it('explains why empty stacks cannot be saved as presets', () => {
     expect(effectPresetSaveMeta(0)).toEqual({
-      ariaLabel: 'Add an effect before saving a look preset',
+      ariaLabel: 'Add an effect before saving an effect preset',
       disabled: true,
-      tooltip: 'Add an effect before saving a reusable look preset',
+      tooltip: 'Add an effect before saving a reusable effect preset',
     });
   });
 
   it('describes saving a populated effect stack', () => {
     expect(effectPresetSaveMeta(3)).toEqual({
-      ariaLabel: 'Save 3 effects as a look preset',
+      ariaLabel: 'Save 3 effects as an effect preset',
       disabled: false,
-      tooltip: 'Save 3 effects from this layer as a reusable look preset',
+      tooltip: 'Save 3 effects from this layer as a reusable effect preset',
     });
   });
 });

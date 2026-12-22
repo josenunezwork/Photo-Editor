@@ -1523,7 +1523,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-6 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
+                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
                   key={preset.id}
                 >
                   <LookPresetButton
@@ -1547,24 +1547,25 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <Tooltip content={'Delete ' + preset.label} side="bottom">
                     <button
                       aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
                       onClick={() => setDeletePresetId(preset.id)}
                       type="button"
                     >
-                      ×
+                      <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </Tooltip>
                 </span>
               );
             })}
             <TooltipButton
-              className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
               tooltip={saveLookMeta.tooltip}
             >
-              + Save look
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              {SAVE_LOOK_COPY.launch}
             </TooltipButton>
           </div>
           </div>

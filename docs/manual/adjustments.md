@@ -721,7 +721,7 @@ restores"*.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **+ Save look** reads the active layer's effects. Choose the effects to save,
+- **Save your own.** **Save Effect Preset…** reads the active layer's effects. Choose the effects to save,
   in their current order; each row shows its strength and on/off state, and excluded effects say
   why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
   that can be saved start chosen, with the default name `{Layer name} Look`. Choosing does not
@@ -987,7 +987,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
 | One-click looks | Adjust → **Looks**, or Cmd+K → `Apply {Name} Look` |
-| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **+ Save look** |
+| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **Save Effect Preset…** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |

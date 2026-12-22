@@ -155,25 +155,25 @@ export function effectPresetSaveMeta(
 
   if (groupLayer) {
     return {
-      ariaLabel: 'Group effects cannot be saved as a look preset',
+      ariaLabel: 'Group effects cannot be saved as an effect preset',
       disabled: true,
-      tooltip: 'Group effects cannot be saved as a reusable look preset',
+      tooltip: 'Group effects cannot be saved as a reusable effect preset',
     };
   }
 
   if (total === 0) {
     return {
-      ariaLabel: 'Add an effect before saving a look preset',
+      ariaLabel: 'Add an effect before saving an effect preset',
       disabled: true,
-      tooltip: 'Add an effect before saving a reusable look preset',
+      tooltip: 'Add an effect before saving a reusable effect preset',
     };
   }
 
   if (supported === 0) {
     return {
-      ariaLabel: 'No effects on this layer can be saved as a look preset',
+      ariaLabel: 'No effects on this layer can be saved as an effect preset',
       disabled: true,
-      tooltip: '3D LUTs and unsupported effects cannot be saved in a reusable look preset',
+      tooltip: '3D LUTs and unsupported effects cannot be saved in a reusable effect preset',
     };
   }
 
@@ -181,9 +181,9 @@ export function effectPresetSaveMeta(
   const excluded = total - supported;
 
   return {
-    ariaLabel: 'Save ' + count + ' as a look preset',
+    ariaLabel: 'Save ' + count + ' as an effect preset',
     disabled: false,
-    tooltip: 'Save ' + count + ' from this layer as a reusable look preset'
+    tooltip: 'Save ' + count + ' from this layer as a reusable effect preset'
       + (excluded > 0 ? '; ' + effectCountLabel(excluded) + ' excluded' : ''),
   };
 }
