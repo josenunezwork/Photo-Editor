@@ -17,7 +17,7 @@ export function appHeaderName(host: Pick<PlatformHost, 'keys' | 'accounts'>): st
 }
 
 /** A quiet first-run line for Start (see the lane report's UI request). */
-export const setupAccountsHint = Object.freeze({ text: 'Ask and Automate need an AI tool or an API key.', action: 'Set up…' });
+export const setupAccountsHint = Object.freeze({ text: 'Ask and Automate use an AI tool or an API key.', action: 'Set up…' });
 
 /** Calls `onOpen` for the shell's Settings… item and, on desktop only, for Cmd+, in the page. */
 export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void {
