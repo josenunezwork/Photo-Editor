@@ -1,4 +1,4 @@
-# ADR draft — the other batch commands continue by themselves too
+# ADR 0328 — the other batch commands continue by themselves too
 
 - Status: accepted (decided by the lane under the owner's standing delegation, 2026-12-22)
 - Scope: `marketplace:batch`, `catalogue:consistency`, `catalogue:fix --report`; `catalogue:fix --remove-shared-overlay`
