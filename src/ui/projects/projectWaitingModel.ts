@@ -109,11 +109,6 @@ export function orderedProjectWaitingMethods(jobs: readonly AutomationJobRecord[
   });
 }
 
-/** The same method record drives the preview shown in the Hub and the review opened from it. */
-export function projectWaitingMethod(jobs: readonly AutomationJobRecord[]): AutomationJobRecord | undefined {
-  return orderedProjectWaitingMethods(jobs)[0];
-}
-
 /** Saved Holds for one run: result ordinal to the photo it was held for. */
 export type ProjectWaitingHolds = ReadonlyMap<number, string>;
 

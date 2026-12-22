@@ -33,8 +33,3 @@ export function activityEmptyCopy(savedReadState: ActivitySavedReadState): strin
 export function activityProgressCopy(completed: number, total: number): string {
   return `${completed} of ${countNoun(total, 'photo')} done`;
 }
-export function activityOutcomeCopy(saved: number, uncertain: number, notStarted: number, skipped: number): string {
-  // Only what happened is listed; a zero adds nothing for the person reading the card.
-  const parts = [[saved, 'saved'], [uncertain, 'may not have finished'], [notStarted, 'not started'], [skipped, 'skipped']] as const;
-  return parts.filter(([count]) => count > 0).map(([count, words]) => `${count} ${words}`).join(' · ');
-}

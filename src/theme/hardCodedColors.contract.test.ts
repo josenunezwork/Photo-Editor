@@ -175,7 +175,6 @@ const EXCEPTIONS: readonly Exception[] = [
     why: 'A mask, where only the opacity counts, or a sweep over a solid bar.',
     files: {
       'automation/agentRun/creative/partner/AskConversation.tsx': ['#000'],
-      'automation/agentRun/generalImage/GeneralImageStepRail.tsx': ['#000'],
       'projects/catalogue-flow/CatalogueBand.tsx': ['black', 'white'],
     },
   },

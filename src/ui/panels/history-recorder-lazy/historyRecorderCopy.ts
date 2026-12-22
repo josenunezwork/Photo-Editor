@@ -54,7 +54,6 @@ export const HISTORY_RECORDER_COPY = {
   replayDocument: 'Replay scope: document',
   replayNative: 'Repeats this step as recorded',
 } as const;
-export function historyRecorderSource(name: string): string { return 'Reviewed document: “' + name + '”'; }
 export function historyRecorderCounts(selected: number, emitted: number): string {
   return countNoun(selected, 'step') + ' selected · ' + countNoun(emitted, 'step') + ' to save';
 }

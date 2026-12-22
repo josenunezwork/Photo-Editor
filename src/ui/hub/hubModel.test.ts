@@ -11,7 +11,6 @@ import {
   nextHubSection,
   projectPageContinueTabs,
   showHubSearch,
-  startPrimaryAction,
 } from './hubModel';
 
 function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummary {
@@ -162,13 +161,6 @@ describe('the hub shell reads these predicates', () => {
   it('gates the header search through showHubSearch rather than an inlined copy', () => {
     expect(PROJECT_HUB_SOURCE).toContain('showHubSearch(searchableProjects.length, props.recentPreview.length)');
     expect(PROJECT_HUB_SOURCE).not.toContain('projectCount > 0 || props.recentPreview.length > 0');
-  });
-});
-
-describe('startPrimaryAction', () => {
-  it('leads with the catalogue folder when a folder picker exists and Open File otherwise', () => {
-    expect(startPrimaryAction(true)).toBe('folder');
-    expect(startPrimaryAction(false)).toBe('open-file');
   });
 });
 

@@ -49,7 +49,6 @@ src/
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
         provider/     # browser-provider controls and bounded transport selection
         creative/     # continuous asking, regional correction, and explicit candidate review
-          instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
           partner/    # persistent Ask presentation and explicit decisions
             area/     # transient area gestures, signature wash, and composer chip

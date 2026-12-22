@@ -1,4 +1,4 @@
-import type { AskInputMeta, AskMessage } from './askPresentationTypes';
+import type { AskMessage } from './askPresentationTypes';
 
 /** Settlement touches only requests that contributed to the current unkept draft. */
 export function settleAskMessages(messages: readonly AskMessage[], outcome: 'keep' | 'discard'): readonly AskMessage[] {
@@ -20,13 +20,4 @@ export function nextAskMessageId(messages: readonly AskMessage[]): string {
   const ids = new Set(messages.map(message => message.id));
   while (ids.has(`ask-message-${ordinal}`)) ordinal++;
   return `ask-message-${ordinal}`;
-}
-
-/**
- * The display mark the host records on the message it adds for an input Ask sent with `meta` (`onInputMeta`): a pick
- * keeps its label; typed words carry none (and read as typed). Null for a picked offer's `then` step, which adds no row.
- */
-export function askMessageMark(meta: AskInputMeta | null): Pick<AskMessage, 'via' | 'label'> | null {
-  if (meta?.then) return null;
-  return meta ? { via: 'picked', label: meta.label } : {};
 }

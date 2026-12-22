@@ -13,8 +13,11 @@ import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBa
 import { askDraftParts } from './askDraftParts';
 import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
 import type { AskRefineNotDoneChip } from './AskRefineRow';
-import { ASK_RESULT_BAR_GHOST_CLASS, ASK_RESULT_BAR_KEEP_CLASS, AskResultAmountContext, AskResultBar, askResultBarLayout, askResultBarNameSqueezed, askResultBarReply,
-  stripResultBarTrailingPeriod, type AskResultBarPart, type AskResultBarStatus } from './AskResultBar';
+import {
+  ASK_RESULT_BAR_GHOST_CLASS, AskResultAmountContext, AskResultBar, askResultBarLayout,
+  askResultBarNameSqueezed, askResultBarReply, stripResultBarTrailingPeriod, type AskResultBarPart,
+  type AskResultBarStatus,
+} from './AskResultBar';
 import type { AskVersion } from './AskVersionsStrip';
 import { ASK_VERSION_ORIGINAL_ID } from './askVersionsSelection';
 import type { AskKeepControl } from './useAskKeep';
@@ -42,7 +45,6 @@ export const askDraftBarNameSqueezed = askResultBarNameSqueezed;
 export const askDraftBarReply = askResultBarReply;
 export const stripDraftBarTrailingPeriod = stripResultBarTrailingPeriod;
 export const ASK_DRAFT_BAR_GHOST_CLASS = ASK_RESULT_BAR_GHOST_CLASS;
-export const ASK_DRAFT_BAR_KEEP_CLASS = ASK_RESULT_BAR_KEEP_CLASS;
 
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';

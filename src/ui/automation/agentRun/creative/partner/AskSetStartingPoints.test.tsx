@@ -16,7 +16,7 @@ import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-meth
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { ASK_SET_START_COPY } from './askSetCopy';
-import { AskSetStartingPoints, askSetStartPhotos, type AskProjectRestActions } from './AskSetStartingPoints';
+import { AskSetStartingPoints, type AskProjectRestActions } from './AskSetStartingPoints';
 import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
 
 const THUMB = 'data:image/jpeg;base64,/9j/AA==';
@@ -73,13 +73,6 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); cleanup(); rememberProjectPhotoSelection('strip-project', []); resetProjectAskFixNotes(); });
 
 describe('AskSetStartingPoints', () => {
-  it('uses the remembered selection, or every photo with pixels when nothing is selected', () => {
-    const p = project(4);
-    expect(askSetStartPhotos(p, []).map(doc => doc.id)).toEqual(['p0', 'p1', 'p2']);
-    expect(askSetStartPhotos(p, ['p2', 'p0', 'p3']).map(doc => doc.id)).toEqual(['p0', 'p2']);
-    expect(askSetStartPhotos(null, ['p0'])).toEqual([]);
-  });
-
   it('never renders the Make These Consistent tile or the four generic starter cards', () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const view = render(

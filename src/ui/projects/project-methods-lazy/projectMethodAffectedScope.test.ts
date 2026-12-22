@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import { affectedDelta, affectedRunIds, defaultRunScope, type DefaultRunScopeFacts } from './projectMethodAffectedScope';
+import { affectedRunIds, defaultRunScope, type DefaultRunScopeFacts } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as COPY } from './projectMethodsRunScopeCopy';
 
 const none: DefaultRunScopeFacts = { affectedCount: 0, hasNew: false, hasWaiting: false, hasMatchingGroup: false, hasSelection: false };
@@ -26,15 +25,7 @@ describe('affectedRunIds', () => {
   });
 });
 
-describe('affectedDelta', () => {
-  it('counts the affected photos before and after, treating missing as none', () => {
-    const before = new Map<string, ProjectPhotoLookState>([['a', 'needs-check'], ['b', 'needs-check'], ['c', 'needs-check']]);
-    const after = new Map<string, ProjectPhotoLookState>([['a', 'ready'], ['b', 'ready'], ['c', 'needs-check'], ['z', 'kept']]);
-    const delta = affectedDelta(['a', 'b', 'c'], before, after);
-    expect(delta.before['needs-check']).toBe(3);
-    expect(delta.after).toMatchObject({ ready: 2, 'needs-check': 1, kept: 0 });
-    expect(COPY.affectedDelta(delta)).toBe('3 needed you before · now 2 ready, 1 still needs you');
-  });
+describe('run scope copy', () => {
   it('labels the scope', () => {
     expect(COPY.runAffected(12)).toBe('The 12 photos this change was for');
     expect(COPY.runAffected(1)).toBe('The 1 photo this change was for');

@@ -2,7 +2,6 @@ import {
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   nextSavedSelectionName,
   normalizeSavedSelectionName,
-  savedSelectionSummary,
   type SavedSelection,
 } from '@/model/SavedSelection';
 
@@ -51,7 +50,6 @@ export const SAVED_SELECTION_DELETE_FAILURE = 'That stored selection could not b
 export const SAVED_SELECTION_LOAD_FAILURE = 'That stored selection could not be loaded.';
 
 export const SAVED_SELECTION_STORED_HEADING = 'Stored selections';
-export const SAVED_SELECTION_NONE_STORED = 'Nothing is stored for this document yet.';
 export const SAVED_SELECTION_REPLACES_LABEL = 'Replaces';
 export const SAVED_SELECTION_SAVES_AS_LABEL = 'Saves as';
 export const SAVED_SELECTION_REPLACE_WARNING =
@@ -60,19 +58,6 @@ export const SAVED_SELECTION_REPLACE_WARNING =
 /** “3 of 8 stored”, so the cap is visible before the save that would hit it. */
 export function savedSelectionCapacityLabel(storedCount: number): string {
   return `${storedCount.toString()} of ${MAX_SAVED_SELECTIONS_PER_DOCUMENT.toString()} stored`;
-}
-
-/**
- * The slot order is the only handle automation steps have on a
- * stored selection, so it leads every line that names one.
- */
-export function savedSelectionOptionLabel(entry: SavedSelection, slot: number): string {
-  return 'Slot ' + slot.toString() + ' · ' + entry.name + ' — ' + savedSelectionSummary(entry);
-}
-
-/** The quoted form the readout uses, where the name sits inside a sentence. */
-export function savedSelectionSlotLine(entry: SavedSelection, slot: number): string {
-  return 'Slot ' + slot.toString() + ' · “' + entry.name + '” · ' + savedSelectionSummary(entry);
 }
 
 export const SAVED_SELECTION_STORED_LABEL = 'Stored selection';

@@ -532,7 +532,6 @@ src/ui/automation/agentRun/                    Ask, image engine and shared revi
 src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
-src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
 src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
 src/ui/automation/agentRun/creative/partner/    persistent Ask presentation and explicit decisions
 src/ui/automation/agentRun/creative/partner/area/ composer area chip, wash overlay and point/brush gestures

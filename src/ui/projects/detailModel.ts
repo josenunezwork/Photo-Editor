@@ -20,8 +20,6 @@ import {
   documentCapturedAt,
   documentFlag,
   documentRating,
-  filterDocumentsByCull,
-  type DocumentCullFilter,
   isProjectPhoto,
 } from './browserModel';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -48,15 +46,6 @@ export function shouldShowNotesCounter(
     return false;
   }
   return length >= cap - NOTES_COUNTER_WINDOW;
-}
-
-/** Characters still available before the notes cap (never negative). */
-export function notesCharsRemaining(
-  length: number,
-  cap: number = MAX_LIBRARY_PROJECT_NOTES_CHARS,
-): number {
-  const used = Number.isFinite(length) && length > 0 ? length : 0;
-  return Math.max(0, cap - used);
 }
 
 /** The source-badge label for a document tile, partitioned by ref source kind. */
@@ -192,99 +181,6 @@ export function cycleDocumentFlag(current: 'pick' | 'reject' | null): 'pick' | '
     case 'reject':
       return null;
   }
-}
-
-/** One cull-filter chip: its filter value, visible label, and stable react key. */
-export interface CullFilterOption {
-  value: DocumentCullFilter;
-  label: string;
-  key: string;
-}
-
-/**
- * The ordered cull-filter chips for the documents grid (`data-doc-cull-filter`):
- * All / Picks / Rejects then ★1–★5, matching the swatch-row idiom. Exported so
- * the row's contents are unit-testable and reused verbatim by the component.
- */
-export const CULL_FILTER_OPTIONS: readonly CullFilterOption[] = [
-  { value: 'all', label: 'All', key: 'all' },
-  { value: 'picks', label: 'Picks', key: 'picks' },
-  { value: 'rejects', label: 'Rejects', key: 'rejects' },
-  { value: 1, label: '★1', key: 'star-1' },
-  { value: 2, label: '★2', key: 'star-2' },
-  { value: 3, label: '★3', key: 'star-3' },
-  { value: 4, label: '★4', key: 'star-4' },
-  { value: 5, label: '★5', key: 'star-5' },
-];
-
-/**
- * The empty-state paragraph shown when an active cull filter matches no
- * documents (`data-doc-filter-empty`), mirroring the ProjectsSection grammar
- * ("No projects match …"). Never shown for the `all` filter — that path uses the
- * "no documents yet" empty state instead — but a copy is returned for totality.
- */
-export function cullFilterEmptyMessage(cull: DocumentCullFilter): string {
-  switch (cull) {
-    case 'all':
-      return 'No documents yet.';
-    case 'picks':
-      return 'No picks yet.';
-    case 'rejects':
-      return 'No rejects yet.';
-    default:
-      return `No documents rated ★${cull.toString()} or higher.`;
-  }
-}
-
-/**
- * Whether a hub search hit lands on a document the active cull filter is hiding,
- * so the detail must clear the filter before it can show the hit.
- *
- * Activating a document result sets the section, selects the project and sets
- * the flash id. When the detail is ALREADY open on that project, `project.id`
- * does not change and the per-project effect that resets the filter never
- * re-runs — so a hit the filter excludes renders no tile at all: the scroll
- * finds nothing, the flash never appears, and the user, just told the document
- * lives in this project, is left staring at a narrowed grid with no explanation.
- *
- * True only when the ref really belongs to this project and the filter is what
- * is hiding it; a visible hit, an unfiltered grid, and an id from somewhere else
- * all leave the filter alone.
- */
-export function searchHitNeedsFilterReset(
-  documents: readonly LibraryDocumentRef[],
-  cull: DocumentCullFilter,
-  refId: string | null,
-): boolean {
-  if (refId === null || cull === 'all') {
-    return false;
-  }
-  if (!documents.some((ref) => ref.id === refId)) {
-    return false;
-  }
-  return !filterDocumentsByCull(documents, cull).some((ref) => ref.id === refId);
-}
-
-/**
- * The Cull tooltip, which names the set the lightbox will actually walk.
- *
- * Cull opens on the documents the grid is showing, in the grid's order. With no
- * filter on, that is the whole project; once a filter narrows the grid, "the
- * photos" would be a promise the overlay does not keep, so the tooltip counts
- * what it will walk.
- * Sentence case, no terminal period (a single-sentence tooltip).
- */
-export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
-  return projectPhotoCullTooltip(cull !== 'all', shownCount);
-}
-
-/**
- * The batch-export button label for the active cull filter: "Export picks" when
- * the Picks filter is on (the design brief's named action), otherwise the
- * generic "Export shown" over whatever the filter is currently displaying.
- */
-export function batchExportLabel(cull: DocumentCullFilter): string {
-  return cull === 'picks' ? 'Export picks' : 'Export shown';
 }
 
 /** Query labels describe the exact shown set; the legacy cull helpers retain their caller contract. */

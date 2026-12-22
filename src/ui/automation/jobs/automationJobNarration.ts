@@ -33,8 +33,6 @@
 
 import type { AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 
-export const AUTOMATION_JOB_NARRATION_VERSION = 'automation-job-narration-v1' as const;
-
 /** Floor between two progress announcements for one job, in milliseconds. */
 export const AUTOMATION_JOB_PROGRESS_INTERVAL_MS = 20_000;
 

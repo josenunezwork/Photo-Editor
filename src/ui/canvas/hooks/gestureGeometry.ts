@@ -19,7 +19,6 @@ import {
   layerHasVisibleAncestry,
   layerMoveCarriesLock,
   nearestLayerGroup,
-  sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { textToSelection } from '@/lib/text/textSelection';
@@ -142,13 +141,6 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
 }
-/**
- * True when the selection would carry a locked layer: one is locked, sits in a
- * locked group, or is a group holding a locked layer. The whole move is refused.
- */
-export function moveSelectionLocked(document: EditorDocument, selectedLayerIds: readonly string[]): boolean {
-  return document.layers.some((layer) => selectedLayerIds.includes(layer.id) && layerMoveCarriesLock(document, layer));
-}
 export function moveTargetOffsets(
   document: EditorDocument,
   target: Layer,
@@ -264,9 +256,6 @@ export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint,
     }
   }
   return nearest;
-}
-export function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
 }
 
 /**

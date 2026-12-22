@@ -21,14 +21,12 @@ import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import type { RulerTick } from '@/lib/shell/rulers';
-import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
-import { gridText } from '@/lib/shell/copyFormat';
 
 import { RulerPointerMark } from './RulerPointerMark';
 
@@ -257,18 +255,6 @@ export function drawVectorEditAnchors(
   }
 }
 
-export function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'FG' : 'BG';
-}
-
-export function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
-}
-
-export function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? 'Point' : gridText(sampleSize);
-}
-
 export function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
   const displayed = guides.map((guide) => (
     draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
@@ -465,4 +451,3 @@ export function RulerOverlay({
     </>
   );
 }
-

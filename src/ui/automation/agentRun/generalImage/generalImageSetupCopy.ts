@@ -275,12 +275,6 @@ export function generalImageAssetSummary(name: string, width: number, height: nu
   return `${role}: ${name} (${dimensionText(width, height)})`;
 }
 
-export function generalImageRequestCopy(request: GeneralImageActiveRequest | null, copy: Readonly<Record<GeneralImageActiveRequest['kind'], string>>, now: number): string {
-  if (!request) return '';
-  const elapsed = Math.max(0, Math.floor((now - request.startedAt) / 1_000));
-  return `${copy[request.kind]} · ${formatSeconds(elapsed)} elapsed`;
-}
-
 export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number): string {
   if (deadlineAt === null) return 'Not started';
   return formatSeconds(Math.max(0, Math.ceil((deadlineAt - now) / 1_000)));

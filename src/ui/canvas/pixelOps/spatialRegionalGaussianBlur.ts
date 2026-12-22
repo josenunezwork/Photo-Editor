@@ -74,7 +74,6 @@ export function parseSpatialRegionalGaussianBlurApprovedRequest(value: unknown):
     return Object.freeze({ request: Object.freeze({ alpha8: descriptors.alpha8!.value as Uint8Array, width: descriptors.width!.value as number, height: descriptors.height!.value as number, expectedDocumentId: descriptors.expectedDocumentId!.value as string, expectedDocumentRevision: descriptors.expectedDocumentRevision!.value as number, activeRasterLayerId: descriptors.activeRasterLayerId!.value as string, lease: descriptors.lease!.value as SpatialContentAwareFillLease }), approvedMaskAuthority: authority });
   } catch { return null; }
 }
-export type SpatialRegionalGaussianBlurLease = SpatialContentAwareFillLease;
 export type SpatialRegionalGaussianBlurRequestSnapshot = SpatialContentAwareFillRequestSnapshot;
 
 export type SpatialRegionalGaussianBlurMaskSafety =

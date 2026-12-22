@@ -19,7 +19,7 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHand
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
-import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE, projectMethodCountLine } from './projectMethodNoEngineCopy';
+import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE } from './projectMethodNoEngineCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
@@ -165,11 +165,6 @@ it('names the image engine once, with one button and the on-device choice, for a
   fireEvent.click(screen.getByRole('button', { name: NO_ENGINE.onDevice }));
   expect(onUseOnDevice).toHaveBeenCalledOnce();
   expect(mocks.author).not.toHaveBeenCalled();
-});
-
-it('adds the engine to a count line only while the engine is the one working', () => {
-  expect(projectMethodCountLine('3 of 8', true)).toBe('3 of 8 · engine working');
-  expect(projectMethodCountLine('3 of 8', false)).toBe('3 of 8');
 });
 
 it('shows checking until method readiness settles, then takes the user to on-device settings', async () => {

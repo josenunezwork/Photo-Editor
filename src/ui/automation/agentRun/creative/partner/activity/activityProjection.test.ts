@@ -2,20 +2,10 @@ import { digestSeriesPutBackReviewV1, type SeriesPutBackJournalV1 } from '@/lib/
 import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { createInteractiveAgentRunJobPlan, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
-import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectPausedEngineActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
+import { ACTIVITY_COPY as COPY, activityProgressCopy } from './activityCopy';
+import { groupActivityCards, projectAssignmentActivity, projectPausedEngineActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 const identity = { title: 'Portraits', project: 'Project', direction: null, updatedAt: 1 };
-function job(): AutomationJobRecord {
-  return { schemaVersion: 1, id: 'job', dedupeKey: 'key', createdAt: 0, updatedAt: 1, pinned: false,
-    plan: createInteractiveAgentRunJobPlan(), attempts: [], steps: [], artifacts: [], control: { kind: 'none' }, nextEventSequence: 0,
-    fencingEpoch: 0, status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: 1 },
-    batchSummary: { total: 1, completed: 1, processed: 1, skipped: 0, exported: 0, nextOrdinal: 1, activeOrdinal: null, activeTimeMs: 0, resumeSafety: 'safe' } };
-}
-function item(): AutomationJobItem {
-  return { jobId: 'job', ordinal: 0, attachmentId: 'attachment', documentRefId: 'photo', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null };
-}
 describe('Activity evidence projections', () => {
   it('puts a paused engine request under Needs You with the paused sentence and spend exactly as handed over', () => {
     const spend = '$0.13 image generation · 1 try used';
@@ -29,18 +19,6 @@ describe('Activity evidence projections', () => {
     const view = creativeAssignmentViewFixtureV1({ publication: 'committed', announcement: { id: 'partial', code: 'partial' } });
     expect(projectAssignmentActivity(view, identity)).toMatchObject({ section: 'attention', partial: true, status: COPY.kept });
     expect(projectAssignmentActivity({ ...view, publication: 'uncertain' }, identity)).toMatchObject({ section: 'attention', status: COPY.unknown });
-  });
-  it('does not infer saved versions from job success or a metadata verdict', () => {
-    const target = { ...item(), reviewDecision: 'kept' as const };
-    expect(projectJobActivity(job(), [target], identity)).toMatchObject({ status: COPY.noPublication, canStop: false, origin: 'metadata' });
-    expect(projectJobActivity(job(), [{ ...target, libraryVersion: { version: 1, state: 'committed', versionId: 'v', priorTileId: 'before', currentTileId: 'after', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } }], identity)).toMatchObject({ status: COPY.saved, section: 'completed' });
-  });
-  it('keeps missing ledgers, incomplete cardinality and uncertain restores in attention', () => {
-    for (const items of [null, [], [{ ...item(), status: 'uncertain' as const }]]) {
-      expect(projectJobActivity(job(), items, identity)).toMatchObject({ section: 'attention', status: COPY.unknown });
-    }
-    const unreviewed = projectJobActivity(job(), [item()], identity);
-    expect(unreviewed).toMatchObject({ section: 'attention', status: COPY.unreviewed });
   });
   it('shows series drafts and missing outcomes without inventing saved versions or a live controller', async () => {
     const initial = seriesPreparationStateFixtureV1();
@@ -109,19 +87,10 @@ describe('Activity evidence projections', () => {
   it('words the default card view for the photo, never the machinery behind it', () => {
     // Internal step and storage names, model and token talk: none of these belong on a card a person reads.
     const internal = /metadata|receipt|journal|snapshot|settled|target|attempt|model|token|preparation|ledger|\bms\b/i;
-    const jobItems: AutomationJobItem[] = [{ ...item(), libraryVersion: { version: 1, state: 'committed' as const, versionId: 'v', priorTileId: 'before', currentTileId: 'after', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } },
-      { ...item(), ordinal: 1, documentRefId: 'photo-2', status: 'pending' as const }];
-    const jobCard = projectJobActivity({ ...job(), batchSummary: { ...job().batchSummary!, total: 2 } }, jobItems, identity);
     const initial = seriesPreparationStateFixtureV1();
     const seriesCard = projectSeriesActivity({ ...initial, status: 'settled' as const, targets: [
       { documentRefId: 'target-1', phase: 'ready' as const, evidence: { draftId: 'd', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' } }] }, identity, []);
-    for (const card of [jobCard, seriesCard]) {
-      for (const line of [card.status, card.progress, card.detail, card.origin === 'live' ? null : COPY[card.origin]]) expect(line ?? '').not.toMatch(internal);
-    }
+    for (const line of [seriesCard.status, seriesCard.progress, seriesCard.detail, seriesCard.origin === 'live' ? null : COPY[seriesCard.origin]]) expect(line ?? '').not.toMatch(internal);
     for (const line of Object.values(COPY)) if (typeof line === 'string') expect(line).not.toMatch(internal);
-    // Zero counts are left out; anything that may not have finished is still said.
-    expect(jobCard.progress).toBe('1 of 2 photos done');
-    expect(jobCard.detail).toBe('1 saved · 1 not started');
-    expect(activityOutcomeCopy(0, 2, 0, 0)).toBe('2 may not have finished');
   });
 });

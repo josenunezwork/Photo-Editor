@@ -9,7 +9,6 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_OFFER_COPY } from './askOfferCopy';
-import { askMessageMark } from './askSessionMessages';
 import type { AskDraft, AskInputMeta, AskMessage } from './askPresentationTypes';
 import type { AskEngineOpenRoute } from './askEngineOpenRoute';
 import { resetAskAreaState } from './area/askAreaState';
@@ -207,10 +206,4 @@ it('marks a Next step’s words as picked, with the step’s label', async () =>
   expect(onInput).toHaveBeenCalledTimes(1);
   // AskNextWords hands over only the words, so the row is labelled with them (follow-up: pass the chip's own label).
   expect(onInputMeta).toHaveBeenCalledWith({ via: 'picked', label: onInput.mock.calls[0]![0].text });
-});
-
-it('gives the host the mark to record: a pick keeps its label, typed words none, a `then` step no row', () => {
-  expect(askMessageMark({ via: 'picked', label: 'White Background' })).toEqual({ via: 'picked', label: 'White Background' });
-  expect(askMessageMark(null)).toEqual({});
-  expect(askMessageMark({ via: 'picked', label: 'Light from the Left', then: true })).toBeNull();
 });

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   askActiveScope,
-  askPlace,
   bindAskSet,
   judgeAskSet,
   type AskScopeFacts,
@@ -426,13 +425,7 @@ describe('the state table', () => {
   });
 });
 
-describe('askPlace and askActiveScope', () => {
-  it('reads the hub page first, then the photo in the editor, else nowhere', () => {
-    expect(askPlace(factsOf(ROW12))).toEqual({ kind: 'project-page', projectId: Q });
-    expect(askPlace(factsOf(ROW6))).toEqual({ kind: 'photo', documentId: 'q1', projectId: Q });
-    expect(askPlace(factsOf(ROW8))).toEqual({ kind: 'nowhere', seatedProjectId: P });
-  });
-
+describe('askActiveScope', () => {
   it('with no set live, Ask is about the photo in the editor; else about a project if any is seated or remembered', () => {
     for (const w of worlds()) for (const last of [null, 'tabs', 'project', 'selection'] as const) {
       const expected = w.shown !== null && !w.hubOpen ? 'photo' : w.seated !== null || w.remembered !== null ? last ?? 'project' : 'photo';

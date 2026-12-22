@@ -148,6 +148,3 @@ export function CompareSplitSlider({ label, value, valueText, onChange, ask = fa
     </span>
   </div>;
 }
-
-/** A tonal accent row for the track's labels is the caller's own; this is only the shared minimum width of a readout. */
-export const COMPARE_READOUT_CLASS = 'min-w-[3rem] shrink-0 text-right text-[11px] font-medium tabular-nums text-primary';

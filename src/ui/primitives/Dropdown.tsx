@@ -474,16 +474,3 @@ function DropdownStoreItems({ onManagedFocusSelect, store }: { onManagedFocusSel
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
   return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
 }
-
-interface SubmenuIndicatorProps {
-  children: ReactNode;
-}
-
-export function SubmenuIndicator({ children }: SubmenuIndicatorProps) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {children}
-      <ChevronRight aria-hidden="true" className="h-3 w-3 text-muted" />
-    </span>
-  );
-}

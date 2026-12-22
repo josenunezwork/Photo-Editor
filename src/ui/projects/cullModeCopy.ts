@@ -122,7 +122,6 @@ export const CULL_COMPARE_PREVIOUS = 'Previous photo on the right';
 export const CULL_COMPARE_NEXT = 'Next photo on the right';
 export const CULL_RATE_GROUP = 'Rate this photo';
 export const CULL_FLAG_GROUP = 'Flag this photo';
-export const CULL_NAVIGATE_GROUP = 'Navigate photos';
 export const CULL_PREVIOUS_PHOTO = 'Previous photo';
 export const CULL_NEXT_PHOTO = 'Next photo';
 export const CULL_CLOSE_BLOCKED = 'Retry the save or choose Continue Without Saving first';

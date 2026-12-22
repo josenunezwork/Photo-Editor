@@ -15,7 +15,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetLayer, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, moveHistoryLabel, moveTargetLayer, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -184,10 +184,6 @@ describe('moveTargetOffsets with several layers selected', () => {
     expect(moveHistoryLabel(document, group, moveTargetOffsets(document, group, undefined, ['group']), 'Nudge')).toBe('Nudge group');
   });
 
-  it('reports a locked layer anywhere in the selection', () => {
-    expect(moveSelectionLocked(document, ['one', 'two'])).toBe(true);
-    expect(moveSelectionLocked(document, ['one', 'three'])).toBe(false);
-  });
 });
 
 describe('updateMovedLayerOffsets on a group', () => {
@@ -243,12 +239,6 @@ describe('Move and a locked group', () => {
     expect(moveTargetLayer(document, { x: 5, y: 5 }, 'layer')).toBeNull();
     expect(moveTargetLayer(document, { x: 5, y: 5 }, 'group')).toBeNull();
     expect(moveTargetLayer(document, { x: 22, y: 22 }, 'layer')?.id).toBe('loose');
-  });
-
-  it('refuses a selection holding a child of a locked group, or a group holding a locked layer', () => {
-    expect(moveSelectionLocked(lockDocument({ groupLocked: true }), ['child', 'loose'])).toBe(true);
-    expect(moveSelectionLocked(lockDocument({ childLocked: true }), ['group', 'loose'])).toBe(true);
-    expect(moveSelectionLocked(lockDocument(), ['group', 'loose'])).toBe(false);
   });
 
   it('carries nothing for a child of a locked group or a group holding a locked layer, so nothing moves', () => {

@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
-import { prepareRecoveryProjectLink, recoveryProjectLinkFor, resolveRecoveryProjectLink } from './recoveryProjectLink';
+import { prepareRecoveryProjectLink, resolveRecoveryProjectLink } from './recoveryProjectLink';
 
 /** The hydrated Library cache, the one Save reads. */
 function library(projects: LibraryProject[]) {
@@ -109,11 +109,6 @@ describe('resolveRecoveryProjectLink', () => {
       await expect(resolveRecoveryProjectLink(stored, load)).resolves.toBeNull();
       expect(load).not.toHaveBeenCalled();
     });
-  it('copies only plain link fields for the checkpoint', () => {
-    rememberProjectDocumentLink('doc-x', { projectId: 'p', refId: 'r' });
-    expect(recoveryProjectLinkFor('doc-x')).toEqual({ projectId: 'p', refId: 'r' });
-    expect(recoveryProjectLinkFor('doc-none')).toBeUndefined();
-  });
 });
 
 describe('fix round 1: a restore never links to a photo Save cannot write', () => {

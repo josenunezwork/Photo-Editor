@@ -117,14 +117,12 @@ export const exportFooterSummary = (simple: boolean, selected: number, queued: n
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
 export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
   'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');
-export const exportPresetReplacePrompt = (name: string) => 'Replace “' + name + '” with these settings?';
 export const exportPresetSaved = (name: string, persisted: boolean) => persisted
   ? 'Saved “' + name + '” locally.'
   : 'Kept “' + name + '” for this session. Saving to browser storage was not confirmed.';
 export const exportPresetDeleteLabel = (name: string | null, session = false) => name
   ? 'Delete ' + (session ? 'session-only setup ' : 'stored preset ') + '“' + name + '”'
   : 'Delete saved export preset. Choose a saved preset to delete';
-export const exportManifestCount = (count: number) => countNoun(count, 'file');
 export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
   return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image')

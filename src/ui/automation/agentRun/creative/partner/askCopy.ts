@@ -476,7 +476,6 @@ export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'set-white-background', label: 'White background', text: 'Put them on a white background', group: 'background' as const }),
   ...ASK_SET_STARTER_IDS.map(id => ASK_STARTERS.find(starter => starter.id === id)!),
 ]);
-export const ASK_SET_TILE_STARTER_COUNT = 3;
 
 /**
  * Shop-relevant starting points for sets of plain-background product photos.

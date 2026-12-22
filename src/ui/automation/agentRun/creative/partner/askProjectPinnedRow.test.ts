@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { askProjectPinnedRow } from './askProjectPinnedRowModel';
-import { AskProjectKeptFixRow, AskProjectPinnedRow } from './AskProjectPinnedRow';
+import { AskProjectPinnedRow } from './AskProjectPinnedRow';
 import { ASK_PROJECT_COPY, askProjectSaveLine } from './host/askProjectCopy';
 
 afterEach(cleanup);
@@ -34,16 +34,6 @@ it('goes back to the project on click and draws nothing without a row', () => {
   expect(onReturnToProject).toHaveBeenCalledWith('project-1');
   rerender(createElement(AskProjectPinnedRow, { row: null, onReturnToProject }));
   expect(container.innerHTML).toBe('');
-});
-
-it('reopens the photo from a kept-fix line, and keeps the words without a button once the photo is gone', () => {
-  const onOpenPhoto = vi.fn();
-  const { rerender } = render(createElement(AskProjectKeptFixRow, { photoId: 'photo-1', photoName: 'Honey jar', request: 'cleaned the background edge', onOpenPhoto }));
-  fireEvent.click(screen.getByRole('button', { name: 'Honey jar: cleaned the background edge' }));
-  expect(onOpenPhoto).toHaveBeenCalledWith('photo-1');
-  rerender(createElement(AskProjectKeptFixRow, { photoId: 'photo-1', photoName: null, request: 'cleaned the background edge', onOpenPhoto }));
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.getByText(`${ASK_PROJECT_COPY.photoUnavailable}: cleaned the background edge`)).toBeTruthy();
 });
 
 it('shows the project save line only when saving failed', () => {

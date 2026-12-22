@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from 'r
 import { projectAskFixNoteFor, projectAskFixNoteRevision, subscribeProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
@@ -85,15 +85,6 @@ export interface AskSetStartingPointsProps {
    * above the thread. The look row, its changes, the hints and the selection strip belong to the empty thread.
    */
   readonly pinned?: boolean;
-}
-
-/** The photos a set covers, in project order: the remembered selection, or every photo with pixels when none is. */
-export function askSetStartPhotos(project: LibraryProject | null, selectedIds: readonly string[]): readonly LibraryDocumentRef[] {
-  if (!project) return [];
-  const usable = project.documents.filter(doc => doc.source.kind !== 'placeholder');
-  const selected = new Set(selectedIds);
-  const chosen = usable.filter(doc => selected.has(doc.id));
-  return chosen.length > 0 ? chosen : usable;
 }
 
 function useAskSetPhotos(): {

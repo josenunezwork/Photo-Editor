@@ -20,8 +20,5 @@ export interface CompareProps { readonly source: GeneralImagePixels; readonly ca
 export interface ActivityTimelineProps { readonly entries: readonly GeneralImageTaskJournalEntry[]; readonly tasks: readonly GeneralImageTaskSummary[]; }
 export interface LedgerProps { readonly requirements: readonly GeneralImageRequirement[]; readonly activeRequirementIds: readonly string[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidate: GeneralImageCandidate | null; readonly incumbentCandidateId: string | null; readonly steps: GeneralImageTaskView['steps']; readonly intentRevision: number; readonly pendingDirection: GeneralImageTaskView['pendingDirection']; }
 
-export type GeneralImageSetupProps = SetupProps;
-export type GeneralImageProgressProps = ProgressProps;
 export type GeneralImageActionBarProps = ActionBarProps;
 export type GeneralImageCompareViewProps = CompareProps;
-export type GeneralImageActivityTimelineProps = ActivityTimelineProps;

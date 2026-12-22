@@ -38,7 +38,6 @@ import {
   automationJobStatusLabel,
   canResumeAutomationJob,
   interactiveAgentRunJobPresentation,
-  sortAutomationJobs,
 } from './automationJobsViewModel';
 
 function job(
@@ -254,17 +253,8 @@ describe('automation jobs view model', () => {
     });
   });
 
-  it('uses stable human status labels and prioritises active work', () => {
+  it('uses stable human status labels', () => {
     expect(automationJobStatusLabel('cancelled')).toBe('Stopped');
-    expect(
-      sortAutomationJobs([
-        job('succeeded'),
-        job('queued'),
-        job('running'),
-        job('failed'),
-        job('interrupted'),
-      ]).map((item) => item.status),
-    ).toEqual(['running', 'queued', 'interrupted', 'failed', 'succeeded']);
   });
 
   it('does not count uncertain steps as completed and warns for any terminal state', () => {

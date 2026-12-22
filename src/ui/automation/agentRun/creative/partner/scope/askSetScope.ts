@@ -1,7 +1,7 @@
 /**
  * Which project a set of Ask's belongs to, and when a live set must close: one pure rule, no stores, no React.
  *
- * Callers gather the facts (`AskScopeFacts`) and ask three questions: where the person is (`askPlace`), what a new
+ * Callers gather the facts (`AskScopeFacts`) and ask two questions: what a new
  * set binds to (`bindAskSet`), and whether a live set stays (`judgeAskSet`). `askActiveScope` is what Ask says it is
  * about while no set is live.
  *
@@ -42,11 +42,6 @@ export interface AskScopeFacts {
   /** Projects that exist and are not deleted. */
   readonly liveProjectIds: ReadonlySet<string>;
 }
-
-export type AskPlace =
-  | { readonly kind: 'project-page'; readonly projectId: string }
-  | { readonly kind: 'photo'; readonly documentId: string; readonly projectId: string | null }
-  | { readonly kind: 'nowhere'; readonly seatedProjectId: string | null };
 
 export type AskSetOrigin = 'hub' | 'beside-photo';
 export type AskSetVia = 'typed' | 'offer' | 'scope-change';
@@ -92,15 +87,6 @@ export type AskActiveScope = 'photo' | 'tabs' | 'project' | 'selection';
  * already closes the set through the watcher, and the save path guards the write itself.
  */
 export type AskSetReader = 'live' | 'unshown' | 'action';
-
-/** Where the person is looking: the hub's project page, else the photo the editor shows, else nowhere. */
-export function askPlace(facts: AskScopeFacts): AskPlace {
-  if (facts.hubOpen && facts.hubPageProjectId !== null) return { kind: 'project-page', projectId: facts.hubPageProjectId };
-  if (!facts.hubOpen && facts.shown.kind === 'photo') {
-    return { kind: 'photo', documentId: facts.shown.documentId, projectId: facts.shown.projectId };
-  }
-  return { kind: 'nowhere', seatedProjectId: facts.seatedProjectId };
-}
 
 /** An open photo with the hub closed is always `photo`; otherwise a seat or a remembered hub project means a project scope. */
 export function askActiveScope(facts: AskScopeFacts, last: 'tabs' | 'project' | 'selection' | null): AskActiveScope {
