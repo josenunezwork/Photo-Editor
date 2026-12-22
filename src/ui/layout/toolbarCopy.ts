@@ -14,9 +14,9 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const TOOLBAR_COPY = {
-  keyboardInstructions: 'Up and Down or Home and End explore tools. Enter or Space chooses a tool. Escape returns to the canvas.',
+  keyboardInstructions: 'Up and Down or Home and End explore tools. Enter or Space chooses a tool. Esc returns to the canvas.',
   /** The two-column rail (Pro on a short window) also moves Left and Right across columns. */
-  keyboardInstructionsGrid: 'Arrow keys move between tools; Home and End reach the first and last. Enter or Space chooses a tool. Escape returns to the canvas.',
+  keyboardInstructionsGrid: 'Arrow keys move between tools; Home and End reach the first and last. Enter or Space chooses a tool. Esc returns to the canvas.',
   next: 'Show more tools',
   /**
    * Why every tool and the More menu are inert with no document. Worded exactly as the

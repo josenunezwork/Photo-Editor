@@ -2745,7 +2745,7 @@ export function CanvasView() {
       + (nextPreview.targetWasEnabled
         ? bypassedCopy.charAt(0).toUpperCase() + bypassedCopy.slice(1) + '. '
         : nextPreview.nodeLabel + ' is temporarily enabled; ' + bypassedCopy + '. ')
-      + 'No document or history change. Press Escape to restore the full stack on ' + layerName + '.',
+      + 'No document or history change. Press Esc to restore the full stack on ' + layerName + '.',
     );
     dirtyRef.current = true;
 
@@ -11520,7 +11520,7 @@ export function CanvasView() {
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {lookPresetPreviewVisible && lookPresetPreviewState
           ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
-            + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
+            + lookPresetPreviewNodeLabel + '. Enter or Space applies; Esc restores.'
           : transientDocumentPreviewAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">

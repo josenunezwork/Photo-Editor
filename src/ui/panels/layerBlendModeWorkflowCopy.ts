@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_BLEND_MODE_WORKFLOW_COPY = {
-  preview: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
+  preview: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Enter or Space applies; Esc restores.',
   backdropSummary: 'Needs content below',
   removesBackdropSummary: 'Removes content below',
   backdrop: (label: string) => `“${label}” needs visible pixels below; add content below or choose Normal if you see checkerboard.`,

@@ -150,6 +150,6 @@ describe('Brush size', () => {
   });
 
   it('names the keys in the Brush hint', () => {
-    expect(ASK_AREA_COPY.brushHint).toBe('Drag across the photo to brush an area · [ ] size · Alt takes away · Esc to cancel');
+    expect(ASK_AREA_COPY.brushHint).toBe('Drag across the photo to brush an area · [ ] size · Alt takes away · Esc cancels');
   });
 });

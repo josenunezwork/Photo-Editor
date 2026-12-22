@@ -11,7 +11,7 @@ export interface SelectMetaOptionGroup {
 }
 
 export const DEFAULT_SELECT_PREVIEW_DESCRIPTION =
-  'Move through options to preview. Press Enter or Space to apply, or Escape to restore.';
+  'Move through options to preview. Enter or Space applies; Esc restores.';
 
 /** The chosen option's label, or undefined when no option has `value` (Radix then shows nothing). */
 export function selectOptionLabel(
@@ -101,6 +101,6 @@ export function selectPreviewAnnouncement(
   return (
     'Previewing ' +
     previewLabel +
-    '. Press Enter or Space to apply, or Escape to restore.'
+    '. Enter or Space applies; Esc restores.'
   );
 }

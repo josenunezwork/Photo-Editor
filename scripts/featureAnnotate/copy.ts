@@ -57,7 +57,7 @@ export const COPY = {
   layoutChanged: 'Layout request changed. Inspect and approve its current scope; original-pixel checks remain pending.',
   layoutSelect: 'Add or select a layout area first.', layoutFour: 'Fill all four layout fields with native integers.',
   layoutFrameMove: 'Choose a frame edge. Moving the full frame is unavailable.',
-  layoutDrawing: (tool: string, target: string) => `${tool} · ${target}. Drag inside the photo or use arrow keys on the photo. Pan or Escape cancels.`,
+  layoutDrawing: (tool: string, target: string) => `${tool} · ${target}. Drag inside the photo or use arrow keys on the photo. Pan or Esc cancels.`,
   layoutFrameTool: 'Move Frame Edge', layoutAreaTool: 'Draw Protected Area',
   layoutEmptyProtection: 'Protection request started. Add an area or remove the request before finishing.',
   layoutLimit: 'Use at most eight protected areas.',

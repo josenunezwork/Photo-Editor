@@ -2599,7 +2599,7 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
   return (
     <EditorNotice>
       <span className="sr-only" role="status">
-        {showHint ? 'Zen mode. Press F or Escape to exit.' : ''}
+        {showHint ? 'Zen mode. Press F or Esc to exit.' : ''}
       </span>
       <div className="ml-auto">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
