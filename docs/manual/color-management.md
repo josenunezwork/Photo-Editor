@@ -241,7 +241,8 @@ The Color panel has five swatch sections. Clicking any swatch applies it to the
 current edit target (foreground or background), and every tooltip names both the
 colour and the target it will fill.
 
-**Swatches** — sixteen fixed starter colours. Not editable.
+**Swatches** — sixteen fixed starter colours. Not editable. When this device has **Brand Kits**, their
+colors sit just below.
 
 **Palette** — your persistent palette, capped at **24** colours and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the

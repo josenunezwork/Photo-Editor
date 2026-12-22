@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BRAND_KITS_STORAGE_KEY } from '@/lib/library/brandKitColors';
+import { saveBrandKit } from '@/lib/library/brandKitStore';
 import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -310,5 +312,19 @@ describe('Saved palette order', () => {
     fireEvent.dragOver(cell('#111111'), { dataTransfer });
     fireEvent.drop(cell('#111111'), { dataTransfer });
     expect(useEditorStore.getState().savedColors).toEqual(['#333333', '#111111', '#222222']);
+  });
+});
+
+describe('Brand kit colors', () => {
+  it('sit under the swatches when this device has a kit, and set the active color', async () => {
+    const lookText = JSON.stringify({ schema: 'general-image-method-v6' });
+    expect(saveBrandKit({ name: 'Harbor', swatches: ['#445566'], lookName: 'Look', lookText }).status).toBe('saved');
+    try {
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: 'Use Harbor color #445566 for foreground' }));
+      expect(useEditorStore.getState().foregroundColor).toBe('#445566');
+    } finally {
+      localStorage.removeItem(BRAND_KITS_STORAGE_KEY);
+    }
   });
 });

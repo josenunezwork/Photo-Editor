@@ -73,6 +73,8 @@ import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/color
 import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
+import { useBrandKitColors } from '@/ui/primitives/useBrandKitColors';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
 import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/colorPanelMoreCopy';
 import { loadColorPanelMoreOpen, saveColorPanelMoreOpen } from '@/ui/panels/color/colorPanelMoreState';
@@ -153,6 +155,7 @@ function ColorPanelBody() {
   const deletePinnedColorSampler = useEditorStore((state) => state.deletePinnedColorSampler);
   const clearPinnedColorSamplers = useEditorStore((state) => state.clearPinnedColorSamplers);
   const refreshPinnedColorSampler = useEditorStore((state) => state.refreshPinnedColorSampler);
+  const brandColors = useBrandKitColors();
   const swapColors = useEditorStore((state) => state.swapColors);
   const experienceMode: ExperienceMode = useEditorStore((state) => state.experienceMode);
   const essentials = experienceMode === 'essentials';
@@ -523,13 +526,25 @@ function ColorPanelBody() {
     </>
   );
   const swatchGrid = (
-    <ColorSwatchGrid
-      activeColor={activeColor}
-      colors={COLOR_SWATCHES}
-      label="Swatches"
-      onSelect={setActiveColor}
-      target={activeColorTarget}
-    />
+    <>
+      <ColorSwatchGrid
+        activeColor={activeColor}
+        colors={COLOR_SWATCHES}
+        label="Swatches"
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+      {brandColors.length > 0 ? (
+        <ColorSwatchGrid
+          activeColor={activeColor}
+          colors={brandColors.map((color) => color.hex)}
+          label={colorPickerCopy.brandKits}
+          onSelect={setActiveColor}
+          sourceLabel={(color) => (brandColors.find((entry) => entry.hex === color)?.kit ?? '') + ' color'}
+          target={activeColorTarget}
+        />
+      ) : null}
+    </>
   );
   const paletteOutcome = (
     <p aria-live="polite" aria-atomic="true"
@@ -1501,6 +1516,7 @@ function ColorSwatchGrid({
   emptyLabel,
   label,
   onSelect,
+  sourceLabel = () => 'palette color',
   target,
 }: {
   activeColor: string;
@@ -1508,6 +1524,8 @@ function ColorSwatchGrid({
   emptyLabel?: string;
   label: string;
   onSelect: (color: string) => void;
+  /** What a swatch is called in its name and tooltip. */
+  sourceLabel?: (color: string) => string;
   target: ColorTarget;
 }) {
   const roving = useSwatchGridRoving(colors, activeColor, 8);
@@ -1518,7 +1536,7 @@ function ColorSwatchGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta('palette color', color, target);
+            const swatchMeta = colorSwatchSelectMeta(sourceLabel(color), color, target);
 
             return (
               <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">

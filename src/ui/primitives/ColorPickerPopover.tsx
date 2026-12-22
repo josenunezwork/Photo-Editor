@@ -4,7 +4,6 @@ import { clsx } from 'clsx';
 
 import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
 import type { ColorValueFormat } from '@/lib/color/hsl';
-import { loadBrandKitColors, type BrandKitColor } from '@/lib/library/brandKitColors';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
 import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
@@ -12,6 +11,7 @@ import { ColorChannelInputs } from './ColorChannelInputs';
 import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
 import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
+import { useBrandKitColors } from './useBrandKitColors';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
 export interface Hsva {
@@ -193,12 +193,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
   const [format, setFormat] = useState(lastFormat);
   // Read once: a list that reordered under the pointer while picking would move the swatches about.
   const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex })), recent: recentPickerColors().map((hex) => ({ hex })) }));
-  const [brandColors, setBrandColors] = useState<readonly BrandKitColor[]>([]);
-  useEffect(() => {
-    let live = true;
-    void loadBrandKitColors().then((colors) => { if (live && colors.length > 0) setBrandColors(colors); });
-    return () => { live = false; };
-  }, []);
+  const brandColors = useBrandKitColors();
   const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
     { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
     { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
