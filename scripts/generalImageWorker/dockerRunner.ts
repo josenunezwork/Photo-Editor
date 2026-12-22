@@ -369,7 +369,11 @@ export class GeneralImageDockerRunner {
   /** After a failed check the person was told to start Docker and send again, so that send must look at once. */
   private async checkOnRequest(): Promise<void> {
     if (!this.recoveryFailed || this.drained) return;
-    if (!this.recovery && Date.now() - this.lastRecoveryEnd >= SANDBOX_CHECK_INTERVAL_MS) this.startRecovery();
+    if (!this.recovery && Date.now() - this.lastRecoveryEnd >= SANDBOX_CHECK_INTERVAL_MS) {
+      // It takes the place of the scheduled check, so sending does not lengthen the wait for the next one.
+      if (this.recoveryAttempts > 0) this.recoveryAttempts--;
+      this.startRecovery();
+    }
     if (!this.recovery) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([this.recoveryAnswer, new Promise<void>(resolve => { timer = setTimeout(resolve, SANDBOX_CHECK_ANSWER_MS); })]);
