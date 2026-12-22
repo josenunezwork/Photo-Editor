@@ -11,7 +11,7 @@ it('offers Rename on a photo right-click and activates it from the keyboard', as
   const rename = vi.fn();
   render(<ProjectPhotoContextMenu disabled={false} onRename={rename}><button>Photo</button></ProjectPhotoContextMenu>);
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  expect(await screen.findByRole('menuitem', { name: COPY.renameOne })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: COPY.renameMenuOne })).toBeTruthy();
   expect(rename).not.toHaveBeenCalled();
   await user.keyboard('{ArrowDown}{Enter}');
   expect(rename).toHaveBeenCalledOnce();
@@ -21,7 +21,7 @@ it('says Photos when the rename covers a selection', async () => {
   const user = userEvent.setup();
   render(<ProjectPhotoContextMenu disabled={false} many onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  expect(await screen.findByRole('menuitem', { name: COPY.rename })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: COPY.renameMenu })).toBeTruthy();
 });
 
 it('does not expose Rename while project work is running', async () => {
@@ -46,8 +46,8 @@ it('offers the review actions in order, with hints only for keys the grid has', 
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
   const items = await screen.findAllByRole('menuitem');
   expect(items.map(item => item.textContent)).toEqual([
-    COPY.menu.open + 'Enter', COPY.menu.pick + 'P', COPY.menu.reject + 'X', COPY.menu.clearFlag, COPY.menu.rating,
-    COPY.renameOne + 'F2', COPY.menu.removeOne,
+    COPY.menu.open + 'Enter', COPY.menu.pick + 'P', COPY.menu.reject + 'X', COPY.menu.clearFlag + 'U', COPY.menu.rating,
+    COPY.renameMenuOne + 'F2', COPY.menu.removeOne,
   ]);
 });
 
@@ -56,7 +56,7 @@ it.each([
   ['flag', COPY.menu.pick, ['pick']],
   ['flag', COPY.menu.reject, ['reject']],
   ['flag', COPY.menu.clearFlag, [null]],
-  ['rename', COPY.renameOne, []],
+  ['rename', COPY.renameMenuOne, []],
   ['remove', COPY.menu.removeOne, []],
 ] as const)('calls %s for %s', async (handler, name, args) => {
   const user = userEvent.setup();
@@ -74,7 +74,7 @@ it('rates 0-5 from the Rating submenu, where No Rating clears', async () => {
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
   await user.click(await screen.findByRole('menuitem', { name: COPY.menu.rating }));
   const sub = await screen.findAllByRole('menuitem', { name: /Star|No Rating/u });
-  expect(sub.map(item => item.textContent)).toEqual([COPY.menu.noRating, ...[1, 2, 3, 4, 5].map(n => COPY.menu.stars(n) + n.toString())]);
+  expect(sub.map(item => item.textContent)).toEqual([COPY.menu.noRating + '0', ...[1, 2, 3, 4, 5].map(n => COPY.menu.stars(n) + n.toString())]);
   // Radix closes a submenu when the pointer crosses back over its trigger, which jsdom's pointer path does; click directly.
   fireEvent.click(screen.getByRole('menuitem', { name: new RegExp('^' + COPY.menu.stars(3)) }));
   expect(handlers.rate).toHaveBeenCalledWith(3);
@@ -114,5 +114,5 @@ it('renders only Rename when only onRename is given (the product families grid)'
   render(<ProjectPhotoContextMenu disabled={false} onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
   const items = await screen.findAllByRole('menuitem');
-  expect(items.map(item => item.textContent)).toEqual([COPY.renameOne + 'F2']);
+  expect(items.map(item => item.textContent)).toEqual([COPY.renameMenuOne + 'F2']);
 });

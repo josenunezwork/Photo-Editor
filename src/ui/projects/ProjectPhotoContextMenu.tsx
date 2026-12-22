@@ -54,7 +54,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
         {onFlag ? <>
           <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}><Label marked={flag === 'pick'}>{COPY.menu.pick}</Label><Hint keys="P" /></ContextMenu.Item>
           <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}><Label marked={flag === 'reject'}>{COPY.menu.reject}</Label><Hint keys="X" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}<Hint keys="U" /></ContextMenu.Item>
         </> : null}
         {onRate ? <ContextMenu.Sub>
           <ContextMenu.SubTrigger disabled={disabled} className={ITEM}>
@@ -62,7 +62,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
             <ContextMenu.SubContent className={CONTENT} sideOffset={2} alignOffset={-4}>
-              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label></ContextMenu.Item>
+              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label><Hint keys="0" /></ContextMenu.Item>
               {[1, 2, 3, 4, 5].map(value => <ContextMenu.Item key={value} disabled={disabled} onSelect={() => onRate(value)} className={ITEM}>
                 <Label marked={rating === value}>{COPY.menu.stars(value)}</Label><Hint keys={value.toString()} />
               </ContextMenu.Item>)}
@@ -71,7 +71,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
         </ContextMenu.Sub> : null}
         {onFlag || onRate ? <ContextMenu.Separator className={SEPARATOR} /> : null}
         <ContextMenu.Item disabled={disabled} onSelect={() => onRename()} className={ITEM}>
-          {many ? COPY.rename : COPY.renameOne}<Hint keys="F2" />
+          {many ? COPY.renameMenu : COPY.renameMenuOne}<Hint keys="F2" />
         </ContextMenu.Item>
         {onRemove ? <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={ITEM}>
           {many ? COPY.menu.removeMany : COPY.menu.removeOne}
