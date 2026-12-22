@@ -221,7 +221,7 @@ export const ASK_COPY = Object.freeze({
   zeroOutsideBadge: '0 pixels changed outside',
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',
-  beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
+  beforeHeld: 'Showing the photo before this draft. Release to see the draft again.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone.',
   /** Shown once, on the first Keep of a session (wave 2 wires it). */
   keptInThisTab: 'Kept in this tab. Export to save a file.',
