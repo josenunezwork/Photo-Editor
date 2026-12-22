@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { ArrowLeftRight, Clipboard, ClipboardPaste, Code2, Contrast, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
 import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
@@ -636,7 +636,7 @@ function ColorPanelBody() {
           />
         </div>
         <div className="flex items-center gap-1">
-          <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="bottom">
+          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} side="bottom">
             <IconButton
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
@@ -647,7 +647,7 @@ function ColorPanelBody() {
               <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
-          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="bottom">
+          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} side="bottom">
             <IconButton
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"

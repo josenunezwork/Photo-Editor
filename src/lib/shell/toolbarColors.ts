@@ -46,7 +46,7 @@ export function toolbarColorAriaLabel(target: ToolbarColorTarget, color: string)
 
 export function toolbarColorTooltip(target: ToolbarColorTarget, color: string): string {
   const hex = formatHexForDisplay(color);
-  return hex ? TARGET_LABELS[target] + ' color ' + hex : TARGET_LABELS[target] + ' color';
+  return (hex ? TARGET_LABELS[target] + ' ' + hex : TARGET_LABELS[target] + ' color') + '. Click to change.';
 }
 
 export function toolbarColorTargetAriaLabel(target: ToolbarColorTarget, color: string): string {
@@ -138,18 +138,12 @@ export function colorCssTokenText(target: ToolbarColorTarget, color: string): st
   return colorTokenName(target) + ': ' + hex + ';';
 }
 
-export function toolbarSwapColorsTooltip(foregroundColor: string, backgroundColor: string, shortcut: string): string {
-  const foregroundHex = formatHexForDisplay(foregroundColor) ?? 'invalid';
-  const backgroundHex = formatHexForDisplay(backgroundColor) ?? 'invalid';
-
-  return 'Swap colors (' + shortcut + '). Foreground ' + foregroundHex + ', background ' + backgroundHex;
+export function toolbarSwapColorsTooltip(shortcut: string): string {
+  return 'Swap colors (' + shortcut + ')';
 }
 
-export function toolbarResetColorsTooltip(shortcut: string, foregroundColor: string, backgroundColor: string): string {
-  const foregroundHex = formatHexForDisplay(foregroundColor) ?? 'invalid';
-  const backgroundHex = formatHexForDisplay(backgroundColor) ?? 'invalid';
-
-  return 'Reset colors (' + shortcut + '): FG ' + foregroundHex + ' / BG ' + backgroundHex;
+export function toolbarResetColorsTooltip(shortcut: string): string {
+  return 'Reset to black and white (' + shortcut + ')';
 }
 
 export function toolbarSwapColorsAriaLabel(shortcut: string): string {

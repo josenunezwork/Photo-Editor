@@ -31,7 +31,7 @@ import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 
 const POLYGON_HINT = 'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.';
-const GENERIC_SELECTION_HINT = 'Drag to select, Esc cancels; modes are in the options bar.';
+const GENERIC_SELECTION_HINT = 'Drag to select; Esc cancels.';
 
 function resetStore() {
   canvasActionsMock.current = null;

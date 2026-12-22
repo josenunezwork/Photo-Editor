@@ -137,6 +137,12 @@ export interface GeometryControlMeta {
   tooltip: string;
 }
 
+/** One on/off option drawn as a single pressed button; the tooltip is the on-state sentence. */
+export interface ToolSwitchOptionMeta {
+  label: string;
+  tooltip: string;
+}
+
 export interface ToolToggleOptionMeta {
   ariaLabel: string;
   label: string;
@@ -311,13 +317,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample into foreground swatch',
-      label: 'FG',
+      label: 'Foreground',
       tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
-      label: 'BG',
+      label: 'Background',
       tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
       value: 'background',
     },
@@ -328,13 +334,13 @@ export function pickerSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample merged composite color',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Sample the visible merged composite at the pointer',
       value: 'merged',
     },
     {
       ariaLabel: 'Sample active layer color',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Sample only the active raster layer at the pointer',
       value: 'layer',
     },
@@ -414,13 +420,13 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Normal marquee style',
-      label: 'Normal',
+      label: 'Drag',
       tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
       value: 'normal',
     },
     {
       ariaLabel: 'Fixed size marquee style',
-      label: 'Fixed',
+      label: 'Fixed size',
       tooltip: 'Click to place a selection with the Width and Height set in this bar',
       value: 'fixed-size',
     },
@@ -467,13 +473,13 @@ export function wandScopeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Select only contiguous matching pixels',
-      label: 'Contiguous',
+      label: 'Touching',
       tooltip: 'Limit the wand to matching pixels connected to the click point',
       value: 'on',
     },
     {
       ariaLabel: 'Select all matching pixels',
-      label: 'All',
+      label: 'Everywhere',
       tooltip: 'Select every matching pixel in the sampled source, even if separated',
       value: 'off',
     },
@@ -484,13 +490,13 @@ export function wandConnectivityToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Use 4-way connected neighbors',
-      label: '4-way',
+      label: 'Edges',
       tooltip: 'Match only pixels connected horizontally or vertically',
       value: 'orthogonal',
     },
     {
       ariaLabel: 'Use 8-way diagonal connectivity',
-      label: '8-way',
+      label: 'Edges and corners',
       tooltip: 'Also treat diagonally touching pixels as connected',
       value: 'diagonal',
     },
@@ -501,13 +507,13 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Compare against the visible merged composite when finding matching pixels',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Compare against pixels from the active layer only',
       value: 'off',
     },
@@ -518,47 +524,38 @@ export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Find edges in the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Find edges in the visible merged composite',
       value: 'on',
     },
     {
       ariaLabel: 'Find edges in the active layer only',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Find edges in the active layer only, ignoring layers above and below',
       value: 'off',
     },
   ];
 }
 
-export function wandEdgeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Smooth magic wand selection edge',
-      label: 'Smooth',
-      tooltip: 'Antialias the wand edge for smoother selection boundaries',
-      value: 'on',
-    },
-    {
-      ariaLabel: 'Use hard magic wand selection edge',
-      label: 'Hard',
-      tooltip: 'Keep the wand edge hard without antialias smoothing',
-      value: 'off',
-    },
-  ];
+export function wandEdgeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Smooth edge', tooltip: 'Antialias the wand edge for smoother selection boundaries' };
+}
+
+export function wandPreviewSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Preview', tooltip: 'Show a provisional selection while the pointer is over the canvas' };
 }
 
 export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Fill only contiguous matching pixels',
-      label: 'Contiguous',
+      label: 'Touching',
       tooltip: 'Limit the fill to matching pixels connected to the click point',
       value: 'on',
     },
     {
       ariaLabel: 'Fill all similar pixels',
-      label: 'All',
+      label: 'Everywhere',
       tooltip: 'Fill every matching pixel in the sampled source, even if separated',
       value: 'off',
     },
@@ -569,13 +566,13 @@ export function bucketConnectivityToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Use 4-way connected fill neighbors',
-      label: '4-way',
+      label: 'Edges',
       tooltip: 'Fill only pixels connected horizontally or vertically',
       value: 'orthogonal',
     },
     {
       ariaLabel: 'Use 8-way diagonal fill connectivity',
-      label: '8-way',
+      label: 'Edges and corners',
       tooltip: 'Also fill diagonally touching matching pixels',
       value: 'diagonal',
     },
@@ -586,34 +583,21 @@ export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample the merged visible image for fill',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: 'Compare against the visible merged composite when finding pixels to fill',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer for fill',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: 'Compare against pixels from the active layer only when filling',
       value: 'off',
     },
   ];
 }
 
-export function bucketEdgeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Smooth bucket fill edge',
-      label: 'Smooth',
-      tooltip: 'Antialias the fill edge for smoother boundaries',
-      value: 'on',
-    },
-    {
-      ariaLabel: 'Use hard bucket fill edge',
-      label: 'Hard',
-      tooltip: 'Keep the fill edge hard without antialias smoothing',
-      value: 'off',
-    },
-  ];
+export function bucketEdgeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Smooth edge', tooltip: 'Antialias the fill edge for smoother boundaries' };
 }
 
 export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
@@ -671,7 +655,7 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Use fixed clone source',
-      label: 'Fixed',
+      label: 'Same spot',
       tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
       value: 'fixed',
     },
@@ -684,20 +668,20 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** Merged/Layer sample source (Merged first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
+/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
 export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   const verb = tool === 'heal' ? 'Heal' : 'Clone';
   const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
       ariaLabel: verb + ' from the merged visible image',
-      label: 'Merged',
+      label: 'All layers',
       tooltip: sample + ' from the visible merged composite',
       value: 'merged',
     },
     {
       ariaLabel: verb + ' from the active layer',
-      label: 'Layer',
+      label: 'This layer',
       tooltip: sample + ' from the active raster layer only',
       value: 'layer',
     },
@@ -913,12 +897,12 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   // reads before it looks for a bounded source.
   if (activeTool === 'heal') {
     parts.splice(3, 2);
-    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 
   if (activeTool === 'clone') {
-    parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
-    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+    parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
+    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 
   return parts.join(' · ');
@@ -1048,7 +1032,7 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
     options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
-    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
+    options.cloneSampleMerged ? 'Samples all layers' : 'Samples this layer',
     'Blends texture',
   ].join(' · ');
 }
@@ -1056,7 +1040,7 @@ export function healToolGuideText(options: PaintToolOptions): string {
 export function pickerToolGuideText(options: PickerToolOptions): string {
   const primaryTarget = pickerTargetGuideLabel(options.pickerTarget);
   const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
-  const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
+  const source = options.pickerSampleMerged ? 'All layers' : 'This layer';
 
   return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
@@ -1255,18 +1239,12 @@ export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolea
   return kind === 'polygon' || kind === 'star';
 }
 
-export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    { value: 'fill', label: 'Fill', ariaLabel: 'Fill new vector layers with the foreground color', tooltip: 'Fill the new shape or path with the current foreground color' },
-    { value: 'none', label: 'No fill', ariaLabel: 'Leave new vector layers unfilled', tooltip: 'Leave the interior transparent' },
-  ];
+export function vectorFillSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Fill', tooltip: 'Fill the new shape or path with the current foreground color' };
 }
 
-export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    { value: 'stroke', label: 'Stroke', ariaLabel: 'Stroke new vector layers with the background color', tooltip: 'Stroke the outline with the current background color' },
-    { value: 'none', label: 'No stroke', ariaLabel: 'Leave new vector layers unstroked', tooltip: 'Draw no outline' },
-  ];
+export function vectorStrokeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Stroke', tooltip: 'Stroke the outline with the current background color' };
 }
 
 /**
