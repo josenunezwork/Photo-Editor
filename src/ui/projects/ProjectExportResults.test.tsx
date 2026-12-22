@@ -85,7 +85,7 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.export })).toBeNull();
   // Flag is three plain rows, not a submenu.
   expect(screen.queryByRole('menuitem', { name: 'Flag' })).toBeNull();
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['Flag as Pick', 'Flag as Reject', 'Clear Flag']));
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(expect.arrayContaining([PROJECT_GRID_COPY.menu.pick, PROJECT_GRID_COPY.menu.reject, PROJECT_GRID_COPY.menu.clearFlag]));
   await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.pick }));
   expect(onFlag).toHaveBeenCalledExactlyOnceWith('pick');
 
@@ -93,7 +93,7 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   const ratingSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.ratingSubmenu });
   ratingSub.focus();
   await user.keyboard('{ArrowRight}');
-  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.ratingValue(4) }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_GRID_COPY.menu.stars(4) }));
   expect(onRating).toHaveBeenCalledExactlyOnceWith(4);
 
   await user.click(actionsButton);

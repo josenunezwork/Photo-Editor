@@ -108,6 +108,7 @@ it('reads a stored thumbnail only when its tile mounts, as an object URL, before
 
   const view = render(<ProjectGridThumbnail projectId="project" photo={photo} square={false} />);
   act(() => notify([{ isIntersecting: true, target: watched }]));
+  expect(view.container.querySelector('svg')).toBeNull();
   // Until the stored thumbnail arrives, the tile waits for it instead of decoding the full photo.
   expect(jobs).toHaveLength(0);
   await waitFor(() => expect(view.container.querySelector('img')?.getAttribute('src')).toBe('blob:stored-thumbnail'));
