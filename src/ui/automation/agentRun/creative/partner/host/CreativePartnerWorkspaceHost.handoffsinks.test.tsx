@@ -767,6 +767,22 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
     await settle();
     expect(card()).toBeNull();
   };
+  const spoken = () => document.querySelector('[data-ask-unsent-status]');
+  it('says once that Ask Again opens the card again, in a region that was there before the words', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    const region = spoken();
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region!.textContent).toBe('');
+    await closeCard();
+    expect(spoken()).toBe(region);
+    expect(region!.textContent).toBe('Ask Again under your last request opens that card again.');
+    fireEvent.click(again()!);
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    expect(spoken()!.textContent).toBe('');
+  });
+
   for (const name of ['auto-open', 'glass', 'offer without a remembered setup']) {
     it(`${name}: stays visible on that turn, and shows the card again without sending`, async () => {
       const family = FAMILIES.find(each => each.name === name)!, words = family.words.at(-1)!;
