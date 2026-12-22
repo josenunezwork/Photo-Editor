@@ -121,6 +121,13 @@ describe('Start has one door', () => {
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 
+  it('pictures the six sample products at their own places and sizes', () => {
+    renderEntry();
+    const products = [...tile('project').querySelectorAll<HTMLElement>('[data-sample-product]')];
+    expect(products.map((product) => product.dataset.sampleProduct)).toEqual(['mug', 'bottle', 'box', 'jar', 'tube', 'can']);
+    expect(new Set(products.map((product) => product.style.height)).size).toBe(6);
+  });
+
   it('groups More under Projects, Without a project and Samples, in that order, with the trigger reading "More ways to start"', async () => {
     renderEntry();
     expect(moreButton().textContent).toBe('More ways to start');

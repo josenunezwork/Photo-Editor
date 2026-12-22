@@ -37,6 +37,11 @@ export const SAMPLE_PRODUCT_SPECS: readonly SampleProductSpec[] = Object.freeze(
 
 const SAMPLE_SIZE = 1000;
 
+/** Product width over its height, shared by the drawn photo and Start's small picture of it. */
+export function sampleProductAspect(kind: SampleProductKind): number {
+  return kind === 'bottle' || kind === 'tube' ? 0.34 : kind === 'box' ? 1.25 : kind === 'can' ? 0.52 : 0.78;
+}
+
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
   const r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();
@@ -88,7 +93,7 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
   const top = cy - h / 2;
   const bottom = cy + h / 2;
 
-  const w = spec.kind === 'bottle' || spec.kind === 'tube' ? h * 0.34 : spec.kind === 'box' ? h * 1.25 : spec.kind === 'can' ? h * 0.52 : h * 0.78;
+  const w = h * sampleProductAspect(spec.kind);
   const shadow = ctx.createRadialGradient(cx, bottom, 1, cx, bottom, w * 0.9);
   shadow.addColorStop(0, 'rgba(0,0,0,0.35)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
