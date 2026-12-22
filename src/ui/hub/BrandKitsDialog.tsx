@@ -76,7 +76,7 @@ const lookKeyOf = (look: OtherProjectSavedLook) => `${look.projectId}\u0000${loo
 
 function writeError(result: BrandKitWriteResult): string {
   switch (result.status) {
-    case 'too-many': return COPY.errors.tooMany;
+    case 'too-many': return COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits);
     case 'full': return COPY.errors.full;
     case 'unreadable': return COPY.errors.unreadable;
     case 'write-failed':
@@ -168,6 +168,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const unreadableId = useId();
   const formId = useId();
   const errorId = useId();
+  const limitId = useId();
   const noLooksId = useId();
 
   const formOpen = form !== null;
@@ -226,6 +227,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const writable = state.status === 'ok';
   // Refused, not disabled: the buttons stay in the tab order and read out why from the alert above.
   const refused = writable ? {} : { 'aria-disabled': true, 'aria-describedby': unreadableId };
+  // Kits kept but not shown count too: the store refuses the next one either way, so say so before the form is filled in.
+  const atLimit = state.status === 'ok' && state.kits.length + state.unreadableCount >= BRAND_KIT_LIMITS.maxKits;
+  const addRefused = atLimit ? { 'aria-disabled': true, 'aria-describedby': limitId } : refused;
 
   useEffect(() => {
     if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
@@ -257,7 +261,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   };
 
   const startForm = (editing: BrandKitV1 | null) => {
-    if (!writable) return;
+    if (!writable || (atLimit && !editing)) return;
     setError(null);
     setMessage(null);
     formToken.current += 1;
@@ -445,8 +449,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
     <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
   </> : <>
-    <button className={BUTTON_SECONDARY_LARGE} {...refused} onClick={() => { if (writable && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
-    <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...refused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+    <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
   </>;
 
   return <>
@@ -454,6 +458,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       <div className="mt-4 grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
+        {atLimit && !form ? <p className="text-[12px] text-secondary" id={limitId}>{COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits)}</p> : null}
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>

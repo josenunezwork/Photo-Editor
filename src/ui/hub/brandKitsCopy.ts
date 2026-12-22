@@ -41,7 +41,7 @@ export const BRAND_KITS_COPY = Object.freeze({
     tooManySwatches: 'A kit holds up to 8 colors.',
     lookUnreadable: 'That look can’t be kept in a brand kit.',
     invalid: 'The brand kit could not be saved.',
-    tooMany: 'You have the most brand kits this device keeps. Delete one first.',
+    tooMany: (limit: number) => `This device keeps up to ${limit} brand kits. Delete one to add another.`,
     full: 'There is no room left for brand kits on this device. Delete one first.',
     unreadable: 'The editor couldn’t read your saved brand kits, so it won’t change them.',
     writeFailed: 'The browser refused to save the brand kit.',

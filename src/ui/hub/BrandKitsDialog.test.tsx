@@ -430,3 +430,22 @@ it('shows what the chosen look does before it is saved into the kit', async () =
   expect(screen.getByText('White background, 10% margin')).toBeTruthy();
   expect(document.querySelector('[data-brand-kit-look-preview] img')?.getAttribute('src')).toBe(look.samplePreviewDataUrl);
 });
+
+it('says the device is full of kits before a form is filled in, and still lets a kit be edited', () => {
+  const storage = memoryStorage();
+  const lookText = JSON.stringify(savedLook.version.definition);
+  for (let index = 0; index < 24; index += 1) {
+    expect(saveBrandKit({ name: `Kit ${index}`, swatches: [], lookName: 'Pure White', lookText }, storage, 1).status).toBe('saved');
+  }
+  renderDialog(storage);
+  const reason = screen.getByText('This device keeps up to 24 brand kits. Delete one to add another.');
+  for (const name of [COPY.newKit, COPY.openFile]) {
+    const button = screen.getByRole('button', { name });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')).toBe(reason);
+  }
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  expect(document.querySelector('[data-brand-kit-form]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} Kit 3` }));
+  expect(document.querySelector('[data-brand-kit-form]')).not.toBeNull();
+});
