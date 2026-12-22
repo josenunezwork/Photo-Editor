@@ -194,7 +194,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         {
           isolationToken: token,
           fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
           resourceReplayRecovery: {
             compensateRedo: () => compensateInvertible(true),
             compensateUndo: () => compensateInvertible(false),
@@ -303,7 +303,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       {
         isolationToken: token,
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
         spillController: spill,
         disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint(retainedBefore); },
         resourceReplayRecovery: {
