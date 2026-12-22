@@ -95,7 +95,7 @@ export function ExportEncodingComparison({ binding, publication, publicationNoti
       <div className="flex items-center justify-between gap-2">
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h3>
         <span className="contents" ref={viewControlsRef}>
-          <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: COPY.waiting }]}
+          <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: held ? undefined : COPY.waiting }]}
             label={COPY.title} onValueChange={setView} value={held ? view : 'current'} />
         </span>
       </div>
