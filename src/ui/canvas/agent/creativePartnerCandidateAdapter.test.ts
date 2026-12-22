@@ -866,7 +866,10 @@ describe('a cutout kept over its hidden photo', () => {
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
     const kept = useEditorStore.getState().document!;
-    expect(kept.layers).toEqual(shown.previewDocument.layers);
+    // Every compile gives the layer it adds, and that layer's effects, new ids; everything a person sees must match.
+    const unnamed = (layers: readonly Layer[]) => layers.map((layer, index) => index < layers.length - 1 ? layer
+      : { ...layer, id: '', effects: layer.effects.map(effect => ({ ...effect, id: '' })) });
+    expect(unnamed(kept.layers)).toEqual(unnamed(shown.previewDocument.layers));
     expect(kept.layers.slice(0, -1)).toEqual(before.layers);
     expect(kept.layers.at(-1)!.type).toBe('adjustment');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
