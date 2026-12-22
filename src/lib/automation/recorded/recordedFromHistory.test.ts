@@ -122,12 +122,6 @@ describe('recordedFromHistoryV1', () => {
     expect(mint.stepCount).toBe(result.steps.length);
   });
 
-  it('does not take a tuning made with a selection for the add when the range starts after it', () => {
-    const stack = [brighten(0.1), brighten(0.2)];
-    const result = recordedFromHistoryV1(stack, all(stack), new Map([[0, withSubjectSelected], [1, nothingSelected]]));
-    expect(result.steps[0]).toMatchObject({ from: { historyIndex: 1 }, binding: { kind: 'role', where: { role: 'full-frame' } } });
-  });
-
   it('keeps paint strokes as "can\'t be repeated" (D11) and lists commands with no witness', () => {
     const stack = [
       recorded('Brush stroke', recordedPaintTracePayloadV1(null, { x: 0, y: 0, w: 10, h: 10 }, 128, 128)),

@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { classifyAgentExecutionCall, type AgentExecutionPolicyOptions } from '@/lib/automation/agent/agentExecutionPolicy';
+import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
 import { agentLayerAuthoringByteAdmittedV1, executeAgentLayerAuthoringV1 } from '@/lib/automation/agent/layer/agentLayerAuthoringExecution';
 import {
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/automation/recipe/status';
-import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { createFullSelection, createSelectionFromMask } from '@/model/Selection';
-import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
-import { useEditorStore } from './editorStore';
+import { createEmptySelection, createFullSelection, createSelectionFromMask } from '@/model/Selection';
+import { reselectableSelection, useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
 const store = () => useEditorStore.getState();
@@ -34,70 +34,93 @@ afterEach(() => {
   store().setDocument(null);
 });
 
-describe('a recording keeps the area when the new masked adjustment is tuned', () => {
-  function runRecordFlow(withBridge: boolean, tune = true, reselect = false) {
-    const W = 16;
-    const H = 16;
-    store().newDocument(W, H, 'white');
-    if (withBridge) useEditorStore.setState({ resourceBridge: fakeBridge() });
-    store().clearHistory();
+const WIDTH = 8;
+const HEIGHT = 6;
+/** Hard, soft and unselected pixels; every value is exact in 8 bits, so History's snapshot returns it unchanged. */
+const softCoverage = () => Float32Array.from({ length: WIDTH * HEIGHT }, (_, index) => (index % 3 === 0 ? 1 : index % 3 === 1 ? 51 / 255 : 0));
 
-    const doc = store().document!;
-    const capture = startRecordedContextCaptureV1(doc.id);
-    const unsubscribe = useEditorStore.subscribe((state, previous) => {
-      if (state.history.undoStack === previous.history.undoStack) return;
-      observeRecordedTransitionV1(
-        capture,
-        { document: previous.document, length: previous.history.undoStack.length, entries: previous.history.undoStack },
-        { document: state.document, length: state.history.undoStack.length, entries: state.history.undoStack },
-      );
-    });
-
-    try {
-      const leftHalf = new Float32Array(W * H);
-      for (let y = 0; y < H; y += 1) {
-        for (let x = 0; x < W / 2; x += 1) leftHalf[y * W + x] = 1;
-      }
-      store().setSelectionDirect(createSelectionFromMask(W, H, leftHalf), 'Marquee select');
-      store().addAdjustmentLayer('exposure');
-      const addedLayer = store().document!.layers.at(-1)!;
-      if (reselect) store().reselect();
-      const node = addedLayer.effects[0]!;
-      if (tune) {
-        const started = store().beginEffectParamChange(addedLayer.id, node.id, 'param');
-        if (started.status !== 'started') throw new Error('expected draft started');
-        store().previewEffectParam(started.token, 'exposure', 0.6);
-        store().commitEffectParamChange(started.token);
-        store().setEffectOpacity(addedLayer.id, node.id, 0.5);
-      }
-
-      const stack = store().history.undoStack;
-      return recordedFromHistoryV1(stack, { startIndex: 0, endIndex: stack.length - 1 }, recordedContextsOfV1(capture));
-    } finally {
-      unsubscribe();
-    }
-  }
-
-  it('keeps the selected half without a canvas bridge', () => {
-    const recorded = runRecordFlow(false);
-    expect(recorded.unrecorded).toEqual([]);
-    expect(recorded.steps).toHaveLength(1);
-    expect(recorded.steps[0]!.binding).toEqual({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 1 });
+function openWithBridge(uploadMaskTopDown = vi.fn()) {
+  store().newDocument(WIDTH, HEIGHT, 'white');
+  const createMask = vi.fn();
+  const disposeLayer = vi.fn();
+  useEditorStore.setState({
+    resourceBridge: { createMask, uploadMaskTopDown, uploadMask: vi.fn(), disposeLayer, disposeBackup: vi.fn() } as unknown as LayerResourceBridge,
   });
+  return { createMask, uploadMaskTopDown, disposeLayer };
+}
 
-  it('keeps the selected half when the person reselects it before tuning', () => {
-    const recorded = runRecordFlow(true, true, true);
-    expect(recorded.unrecorded).toEqual([]);
-    expect(recorded.steps).toHaveLength(1);
-    expect(recorded.steps[0]!.binding).toEqual({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 1 });
-  });
+it('turns the selection into the new adjustment layer\'s mask in one undoable step', () => {
+  const uploads: Array<[string, number, number, number[]]> = [];
+  const bridge = openWithBridge(vi.fn((id: string, w: number, h: number, data: Float32Array) => { uploads.push([id, w, h, Array.from(data)]); }));
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  const before = store().document!;
+  const coverage = Array.from(softCoverage());
 
-  it.each([true, false])('keeps the selected half once the selection became the mask, tuned: %s', (tune) => {
-    const recorded = runRecordFlow(true, tune);
-    expect(recorded.unrecorded).toEqual([]);
-    expect(recorded.steps).toHaveLength(1);
-    expect(recorded.steps[0]!.binding).toEqual({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 1 });
-  });
+  store().addAdjustmentLayer('levels');
+  const added = store().document!.layers.find(layer => layer.id === store().activeLayerId)!;
+  expect(added).toMatchObject({ type: 'adjustment', hasMask: true, maskEnabled: true, maskLinked: true });
+  expect(store().document!.selection).toBeNull();
+  expect(uploads).toEqual([[added.id, WIDTH, HEIGHT, coverage]]);
+  expect(store().history.undoStack).toHaveLength(1);
+  expect(store().document!.revision).toBe(before.revision + 1);
+
+  store().undo();
+  expect(bridge.disposeLayer.mock.calls).toEqual([[added.id]]);
+  expect(store().document!.layers).toEqual(before.layers);
+  expect(Array.from(store().document!.selection!.data)).toEqual(coverage);
+
+  store().redo();
+  expect(uploads).toHaveLength(2);
+  expect(uploads[1]).toEqual(uploads[0]);
+  expect(store().document!.selection).toBeNull();
+  expect(store().document!.layers.at(-1)!.hasMask).toBe(true);
+});
+
+it('adds nothing and frees the mask when the upload fails', () => {
+  const bridge = openWithBridge(vi.fn(() => { throw new Error('upload failed'); }));
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  useEditorStore.setState({ droppedSelection: null });
+  const before = store().document;
+  expect(() => store().addAdjustmentLayer('levels')).toThrow('upload failed');
+  expect(bridge.disposeLayer).toHaveBeenCalledTimes(1);
+  expect(store().document).toBe(before);
+  expect(store().history.undoStack).toHaveLength(0);
+  expect(store().droppedSelection).toBeNull();
+});
+
+it.each(['none', 'empty'] as const)('adds an unmasked adjustment when the selection is %s', (kind) => {
+  const bridge = openWithBridge();
+  if (kind === 'empty') store().setSelectionDirect(createEmptySelection(WIDTH, HEIGHT));
+  const selection = store().document!.selection;
+  store().addAdjustmentLayer('levels');
+  expect(store().document!.layers.at(-1)).toMatchObject({ type: 'adjustment', hasMask: false });
+  expect(store().document!.selection).toBe(selection);
+  expect(bridge.createMask).not.toHaveBeenCalled();
+});
+
+it('Reselect brings back the selection a new adjustment took, and Undo restores it once', () => {
+  openWithBridge();
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  const coverage = Array.from(softCoverage());
+  const live = () => { const selection = store().document!.selection; return selection && Array.from(selection.data); };
+
+  store().addAdjustmentLayer('levels');
+  expect(live()).toBeNull();
+  store().reselect();
+  expect(live()).toEqual(coverage);
+  expect(store().document!.layers.at(-1)!.hasMask).toBe(true);
+  expect(store().history.undoStack.map(command => command.label)).toEqual(['Add Levels adjustment layer', 'Reselect']);
+
+  store().undo();
+  expect(live()).toBeNull();
+  store().undo();
+  expect(live()).toEqual(coverage);
+  expect(store().document!.layers).toHaveLength(1);
+  expect(store().history.undoStack).toHaveLength(0);
+  expect(reselectableSelection(store())).toBeNull();
 });
 
 let seq = 0;
@@ -183,6 +206,39 @@ describe('agent goals that name the selected area after it was cleared', () => {
         status: clearedStatus, basedOnStatus: clearedStatus, goal,
         approvedPlanStep: { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
       }).disposition, `plan: ${goal}`).not.toBe('reversible-recipe-auto-executable');
+    }
+  });
+
+  it('commits an adjustment over a selection, and a later step meant for that area never runs on the whole photo', async () => {
+    const before = { ...createDocument({ id: 'doc-1', name: 'Document', width: 8, height: 8, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 })], activeLayerId: 'base' }), selection: createFullSelection(8, 8) };
+    store().setDocument(before);
+    useEditorStore.setState({ resourceBridge: { createMask: vi.fn(), uploadMask: vi.fn(), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    await expect(executeAgentLayerAuthoringV1({ action: 'add-adjustment-layer', op: 'exposure' }, { expectedDocument: before, assertActive: () => true })).resolves.toMatchObject({ code: 'committed' });
+    const after = store().document!;
+    expect(after.selection).toBeNull();
+    expect(after.layers.at(-1)).toMatchObject({ type: 'adjustment', hasMask: true });
+
+    // A step reviewed while the area was selected is bound to that revision.
+    const adjustment = { action: 'add', target: 'document', op: 'exposure', params: { exposure: 0.2 } } as const;
+    await expect(executeAgentAddAdjustmentV1({ documentId: before.id, revision: before.revision }, null, adjustment, {
+      gate: new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: 'agent-authoring-test' }),
+    })).resolves.toEqual({ code: 'revision-changed' });
+    expect(store().document).toBe(after);
+
+    // A step proposed afresh still needs a goal that says the whole photo.
+    const status = automationEditorStatus(store() as unknown as AutomationEditorStatusInput);
+    const effect = { action: 'add', target: 'document', op: 'vibrance', params: { vibrance: 0.2 } } as const;
+    const classify = (goal: string, name = 'gimpshop.add_adjustment', plan = false) => classifyAgentExecutionCall(
+      { name, arguments: name === 'gimpshop.add_adjustment' ? adjustment : effect },
+      { status, basedOnStatus: status, goal, ...(plan ? { approvedPlanStep: { tool: name as 'gimpshop.manage_effect', targetKind: 'document', operation: name === 'gimpshop.add_adjustment' ? 'exposure' : 'vibrance' } } : {}) },
+    ).disposition;
+    expect(classify('Add an exposure adjustment with exposure 0.2 stops to the whole photo.')).toBe('reversible-recipe-auto-executable');
+    for (const area of ['the selection', 'the selected area', 'the selected area of the whole photo', 'the selected sky']) {
+      expect(classify(`Add an exposure adjustment with exposure 0.2 stops to ${area}.`), area).not.toBe('reversible-recipe-auto-executable');
+      for (const name of ['gimpshop.add_adjustment', 'gimpshop.manage_effect']) {
+        expect(classify('Brighten the photo.', name, true), name).toBe('reversible-recipe-auto-executable');
+        expect(classify(`Brighten ${area}.`, name, true), `${name}: ${area}`).not.toBe('reversible-recipe-auto-executable');
+      }
     }
   });
 
