@@ -17,8 +17,8 @@ describe('optional first-use surface loader', () => {
 
   it('keeps failure fallback local and lets Cull return to its project', () => {
     expect(CANVAS_VIEW).toContain('setPerfHudUnavailable(true)');
-    expect(CANVAS_VIEW).toContain('setCullModeUnavailable(true)');
-    expect(CANVAS_VIEW).toContain('useLibraryStore.getState().closeCull()');
-    expect(CANVAS_VIEW).toContain('Back to Project');
+    // The boundary behind `retryableSurface` offers Try Again and Close; Close has to leave Cull.
+    expect(CANVAS_VIEW).toMatch(/const CullMode = retryableSurface\(.*'Cull', 'page'\);/);
+    expect(CANVAS_VIEW).toContain('<CullMode onLoadClose={() => useLibraryStore.getState().closeCull()} />');
   });
 });

@@ -20,7 +20,7 @@ import {
 } from 'react';
 
 import { conditionNotificationPolicy } from '@/lib/platform/notifications';
-import { retryableSurface } from './LazySurfaceBoundary';
+import { LazySurfaceBoundary, retryableSurface, SurfaceGroup } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
@@ -129,7 +129,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
-}), 'Automation Workspace', 'inline');
+}), 'Automation Workspace', 'corner');
 
 // The job coordinator and the automation bridge are invisible infrastructure —
 // neither renders UI. Importing them statically pinned the whole
@@ -141,7 +141,9 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // a behaviour change. Browser automation clients wait for the global before using it.
 const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
-}), 'Automation', 'inline');
+// A defect here still reaches the application boundary: this root owns document isolation, and an editor left
+// isolated with nothing to end the isolation offers no way out but the reload that screen gives.
+}), 'Automation', 'corner', { catches: 'loads' });
 
 // All five lazy seats share the EditorChrome barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
@@ -164,21 +166,23 @@ const importEditorChrome = () => {
   });
   return editorChromeImport;
 };
+// One file holds all five, so a missing file is one notice with one Try Again, not five.
+const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).ToolOptionsBar,
-}), 'Tool Options', 'inline');
+}), 'Tool Options', 'seat-below', { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
-}), 'Toolbar', 'inline');
+}), 'Toolbar', 'seat-below', { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
   default: (await importEditorChrome()).DocumentTabStrip,
-}), 'Document Tabs', 'inline');
+}), 'Document Tabs', 'seat-below', { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,
-}), 'Status Bar', 'inline');
+}), 'Status Bar', 'seat-above', { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
-}), 'Panels', 'inline');
+}), 'Panels', 'inline', { group: editingTools });
 const warmEditorChromeSurfaces = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
@@ -1325,7 +1329,9 @@ export function AppShell() {
               </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
               <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
-                <MenuBar />
+                <LazySurfaceBoundary catches="defects" name="Menu Bar" presentation="seat-below">
+                  <MenuBar />
+                </LazySurfaceBoundary>
               </div>
               {zenMode || hubOpen ? null : (
                 <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
@@ -1841,7 +1847,7 @@ function CanvasProjectPhotoConflict() {
  * replaces the page, so the toast needs no timer and no separate Later button
  * (the toast's own Dismiss is that exit). It is raised once per session.
  */
-export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
+export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is ready. Reload saves your open work first, but clears Undo history.';
 export const SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE = 'Saving a recovery copy before reloading…';
 
 /** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */

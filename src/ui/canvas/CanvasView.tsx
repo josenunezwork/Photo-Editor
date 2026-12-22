@@ -133,7 +133,7 @@ import {
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
-import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
@@ -620,7 +620,7 @@ interface CircleItReviewMountProps {
   readonly featherRadius: number;
 }
 
-const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'inline');
+const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'corner');
 
 function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
   const { region } = props;
@@ -658,15 +658,16 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
-const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
+const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
 const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
 const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title);
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
+const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
-const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
-const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'inline');
-const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
+const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
+const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
+const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'corner');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -676,7 +677,7 @@ const NotificationCenterLazy = retryableSurface(async () => ({ default: (await i
  * retained AND a committed history target exists. The eager cost in this file
  * is the loader plus one hook read; everything the Guard is lives behind it.
  */
-const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'inline');
+const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'corner');
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
@@ -1854,9 +1855,6 @@ export function CanvasView() {
   const [perfHud, setPerfHud] = useState<OptionalCanvasSurface | null>(null);
   const [perfHudUnavailable, setPerfHudUnavailable] = useState(false);
   const [perfHudAttempt, setPerfHudAttempt] = useState(0);
-  const [cullMode, setCullMode] = useState<OptionalCanvasSurface | null>(null);
-  const [cullModeUnavailable, setCullModeUnavailable] = useState(false);
-  const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
   const previousViewportRef = useRef<ContextViewportSample | null>(null);
@@ -2264,15 +2262,6 @@ export function CanvasView() {
     );
     return () => { active = false; };
   }, [perfHud, perfHudAttempt, perfHudUnavailable, showPerfHud]);
-  useEffect(() => {
-    if (!hubOpen || !cullRequest || cullMode || cullModeUnavailable) return;
-    let active = true;
-    void import('@/ui/projects/CullMode').then(
-      (module) => { if (active) setCullMode(() => module.CullMode); },
-      () => { if (active) setCullModeUnavailable(true); },
-    );
-    return () => { active = false; };
-  }, [cullMode, cullModeAttempt, cullModeUnavailable, cullRequest, hubOpen]);
   const inlineTextEditRef = useRef<InlineTextEditState | null>(null);
   const inlineTextVisibilityTargetRef = useRef<InlineTextVisibilityTarget | null>(null);
   const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {
@@ -11244,7 +11233,6 @@ export function CanvasView() {
     : null;
   const PixelProvenanceInspector = pixelProvenanceInspector;
   const PerfHud = perfHud;
-  const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
   // The strip is an in-flow row above the canvas, and a view that still follows
   // its box re-fits when that box changes. Seating the row with the Crop tool,
@@ -11592,6 +11580,8 @@ export function CanvasView() {
           onTextChange={updateAnnotationText}
           openAnnotationId={openAnnotationId}
           viewport={viewport}
+          // Its own onClose only folds the open note, which would leave a broken overlay in place.
+          onLoadClose={() => useEditorStore.getState().toggleAnnotations()}
         /></Suspense>
       ) : null}
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
@@ -12247,7 +12237,7 @@ export function CanvasView() {
       </Dialog>
     </section>
     {hubOpen ? (
-      <ProjectHub
+      <LazySurfaceBoundary catches="defects" name="Projects" presentation="page"><ProjectHub
         activeTabId={activeDocumentTabId}
         continueTabs={documentTabSummaries}
         documentTabsBusy={documentTabsBusy}
@@ -12277,19 +12267,13 @@ export function CanvasView() {
         recentPreview={recentPreview}
         sampleMeta={emptySampleMeta}
         sampleTourItems={sampleTourItems}
-      />
+      /></LazySurfaceBoundary>
     ) : null}
     {/* Cull shares the Hub's stage and reads its target from the store. */}
     {hubOpen && cullRequest ? (
-      cullModeUnavailable ? (
-        <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
-          <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
-            Cull is unavailable offline until it has been opened once.
-            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
-            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
-          </div>
-        </div>
-      ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
+      <Suspense fallback={<div aria-live="polite" className="sr-only">Loading Cull…</div>}>
+        <CullMode onLoadClose={() => useLibraryStore.getState().closeCull()} />
+      </Suspense>
     ) : null}
   </>;
 }

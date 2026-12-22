@@ -16,7 +16,7 @@ describe('canvas workspace boundary on the Project Hub', () => {
     for (const overlay of ['data-inline-text-editor="true"', 'data-selection-hud=', '<CanvasViewBar ']) {
       expect(workspace).toContain(overlay);
     }
-    for (const sibling of ['<ProjectHub', '<CullMode />']) {
+    for (const sibling of ['<ProjectHub', '<CullMode ']) {
       expect(CANVAS_VIEW.indexOf(sibling, workspaceStart), sibling).toBeGreaterThan(workspaceEnd);
     }
     expect(CANVAS_VIEW).toContain('containerRef.current.inert = hubOpen');

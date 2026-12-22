@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
-import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSuspense } from './LazySurfaceBoundary';
+import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSuspense, SurfaceGroup } from './LazySurfaceBoundary';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
@@ -214,16 +214,100 @@ describe('retryable lazy surfaces', () => {
     } finally { unregister(); }
   });
 
-  it('does not mislabel ordinary module failures as an update or catch rendering defects', async () => {
-    class Outer extends Component<{ children: ReactNode }, { error: Error | null }> {
-      state = { error: null as Error | null };
-      static getDerivedStateFromError(error: Error) { return { error }; }
-      render() { return this.state.error ? <p>{this.state.error.message}</p> : this.props.children; }
-    }
+  class Outer extends Component<{ children: ReactNode }, { error: Error | null }> {
+    state = { error: null as Error | null };
+    static getDerivedStateFromError(error: Error) { return { error }; }
+    render() { return this.state.error ? <p data-testid="outer">{this.state.error.message}</p> : this.props.children; }
+  }
+
+  it.each(['inline', 'seat-below', 'seat-above', 'page', 'corner'] as const)('keeps a defect in a surface with no Close at its %s seat and draws it again on Try Again', (presentation) => {
+    let broken = true;
+    const onRetry = vi.fn();
+    function Bar() { if (broken) throw new Error('broken render'); return <p>Bar ready</p>; }
+    render(<Outer><textarea defaultValue="Unsaved" /><LazySurfaceBoundary name="Status Bar" presentation={presentation} onRetry={onRetry}><Bar /></LazySurfaceBoundary></Outer>);
+    const editor = screen.getByRole('textbox');
+    const notice = screen.getByRole('region', { name: 'Status Bar' });
+    expect(within(notice).getByRole('alert').textContent).toBe(COPY.stopped('Status Bar'));
+    expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY.retry]);
+    expect(screen.queryByTestId('outer')).toBeNull();
+    broken = false;
+    fireEvent.click(within(notice).getByRole('button', { name: COPY.retry }));
+    expect(screen.getByText('Bar ready')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBe(editor);
+    // The code had arrived; fetching it again could only add a second way to fail.
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('offers a reload that saves first once a bar breaks twice, and only Try Again for a small inline part', async () => {
     function Broken(): never { throw new Error('broken render'); }
-    render(<Outer><LazySurfaceBoundary name="Export"><Broken /></LazySurfaceBoundary></Outer>);
-    expect(screen.getByText('broken render')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    const checkpoint = vi.fn().mockResolvedValue({ ok: true, saved: 1, failed: [] });
+    const reload = vi.fn();
+    const { unmount } = render(<LazySurfaceBoundary name="Toolbar" presentation="seat-below" checkpoint={checkpoint} reload={reload}><Broken /></LazySurfaceBoundary>);
+    expect(checkpoint).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(screen.getByRole('alert').textContent).toBe(COPY.stillBroken('Toolbar'));
+    const button = await screen.findByRole('button', { name: COPY.reload });
+    expect(screen.getByText(COPY.saved)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(checkpoint).toHaveBeenCalledTimes(2);
+    unmount();
+
+    render(<LazySurfaceBoundary name="Remembered" checkpoint={checkpoint}><Broken /></LazySurfaceBoundary>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(screen.getByRole('alert').textContent).toBe(COPY.stopped('Remembered'));
+    expect(checkpoint).toHaveBeenCalledTimes(2);
+  });
+
+  it('never calls unsaved work safe when a broken bar could not be saved', async () => {
+    function Broken(): never { throw new Error('broken render'); }
+    render(<LazySurfaceBoundary name="Toolbar" presentation="seat-below" checkpoint={vi.fn().mockResolvedValue({ ok: false, saved: 0, failed: ['Portrait'] })}><Broken /></LazySurfaceBoundary>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(await screen.findByRole('button', { name: COPY.unsafeReload })).toBeTruthy();
+    expect(screen.getByText(COPY.failed(['Portrait']))).toBeTruthy();
+  });
+
+  it('hands up the failures it was told not to keep', () => {
+    function Defect(): never { throw new Error('broken render'); }
+    function Missing(): never { throw failure(); }
+    const { unmount } = render(<Outer><LazySurfaceBoundary name="Automation" catches="loads"><Defect /></LazySurfaceBoundary></Outer>);
+    expect(screen.getByTestId('outer').textContent).toBe('broken render');
+    unmount();
+    render(<Outer><LazySurfaceBoundary name="Menu Bar" catches="defects"><Missing /></LazySurfaceBoundary></Outer>);
+    expect(screen.getByTestId('outer').textContent).toBe(failure().message);
+  });
+
+  it('shows one notice for surfaces that share a missing file and brings them all back with one Try Again', async () => {
+    let missing = true;
+    const group = new SurfaceGroup('Editing Tools');
+    const surface = (name: string) => retryableSurface<object>(async () => {
+      if (missing) throw failure();
+      return { default: () => <p>{name} ready</p> };
+    }, name, 'seat-below', { group });
+    const Tools = surface('Toolbar');
+    const Tabs = surface('Document Tabs');
+    render(<><Suspense fallback={null}><Tools /></Suspense><Suspense fallback={null}><Tabs /></Suspense></>);
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.message('Editing Tools'));
+    await waitFor(() => expect(document.querySelectorAll('[data-surface-seat="failed"]')).toHaveLength(2));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    missing = false;
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText('Toolbar ready')).toBeTruthy();
+    expect(await screen.findByText('Document Tabs ready')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('passes the shared notice on when the surface showing it goes away', async () => {
+    const group = new SurfaceGroup('Editing Tools');
+    const surface = (name: string) => retryableSurface<object>(() => Promise.reject(failure()), name, 'seat-below', { group });
+    const First = surface('Toolbar');
+    const Second = surface('Document Tabs');
+    const view = (first: boolean) => <>{first ? <Suspense fallback={null}><First /></Suspense> : null}<Suspense fallback={null}><Second /></Suspense></>;
+    const rendered = render(view(true));
+    await waitFor(() => expect(document.querySelectorAll('[data-surface-seat="failed"]')).toHaveLength(2));
+    rendered.rerender(view(false));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
   it('keeps a rendering defect inside its closeable dialog and tries again when it is reopened', async () => {
