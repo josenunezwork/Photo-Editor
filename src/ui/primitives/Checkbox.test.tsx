@@ -61,12 +61,12 @@ describe('Checkbox', () => {
     render(
       <>
         <ChoiceControl description="Visible at 800% zoom and higher." label="Show pixel grid" onChange={() => {}} role="switch" type="checkbox" />
-        <Switch description="Treat files as standard sRGB." label="Standard colour (sRGB)" onChange={() => {}} />
+        <Switch description="Treat files as standard sRGB." label="Standard color (sRGB)" onChange={() => {}} />
       </>,
     );
     for (const [label, expectedText] of [
       ['Show pixel grid', 'Visible at 800% zoom and higher.'],
-      ['Standard colour (sRGB)', 'Treat files as standard sRGB.'],
+      ['Standard color (sRGB)', 'Treat files as standard sRGB.'],
     ]) {
       const control = screen.getByRole('switch', { name: label });
       const description = document.getElementById(control.getAttribute('aria-describedby')!);

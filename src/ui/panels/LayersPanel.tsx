@@ -89,7 +89,7 @@ import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel }
 import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
@@ -108,21 +108,23 @@ import {
 } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
+import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRowCell } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
-import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
+import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
+import { useLayerRowFocusFollow } from './useLayerRowFocusFollow';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
-import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
+import { LAYER_MOVE_COPY, layerMovedByKeyText, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
@@ -1036,6 +1038,8 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
+/** History labels of the four arrange commands; a drag or the Move dialog says its own result under the list. */
+const LAYER_KEY_MOVE_LABELS = new Set(['Move layer up', 'Move layer down', 'Move layer to top', 'Move layer to bottom']);
 const NO_LAYER_SELECTED_REASON = 'Select a layer first';
 
 /** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
@@ -1209,8 +1213,9 @@ export function LayersPanel() {
       // The closed Layer tools row counts too, or the sticky footer covers it; opened, its contents scroll.
       const rowGap = parseFloat(panelStyle.rowGap) || 0;
       const tools = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
+      const maskSlot = panel.querySelector<HTMLElement>('[data-layer-mask-slot]')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + rowGap + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
+        ? footer.getBoundingClientRect().height + rowGap + (maskSlot ? maskSlot + rowGap : 0) + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
         // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
         : (() => {
@@ -1254,7 +1259,7 @@ export function LayersPanel() {
     observer.observe(panel);
     observer.observe(list);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
-  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, hasDocumentSelection]);
+  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, activeEditTarget?.kind, hasDocumentSelection]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -1337,6 +1342,8 @@ export function LayersPanel() {
     document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer,
   );
+  const dropLineRowId = dropIndicator
+    ? layerDropLineRowId(layers, layerTreeIndex, dropIndicator.layerId, dropIndicator.position) : null;
   useLayoutEffect(() => {
     const claim = renameExitFocusRef.current;
     renameExitFocusRef.current = null;
@@ -1360,6 +1367,7 @@ export function LayersPanel() {
     if (focused !== null && focused !== domDocument.body) return;
     claim.row.focus();
   });
+  useLayerRowFocusFollow(document, activeLayerId, layerListRef);
   const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
   const focusableLayerId = activeLayerId && visibleLayerIds.includes(activeLayerId)
     ? activeLayerId
@@ -1436,6 +1444,24 @@ export function LayersPanel() {
     });
     return () => cancelAnimationFrame(frame);
   }, [activeLayerId, document?.id, layerFilterActive]);
+  // Cmd/Ctrl+[ and ] move the layer without moving focus, so the new place is said, and the row kept in sight.
+  // Starts at the document on mount: a panel that opens after a move has nothing new to say.
+  const announcedMoveRef = useRef<Document | null>(document);
+  useEffect(() => {
+    if (!document || !activeLayer || announcedMoveRef.current === document) return;
+    if (!LAYER_KEY_MOVE_LABELS.has(commandPublishedForDocument(document)?.label ?? '')) return;
+    announcedMoveRef.current = document;
+    const siblings = document.layers.filter((layer) => layer.parentId === activeLayer.parentId);
+    const text = layerMovedByKeyText({
+      count: useEditorStore.getState().selectedLayerIds.length,
+      groupName: findLayerById(document.layers, activeLayer.parentId)?.name ?? null,
+      name: activeLayer.name,
+      place: siblings.length - siblings.indexOf(activeLayer),
+      total: siblings.length,
+    });
+    setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
+    layerListRef.current?.querySelector('.layer-row-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeLayer, document]);
   const activeFacetFilterCount = (layerSearchResult.colorLabel === 'all' ? 0 : 1) + workflowFilterCount;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
@@ -1685,16 +1711,20 @@ export function LayersPanel() {
 
   const handleLayerKeyDown = (layerId: string, event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) {
+      moveFromLayerRowCell(event);
       return;
     }
 
-    if ((event.metaKey || event.ctrlKey) && event.key === ' ') {
+    // Plain Space too: macOS takes both Cmd+Space and Ctrl+Space before the page sees them.
+    if (event.key === ' ' && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      toggleLayerSelection(layerId);
+      if (!event.repeat) toggleLayerSelection(layerId);
       return;
     }
 
-    if (event.key === 'F2') {
+    // Enter renames, as in Finder and in Photoshop's Layers panel. A held key must not commit the name it just opened.
+    if (event.key === 'F2' || (event.key === 'Enter'
+      && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)) {
       const renameTarget = document?.layers.find((candidate) => candidate.id === layerId);
       if (!renameTarget) return;
       event.preventDefault();
@@ -1716,6 +1746,14 @@ export function LayersPanel() {
       return;
     }
 
+    if (event.key === 'F10' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // macOS has no menu key and never turns this chord into a contextmenu event. Preventing the default keeps
+      // Windows and Linux, which do, from opening the menu a second time.
+      event.preventDefault();
+      openRowMenu(event.currentTarget);
+      return;
+    }
+
     const currentIndex = visibleLayerIds.indexOf(layerId);
     const currentLayer = layers[currentIndex];
     let nextLayerId: string | undefined;
@@ -1732,12 +1770,14 @@ export function LayersPanel() {
       nextLayerId = visibleLayerIds[visibleLayerIds.length - 1];
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      if (currentLayer?.type !== 'group' || layerRowChildCount(layerTreeIndex, layerId) === 0) return;
-      if (currentLayer.collapsed && !layerFilterActive) {
+      if (currentLayer?.type === 'group' && layerRowChildCount(layerTreeIndex, layerId) > 0
+        && currentLayer.collapsed && !layerFilterActive) {
         toggleGroupCollapsed(layerId);
         return;
       }
-      nextLayerId = layers.find((candidate) => candidate.parentId === layerId)?.id;
+      // The treegrid pattern: Right opens a group, then enters the row's controls. Down reaches the first child.
+      focusFirstLayerRowCell(event.currentTarget);
+      return;
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       if (
@@ -1763,6 +1803,11 @@ export function LayersPanel() {
     }
 
     initialRevealRef.current.pending = false;
+    // Cmd/Ctrl moves focus alone, so Space can add layers that are not next to each other.
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key !== 'ArrowLeft') {
+      focusLayerRow(nextLayerId);
+      return;
+    }
     keyboardSelectionRef.current = nextLayerId;
     if (event.shiftKey && (
       event.key === 'ArrowUp'
@@ -1867,6 +1912,22 @@ export function LayersPanel() {
   const hideFindLayers = () => {
     clearLayerFilters();
     setFindLayersRevealed(false);
+  };
+
+  // Down goes from the search box to the list; Enter also picks the first match.
+  const handleLayerSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const firstMatch = layerSearchResult.query ? visibleLayerIds.find((id) => layerSearchResult.matchingLayerIds.has(id)) : undefined;
+    const target = event.key === 'Enter' ? firstMatch : firstMatch ?? focusableLayerId;
+    if (!target) return;
+    event.preventDefault();
+    if (event.key === 'Enter') {
+      selectionAnchorRef.current = target;
+      setActiveLayer(target);
+    }
+    [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+      .find((candidate) => candidate.dataset.layerId === target)?.focus();
   };
 
   const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -2018,7 +2079,7 @@ export function LayersPanel() {
   };
   // A double-click on a layer name belongs to the name it started on. The first
   // press selects that layer, and selecting can reflow the dock under a still
-  // pointer (the mask hint above the list, a taller Inspector, the active row
+  // pointer (a taller Inspector, the active row
   // scrolled into view), so the second press may land on another row or on the
   // footer's Delete button, and the native dblclick never reaches the name.
   // The name records its press; a second press at the same spot within the
@@ -2057,6 +2118,9 @@ export function LayersPanel() {
       for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.removeEventListener(type, swallow, true);
     };
   }, []);
+  // The row a confirmation was opened from may be gone when it closes; the keyboard then stays in the panel.
+  const layerListSeat = () => layerListRef.current?.querySelector<HTMLElement>('[data-layer-id][tabindex="0"]')
+    ?? panelRef.current?.querySelector<HTMLElement>('[data-layer-empty-action]') ?? null;
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
     setDeleteLayerId(null);
@@ -2511,7 +2575,7 @@ export function LayersPanel() {
         <SearchInput clearLabel="Clear layer search" countLabel={layerFilterCount?.label} countTooltip={layerFilterCount?.tooltip}
           disabled={!document} disabledLabel={layerSearchMeta.ariaLabel} disabledTooltip={layerSearchMeta.tooltip}
           inputRef={layerSearchInputRef} label={layerSearchMeta.ariaLabel} onChange={changeLayerSearch}
-          onClear={() => changeLayerSearch('')} placeholder="Search layers" value={layerSearch} />
+          onClear={() => changeLayerSearch('')} onKeyDown={handleLayerSearchKeyDown} placeholder="Search layers" value={layerSearch} />
       </div>
       {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded bg-control-fill px-1">
         {layerStackStatus ? (
@@ -2665,30 +2729,6 @@ export function LayersPanel() {
       ) : null}
       </div>
 
-      {showSelectionMaskAction ? (
-        <button
-          className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-          onClick={() => {
-            const state = useEditorStore.getState();
-            if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
-            addLayerMask('selection');
-            if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
-          }}
-          type="button"
-        >
-          {LAYER_MASK_TARGET_COPY.fromSelection}
-        </button>
-      ) : null}
-      {activeLayer?.hasMask && document ? (
-        <div className="flex shrink-0 items-center" data-layer-mask-properties-slot="true">
-          <MaskProperties layer={activeLayer} documentId={document.id}
-            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
-        </div>
-      ) : null}
-      {showMaskBackdropHint ? (
-        <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
-      ) : null}
-
       <ScrollArea.Root
         className={clsx(
           'relative min-h-10 flex-1 overflow-hidden rounded border transition-colors duration-150 ease-pro',
@@ -2736,6 +2776,7 @@ export function LayersPanel() {
                 <>
                   <button
                     className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                    data-layer-empty-action="true"
                     onClick={() => addFromEmptyStack(() => addLayer())}
                     type="button"
                   >
@@ -2788,7 +2829,8 @@ export function LayersPanel() {
                   clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
                   depth={layerRowDepth(layerTreeIndex, layer.id)}
                   dragging={draggingLayerIds.includes(layer.id)}
-                  dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
+                  dropDepth={dropLineRowId === layer.id && dropIndicator ? layerRowDepth(layerTreeIndex, dropIndicator.layerId) : 0}
+                  dropIndicator={dropLineRowId === layer.id && dropIndicator ? dropIndicator.position : null}
                   focusable={layer.id === focusableLayerId}
                   forceExpanded={layerFilterActive}
                   groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
@@ -2813,6 +2855,35 @@ export function LayersPanel() {
           <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
+
+      {/* Below the list, so making a selection or a mask never moves the rows. Its button and Mask Properties are one height. */}
+      {showSelectionMaskAction || (activeLayer?.hasMask && document) ? (
+        <div className="flex shrink-0 flex-col items-start gap-1.5" data-layer-mask-slot="">
+          {showSelectionMaskAction ? (
+            <button
+              className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              onClick={() => {
+                const state = useEditorStore.getState();
+                if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
+                addLayerMask('selection');
+                if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+              }}
+              type="button"
+            >
+              {LAYER_MASK_TARGET_COPY.fromSelection}
+            </button>
+          ) : null}
+          {activeLayer?.hasMask && document ? (
+            <div className="flex max-w-full shrink-0 items-center" data-layer-mask-properties-slot="true">
+              <MaskProperties layer={activeLayer} documentId={document.id}
+                maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
+            </div>
+          ) : null}
+          {showMaskBackdropHint ? (
+            <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="relative">
         <p
@@ -3204,6 +3275,7 @@ export function LayersPanel() {
             }
           }}
           open={true}
+          returnFocusFallback={layerListSeat}
           title={pendingDelete.title}
         />
       ) : null}
@@ -3218,6 +3290,7 @@ export function LayersPanel() {
             }
           }}
           open={true}
+          returnFocusFallback={layerListSeat}
           title={pendingMergeDown.title}
         />
       ) : null}
@@ -3401,6 +3474,8 @@ interface LayerRowProps {
   clippingBaseName: string | null;
   depth: number;
   dragging: boolean;
+  /** Depth the dropped layer will have, for the line's start; 0 while no line is drawn here. */
+  dropDepth: number;
   dropIndicator: LayerDropPosition | null;
   focusable: boolean;
   forceExpanded: boolean;
@@ -3454,6 +3529,7 @@ const LayerRow = memo(function LayerRow({
   clippingBaseName,
   depth,
   dragging,
+  dropDepth,
   dropIndicator,
   focusable,
   forceExpanded,
@@ -3493,6 +3569,12 @@ const LayerRow = memo(function LayerRow({
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockedByGroup = layer.visible && blockingGroupName !== null;
   const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true });
+  // The name stays the row's name; what the eye, padlock and gray line show is its description.
+  const rowDescription = [
+    layer.visible ? '' : 'Hidden',
+    layer.locked ? 'Locked' : '',
+    layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitIconWords: false }),
+  ].filter(Boolean).join(' · ');
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = batchVisibilityCount > 1
@@ -3513,6 +3595,7 @@ const LayerRow = memo(function LayerRow({
       <ContextMenu.Trigger asChild>
         <div
           aria-label={layer.name}
+          aria-description={rowDescription || undefined}
           aria-expanded={layer.type === 'group' && groupHasChildren ? groupVisuallyExpanded : undefined}
           aria-level={depth + 1}
           aria-selected={selected}
@@ -3548,6 +3631,7 @@ const LayerRow = memo(function LayerRow({
           onDrop={(event) => handlers.onDrop(layer, event)}
           onKeyDown={(event) => handlers.onKeyDown(layer, event)}
           role="row"
+          // The list is one Tab stop: this row. Its controls are reached with Right Arrow (layerRowKeys).
           tabIndex={focusable ? 0 : -1}
           title={canDrag ? undefined : REORDER_UNDER_FILTER_REFUSAL}
         >
@@ -3580,7 +3664,7 @@ const LayerRow = memo(function LayerRow({
                 dropIndicator === 'below' && 'bottom-0',
               )}
               // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
-              style={dropIndicator !== 'inside' && depth > 0 ? { left: ROW_NAME_START_PX + Math.min(depth, 3) * 10 } : undefined}
+              style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
             />
           ) : null}
           <span className="grid place-items-center" role="gridcell">
@@ -3594,11 +3678,12 @@ const LayerRow = memo(function LayerRow({
                   blockedByGroup ? 'text-muted' : 'text-secondary',
                 )}
                 aria-label={batchVisibilityMeta.ariaLabel}
+                data-layer-cell={'visibility' satisfies LayerRowCell}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => {
                   event.stopPropagation();
                   handlers.onToggleVisibility(layer, event.altKey, event.currentTarget);
                 }}
-                tabIndex={focusable ? 0 : -1}
+                tabIndex={-1}
                 type="button"
               >
                 <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3609,6 +3694,7 @@ const LayerRow = memo(function LayerRow({
             <Tooltip content={targetMeta.tooltip} side="left">
               <button
                 aria-label={targetMeta.ariaLabel}
+                data-layer-cell={'pixels' satisfies LayerRowCell}
                 className={clsx(
                   'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
                   pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
@@ -3619,7 +3705,7 @@ const LayerRow = memo(function LayerRow({
                   event.stopPropagation();
                   handlers.onSelectPixels(layer, event);
                 }}
-                tabIndex={focusable ? 0 : -1}
+                tabIndex={-1}
                 type="button"
               >
                 {layer.type === 'group' ? (
@@ -3678,7 +3764,7 @@ const LayerRow = memo(function LayerRow({
                         event.stopPropagation();
                         handlers.onToggleCollapse(layer);
                       }}
-                      tabIndex={focusable ? 0 : -1}
+                      tabIndex={-1}
                       type="button"
                     >
                       <Chevron aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3719,7 +3805,7 @@ const LayerRow = memo(function LayerRow({
                         handlers.onDeleteRequest(layer);
                       }
                     }}
-                    tabIndex={focusable ? 0 : -1}
+                    tabIndex={-1}
                     type="button"
                   >
                     <LayerName name={layer.name} />
@@ -3734,7 +3820,7 @@ const LayerRow = memo(function LayerRow({
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
                     }}
-                    tabIndex={focusable ? 0 : -1}
+                    tabIndex={-1}
                     type="button"
                   >
                     <Pencil aria-hidden="true" className="h-3 w-3" />
@@ -3764,6 +3850,7 @@ const LayerRow = memo(function LayerRow({
               <Tooltip content={maskMeta.tooltip} side="left">
                 <button
                   aria-label={maskMeta.ariaLabel}
+                  data-layer-cell={'mask' satisfies LayerRowCell}
                   className={clsx(
                     'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent motion-reduce:transition-none',
                     maskActive ? 'ring-accent shadow-[0_0_0_1px_var(--accent)]' : 'ring-border',
@@ -3785,7 +3872,7 @@ const LayerRow = memo(function LayerRow({
 
                     handlers.onSelectMask(layer, event);
                   }}
-                  tabIndex={focusable ? 0 : -1}
+                  tabIndex={-1}
                   type="button"
                 >
                   {!layer.maskEnabled ? <X aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" strokeWidth={1.75} /> : null}
@@ -3815,6 +3902,7 @@ const LayerRow = memo(function LayerRow({
                   aria-pressed={layer.locked}
                   className={BUTTON_ICON_SMALL}
                   data-layer-row-lock="true"
+                  data-layer-cell={'lock' satisfies LayerRowCell}
                   // Only a move to another control forgets the row: a blur fired by Unlock removing the button has no relatedTarget.
                   onBlur={(event) => { if (event.relatedTarget) lockFocusRowRef.current = null; }}
                   onClick={(event) => {
@@ -3822,7 +3910,7 @@ const LayerRow = memo(function LayerRow({
                     handlers.onToggleLock(layer, event.currentTarget);
                   }}
                   onFocus={(event) => { lockFocusRowRef.current = event.currentTarget.closest<HTMLElement>('[data-layer-id]'); }}
-                  tabIndex={focusable ? 0 : -1}
+                  tabIndex={-1}
                   type="button"
                 >
                   <Lock aria-hidden="true" className="h-3.5 w-3.5" />

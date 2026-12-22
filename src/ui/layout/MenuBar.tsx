@@ -120,7 +120,7 @@ import {
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
-import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, useLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
+import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter, repeatLastFilterLabel, useLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
@@ -505,6 +505,11 @@ function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
   if (plain) return plain;
   const pro = PRO_PANEL_ROW.exec(label);
   return pro ? { label: pro[1]! + ' ' + pro[2]! + ' in Pro' } : undefined;
+}
+
+/** A filter dialog's heading: the words its menu row shows, without the ellipsis. */
+function photoActionTitle(label: string): string {
+  return (plainMenuLabel(label + '…')?.label ?? label).replace(/…$/u, '');
 }
 
 /**
@@ -1051,7 +1056,9 @@ export function MenuBar() {
     setPhotoAction(null);
     const filterActions = actions as Partial<WholeLayerFilterActions> | null;
     const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
-    run?.(undefined, values, 'selection');
+    void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
+      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
+    });
   }, [actions, photoAction, photoActionValues]);
   const [casWidth, setCasWidth] = useState(1600);
   const [casHeight, setCasHeight] = useState(1000);
@@ -3878,7 +3885,7 @@ export function MenuBar() {
         items: [
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
           { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
-          { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
+          { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: invertSelection },
           {
             label: 'Luminosity',
             disabled: activeLayer?.type !== 'raster',
@@ -4066,9 +4073,11 @@ export function MenuBar() {
             label: repeatLastFilterLabel(lastFilter),
             commandId: 'editor.filter.repeat-last-filter',
             shortcut: SHORTCUTS.repeatLastFilter,
-            disabled: !canAddEffect || !lastFilter,
-            disabledReason: !hasDocument ? noDocumentReason : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
-            onSelect: () => { repeatLastFilter(actions?.showToast); },
+            disabled: !lastFilter || (lastFilter.kind === 'photo-action' ? bakedFilterAvailability.disabled : !canAddEffect),
+            disabledReason: !hasDocument ? noDocumentReason
+              : lastFilter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
+              : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
+            onSelect: () => { repeatLastFilter(actions); },
           },
           { label: '-' },
           ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
@@ -4932,7 +4941,7 @@ export function MenuBar() {
         <SeparateSuspense>
           <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
-            actionLabel="Create Document"
+            actionLabel="Create Canvas"
             fill={fill}
             height={newHeight}
             includeDpi
@@ -5070,12 +5079,12 @@ export function MenuBar() {
             open={photoAction !== null}
             preview={photoAction ? (
               <PhotoActionPreviewHost
-                label={photoAction.label}
+                label={photoActionTitle(photoAction.label)}
                 method={photoAction.method}
                 values={photoActionValues}
               />
             ) : null}
-            title={photoAction ? (plainMenuLabel(photoAction.label + '…')?.label ?? photoAction.label + '…').replace(/…$/u, '') : undefined}
+            title={photoAction ? photoActionTitle(photoAction.label) : undefined}
             values={photoActionValues}
           />
           <NewGuideDialog

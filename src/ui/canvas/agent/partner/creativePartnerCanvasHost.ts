@@ -3,7 +3,7 @@ import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } f
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
@@ -345,6 +345,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let productDraftFailure: string | null = null;
+  let refusalCause: AskRefusalCause | null = null;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
   let preparingReview = false;
@@ -525,8 +526,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     heldProtection = null; proposed = null; protectionFailure = null; notifyProtection();
   };
   const keptGraph = () => native && environmentCurrent() ? native.readOnlyKeptGraph() : null;
-  const blockedByBrief = (graph: CreativeAssignmentGraphV1, rules = mapProjectBriefRules(currentAskProject()?.brief)) =>
-    projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, paleBackgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
+  /** Whether the project's instructions block this graph; a block is remembered so the answer names it. */
+  const blockedByBrief = (graph: CreativeAssignmentGraphV1, rules = mapProjectBriefRules(currentAskProject()?.brief)) => {
+    const block = projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, paleBackgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
+    if (block) refusalCause = 'project';
+    return block;
+  };
   const isReviewedProtectionRegion = (region: CreativeAssignmentRegionV1) =>
     region.regionId !== lightBackgroundRegion?.regionId
     && region.provenance !== 'local-match'
@@ -770,6 +775,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           productDraftFailure = PRODUCT_DRAFT_COPY.invalidFrame;
           return refused('needs-clarification');
         }
+        if (hasMarkedAskArea) refusalCause = 'marked-area';
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
         const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
@@ -1137,6 +1143,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if ((preparation.subjectNeedsPick() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
               return needsAreaInterpretation();
             }
+            refusalCause = preparation.missingProductCause();
             return refused('unsupported');
           }
           if (!working.sourceAlphaCutout && !findSolidSubjectBackdropV1(request.graph)) {
@@ -1145,6 +1152,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
             const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
             if (!border && !sweep) {
+              refusalCause = 'busy-background';
               return refused('unsupported');
             }
           }
@@ -1607,6 +1615,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const briefWhite = projectRules.protectWhiteBackground;
       if (briefWhite) automaticProtectionOff = false;
       productDraftFailure = null;
+      refusalCause = null;
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
@@ -1642,6 +1651,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
       if (interpreted.code !== 'interpreted') return interpreted;
+      refusalCause = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
         ? {
@@ -2327,6 +2337,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
     pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
     subjectBackground: {
+      getRefusalCause: () => refusalCause,
       getFailure: () => productDraftFailure ?? subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
         markedAreaAcceptanceIds.has(region.acceptanceId)

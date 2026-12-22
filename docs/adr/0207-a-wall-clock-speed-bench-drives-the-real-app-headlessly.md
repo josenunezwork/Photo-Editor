@@ -35,5 +35,5 @@ a change must beat. The existing timings cover start-up only (`check-startup-tim
   records both.
 - Instrumenting WebGL draw calls adds a counter per draw; it is negligible next to the steps measured and is the
   same in every run, so it cancels out of before/after comparisons.
-- A change to the app's visible labels (`Add Folder…`, `Export Photos…`, `Auto Levels`, `Select photo: …`) breaks
+- A change to the app's visible labels (`Add Folder…`, `Export Photos…`, `Auto Levels`, a photo tile's name) breaks
   the bench loudly, not silently.

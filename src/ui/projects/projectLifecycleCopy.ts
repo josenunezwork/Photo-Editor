@@ -23,6 +23,12 @@ export const PROJECT_LIFECYCLE_COPY = {
   /** It was archived before it was deleted, so Restore returns it to Archived. */
   restoredArchivedNotice: (name: string) => `“${name}” is restored and back in Archived.`,
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
+  find: (view: 'archived' | 'deleted') => view === 'deleted' ? 'Find a recently deleted project' : 'Find an archived project',
+  findPlaceholder: 'Find a project…',
+  findCount: (shown: number, total: number) => `${shown.toString()} of ${total.toString()} shown`,
+  findEmpty: (view: 'archived' | 'deleted', words: string) => view === 'deleted'
+    ? `No recently deleted projects match “${words}”.` : `No archived projects match “${words}”.`,
+  findClear: 'Clear Search',
   failure: 'The project could not be updated. Try again.',
   photos: photoCount,
   archivedMeta: (count: number, when: string, size: string | null = null) => `${photoCount(count)}${size ? ` · ${size}` : ''} · Archived ${whenFragment(when)}`,

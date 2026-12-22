@@ -31,7 +31,7 @@ const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundSize: '16px 16px',
 };
 
-const SEGMENT_TRACK_CLASS = `${SEGMENT_TRACK} flex-wrap`;
+const SEGMENT_TRACK_WRAPPING = `${SEGMENT_TRACK} flex-wrap`;
 const SEGMENT_BTN_ICON = `${BUTTON_SEGMENT} w-7 !px-0`;
 const SECONDARY_ACTION_CLASS =
   `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`;
@@ -234,7 +234,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
 
         <div
           aria-label={COPY.compareModeLabel}
-          className={SEGMENT_TRACK_CLASS}
+          className={SEGMENT_TRACK_WRAPPING}
           role="group"
         >
           <button
@@ -260,7 +260,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         <div className="flex flex-wrap items-center gap-1.5">
           <div
             aria-label={COPY.zoomGroupLabel}
-            className={SEGMENT_TRACK_CLASS}
+            className={SEGMENT_TRACK_WRAPPING}
             role="group"
           >
           <Tooltip content={COPY.zoomOut} side="bottom">

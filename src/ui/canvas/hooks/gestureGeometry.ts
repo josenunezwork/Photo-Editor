@@ -89,15 +89,6 @@ export function strokeAxisPoint(
   if (!lock.axis) return lock.origin;
   return lock.axis === 'x' ? { x: point.x, y: lock.origin.y } : { x: lock.origin.x, y: point.y };
 }
-/**
- * Where a Polygon Lasso's next vertex lands: Shift turns the edge to the nearest
- * 45° step, except over the close target, where the line meets the pointer.
- */
-export function polygonLassoPoint(points: readonly PointShape[], pointer: LocalPoint, shiftKey: boolean, zoom: number): LocalPoint {
-  const previous = points[points.length - 1];
-  if (!previous || (points.length >= 3 && lassoStartVertexClose(points[0], pointer, zoom))) return pointer;
-  return snapAngleEndpoint(previous, pointer, shiftKey);
-}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];
@@ -333,8 +324,9 @@ export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint,
  * The crop box an Escape-cancelled drag goes back to: the box the drag started
  * from, or none when the drag was drawing the first box (nothing to keep).
  */
-export function cancelledCropDragRect(drag: { baseRect: RectShape }): RectShape | null {
-  return drag.baseRect.w >= 1 && drag.baseRect.h >= 1 ? { ...drag.baseRect } : null;
+export function cancelledCropDragRect(drag: { baseRect: RectShape; priorRect?: RectShape }): RectShape | null {
+  const rect = drag.priorRect ?? drag.baseRect;
+  return rect.w >= 1 && rect.h >= 1 ? { ...rect } : null;
 }
 
 /** CSS px one wheel "line" moves: a 3-line notch then moves about what a pixel-mode notch does (~100 px). */

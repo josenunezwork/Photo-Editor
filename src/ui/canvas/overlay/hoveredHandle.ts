@@ -9,7 +9,6 @@ import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import {
   hitCropTarget,
   hitTransformHandle,
-  isCropResizeHandle,
   rectHasArea,
   transformCorners,
   type LocalPoint,
@@ -39,7 +38,7 @@ export function hoveredHandle({ activeTool, document, interaction, point, zoom }
     if (interaction?.type !== 'crop' || interaction.drag || interaction.drawHorizon) return null;
     const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
     const grip = rectHasArea(rect) ? hitCropTarget(rect, point, zoom) : null;
-    return grip && isCropResizeHandle(grip) ? { kind: 'crop', grip } : null;
+    return grip && grip !== 'move' ? { kind: 'crop', grip } : null;
   }
   if (interaction) return null;
   if (activeTool === 'directSelect') {

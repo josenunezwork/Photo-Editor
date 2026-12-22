@@ -8,7 +8,7 @@ import { TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
-import { refusedProjectControlName } from './refusedProjectControlCopy';
+import { PROJECT_CHANGE_STILL_FINISHING, refusedProjectControlName } from './refusedProjectControlCopy';
 import { isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
@@ -54,10 +54,12 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-export function ProjectDocumentSelectionResults({ result, removal, projectName, projectSync, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
+export function ProjectDocumentSelectionResults({ result, removal, removing = false, projectName, projectSync, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
   onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
+  /** The confirmed removal itself is running; `busy` alone may be any other work on the page. */
+  removing?: boolean;
   projectName: string;
   /** A backed-up project's removal reaches its Cloud copy, which the confirmation says. */
   projectSync?: LibraryProject['sync'];
@@ -154,7 +156,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
           <div className="mt-2">
-            <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
             {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
@@ -177,7 +179,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
           <div className="mt-2">
-            <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
         </details>
@@ -185,7 +187,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
-      <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+      <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
       <p className="mt-1 text-[11px] text-secondary">{operationLabel(result.operation)}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {zipReceipt}
@@ -213,18 +215,19 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : null}
-    <Dialog description={removal ? COPY.removeBody(removal.targets.length, { name: projectName, sync: projectSync }) : undefined} dismissable={!busy} initialFocusRef={cancel}
+    <Dialog description={removal ? COPY.removeBody(removal.targets.length, { name: projectName, sync: projectSync }) : undefined} dismissable={!removing} initialFocusRef={cancel}
       onOpenChange={open => { if (!open) cancelRemoval(); }} open={removal !== null} returnFocusFallback={projectFocus}
-      returnFocusTarget={removalResultFocus} role="alertdialog" showCloseButton={!busy}
+      returnFocusTarget={removalResultFocus} role="alertdialog" showCloseButton={!removing}
       icon={TriangleAlert} title={removalTitle} tone="danger">
       {removal ? <details className="mt-2">
         <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
         <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind === 'folder' ? 'handle' : target.sourceKind]}</>} />
       </details> : null}
-      <ProgressStatus className="mt-2 text-[11px] text-secondary" phase={progress ? 'removing' : null}
-        text={progress ? COPY.progress(progress.done, progress.total) : ''} done={progress?.done} total={progress?.total} />
+      <ProgressStatus className="mt-2 text-[11px] text-secondary" phase={removing && progress ? 'removing' : null}
+        text={removing && progress ? COPY.progress(progress.done, progress.total) : ''} done={progress?.done} total={progress?.total} />
+      <p className="mt-2 text-[12px] leading-5 text-secondary empty:hidden" role="status">{removal && busy && !removing ? PROJECT_CHANGE_STILL_FINISHING : null}</p>
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-        {busy && onStop ? (
+        {removing && onStop ? (
           <button
             aria-disabled={stopping || undefined}
             className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-60'}
@@ -239,7 +242,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
             <SteadyLabel busy={stopping} rest="Stop" working="Stopping…" />
           </button>
         ) : (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={removing} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
         )}
         <button className={'btn btn-solid btn-danger focus-ring-danger mo-press rounded border border-transparent bg-danger-action px-3 text-[13px] font-medium text-white hover:bg-danger-action-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
           disabled={busy || removal?.targets.length === 0} onClick={() => {

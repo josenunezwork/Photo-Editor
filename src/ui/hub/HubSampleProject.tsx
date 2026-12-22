@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestDropProject } from './hubDropProject';
 import { existingSampleProject } from './hubSampleExisting';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles, sampleProductAspect, type SampleProductKind } from './hubSampleProducts';
+import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, sampleProductAspect, type SampleProductKind } from './hubSampleProductSpecs';
 
 export interface HubSampleProjectProps {
   /** Runs just before the request, to show Projects where the drop queue makes the project. */
@@ -74,6 +74,7 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
     setBusy(true);
     onBusyChange?.(true);
     try {
+      const { createSampleProductFiles } = await import('./hubSampleProducts');
       const files = await createSampleProductFiles();
       beforeRequest();
       requestDropProject({

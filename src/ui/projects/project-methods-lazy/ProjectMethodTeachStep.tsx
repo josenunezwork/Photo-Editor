@@ -75,6 +75,7 @@ import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
@@ -116,6 +117,9 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
   { code: 15, label: 'Needs manual review before applying the look.' },
 ]);
 
+/** An answer whose color carries a meaning, so it is not the shared raised segment; the other answer beside it is. */
+const TINTED_SEGMENT = 'btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro';
+const PLAIN_SEGMENT = `${BUTTON_SEGMENT} min-h-7 !min-w-0`;
 const NO_VERDICT_REASON = '__unset__';
 const VERDICT_REASON_SELECT_OPTIONS = [
   { value: NO_VERDICT_REASON, label: COPY.verdictReasonPlaceholder },
@@ -828,7 +832,7 @@ function ProjectMethodTeachStepBody({
       : 'bg-accent-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]';
     const negativeSelectedClass = kind === 'verdict'
       ? 'bg-success-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--success)]'
-      : 'bg-elevated font-semibold text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_0_0_1px_var(--hairline)]';
+      : null;
     return (
       <li
         className={`grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded-floating bg-control-fill p-2.5 ${
@@ -847,15 +851,13 @@ function ProjectMethodTeachStepBody({
           source={source}
         />
         <div
-          className="control-segmented grid grid-cols-2 gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          className={`${SEGMENT_TRACK} !grid grid-cols-2`}
           data-teach-step-polarity={example.positive ? 'positive' : 'negative'}
           role="group"
         >
           <button
             aria-pressed={example.positive}
-            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
-            }`}
+            className={example.positive ? `${TINTED_SEGMENT} ${positiveSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({
               ...item,
@@ -876,9 +878,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
-            }`}
+            className={!example.positive && negativeSelectedClass ? `${TINTED_SEGMENT} ${negativeSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
             type="button"
@@ -1088,28 +1088,12 @@ function ProjectMethodTeachStepBody({
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                aria-label={COPY.provenPreviewViewLabel}
-                className={SEGMENT_TRACK}
-                role="group"
-              >
-                <button
-                  aria-pressed={provenPreviewMode === 'original'}
-                  className={BUTTON_SEGMENT}
-                  onClick={() => setProvenPreviewMode('original')}
-                  type="button"
-                >
-                  {COPY.viewOriginal}
-                </button>
-                <button
-                  aria-pressed={provenPreviewMode === 'mask'}
-                  className={BUTTON_SEGMENT}
-                  onClick={() => setProvenPreviewMode('mask')}
-                  type="button"
-                >
-                  {COPY.viewStepMask}
-                </button>
-              </div>
+              <ToggleGroup
+                items={[{ value: 'original', label: COPY.viewOriginal }, { value: 'mask', label: COPY.viewStepMask }]}
+                label={COPY.provenPreviewViewLabel}
+                onValueChange={value => setProvenPreviewMode(value as typeof provenPreviewMode)}
+                value={provenPreviewMode}
+              />
               {provenPreviewMode === 'mask' ? <ProjectMethodMaskLegend showOverlap={false} /> : null}
             </div>
           ) : null}

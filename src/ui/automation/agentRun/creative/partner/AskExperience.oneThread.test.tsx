@@ -18,8 +18,8 @@ import type { AskDraft, AskMessage } from './askPresentationTypes';
 import { resetAskAreaState } from './area/askAreaState';
 
 const earlier: readonly AskMessage[] = [
-  { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +20 %.', requestOrdinal: 1 },
-  { id: 'm2', role: 'user', text: 'Brighten it', reply: 'Brighter, +10 %.', requestOrdinal: 2 },
+  { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +20%.', requestOrdinal: 1 },
+  { id: 'm2', role: 'user', text: 'Brighten it', reply: 'Brighter, +10%.', requestOrdinal: 2 },
   { id: 'm3', role: 'user', text: 'Replace the background with a beach', requestOrdinal: 3 },
 ];
 

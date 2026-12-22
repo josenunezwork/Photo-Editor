@@ -766,7 +766,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual([
       'Brush stroke',
       'Bucket fill',
-      'Gradient fill',
+      'Linear gradient',
     ]);
 
     // Undo all 3 one by one back to original pixels
@@ -885,6 +885,52 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     unmount();
   });
 
+  it('paints a Gradient live, puts the photo back on Escape, and keeps the line after the release', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [20, 40, 60, 255]);
+    // Stands in for the shader: the ramp's own math is covered elsewhere.
+    const bridge = {
+      ...env.bridge,
+      applyGradient: vi.fn((layerId: string) => { env.fillLayer(layerId, [200, 0, 0, 255]); return true; }),
+    };
+    const doc = createDocument({ name: 'Live gradient', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'gradient');
+    useEditorStore.setState({ resourceBridge: bridge });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+    const frame = () => act(() => { for (const run of frames.splice(0)) run(0); });
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    const { history } = useEditorStore.getState();
+    const drag = (pointerId: number) => {
+      act(() => { result.current.interaction.onPointerDown(pointerEvent('pointerdown', 8, 28, { target: targetEl, pointerId })); });
+      act(() => { result.current.interaction.onPointerMove(pointerEvent('pointermove', 50, 28, { target: targetEl, pointerId })); });
+      frame();
+    };
+
+    drag(1);
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([200, 0, 0, 255]);
+    expect(result.current.interaction.gradientLine).toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([20, 40, 60, 255]);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    drag(2);
+    act(() => { result.current.interaction.endPointer(pointerEvent('pointerup', 50, 28, { target: targetEl, pointerId: 2 })); });
+    expect(result.current.interaction.gradientLine).toEqual({ start: { x: 8, y: 28 }, end: { x: 50, y: 28 } });
+    const committed = useEditorStore.getState().history;
+    expect(committed.undoStack.map((command) => command.label)).toEqual(['Linear gradient']);
+
+    // Escape now only puts the handles away.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(result.current.interaction.gradientLine).toBeNull();
+    expect(useEditorStore.getState().history).toBe(committed);
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 30, 30)).toEqual([20, 40, 60, 255]);
+    unmount();
+  });
+
   it('snaps a Shift-dragged Gradient to the horizontal, in the live line and the committed fill', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
@@ -907,7 +953,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
     act(() => {
       result.current.interaction.endPointer(pointerEvent('pointerup', 56, 36, { target: targetEl, pointerId: 5, shiftKey: true }));
     });
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Gradient fill']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Linear gradient']);
     // A horizontal ramp is the same down every column.
     for (const x of [4, 20, 32, 44, 60]) {
       expect(env.pixelOf('layer', layer.id, x, 2), String(x)).toEqual(env.pixelOf('layer', layer.id, x, 61));
@@ -2104,6 +2150,21 @@ describe('how a stroke feels under the hand', () => {
     hook.unmount();
   });
 
+  it('keeps a Shift-drag on its axis while the smoothed paint catches up', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const { env, hook, at } = setup('brush', { brushSmoothing: 90 });
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 40, 100, { shiftKey: true }));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 90, 104, { shiftKey: true }));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 140, 140, { shiftKey: true }));
+      vi.advanceTimersByTime(17 * 80);
+    });
+    expect(env.pixelOf('layer', 'photo', 138, 100).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(env.pixelOf('layer', 'photo', 138, 136)).toEqual(GRAY);
+    act(() => hook.result.current.interaction.endPointer(at('pointerup', 140, 140, { shiftKey: true })));
+    hook.unmount();
+  });
+
   it('keeps a Shift-locked stroke on its axis while Smoothing catches up', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
     const { env, hook, at } = setup('brush', { brushSmoothing: 90 });
@@ -2257,7 +2318,7 @@ describe('strokes that start off the photo or off the layer', () => {
   it('a Gradient dragged in from above the photo fills the layer', () => {
     const { env, layer, drag, labels, unmount } = setup('gradient');
     drag([[32, -10], [32, 40]]);
-    expect(labels()).toEqual(['Gradient fill']);
+    expect(labels()).toEqual(['Linear gradient']);
     expect(env.pixelOf('layer', layer.id, 32, 2)).not.toEqual(env.pixelOf('layer', layer.id, 32, 38));
     unmount();
   });

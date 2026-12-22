@@ -194,8 +194,10 @@ export function filterProjectsByStatus(
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
   { value: 'updated', label: PROJECTS_SECTION_COPY.sortUpdated },
+  { value: 'opened', label: PROJECTS_SECTION_COPY.sortOpened },
   { value: 'name', label: PROJECTS_SECTION_COPY.sortName },
   { value: 'created', label: PROJECTS_SECTION_COPY.sortCreated },
+  { value: 'count', label: PROJECTS_SECTION_COPY.sortCount },
   { value: 'size', label: PROJECTS_SECTION_COPY.sortSize },
 ];
 
@@ -1618,7 +1620,7 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-activity-clearance="true" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
           {!hasNothing && !landingInFlight && projects.length <= 3 ? (

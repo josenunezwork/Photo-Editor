@@ -6,6 +6,7 @@ import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askSpark';
@@ -362,7 +363,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
             const letter = CATALOGUE_CHECK_SHIFT_KEYS[kind === 'original' ? 'original-group' : 'left-out-group'].toUpperCase();
             return <button type="button" aria-keyshortcuts={`Shift+${letter}`} className={GROUP_ACTION} data-catalogue-check-group-action={kind} key={kind}
               onClick={() => decideGroup(kind)}>
-              <kbd aria-hidden="true" className={KBD}>⇧{letter}</kbd>
+              <kbd aria-hidden="true" className={KBD}>{shortcutGlyphLabel(`Shift+${letter}`)}</kbd>
               <span className="truncate">{kind === 'original' ? COPY.groupOriginal(groupMembers) : COPY.groupLeftOut(groupMembers)}</span>
             </button>;
           })}
@@ -399,9 +400,9 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       className="cq-inline relative mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
       data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
       <div className="flex min-w-0 items-center gap-2">
-        <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
+        <h2 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
           {entry ? COPY.progress(index + 1, total) : ended ? COPY.allChecked : COPY.loading}
-        </h3>
+        </h2>
         {entry ? <CheckPager index={index} total={total} /> : null}
         {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
           : <span className="flex-1" />}

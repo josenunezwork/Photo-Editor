@@ -63,7 +63,7 @@ const FONT_CATALOG_GROUP_LABELS: Record<FontCatalogGroupId, string> = {
   serif: 'Serif',
   monospace: 'Monospace',
   display: 'Display',
-  local: 'Local fonts',
+  local: 'Installed fonts',
 };
 
 function fallbackEntry(
@@ -560,7 +560,7 @@ export function localFontAccessCapability(
 
   return {
     status: 'available',
-    message: 'Installed fonts are private until you choose Load local fonts.',
+    message: 'Installed fonts are private until you choose Load Installed Fonts.',
   };
 }
 
@@ -601,7 +601,7 @@ export async function discoverLocalFonts(
     return {
       status: 'loaded',
       faces,
-      message: 'Loaded ' + countNoun(familyCount, 'local font family', 'local font families') + '.',
+      message: 'Loaded ' + countNoun(familyCount, 'installed font family', 'installed font families') + '.',
     };
   } catch (error) {
     const name = errorName(error);
@@ -610,14 +610,14 @@ export async function discoverLocalFonts(
       return {
         status: 'denied',
         faces: [],
-        message: 'Local font access was not granted. Built-in fonts are still available.',
+        message: 'Access to installed fonts was not granted. Built-in fonts are still available.',
       };
     }
 
     return {
       status: 'error',
       faces: [],
-      message: 'Local fonts could not be loaded. Built-in fonts are still available.',
+      message: 'Installed fonts could not be loaded. Built-in fonts are still available.',
     };
   }
 }

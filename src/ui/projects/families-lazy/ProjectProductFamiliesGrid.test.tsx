@@ -450,7 +450,7 @@ it('reserves the uniform two-line SKU footer slot across grouped tiles when matc
   const skuBadge = document.querySelector<HTMLElement>('[data-project-doc-sku="l1"]')!;
   expect(skuBadge.textContent).toBe('61362GY-A');
   const matchedTitle = screen.getByRole('button', {
-    name: PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A'),
+    name: PROJECT_GRID_COPY.renameNamed(PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A')),
   });
   expect(matchedTitle.contains(skuBadge)).toBe(true);
   expect(matchedTitle.getAttribute('title')).toContain('61362GY-A · Standard Metal Locker - Single Tier - Gray');
@@ -815,17 +815,18 @@ describe('famwindow', () => {
     });
     const onOrderChange = vi.fn();
     const onToggleCheckPhoto = vi.fn();
+    const onMoveSelection = vi.fn();
     const commits: number[] = [];
     const view = (currentPhotos = photos, projectId = 'proj') => <div data-project-detail="true">
       <Profiler id="window" onRender={() => commits.push(document.querySelectorAll('[data-product-family-tile]').length)}>
         <ProjectProductFamiliesGrid projectId={projectId} photos={currentPhotos} selectedIds={new Set()} selectionMode={false}
           tileSize={{ width: 168, height: 140 }} square={false} working={false} methodsRefusal={null}
           onActivatePhoto={vi.fn()} onOpenPhoto={vi.fn()} onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()}
-          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} />
+          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} onMoveSelection={onMoveSelection} />
       </Profiler>
     </div>;
     const result = render(view());
-    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto,
+    return { ...result, photos, commits, onOrderChange, onMoveSelection,
       scan() { return { progress: progress!, signal: scanSignal! }; },
       replacePhotos(next: LibraryDocumentRef[], projectId = 'proj') { result.rerender(view(next, projectId)); },
       reveal(id: string) { act(() => { useLibraryStore.setState({ hubSearchHitRefId: null }); });
@@ -880,9 +881,10 @@ describe('famwindow', () => {
     act(() => first.focus());
     fireEvent.keyDown(first, { key: 'End', shiftKey: true });
     expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
-    expect(fixture.onToggleCheckPhoto).toHaveBeenCalledWith(fixture.photos[299], true, fixture.photos);
+    expect(fixture.onMoveSelection).toHaveBeenLastCalledWith(fixture.photos[299], 'w0', fixture.photos);
     fireEvent.keyDown(document.activeElement!, { key: 'Home' });
     expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w0');
+    expect(fixture.onMoveSelection).toHaveBeenLastCalledWith(fixture.photos[0], null, fixture.photos);
     expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
   });
 

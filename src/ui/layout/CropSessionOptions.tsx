@@ -131,7 +131,7 @@ export function CropSessionOptions({ restart }: { restart: () => void }) {
   return <div className="flex shrink-0 items-center gap-2">
     {session.custom ? <CustomAspectFields height={session.height} onCommit={update} width={session.width} /> : null}
     <Tooltip content={cropOrientationLabel(session, preset)} side="bottom">
-      <button aria-disabled={!canFlip || undefined} aria-pressed={canFlip && session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (canFlip) update({ flipped: !session.flipped }); }} type="button">{COPY.flip}</button>
+      <button aria-disabled={!canFlip || undefined} aria-pressed={session.custom ? undefined : canFlip && session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (canFlip) update(session.custom ? { width: session.height, height: session.width } : { flipped: !session.flipped }); }} type="button">{COPY.flip}</button>
     </Tooltip>
   </div>;
 }

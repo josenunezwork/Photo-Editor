@@ -55,9 +55,20 @@ describe('cropToSelectionSummary', () => {
       title: 'Crop to Selection',
     });
     const body = cropToSelectionSummary(doc)?.body;
-    for (const fact of ['x 2, y 1', '3 × 2 px', '2 raster layers', '1 raster mask', 'pixels and masks stay intact', 'selection coverage shift', 'undone from History']) {
+    for (const fact of ['6 × 5 px', '3 × 2 px', 'pixels and masks stay intact', 'one Undo brings the canvas back']) {
       expect(body).toContain(fact);
     }
+  });
+
+  it('says a look mask is cut, since only photo layers keep theirs whole', () => {
+    const photo = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }), hasMask: true };
+    const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 4, height: 4, effects: [] });
+    const body = (hasMask: boolean) => cropToSelectionSummary({
+      ...createDocument({ name: 'Test', width: 4, height: 4, layers: [photo, { ...look, hasMask }] }),
+      selection: { id: 's', width: 4, height: 4, data: new Float32Array(16), bounds: { x: 1, y: 1, w: 2, h: 2 }, feather: 0 },
+    })?.body;
+    expect(body(false)).not.toContain('are cut');
+    expect(body(true)).toContain('masks stay intact, except that the masks of looks and groups are cut to the new canvas, and one Undo');
   });
 
   it('clamps selection bounds to the document before reporting the crop', () => {
@@ -76,9 +87,8 @@ describe('cropToSelectionSummary', () => {
 
     expect(cropToSelectionSummary(doc)?.selectionBounds).toEqual({ x: 0, y: 2, w: 10, h: 3 });
     const body = cropToSelectionSummary(doc)?.body;
-    for (const fact of ['10 × 8 px', 'x 0, y 2', '10 × 3 px', '1 raster layer', 'pixels and masks stay intact', 'undone from History']) {
+    for (const fact of ['10 × 8 px', '10 × 3 px', 'pixels and masks stay intact', 'one Undo brings the canvas back']) {
       expect(body).toContain(fact);
     }
-    expect(body).not.toContain('raster mask');
   });
 });

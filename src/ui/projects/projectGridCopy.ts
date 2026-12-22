@@ -26,7 +26,10 @@ export const PROJECT_GRID_COPY = {
   heldPrefix: (state: string) => `${state}: `,
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,
-  select: (title: string) => `Select photo: ${title}`,
+  /** Said after a photo's name when its tile takes focus; the other words are the caption's own. */
+  spoken: { ready: 'ready, not kept', picked: 'picked', rejected: 'rejected', edited: 'edited' },
+  /** The caption button's name: the tile above it already carries the photo's own. */
+  renameNamed: (identity: string) => `Rename ${identity}`,
   rename: 'Rename Photos', renameOne: 'Rename Photo', renameMenu: 'Rename Photos…', renameMenuOne: 'Rename Photo…', name: 'Display name', pattern: 'Name pattern',
   patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
   save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',
@@ -36,6 +39,7 @@ export const PROJECT_GRID_COPY = {
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
   quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
+  quickLookSelectedPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()} selected`,
   quickLookClose: 'Close',
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',
@@ -60,7 +64,7 @@ export const PROJECT_GRID_COPY = {
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
-    ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['⌘A', 'Select all shown'],
+    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['Drag', 'Select with a box, from empty space'], ['⌘A', 'Select all shown'],
     ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
     ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
   ],

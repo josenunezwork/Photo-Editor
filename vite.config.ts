@@ -702,6 +702,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionLoupe.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionLoupePlan.ts' },
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),
@@ -788,6 +790,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/platform/storageFullCopy.ts' },
   // Keymap's Shift+Plus/Minus reads the blend list; in a shared shell chunk it would import engine/blendModes back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/blendModeOptions.ts' },
+  // The store's own draft slice, and copy that names the Option/Alt key: both import editor-core modules statically.
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/slices/layerPropertyDraftSlice.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -800,6 +805,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  // Read by Brand Kits and Project Methods, which loads brand-kits; in a shared chunk every install would fetch it unused.
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/projects/SavedLookThumbnail.tsx' },
   // Recorded leaves that project methods (ProjectRoleMethods) import statically: the hold-reason words and the
   // Run Automation refusal. In recorded-automation / the Jobs dialog they pulled both chunks (and the image task)
   // into the methods chunk's first-use closure (1,876 of 1,500 kB on main df0c82061). Neither has a runtime import
@@ -1336,6 +1343,20 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
+  // Stored at install, so it opens offline from the first visit.
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
+  // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
+  { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },
+  // Prepares shaders ahead of need; without it each one is prepared at its first use.
+  { chunk: 'menu-rare-shader-warmup', match: 'exact', path: 'src/engine/gl/idleProgramWarmup.ts' },
+  { chunk: 'menu-rare-shader-warmup', match: 'exact', path: 'src/engine/ops/programPreparation.ts' },
+  // Only a door to the Ask adapter, which is itself stored in the background.
+  { chunk: 'project-context-return-entry', match: 'exact', path: 'src/ui/projects/projectContextReturnMountLazyEntry.ts' },
   // Revert to Saved runs only when asked, through one `import()` whose failure says the document was not reverted.
   { chunk: 'menu-rare-revert', match: 'exact', path: 'src/ui/canvas/hooks/revertToSaved.ts' },
   // Watch Folder and Schedule exist only in the desktop app, whose files are always on disk: an installed web copy
@@ -2097,6 +2118,10 @@ export function emittedChunkFileName(chunkName: string): string {
   }
   if (chunkName === 'review-viewport') return 'cull-lazy/[name]-[hash].js';
   if (chunkName.startsWith('menu-rare-')) return 'menu-rare-lazy/[name]-[hash].js';
+  if (chunkName === 'gradient-line-overlay') return 'gradient-ramp-lazy/[name]-[hash].js';
+  if (chunkName === 'project-context-return-entry') return 'project-automation-lazy/[name]-[hash].js';
+  // The refinement panel's seat, useless before the panel it opens has arrived.
+  if (chunkName === 'selection-refinement-host') return 'selection-refinement-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);

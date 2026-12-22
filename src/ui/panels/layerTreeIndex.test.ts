@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { getLayerChildren, getLayerDepth, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
-import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
+import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 
 function layer(id: string, parentId: string | null, type: Layer['type'] = 'raster'): Layer {
   return {
@@ -172,5 +172,23 @@ describe('layerTreeRowIndex', () => {
 
     expect(layerRowChildCount(built, 'root')).toBe(2_000);
     expect(layerRowDepth(built, 'leaf-1999')).toBe(1);
+  });
+});
+
+describe('layerDropLineRowId', () => {
+  // The panel's order, top down: an open group, its two layers (one nested deeper), then a layer beneath it.
+  const rows = [layer('group', null, 'group'), layer('inner', 'group', 'group'), layer('leaf', 'inner'), layer('base', null)];
+  const index = layerTreeRowIndex({ layers: rows } as unknown as Document);
+
+  it('draws "below an open group" under everything in the group', () => {
+    expect(layerDropLineRowId(rows, index, 'group', 'below')).toBe('leaf');
+    expect(layerDropLineRowId(rows, index, 'inner', 'below')).toBe('leaf');
+  });
+
+  it('keeps every other drop on the row under the pointer, a closed group included', () => {
+    expect(layerDropLineRowId(rows, index, 'group', 'above')).toBe('group');
+    expect(layerDropLineRowId(rows, index, 'group', 'inside')).toBe('group');
+    expect(layerDropLineRowId(rows, index, 'base', 'below')).toBe('base');
+    expect(layerDropLineRowId([rows[0]!, rows[3]!], index, 'group', 'below')).toBe('group');
   });
 });

@@ -1,0 +1,11 @@
+{
+  "lane": "s8-worddrift",
+  "files": [
+    "src/engine/ops/registry.ts",
+    "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
+    "src/lib/selection/subjectBackgroundColours.ts",
+    "src/lib/shell/copyFormat.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Copy only, US spelling: two slider labels ('Center X', 'Center Y'), one refusal sentence and the display labels of the named grays. Op ids, parameter names, ranges, the request words that are accepted and every RGB value are unchanged, and no pixel, hold or proof reads a label, so no saved Look can change. copyFormat gains one new export, signedPercentText, and its existing functions are untouched."
+}

@@ -78,7 +78,7 @@ describe('useAskKeepStanding', () => {
     const before = useEditorStore.getState().history;
     const command = { label: 'Keep' } as unknown as (typeof before.undoStack)[number];
     const Probe = () => {
-      const fate = askTurnFate({ ...turn, reply: 'More vivid, +30 %', replyDrafted: true, unkept: false }, useAskKeepStanding());
+      const fate = askTurnFate({ ...turn, reply: 'More vivid, +30%', replyDrafted: true, unkept: false }, useAskKeepStanding());
       return <span data-fate={fate ?? ''} />;
     };
     try {

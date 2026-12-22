@@ -18,8 +18,8 @@ import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } 
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
-import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
@@ -213,26 +213,16 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                       {TARGET_REVIEW_COPY.selectMatchingInProject}
                     </button>
                   ) : null}
-                  <div aria-label={copy.viewModeLabel} className={SEGMENT_TRACK} role="group">
-                  <button
-                    aria-pressed={viewMode === 'grid'}
-                    className={BUTTON_SEGMENT}
-                    onClick={() => setViewMode('grid')}
-                    type="button"
-                  >
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.gridView}
-                  </button>
-                  <button
-                    aria-pressed={viewMode === 'table'}
-                    className={BUTTON_SEGMENT}
-                    onClick={() => setViewMode('table')}
-                    type="button"
-                  >
-                    <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.tableView}
-                  </button>
-                  </div>
+                  <ToggleGroup
+                    items={[
+                      { value: 'grid', label: copy.gridView, icon: <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /> },
+                      { value: 'table', label: copy.tableView, icon: <TableIcon aria-hidden="true" className="h-3.5 w-3.5" /> },
+                    ]}
+                    coarse="floor"
+                    label={copy.viewModeLabel}
+                    onValueChange={value => setViewMode(value as typeof viewMode)}
+                    value={viewMode}
+                  />
                 </div>
               </div>
               <p className="sr-only">{copy.filterHelp}</p>

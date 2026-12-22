@@ -42,7 +42,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, EnergyMark, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
-import { BUTTON_ICON_MINI } from '@/ui/primitives/buttonStyles';
+import { BUTTON_ICON_MINI, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
@@ -974,14 +974,14 @@ function GeneralImageCanvasLoupe({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <div role="group" aria-label={COPY.loupeRegion} className="inline-flex items-center gap-1">
+        <div role="group" aria-label={COPY.loupeRegion} className={SEGMENT_TRACK}>
           {modes.map(item => (
             <button
               key={item}
               type="button"
               data-general-image-loupe-mode={item}
               aria-pressed={effectiveMode === item}
-              className={`focus-ring rounded px-2 py-0.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${effectiveMode === item ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+              className={BUTTON_SEGMENT}
               onClick={() => setMode(item)}
             >
               {labelForMode(item)}

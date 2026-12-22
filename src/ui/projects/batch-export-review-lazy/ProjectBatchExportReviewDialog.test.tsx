@@ -195,7 +195,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     },
   );
 
-  it.each(['all', 'shown', 'stopped-before-first-photo'] as const)('requires a scope choice when a review has nothing finished (%s)', async first => {
+  it.each(['all', 'shown', 'stopped-before-first-photo'] as const)('opens on the first choice with photos, and says so, when a review has nothing finished (%s)', async first => {
     const user = userEvent.setup();
     const photos = [...docs, { ...docs[0]!, id: 'c', title: 'third.jpg' }];
     const onConfirm = vi.fn();
@@ -218,16 +218,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     const confirm = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
-    expect(confirm().disabled).toBe(true);
-    await user.click(confirm());
+    const chosen = first === 'shown' ? docs : photos;
+    const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
+    expect(scopeSelect.textContent).toContain(COPY.scopeOption(first === 'shown' ? scopes.shown : scopes.all, chosen.length));
+    const opened = screen.getByText(COPY.scopeOpenedElsewhere('edited-kept', chosen.length, first !== 'shown'));
+    expect(scopeSelect.getAttribute('aria-describedby')).toBe(opened.id);
+    expect(screen.queryByText(COPY.noFinishedPhotos)).toBeNull();
     expect(onConfirm).not.toHaveBeenCalled();
     expect(picker).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent)
-      .toContain(COPY.scopeOption(scopes['edited-kept'], 0));
-    expect(screen.getByText(COPY.noFinishedPhotos)).toBeTruthy();
-
-    const chosen = first === 'shown' ? docs : photos;
-    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(first === 'shown' ? scopes.shown : scopes.all, chosen.length));
     // No photo in this export is kept, so none is singled out as unfinished.
     expect(gapLine('unfinished')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Leave /u })).toBeNull();

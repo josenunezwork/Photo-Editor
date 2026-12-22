@@ -14,7 +14,13 @@ export const VIEWPORT_ZOOM_MAX = 64;
 /** The same range as whole percents, for copy that names the limits. */
 export const ZOOM_PERCENT_MIN = Math.round(VIEWPORT_ZOOM_MIN * 100);
 export const ZOOM_PERCENT_MAX = Math.round(VIEWPORT_ZOOM_MAX * 100);
-const ZOOM_STEP_FACTOR = 1.2;
+/**
+ * The percents one zoom step stops on, each about 1.4 times the last, so every step looks the same size and a
+ * step in then out comes back. The keys, the buttons and the Zoom tool's click all walk this one list.
+ */
+const ZOOM_STEP_PERCENTS = [2, 3, 4, 6, 8, 12, 17, 25, 33, 50, 67, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800, 6400] as const;
+/** From between two stops, a stop nearer than this is skipped: moving 48% to 50% reads as a dead key. 100% never is. */
+const ZOOM_STEP_MIN_RATIO = 1.08;
 const ZOOM_ACTIONS: Record<ViewportZoomAction, { label: string; disabledVerb: string }> = {
   'actual-size': {
     disabledVerb: 'view actual size',
@@ -102,18 +108,11 @@ export function isZoomPercentOutOfRange(percent: number): boolean {
 }
 
 export function nextZoomPercent(currentZoom: number, direction: ZoomStepDirection): number {
-  const safeZoom = Number.isFinite(currentZoom) ? currentZoom : 1;
-  const nextZoom = direction === 'in'
-    ? safeZoom * ZOOM_STEP_FACTOR
-    : safeZoom / ZOOM_STEP_FACTOR;
-  const stepped = clampZoomPercent(snapZoomStep(safeZoom, nextZoom) * 100);
-  // Below 5% a 1.2× step rounds back to the percent it started from (2% in, 3% out), so a step
-  // always crosses to the next whole percent. The clamp still ends it at either limit.
-  const currentPercent = Number((safeZoom * 100).toFixed(6));
+  const current = Number(((Number.isFinite(currentZoom) ? currentZoom : 1) * 100).toFixed(6));
 
   return direction === 'in'
-    ? clampZoomPercent(Math.max(stepped, Math.floor(currentPercent) + 1))
-    : clampZoomPercent(Math.min(stepped, Math.ceil(currentPercent) - 1));
+    ? ZOOM_STEP_PERCENTS.find((stop) => stop > current * (stop === 100 ? 1 : ZOOM_STEP_MIN_RATIO)) ?? ZOOM_PERCENT_MAX
+    : ZOOM_STEP_PERCENTS.filter((stop) => stop * (stop === 100 ? 1 : ZOOM_STEP_MIN_RATIO) < current).at(-1) ?? ZOOM_PERCENT_MIN;
 }
 
 export function viewportZoomActionLabel(action: ViewportZoomAction, hasDocument: boolean): string {

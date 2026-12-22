@@ -239,7 +239,7 @@ describe('making a product', () => {
     expect(document.activeElement).toBe(nameField());
     await user.keyboard('Plates{Enter}');
     expect(members('Plates')).toEqual(['d1', 'd2']);
-    expect(within(screen.getByRole('region', { name: COPY.looseTitle })).getByRole('button', { name: PROJECT_GRID_COPY.select(door[2]!.title) })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: COPY.looseTitle })).getByRole('button', { name: door[2]!.title })).toBeTruthy();
   });
 
   it('makes one from the menu and from the drop strip, which shows only while several photos are dragged', async () => {
@@ -349,5 +349,25 @@ describe('the group header', () => {
     useLibraryStore.setState({ hubSearchHitRefId: 'j2' });
     await waitFor(() => expect(members('Honey Jar')).toEqual(['j1', 'j2']));
     expect(members('Door Engraving')).toEqual([]);
+  });
+});
+
+describe('what a drag shows while it is held', () => {
+  it('fades every photo in the hand, says when they are already there, and allows no drop between groups', () => {
+    open(everything);
+    const dataTransfer = transfer();
+    fireEvent.dragStart(tile('d1'), { dataTransfer });
+    const lifted = () => [...document.querySelectorAll<HTMLElement>('[data-product-family-lifted]')].map(node => node.dataset.productFamilyTile);
+    expect(lifted()).toEqual(['d1']);
+    fireEvent.dragOver(tile('d2'), { dataTransfer });
+    expect(dataTransfer.dropEffect).toBe('none');
+    expect(within(group('Door Engraving')).getByText(COPY.alreadyInFamily)).toBeTruthy();
+    fireEvent.dragLeave(group('Door Engraving'), { dataTransfer, relatedTarget: document.body });
+    expect(screen.queryByText(COPY.alreadyInFamily)).toBeNull();
+    dataTransfer.dropEffect = 'move';
+    fireEvent.dragOver(screen.getByRole('region', { name: COPY.regionLabel }), { dataTransfer });
+    expect(dataTransfer.dropEffect).toBe('none');
+    fireEvent.dragEnd(tile('d1'), { dataTransfer });
+    expect(lifted()).toEqual([]);
   });
 });

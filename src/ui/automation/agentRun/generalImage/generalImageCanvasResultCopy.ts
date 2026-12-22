@@ -158,7 +158,7 @@ export function generalImageResultHeadline(review: string, summary: string, loca
   const past: Readonly<Record<string, string>> = {
     adds: 'Added', added: 'Added', 'has added': 'Added', removes: 'Removed', removed: 'Removed', 'has removed': 'Removed',
     replaces: 'Replaced', replaced: 'Replaced', 'has replaced': 'Replaced', changes: 'Changed', changed: 'Changed',
-    preserves: 'Preserved', preserved: 'Preserved', keeps: 'Kept', kept: 'Kept', recolors: 'Recolored', recolours: 'Recoloured',
+    preserves: 'Preserved', preserved: 'Preserved', keeps: 'Kept', kept: 'Kept', recolors: 'Recolored', recolours: 'Recolored',
     brightens: 'Brightened', softens: 'Softened', reduces: 'Reduced',
   };
   // Strip only explicit review bookkeeping, never a visual limitation or an uncertain observation.

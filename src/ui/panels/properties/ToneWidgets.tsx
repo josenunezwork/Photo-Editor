@@ -103,6 +103,8 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     handle: EffectGesture<LevelsMap> | null;
     attempted: boolean;
     lastValue: number;
+    /** Pointer px from the marker's centre at the press, so an off-centre grab does not move it. */
+    grabPx: number;
     baseChannel: LevelsMap[LevelsChannel];
     baseLevels: LevelsMap;
     startX: number;
@@ -217,12 +219,14 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
       finishDrag(true);
     };
     window.addEventListener('keydown', onEscape, true);
+    const track = trackRef.current?.getBoundingClientRect();
     dragRef.current = {
       field,
       pointerId: event.pointerId,
       handle: null,
       attempted: false,
       lastValue: current[field],
+      grabPx: track ? event.clientX - track.left - positions[field] * track.width : 0,
       baseChannel: current,
       baseLevels: levels,
       startX: event.clientX,
@@ -815,7 +819,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         {editing.feedback || CURVE_EDIT_COPY.help}
       </div>
       {selectedPoint ? (
-        <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
           <label className="space-y-1 text-[11px] text-muted">
             <span>{CURVE_EDIT_COPY.input}</span>
             <input

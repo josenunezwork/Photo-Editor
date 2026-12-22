@@ -9,8 +9,11 @@ import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
+/** Names as people read them: case and accents aside, "2" before "10". One collator, so a 2,000-photo sort stays quick. */
+const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
 /** The hub sort orders for the project grid (`data-project-sort`). */
-export type ProjectSortOrder = 'needs-you' | 'updated' | 'name' | 'created' | 'size';
+export type ProjectSortOrder = 'needs-you' | 'updated' | 'opened' | 'name' | 'created' | 'count' | 'size';
 
 /** The document-grid sort orders (`data-doc-sort`); `capture` is IMP17. */
 export type DocumentSortOrder = 'added' | 'rating' | 'title' | 'capture';
@@ -81,13 +84,21 @@ export function documentCamera(ref: LibraryDocumentRef): string | null {
   return model.toLowerCase().startsWith(firstMakeWord.toLowerCase()) ? model : `${make} ${model}`;
 }
 
+/** When one of the project's photos was last opened, or `null` when none was (or the record is damaged). */
+export function projectOpenedAt(project: LibraryProject): number | null {
+  const at = project.lastOpenedAt;
+  return typeof at === 'number' && Number.isFinite(at) ? at : null;
+}
+
 /**
  * Newest-updated-first ordering by default, matching `useLibraryStore`'s
  * persisted sort. `order` selects the hub sort:
  * - `needs-you` — projects ranked in `statusRank` first (lowest rank first),
  *   then unranked projects, breaking ties by newest `updatedAt`;
  * - `updated` / `created` — newest timestamp first (the recency idiom);
- * - `name` — case-insensitive locale ascending (A→Z);
+ * - `opened` — the project whose photo was opened last first; never-opened ones follow by newest `updatedAt`;
+ * - `name` — case-insensitive locale ascending (A→Z, "Shoot 2" before "Shoot 10"), ties by newest `updatedAt`;
+ * - `count` — most photos first, ties by newest `updatedAt`;
  * - `size` — largest first on the known local Library footprint. A legacy
  *   document without `storageBytes` is intentionally unknown rather than
  *   guessed from metadata; complete measurements sort before unknown projects.
@@ -113,7 +124,11 @@ export function sortProjects(
     case 'created':
       return copy.sort((a, b) => b.createdAt - a.createdAt);
     case 'name':
-      return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      return copy.sort((a, b) => NAME_ORDER.compare(a.name, b.name) || b.updatedAt - a.updatedAt);
+    case 'opened':
+      return copy.sort((a, b) => (projectOpenedAt(b) ?? 0) - (projectOpenedAt(a) ?? 0) || b.updatedAt - a.updatedAt);
+    case 'count':
+      return copy.sort((a, b) => b.documents.length - a.documents.length || b.updatedAt - a.updatedAt);
     case 'size': {
       const bytesByProject = new Map(copy.map((project) => [project, projectLocalStorageBytes(project)]));
       return copy.sort((a, b) => {
@@ -229,7 +244,7 @@ export function sortDocuments(
       });
     case 'title':
       return copy.sort((a, b) => {
-        const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+        const byTitle = NAME_ORDER.compare(a.title, b.title);
         return byTitle !== 0 ? byTitle : b.addedAt - a.addedAt;
       });
     case 'capture':
@@ -304,17 +319,21 @@ const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|bmp|avif|heic|heif|hif
 
 const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
 
-/** One rule for "photo" wherever a project is counted, so the hub card, toolbar and footer use the same word. */
-export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
-  if (ref.capture) return true;
+/** The name of the file a document came from, when it is still known; a rename changes only the title. */
+export function documentFileName(ref: LibraryDocumentRef): string | undefined {
   const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
-  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
-  const firstVersion = ref.versions?.[0];
   // A kept folder photo's original is `originalFolder`; its file name is the path's last segment.
   // A photo still linked live to its folder has its file name only in `source.path`.
   const folderPath = handle ? undefined : ref.originalFolder?.path ?? (ref.source.kind === 'folder' ? ref.source.path : undefined);
-  const folderName = folderPath?.split('/').pop() || undefined;
-  const fileName = handle?.name ?? folderName ?? ref.importedSnapshot?.sourceFilename;
+  return handle?.name ?? (folderPath?.split('/').pop() || undefined) ?? ref.importedSnapshot?.sourceFilename;
+}
+
+/** One rule for "photo" wherever a project is counted, so the hub card, toolbar and footer use the same word. */
+export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
+  if (ref.capture) return true;
+  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
+  const firstVersion = ref.versions?.[0];
+  const fileName = documentFileName(ref);
   const name = fileName ?? firstVersion?.title ?? ref.title;
   // Without an original file name, a version title can shadow a layered title like "Artwork.psd";
   // checking only `name` there lets a real layered document count as a photo and flips a mixed project to photo wording.

@@ -36,7 +36,7 @@ import {
 import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
-import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 
 export type BatchCompareMode = 'split' | 'side-by-side' | 'before' | 'after';
 
@@ -292,7 +292,7 @@ export function BatchTargetSplitCompareDialog({
           <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
               <div
                 aria-label={COPY.compareModeLabel}
-                className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <button
@@ -334,7 +334,7 @@ export function BatchTargetSplitCompareDialog({
 
               <div
                 aria-label={COPY.zoomGroupLabel}
-                className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <Tooltip content={COPY.zoomOut} side="bottom">

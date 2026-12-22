@@ -296,8 +296,9 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    // Seen once, in the strip; the header's status says it to a screen reader only.
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine).className).toBe('sr-only');
+    // Seen once, in the strip; the header's status counts them for a screen reader only.
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.waitingForEngine(makeView().tiles.length - 1));
+    expect(screen.getByRole('status').className).toBe('sr-only');
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
@@ -316,7 +317,8 @@ describe('AskSetReviewSurface', () => {
     const intent = { ...base.intent!, engineStepWords: 'replace the background with a beach' };
     const tiles = base.tiles.slice(0, 2).map(tile => ({ ...tile, status: 'needs-engine' as const, afterUrl: null }));
     const mounted = render(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles }))} />);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.waitingForEngine(2));
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(2))).toBeNull();
     const kept = tiles.map(tile => ({ ...tile, status: 'kept' as const, engineDraft: true, afterUrl: 'blob:kept' }));
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles: kept, engineStarted: true }))} />);
     expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.replyKeptSet(2, 2));

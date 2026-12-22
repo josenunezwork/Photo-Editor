@@ -599,3 +599,37 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
     host.dispose();
   });
 });
+
+describe('WholeLayerFilterWorkerHost.measureNoise', () => {
+  const start = () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('d', 'l', 1);
+    const answer = host.measureNoise({ height: 2, identity, pixels: new Uint8ClampedArray(16), width: 2 });
+    return { answer, host, identity, worker: created()[0]! };
+  };
+
+  it('returns the worker\'s measurement and is ready for the next job', async () => {
+    const { answer, host, identity, worker } = start();
+    expect(worker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
+    expect(worker.posted[0]!.transfer).toHaveLength(1);
+    expect(host.busy).toBe(true);
+    worker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
+    await expect(answer).resolves.toBe('1,2');
+    expect(host.busy).toBe(false);
+    expect(worker.listenerCount()).toBe(0);
+    void host.run(makeInput(host.nextIdentity('d', 'l', 1)));
+    expect(worker.posted).toHaveLength(2);
+    host.dispose();
+  });
+
+  it('gives null when stopped, when the worker fails and while another job runs', async () => {
+    const stopped = start();
+    stopped.host.cancel('stop');
+    await expect(stopped.answer).resolves.toBeNull();
+    const failed = start();
+    await expect(failed.host.measureNoise({ height: 2, identity: failed.host.nextIdentity('d', 'l', 1), pixels: new Uint8ClampedArray(16), width: 2 })).resolves.toBeNull();
+    failed.worker.raise();
+    await expect(failed.answer).resolves.toBeNull();
+    expect(failed.host.busy).toBe(false);
+  });
+});

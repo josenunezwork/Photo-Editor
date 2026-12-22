@@ -114,3 +114,20 @@ export function layerRowChildCount(index: LayerTreeRowIndex, layerId: string): n
 export function layerRowBlockingAncestorName(index: LayerTreeRowIndex, layerId: string): string | null {
   return index.blockingAncestorNameById.get(layerId) ?? null;
 }
+
+/**
+ * The row whose edge shows where a drop lands. Below an open group is below everything in it: a line under the
+ * group's own row would promise a place inside the group.
+ */
+export function layerDropLineRowId(
+  rows: readonly { readonly id: string }[],
+  index: LayerTreeRowIndex,
+  targetId: string,
+  position: 'above' | 'below' | 'inside',
+): string {
+  if (position !== 'below') return targetId;
+  const depth = layerRowDepth(index, targetId);
+  let last = rows.findIndex((row) => row.id === targetId);
+  while (last >= 0 && last + 1 < rows.length && layerRowDepth(index, rows[last + 1]!.id) > depth) last += 1;
+  return rows[last]?.id ?? targetId;
+}
