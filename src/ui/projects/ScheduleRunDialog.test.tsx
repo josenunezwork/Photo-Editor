@@ -212,6 +212,15 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
   });
 
+  it('says a run needs the app open, and never shows an internal id', async () => {
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
+      { id: 'sr-m4k2x-0-a81f3c', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
+    ]));
+    await openDialog();
+    expect(screen.getByRole('group', { name: COPY.closedHeading }).textContent).toContain('A run starts only while the app is open.');
+    expect(screen.getByRole('dialog').textContent).not.toContain('sr-m4k2x');
+  });
+
   it('shows no Scheduled section when nothing is scheduled', async () => {
     await openDialog();
     expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();

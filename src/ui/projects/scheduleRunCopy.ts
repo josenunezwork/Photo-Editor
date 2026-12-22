@@ -29,6 +29,7 @@ export const SCHEDULE_RUN_COPY = {
   timeInvalid: 'Choose a day and time.',
   timePast: 'Choose a time that has not passed.',
   closedHeading: 'If the app is closed',
+  mustBeOpen: 'A run starts only while the app is open.',
   catchUp: 'Run when the app next opens if missed',
   openAtLogin: 'Open app when I log in to this Mac',
   openAtLoginFailed: 'The Mac would not change that setting.',
@@ -41,10 +42,6 @@ export const SCHEDULE_RUN_COPY = {
   viewInActivity: 'View in Activity',
   viewInActivityLabel: (look: string, when: string) => `View the ${look} run at ${when} in Activity`,
   savedLookFallback: 'Saved Look',
-  detailsSummary: 'How scheduled runs work',
-  detailOpenLabel: 'App stays open at run time',
-  detailOpenValue: 'Or use catch-up',
-  supportIdsHeading: 'Schedule references',
   row: (look: string, when: string, state: ScheduledRunState): string => `${look} · ${when} · ${SCHEDULE_RUN_COPY.state(state)}`,
   state: (state: ScheduledRunState): string => {
     switch (state) {

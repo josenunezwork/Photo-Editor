@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Calendar, CalendarClock, Clock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,
@@ -29,13 +29,11 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
   DialogChoiceCards,
   DialogDetails,
   DialogEmptyState,
   DialogIconTile,
   type DialogChoice,
-  type DialogFact,
 } from '@/ui/primitives/dialogParts';
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
@@ -406,11 +404,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     findEnabledLooksLauncher()?.click();
   };
 
-  // No "every photo" fact: a scheduled run takes only photos without the look, as the tick's own line says.
-  const detailFacts: readonly DialogFact[] = useMemo(() => [
-    { label: COPY.detailOpenLabel, value: COPY.detailOpenValue, tone: 'muted', glyph: Clock },
-  ], []);
-
   // Only runs still to come stay above the form; everything else waits in the fold-out, newest first.
   const upcoming = entries.filter(entry => entry.state === 'waiting' || entry.state === 'starting');
   const earlier = entries.filter(entry => !upcoming.includes(entry)).sort((a, b) => b.at - a.at);
@@ -586,6 +579,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
 
                 <div aria-labelledby={closedId} className="flex flex-col gap-1.5" role="group">
                   <span className={DIALOG_SECTION_LABEL_CLASS} id={closedId}>{COPY.closedHeading}</span>
+                  <p className="text-[12px] leading-4 text-secondary">{COPY.mustBeOpen}</p>
                   <Checkbox
                     checked={catchUp}
                     label={COPY.catchUp}
@@ -601,28 +595,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 </div>
 
                 {earlierSection}
-
-                <DialogDetails summary={COPY.detailsSummary}>
-                  <div className="space-y-2.5">
-                    <DialogChecklist facts={detailFacts} label={COPY.detailsSummary} />
-                    {entries.length > 0 ? (
-                      <div className="space-y-1">
-                        <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.supportIdsHeading}</p>
-                        <ul className={ROW_CARD_CLASS}>
-                          {entries.map((entry) => (
-                            <li
-                              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-[11px]"
-                              key={`ref-${entry.id}`}
-                            >
-                              <span className="font-medium text-primary">{lookName(entry.methodId)}</span>
-                              <span className="break-all font-mono text-muted">{entry.id}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
-                </DialogDetails>
 
                 {/* The permission sits last, next to the button it unlocks. */}
                 <div className="flex flex-col gap-1.5 rounded-floating bg-control-fill px-3 py-2.5">
