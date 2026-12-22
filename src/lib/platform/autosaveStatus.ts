@@ -322,7 +322,7 @@ export function autosaveDocumentProtectionMessage(
     const needs = requiredBytes !== undefined && Number.isFinite(requiredBytes) && requiredBytes > 0
       ? ` (needs ${formatBytes(requiredBytes)})` : '';
     return `${STORAGE_FULL_LEAD}, so ${STORAGE_FULL_OPERATION.recovery} for “${shortenName(name)}”${needs}. `
-      + 'Delete old recovery copies, remove photos in Projects, or save the project file.';
+      + 'Delete old copies, remove photos in Projects, or save the project file.';
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;

@@ -238,7 +238,7 @@ describe('autosaveDocumentProtectionMessage storage-full pointer', () => {
 
   it('gives deleting old copies first, right after what went wrong, in the message and the status tooltip', () => {
     expect(autosaveDocumentProtectionMessage('quota', 'Poster', 4096)).toBe(
-      'Storage is full, so crash recovery was not saved for “Poster” (needs 4.0 KB). Delete old recovery copies, remove photos in Projects, or save the project file.',
+      'Storage is full, so crash recovery was not saved for “Poster” (needs 4.0 KB). Delete old copies, remove photos in Projects, or save the project file.',
     );
     expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip)
       .toContain('could not be saved — delete old copies in File → Review Recovery Copies…');
