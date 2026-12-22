@@ -19,10 +19,10 @@ const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   ...Object.fromEntries(['yellow', 'blue', 'red', 'green', 'orange', 'magenta', 'pink', 'warm', 'cold', 'contrasty', 'saturated', 'glaring']
     .map(word => [word, `too ${word}`])),
 });
-const DEGREE = "(?:(a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|just) )?";
+const DEGREE = '(?:(a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|just) )?';
 const STATEMENT_RE = new RegExp(
-  "^(?:(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture|shot|pic)) )?(still )?(?:looks?|is|seems?|feels?|came out|turned out)"
-  + "|(?:it|that|(?:the|this|that|my) (?:photo|image|picture|shot|pic))'s|its) )?(still )?" + DEGREE + "(?:(too|overly) )?([a-z]+(?: [a-z]+){0,2})$", 'u');
+  '^(?:(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture|shot|pic)) )?(still )?(?:looks?|is|seems?|feels?|came out|turned out)'
+  + "|(?:it|that|(?:the|this|that|my) (?:photo|image|picture|shot|pic))'s|its) )?(still )?" + DEGREE + '(?:(too|overly) )?([a-z]+(?: [a-z]+){0,2})$', 'u');
 export interface PhotoStatement {
   readonly quality: string;
   /** "Too", "overly", "a bit" or "still": the words make any quality a fault, not praise. */
