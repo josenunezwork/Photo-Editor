@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e6c4f193ef975d7a7fc0c0c3dd44a5754f792680",
-  "editorRevision": "e6c4f193ef975d7a7fc0c0c3dd44a5754f792680",
+  "qualifiedBase": "94f2317204d873335d28b1eaecd66954fe1cab80",
+  "editorRevision": "94f2317204d873335d28b1eaecd66954fe1cab80",
   "files": [
     {
       "path": "index.html",
@@ -20371,8 +20371,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a9a5ff3312a437b8710a27a8716e880f9a5d7384fea604f4f30ca3d93e7c2827",
-      "bytes": 339230
+      "sha256": "3a2502dffe94ee04fd0a9c6689e5113e69aa8dc1775f520577ea77f723d6ae0f",
+      "bytes": 339269
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -22581,8 +22581,8 @@
     },
     {
       "path": "src/ui/projects/projectMenuOpener.ts",
-      "sha256": "dbc986227a1b98afcc6ff85771e7ba930bc215673beca626799f22f5521fc97e",
-      "bytes": 1502
+      "sha256": "15dec0b4453f9a3030f72dc39d68ab1ace8b80d4259b0f55f62cc1df19aca33f",
+      "bytes": 1935
     },
     {
       "path": "src/ui/projects/projectMethodFixes.ts",
@@ -23201,8 +23201,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "d337149e04239d18d4fc2111c53927a74e2795b5df8de3d01cc0fc11ce3ce3f9",
-      "bytes": 221110
+      "sha256": "90b3837030ae436c0dbd5e6de8c1844ee4a4796d25834586f5f743f8b43014de",
+      "bytes": 221149
     }
   ]
 }
