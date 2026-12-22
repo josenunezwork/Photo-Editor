@@ -41,8 +41,7 @@ The group offer repeats a fix the image engine made, so the single fix must go t
 such as "Make the photo a little warmer." on the device, and a device Keep does not make the engine group offer. The
 steps therefore type "Use the image engine to make the photo a little warmer.". Naming the engine is Ask's own route
 for a person who asks for it: Ask opens the engine's send card with those words, and you press Send with photo as a
-person would. `scripts/standin/askRoute.test.ts` checks that no earlier rule in Ask's send path takes these words,
-and that a kept engine fix gives the offer for the other held photos. Requests that place the product in a new scene
+person would. Requests that place the product in a new scene
 are refused before sending, and requests that need a marked area ask for one, so neither works here.
 
 Ask's send button may need two clicks: in the real run, the first click only changed the hint under the text box

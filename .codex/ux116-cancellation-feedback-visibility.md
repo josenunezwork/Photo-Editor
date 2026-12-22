@@ -49,7 +49,7 @@ or fixtures during deferral.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx
+npm test -- AutomationJobsDialog.cancel.test.tsx
 npm run verify:quick
 npm run gate
 ```

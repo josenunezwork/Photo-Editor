@@ -100,7 +100,7 @@ import { Spot } from '@/ui/primitives/Spot';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
 //   2. Projects section component — The lazy detail boundary and the Projects browser: grid, ingest, creation and detail.
-// Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
 
 // ── 1. Status, sort and drop helpers ─────────────────────────────────────────
 /** Up to this many projects the page still says what a drop does, and one color label needs no filter. */

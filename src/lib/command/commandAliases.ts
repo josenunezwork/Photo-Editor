@@ -300,7 +300,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'refine edge': 'hair fringe matte decontaminate cutout edge',
   // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
   // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
-  // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
+  // check ordinary searches as well as complete request phrases.
   subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
   background: 'select the background behind backdrop remove the background replace background',
   sky: 'select the sky replace the sky',

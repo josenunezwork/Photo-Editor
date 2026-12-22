@@ -35,7 +35,7 @@ the Paused look test hiding series review remains applicable.
 
 ## Deferred acceptance
 
-`npm test -- src/ui/automation/jobs/AutomationJobsDialog.series.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts`
+`npm test -- AutomationJobsDialog.series.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts`
 and one frozen combined `npm run gate` stay deferred until owner authorization.
 Witness queued and post-target Pause for both kinds, exact project navigation,
 missing/deleted project/absent callback, ordinary safe batch Resume, unchanged

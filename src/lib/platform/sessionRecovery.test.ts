@@ -21,11 +21,11 @@ import type {
   RecoveryResourceWorkerRequest,
   RecoveryResourceWorkerResponse,
 } from './recoveryResourceWorkerProtocol';
-import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey } from './tileStore';
+import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey, type PixelRect, type TileDocumentRecord } from './tileStore';
 import {
   autosaveUnprotectedTabsSnapshot,
   reportAutosaveOutcome,
-  resetAutosaveProtection,
+  resetAutosaveProtection, autosaveProtectionForTab,
 } from './autosaveStatus';
 import { autosaveProtectionSnapshot } from './autosaveProtection';
 
@@ -50,8 +50,11 @@ import {
   saveRecoverySession,
   saveTiledRecoverySession,
   type RecoveryDocumentMetadata,
-  type RecoveryLockManager,
+  type RecoveryLockManager, RECOVERY_CAS_TILE_SIZE, readRecoveryInventory, type RecoveryReadbackPixels, type StoredTiledSession, noteRecoverySavepoint, recoverySavepointCovers, recoveryCheckpointNewerThanSave, loadRecoveryLayerMasks, loadUnreadRecoveryMasks,
 } from './sessionRecovery';
+import { Compositor } from '@/engine/Compositor';
+import { RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
+import { holdRecoveryCopy, releaseRecoveryCopy } from './recoveryHold';
 
 describe('recoverySummary', () => {
   it('migrates a literal pre-layout tiled-v2 document to an empty frame list', () => {
@@ -2160,5 +2163,1239 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
     expect(decB?.data).toEqual(rawB);
     expect(workerCalls).toBe(2);
     snapshot?.release();
+  });
+});
+
+describe('sessionRecovery.delta', () => {
+  function makeSyntheticRaster(width: number, height: number, seed: number): Uint8Array {
+    const buf = new Uint8Array(width * height * 4);
+    let s = seed | 0;
+    for (let y = 0; y < height; y += 1) {
+      const rowOff = y * width * 4;
+      const tileRow = y >> 9;
+      for (let x = 0; x < width; x += 1) {
+        s = (Math.imul(s, 1664525) + 1013904223) | 0;
+        const off = rowOff + x * 4;
+        buf[off] = ((x + tileRow * 29 + (s >>> 28)) & 0xff);
+        buf[off + 1] = ((y + (x >> 9) * 41) & 0xff);
+        buf[off + 2] = ((x ^ y ^ seed) & 0xff);
+        buf[off + 3] = 255;
+      }
+    }
+    return buf;
+  }
+
+  function paintRect(buf: Uint8Array, width: number, rect: PixelRect, delta: number): void {
+    for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+      const rowOff = y * width * 4;
+      for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+        const off = rowOff + x * 4;
+        buf[off] = (buf[off]! + delta) & 0xff;
+        buf[off + 1] = (buf[off + 1]! ^ 0x55) & 0xff;
+        buf[off + 2] = (buf[off + 2]! + delta * 3) & 0xff;
+        buf[off + 3] = 255;
+      }
+    }
+  }
+
+  function readRegion(buf: Uint8Array, width: number, rect: PixelRect): RecoveryReadbackPixels {
+    const data = new Uint8Array(rect.w * rect.h * 4);
+    for (let row = 0; row < rect.h; row += 1) {
+      const srcStart = ((rect.y + row) * width + rect.x) * 4;
+      data.set(buf.subarray(srcStart, srcStart + rect.w * 4), row * rect.w * 4);
+    }
+    return { width: rect.w, height: rect.h, data };
+  }
+
+  function assertPixelsBitIdentical(actual: Uint8Array, expected: Uint8Array): void {
+    expect(actual.byteLength).toBe(expected.byteLength);
+    for (let i = 0; i < expected.byteLength; i += 1) {
+      if (actual[i] !== expected[i]) {
+        throw new Error(`Pixel mismatch at byte ${i}: got ${actual[i]}, expected ${expected[i]}`);
+      }
+    }
+  }
+
+  async function rewriteDocumentRecord(
+    documentId: string,
+    mutate: (record: TileDocumentRecord<StoredTiledSession>) => void,
+  ): Promise<void> {
+    const store = new IndexedDbTileStore();
+    const record = await store.loadDocument<StoredTiledSession>(documentId);
+    if (!record) throw new Error(`Missing document record ${documentId}`);
+    mutate(record);
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('gimpshop-tile-checkpoints');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('documents', 'readwrite');
+        tx.objectStore('documents').put(record, record.documentId);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe('512x512 tiled CAS delta recovery checkpoints (>= 4 MP)', () => {
+    const W = 2000;
+    const H = 2000; // Exactly 4,000,000 px (4x4 grid of 512x512 tiles, 464px right/bottom edges)
+
+    it('stores 512x512 tile grid, reads only dirty tiles via readLayerPixelsRegion, and restores bit-identically', async () => {
+      const layer0 = createRasterLayer({ name: 'Photo', width: W, height: H });
+      const layer1 = createRasterLayer({ name: 'Overlay', width: W, height: H });
+      const pixels0 = makeSyntheticRaster(W, H, 17);
+      const pixels1 = makeSyntheticRaster(W, H, 99);
+      const doc1 = createDocument({ name: 'Delta photo', width: W, height: H, layers: [layer0, layer1] });
+
+      let rev0 = 1;
+      const rev1 = 1;
+      let fullReadCount = 0;
+      const regionCalls: PixelRect[] = [];
+
+      const first = await saveTiledRecoverySession({
+        document: doc1,
+        tabId: 'tab-delta-1',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: (layer) => {
+          fullReadCount += 1;
+          return { width: W, height: H, data: (layer.id === layer0.id ? pixels0 : pixels1).slice() };
+        },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: (layer) => `1:${W}x${H}:1:${layer.id === layer0.id ? rev0 : rev1}`,
+        transferReadbackBuffers: true,
+      });
+      expect(first.status).toBe('saved');
+      expect(fullReadCount).toBe(2);
+      expect(first.writtenResources).toBe(32); // 16 tiles * 2 layers
+
+      const offer1 = await loadRecoverySession('tab-delta-1');
+      if (!offer1 || !isTiledRecoverySession(offer1)) throw new Error('Expected tiled offer');
+      const tiles1 = offer1.layerResources[0]!.source!.tiles!;
+      expect(offer1.layerResources[0]!.source!.tileSize).toBe(RECOVERY_CAS_TILE_SIZE);
+      expect(offer1.layerResources[0]!.source!.contentHash).toBeUndefined();
+      expect(tiles1.length).toBe(16);
+      expect(tiles1[3]!.width).toBe(464); // right edge 2000 - 3*512
+      expect(tiles1[15]!.height).toBe(464); // corner tile
+
+      // Edit a 64x64 stroke strictly inside tile (1, 1): x=600..664, y=600..664
+      const stroke1: PixelRect = { x: 600, y: 600, w: 64, h: 64 };
+      paintRect(pixels0, W, stroke1, 23);
+      rev0 = 2;
+      fullReadCount = 0;
+      regionCalls.length = 0;
+
+      const second = await saveTiledRecoverySession({
+        document: { ...doc1, revision: 2 },
+        tabId: 'tab-delta-1',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: (layer) => {
+          fullReadCount += 1;
+          return { width: W, height: H, data: (layer.id === layer0.id ? pixels0 : pixels1).slice() };
+        },
+        readLayerPixelsRegion: (layer, rect) => {
+          regionCalls.push(rect);
+          return readRegion(layer.id === layer0.id ? pixels0 : pixels1, W, rect);
+        },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: (layer) => `1:${W}x${H}:1:${layer.id === layer0.id ? rev0 : rev1}`,
+        readLayerDirtyRect: (layer, prevRev) => (
+          layer.id === layer0.id && prevRev === `1:${W}x${H}:1:1` ? stroke1 : null
+        ),
+        transferReadbackBuffers: true,
+      });
+      expect(second.status).toBe('saved');
+      expect(fullReadCount).toBe(0);
+      expect(regionCalls).toEqual([{ x: 512, y: 512, w: 512, h: 512 }]);
+      expect(second.writtenResources).toBe(1);
+      expect(second.reusedResources).toBe(16); // 15 unchanged tiles on layer0 + 1 unchanged layer1
+      expect(second.collectedResources).toBe(1); // replaced tile (1, 1) GC'd
+
+      const offer2 = await loadRecoverySession('tab-delta-1');
+      if (!offer2 || !isTiledRecoverySession(offer2)) throw new Error('Expected tiled offer 2');
+      const tiles2 = offer2.layerResources[0]!.source!.tiles!;
+      let changedTiles = 0;
+      for (let i = 0; i < 16; i += 1) {
+        if (tiles2[i]!.contentHash !== tiles1[i]!.contentHash) {
+          changedTiles += 1;
+          expect([tiles2[i]!.column, tiles2[i]!.row]).toEqual([1, 1]);
+        }
+      }
+      expect(changedTiles).toBe(1);
+      expect(Number.isFinite(estimateTiledSessionBytes(offer2))).toBe(true);
+
+      // Async restore parity
+      const snapAsync = await loadTiledRecoverySnapshot(offer2);
+      expect(snapAsync).not.toBeNull();
+      const restored0 = await loadTiledRecoveryPixels(snapAsync!, offer2.layerResources[0]!.source!);
+      const restored1 = await loadTiledRecoveryPixels(snapAsync!, offer2.layerResources[1]!.source!);
+      expect(restored0).not.toBeNull();
+      expect(restored1).not.toBeNull();
+      assertPixelsBitIdentical(restored0!.data, pixels0);
+      assertPixelsBitIdentical(restored1!.data, pixels1);
+      snapAsync!.release();
+
+      // Sync consume() parity
+      const snapSync = await loadTiledRecoverySnapshot(offer2);
+      expect(snapSync).not.toBeNull();
+      const sync0 = snapSync!.consume(offer2.layerResources[0]!.source!);
+      expect(sync0).not.toBeNull();
+      assertPixelsBitIdentical(sync0!.data, pixels0);
+      snapSync!.release();
+    });
+
+    it('handles boundary-straddling rects, corner edge tiles, empty rects, and large-rect / null-region fallbacks', async () => {
+      const layer = createRasterLayer({ name: 'Canvas', width: W, height: H });
+      const pixels = makeSyntheticRaster(W, H, 51);
+      const doc = createDocument({ name: 'Edges', width: W, height: H, layers: [layer] });
+      let rev = 1;
+
+      await saveTiledRecoverySession({
+        document: doc,
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: pixels.slice() }),
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+      });
+
+      // 1. Straddling the (512, 512) 4-tile corner
+      const cornerStroke: PixelRect = { x: 480, y: 480, w: 64, h: 64 };
+      paintRect(pixels, W, cornerStroke, 11);
+      rev = 2;
+      let regionReads: PixelRect[] = [];
+      let fullReads = 0;
+
+      let res = await saveTiledRecoverySession({
+        document: { ...doc, revision: 2 },
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => { fullReads += 1; return { width: W, height: H, data: pixels.slice() }; },
+        readLayerPixelsRegion: (_l, rect) => { regionReads.push(rect); return readRegion(pixels, W, rect); },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+        readLayerDirtyRect: (_l, prev) => (prev === `1:${W}x${H}:1:1` ? cornerStroke : null),
+      });
+      expect(res.status).toBe('saved');
+      expect(fullReads).toBe(0);
+      expect(regionReads.length).toBe(4);
+      expect(res.writtenResources).toBe(4);
+
+      // 2. Corner edge tile (3, 3): 464x464
+      const edgeStroke: PixelRect = { x: 1900, y: 1900, w: 64, h: 64 };
+      paintRect(pixels, W, edgeStroke, 19);
+      rev = 3;
+      regionReads = [];
+      res = await saveTiledRecoverySession({
+        document: { ...doc, revision: 3 },
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => { fullReads += 1; return { width: W, height: H, data: pixels.slice() }; },
+        readLayerPixelsRegion: (_l, rect) => { regionReads.push(rect); return readRegion(pixels, W, rect); },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+        readLayerDirtyRect: (_l, prev) => (prev === `1:${W}x${H}:1:2` ? edgeStroke : null),
+      });
+      expect(res.status).toBe('saved');
+      expect(fullReads).toBe(0);
+      expect(regionReads).toEqual([{ x: 1536, y: 1536, w: 464, h: 464 }]);
+
+      // 3. Empty dirty rect (e.g. mask-only regional edit) -> 0 reads, 0 writes
+      rev = 4;
+      regionReads = [];
+      res = await saveTiledRecoverySession({
+        document: { ...doc, revision: 4 },
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => { fullReads += 1; return { width: W, height: H, data: pixels.slice() }; },
+        readLayerPixelsRegion: (_l, rect) => { regionReads.push(rect); return readRegion(pixels, W, rect); },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+        readLayerDirtyRect: () => ({ x: 0, y: 0, w: 0, h: 0 }),
+      });
+      expect(res.status).toBe('saved');
+      expect(fullReads).toBe(0);
+      expect(regionReads.length).toBe(0);
+      expect(res.writtenResources).toBe(0);
+
+      // 4. Large dirty rect (> half of tiles) -> single full-layer readback, still reuses untouched tiles
+      const largeRect: PixelRect = { x: 0, y: 0, w: 1600, h: 1500 }; // 12 of 16 tiles
+      paintRect(pixels, W, largeRect, 7);
+      rev = 5;
+      regionReads = [];
+      res = await saveTiledRecoverySession({
+        document: { ...doc, revision: 5 },
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => { fullReads += 1; return { width: W, height: H, data: pixels.slice() }; },
+        readLayerPixelsRegion: (_l, rect) => { regionReads.push(rect); return readRegion(pixels, W, rect); },
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+        readLayerDirtyRect: () => largeRect,
+      });
+      expect(res.status).toBe('saved');
+      expect(fullReads).toBe(1);
+      expect(regionReads.length).toBe(0);
+      expect(res.writtenResources).toBe(12);
+      expect(res.reusedResources).toBe(4);
+
+      // 5. Region readback returning null -> falls back to full readback cleanly
+      const tinyRect: PixelRect = { x: 10, y: 10, w: 32, h: 32 };
+      paintRect(pixels, W, tinyRect, 5);
+      rev = 6;
+      fullReads = 0;
+      res = await saveTiledRecoverySession({
+        document: { ...doc, revision: 6 },
+        tabId: 'tab-edges',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => { fullReads += 1; return { width: W, height: H, data: pixels.slice() }; },
+        readLayerPixelsRegion: () => null,
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:${rev}`,
+        readLayerDirtyRect: () => tinyRect,
+      });
+      expect(res.status).toBe('saved');
+      expect(fullReads).toBe(1);
+      expect(res.writtenResources).toBe(1);
+
+      const stored = await loadRecoverySession('tab-edges');
+      if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected stored');
+      const snap = await loadTiledRecoverySnapshot(stored);
+      const restored = await loadTiledRecoveryPixels(snap!, stored.layerResources[0]!.source!);
+      assertPixelsBitIdentical(restored!.data, pixels);
+      snap!.release();
+    });
+
+    it('reads an old-shape monolithic 4 MP CAS checkpoint unchanged and upgrades cleanly on next edit', async () => {
+      const store = new IndexedDbTileStore({ reuseConnection: true });
+      const layer = createRasterLayer({ name: 'Legacy Monolithic 4MP', width: W, height: H });
+      const original = makeSyntheticRaster(W, H, 123);
+      const encoded = encodeRecoveryPixelResource({ kind: 'rgba8', width: W, height: H, pixels: original });
+      const tabId = 'tab-old-mono-4mp';
+      const tileDocumentId = `recovery-v2/${tabId}`;
+      const sourceId = `source/${layer.id}`;
+      const doc = createDocument({ name: 'Old 4MP', width: W, height: H, layers: [layer] });
+
+      await store.putResources([{
+        contentHash: encoded.contentHash,
+        format: encoded.format,
+        width: W,
+        height: H,
+        rawByteLength: encoded.rawByteLength,
+        byteLength: encoded.byteLength,
+        compression: encoded.compression,
+        compressedChecksum: encoded.compressedChecksum,
+        data: new Blob([encoded.compressed! as unknown as BlobPart]),
+        savedAt: 100,
+      }]);
+      await store.commitResourceDocument({
+        documentId: tileDocumentId,
+        estimatedBytes: encoded.byteLength + 1024,
+        payload: {
+          kind: 'tiled-v2',
+          checkpointId: 'old-mono-ckpt',
+          tabId,
+          tileDocumentId,
+          name: doc.name,
+          width: W,
+          height: H,
+          layerCount: 1,
+          savedAt: 100,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          document: doc,
+          layerResources: [{
+            layerId: layer.id,
+            source: {
+              resourceId: sourceId,
+              width: W,
+              height: H,
+              tileSize: 256,
+              contentHash: encoded.contentHash,
+              format: encoded.format,
+              byteLength: encoded.byteLength,
+            },
+            mask: null,
+          }],
+          selectionResource: null,
+        },
+        resourceIds: [sourceId],
+        resourceHashes: [encoded.contentHash],
+        savedAt: 100,
+        sessionKey: tabId,
+        version: 1,
+      }, [encoded.contentHash]);
+
+      // Old monolithic 4 MP row reads unchanged through new code
+      const oldOffer = await loadRecoverySession(tabId);
+      if (!oldOffer || !isTiledRecoverySession(oldOffer)) throw new Error('Expected old monolithic offer');
+      const oldSnap = await loadTiledRecoverySnapshot(oldOffer);
+      expect(oldSnap).not.toBeNull();
+      const oldPixels = await loadTiledRecoveryPixels(oldSnap!, oldOffer.layerResources[0]!.source!);
+      assertPixelsBitIdentical(oldPixels!.data, original);
+      oldSnap!.release();
+
+      // Next edit upgrades seamlessly to 512x512 tiled CAS and reclaims old monolithic blob
+      const edited = original.slice();
+      paintRect(edited, W, { x: 20, y: 20, w: 64, h: 64 }, 41);
+      const upgraded = await saveTiledRecoverySession({
+        document: { ...doc, revision: 2 },
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: edited.slice() }),
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:2`,
+      });
+      expect(upgraded.status).toBe('saved');
+      expect(upgraded.collectedResources).toBe(1); // old monolithic blob GC'd
+      expect(await store.loadRecoveryResource(encoded.contentHash)).toBe('missing');
+
+      const newOffer = await loadRecoverySession(tabId);
+      if (!newOffer || !isTiledRecoverySession(newOffer)) throw new Error('Expected upgraded offer');
+      expect(newOffer.layerResources[0]!.source!.tiles?.length).toBe(16);
+      const newSnap = await loadTiledRecoverySnapshot(newOffer);
+      const newPixels = await loadTiledRecoveryPixels(newSnap!, newOffer.layerResources[0]!.source!);
+      assertPixelsBitIdentical(newPixels!.data, edited);
+      newSnap!.release();
+    });
+
+    it('recovers prior checkpoint intact after an interrupted write between putResources and commitResourceDocument', async () => {
+      const layer = createRasterLayer({ name: 'Crash', width: W, height: H });
+      const v1 = makeSyntheticRaster(W, H, 7);
+      const doc1 = createDocument({ name: 'V1', width: W, height: H, layers: [layer] });
+      const tabId = 'tab-crash-mid';
+
+      const saved1 = await saveTiledRecoverySession({
+        document: doc1,
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: v1.slice() }),
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:1`,
+      });
+      expect(saved1.status).toBe('saved');
+
+      const v2 = v1.slice();
+      const stroke: PixelRect = { x: 600, y: 600, w: 64, h: 64 };
+      paintRect(v2, W, stroke, 77);
+
+      // Crash right after putResources succeeds, before commitResourceDocument commits metadata
+      const commitSpy = vi.spyOn(IndexedDbTileStore.prototype, 'commitResourceDocument')
+        .mockRejectedValueOnce(new Error('Simulated tab close before commit'));
+
+      const failed2 = await saveTiledRecoverySession({
+        document: { ...doc1, name: 'V2', revision: 2 },
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: v2.slice() }),
+        readLayerPixelsRegion: (_l, rect) => readRegion(v2, W, rect),
+        readMaskPixels: () => null,
+        readLayerPixelRevision: () => `1:${W}x${H}:1:2`,
+        readLayerDirtyRect: () => stroke,
+      });
+      commitSpy.mockRestore();
+      expect(failed2.status).toBe('failed');
+
+      // Prior V1 checkpoint must still recover bit-identically and orphaned V2 tile must be cleaned up
+      const keysAfterCrash = await new IndexedDbTileStore().listResourceKeys();
+      expect(keysAfterCrash.size).toBe(16);
+
+      const recovered = await loadRecoverySession(tabId);
+      if (!recovered || !isTiledRecoverySession(recovered)) throw new Error('Expected V1 checkpoint');
+      expect(recovered.name).toBe('V1');
+      const snap = await loadTiledRecoverySnapshot(recovered);
+      expect(snap).not.toBeNull();
+      const restored = await loadTiledRecoveryPixels(snap!, recovered.layerResources[0]!.source!);
+      assertPixelsBitIdentical(restored!.data, v1);
+      snap!.release();
+    });
+
+    it('guard: collectReferencedResourceHashes retains shared tiles across tabs and GC sweeps only orphaned tiles', async () => {
+      const layer = createRasterLayer({ name: 'Shared Grid', width: W, height: H });
+      const basePixels = makeSyntheticRaster(W, H, 313);
+      const editedPixels = basePixels.slice();
+      const stroke: PixelRect = { x: 600, y: 600, w: 64, h: 64 };
+      paintRect(editedPixels, W, stroke, 91);
+
+      const docA = createDocument({ name: 'Tab A', width: W, height: H, layers: [layer] });
+      const docB = createDocument({ name: 'Tab B', width: W, height: H, layers: [layer] });
+
+      expect((await saveTiledRecoverySession({
+        document: docA,
+        tabId: 'tab-gc-a',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: basePixels.slice() }),
+        readMaskPixels: () => null,
+      })).status).toBe('saved');
+
+      expect((await saveTiledRecoverySession({
+        document: docB,
+        tabId: 'tab-gc-b',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: editedPixels.slice() }),
+        readMaskPixels: () => null,
+      })).status).toBe('saved');
+
+      const offerA = await loadRecoverySession('tab-gc-a') as StoredTiledSession;
+      const offerB = await loadRecoverySession('tab-gc-b') as StoredTiledSession;
+      const sharedHashes = offerA.layerResources[0]!.source!.tiles!.map((t) => t.contentHash);
+      const uniqueTileB = offerB.layerResources[0]!.source!.tiles!.find(
+        (t) => !sharedHashes.includes(t.contentHash),
+      )!;
+      expect(uniqueTileB).toBeDefined();
+
+      // Strip record.resourceHashes on tab A so GC MUST traverse payload.layerResources[0].source.tiles!
+      await rewriteDocumentRecord(offerA.tileDocumentId, (record) => {
+        delete record.resourceHashes;
+      });
+
+      const store = new IndexedDbTileStore();
+      const gc1 = await store.collectUnreferencedResources();
+      expect(gc1.deletedCount).toBe(0);
+
+      // Clearing tab B must delete ONLY tab B's unique edited tile while keeping all 16 tiles of tab A intact!
+      expect(await clearRecoverySession('tab-gc-b')).toBe(true);
+      const remainingKeys = await store.listResourceKeys();
+      expect(remainingKeys.has(uniqueTileB.contentHash)).toBe(false);
+      for (const hash of sharedHashes) {
+        expect(remainingKeys.has(hash)).toBe(true);
+      }
+
+      const snapA = await loadTiledRecoverySnapshot(offerA);
+      expect(snapA).not.toBeNull();
+      const restoredA = await loadTiledRecoveryPixels(snapA!, offerA.layerResources[0]!.source!);
+      assertPixelsBitIdentical(restoredA!.data, basePixels);
+      snapA!.release();
+    });
+
+    it('refuses a tiled checkpoint when any single tile is missing or corrupted on disk', async () => {
+      const layer = createRasterLayer({ name: 'Corrupt Check', width: W, height: H });
+      const pixels = makeSyntheticRaster(W, H, 88);
+      const doc = createDocument({ name: 'Integrity', width: W, height: H, layers: [layer] });
+      await saveTiledRecoverySession({
+        document: doc,
+        tabId: 'tab-corrupt-tile',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: pixels.slice() }),
+        readMaskPixels: () => null,
+      });
+      const offer = await loadRecoverySession('tab-corrupt-tile') as StoredTiledSession;
+      const targetHash = offer.layerResources[0]!.source!.tiles![5]!.contentHash;
+
+      // Corrupt tile 5 payload bytes in RESOURCE_STORE
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('gimpshop-tile-checkpoints');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('resources', 'readwrite');
+          const store = tx.objectStore('resources');
+          const getReq = store.get(targetHash);
+          getReq.onsuccess = async () => {
+            const rec = getReq.result as { data: Blob; byteLength: number };
+            const bytes = new Uint8Array(await rec.data.arrayBuffer());
+            bytes[bytes.length >> 1]! ^= 0xff;
+            // Write corrupted bytes back in a new transaction since arrayBuffer() yielded
+            const tx2 = db.transaction('resources', 'readwrite');
+            tx2.objectStore('resources').put({ ...rec, data: new Blob([bytes]) }, targetHash);
+            tx2.oncomplete = () => { db.close(); resolve(); };
+            tx2.onabort = () => { db.close(); reject(tx2.error); };
+          };
+        };
+      });
+
+      // Eager decode (15.26 MiB <= 16 MiB) refuses corrupted tile immediately at snapshot admission
+      await expect(loadTiledRecoverySnapshot(offer)).resolves.toBeNull();
+    });
+
+    it('skips one corrupt stored tiled row (tileSize 1, 32768x32768) without allocating or blocking healthy tabs', async () => {
+      const healthyLayer = createRasterLayer({ name: 'Healthy', width: 64, height: 64 });
+      const healthyDoc = createDocument({ name: 'Healthy', width: 64, height: 64, layers: [healthyLayer] });
+      const bigLayer = createRasterLayer({ name: 'Big', width: W, height: H });
+      const bigDoc = createDocument({ name: 'Big', width: W, height: H, layers: [bigLayer] });
+      const pixels = makeSyntheticRaster(W, H, 7);
+      expect((await saveTiledRecoverySession({
+        document: healthyDoc,
+        tabId: 'tab-healthy',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(9) }),
+        readMaskPixels: () => null,
+      })).status).toBe('saved');
+      expect((await saveTiledRecoverySession({
+        document: bigDoc,
+        tabId: 'tab-corrupt-grid',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: pixels.slice() }),
+        readMaskPixels: () => null,
+      })).status).toBe('saved');
+      const big = await loadRecoverySession('tab-corrupt-grid') as StoredTiledSession;
+      await rewriteDocumentRecord(big.tileDocumentId, (record) => {
+        const source = record.payload.layerResources[0]!.source!;
+        source.width = 32768;
+        source.height = 32768;
+        source.tileSize = 1;
+      });
+
+      const inventory = await readRecoveryInventory({ lockManager: null });
+      expect(inventory.status).toBe('read');
+      if (inventory.status !== 'read') return;
+      const tabs = inventory.sessions.map((session) => session.tabId);
+      expect(tabs).toContain('tab-healthy');
+      expect(tabs).not.toContain('tab-corrupt-grid');
+      await expect(loadRecoverySession('tab-corrupt-grid')).resolves.toBeNull();
+    });
+  });
+
+  describe('Compositor per-layer recovery dirty-rect tracking', () => {
+    function createMockCompositor() {
+      interface MockCompositorHarness {
+        disposed: boolean;
+        isContextLost: () => boolean;
+        resources: { getTexture: (id: string) => unknown };
+        textureIdentityIds: WeakMap<object, number>;
+        nextTextureIdentityId: number;
+        sourceRevisions: Map<string, number>;
+        recoveryRegionRuns: Map<string, unknown>;
+        ops: { markLayerStale: () => void };
+        isRenderedLayerId: () => boolean;
+        invalidate: () => void;
+        contentGeneration: number;
+        pendingDirty: unknown;
+        getLayerPixelRevisionToken: Compositor['getLayerPixelRevisionToken'];
+        getLayerDirtyRectSince: Compositor['getLayerDirtyRectSince'];
+        bumpLayerSourceRevisionRegion: (id: string, kind: 'layer' | 'mask', rect: PixelRect) => void;
+        bumpLayerSourceRevision: (id: string) => void;
+      }
+      const compositor = Object.create(Compositor.prototype) as MockCompositorHarness;
+      const tex = { width: 6000, height: 4000, storageMutationGeneration: 1 };
+      compositor.disposed = false;
+      compositor.isContextLost = () => false;
+      compositor.resources = { getTexture: (id: string) => (id === 'L1' ? tex : null) };
+      compositor.textureIdentityIds = new WeakMap();
+      compositor.nextTextureIdentityId = 1;
+      compositor.sourceRevisions = new Map([['L1', 1]]);
+      compositor.recoveryRegionRuns = new Map();
+      compositor.ops = { markLayerStale: () => {} };
+      compositor.isRenderedLayerId = () => false;
+      compositor.invalidate = () => {};
+      compositor.contentGeneration = 0;
+      compositor.pendingDirty = null;
+      return { compositor, tex };
+    }
+
+    it('tracks dirty-rect unions across consecutive checkpoints, preserves superseded unions, and invalidates on non-regional edits', () => {
+      const { compositor, tex } = createMockCompositor();
+      const token1 = compositor.getLayerPixelRevisionToken('L1')!;
+      expect(compositor.getLayerDirtyRectSince('L1', token1)).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+
+      // Two regional dabs before checkpoint 2 coalesce into their union
+      compositor.bumpLayerSourceRevisionRegion('L1', 'layer', { x: 100, y: 200, w: 64, h: 64 });
+      compositor.bumpLayerSourceRevisionRegion('L1', 'layer', { x: 150, y: 220, w: 50, h: 80 });
+      const token2 = compositor.getLayerPixelRevisionToken('L1')!;
+      expect(compositor.getLayerDirtyRectSince('L1', token1)).toEqual({ x: 100, y: 200, w: 100, h: 100 });
+
+      // A new regional dab after token2 starts a fresh step
+      compositor.bumpLayerSourceRevisionRegion('L1', 'layer', { x: 2000, y: 1500, w: 32, h: 32 });
+      const token3 = compositor.getLayerPixelRevisionToken('L1')!;
+      // Querying against committed token2 returns ONLY the new dab
+      expect(compositor.getLayerDirtyRectSince('L1', token2)).toEqual({ x: 2000, y: 1500, w: 32, h: 32 });
+      // Querying against older token1 (as if checkpoint 2 was superseded!) returns union of ALL dabs
+      expect(compositor.getLayerDirtyRectSince('L1', token1)).toEqual({ x: 100, y: 200, w: 1932, h: 1332 });
+
+      // Mask-only regional edit leaves color dirty rect empty
+      compositor.bumpLayerSourceRevisionRegion('L1', 'mask', { x: 50, y: 50, w: 100, h: 100 });
+      expect(compositor.getLayerDirtyRectSince('L1', token3)).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+
+      // Non-regional edit forces full-layer readback (null)
+      compositor.bumpLayerSourceRevision('L1');
+      expect(compositor.getLayerDirtyRectSince('L1', token3)).toBeNull();
+
+      // New regional edit after full revision works against the new token
+      const token4 = compositor.getLayerPixelRevisionToken('L1')!;
+      compositor.bumpLayerSourceRevisionRegion('L1', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+      expect(compositor.getLayerDirtyRectSince('L1', token4)).toEqual({ x: 10, y: 10, w: 20, h: 20 });
+
+      // Storage mutation invalidates dirty rect -> null
+      tex.storageMutationGeneration = 2;
+      expect(compositor.getLayerDirtyRectSince('L1', token4)).toBeNull();
+    });
+  });
+});
+
+describe('sessionRecovery.edgeCases', () => {
+  /** Minimal exclusive lock manager tracking live held locks across simulated tabs. */
+  function createExclusiveLockManager() {
+    const held = new Map<string, Promise<void>>();
+    const manager: RecoveryLockManager = {
+      async request<T>(
+        name: string,
+        options: { ifAvailable?: boolean; mode?: 'exclusive' },
+        callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T> {
+        if (held.has(name)) {
+          if (options.ifAvailable) return callback(null);
+          await held.get(name);
+        }
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        held.set(name, gate);
+        try {
+          return await callback({ name, mode: options.mode ?? 'exclusive' });
+        } finally {
+          if (held.get(name) === gate) held.delete(name);
+          release();
+        }
+      },
+    };
+    return {
+      manager,
+      heldNames: () => [...held.keys()],
+    };
+  }
+
+  function makeDoc(name: string, width = 2, height = 2, withRaster = true): Document {
+    const layers = withRaster ? [createRasterLayer({ name: 'Layer 1', width, height })] : [];
+    return createDocument({ name, width, height, layers });
+  }
+
+  function solidPixels(width: number, height: number, r: number, g: number, b: number, a = 255) {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      data[i * 4] = r;
+      data[i * 4 + 1] = g;
+      data[i * 4 + 2] = b;
+      data[i * 4 + 3] = a;
+    }
+    return { width, height, data };
+  }
+
+  describe('sessionRecovery edge cases and race conditions', () => {
+    beforeEach(() => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+      resetAutosaveProtection();
+    });
+
+    afterEach(() => {
+      resetAutosaveProtection();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    // DEFECT D1: clearRecoverySession() calls forgetAutosaveTab(tabId) synchronously BEFORE
+    // enqueueRecoveryMutation, while saveTiledRecoverySession() calls reportAutosaveOutcome()
+    // AFTER runTiledRecoverySave settles. When a tab becomes clean (e.g. Undo back to clean or
+    // transient tab disposal) while its autosave is in flight and fails (e.g. quota or readback
+    // failure), the failed autosave reports its error AFTER forgetAutosaveTab ran, leaving
+    // autosaveStatus permanently stuck in an unprotected state for a tab that was already cleared.
+    it('does not leave a ghost autosave failure when clearRecoverySession races an in-flight failing save', async () => {
+      const tabId = 'tab-race-ghost-autosave';
+      const doc = makeDoc('Poster');
+      let rejectReadback = null as ((error: Error) => void) | null;
+      let readbackStarted = null as (() => void) | null;
+      const started = new Promise<void>((resolve) => { readbackStarted = resolve; });
+
+      const inFlightSave = saveTiledRecoverySession({
+        document: doc,
+        savedSelections: EMPTY_SAVED_SELECTIONS,
+        readLayerPixels: () => new Promise((_, reject) => {
+          rejectReadback = reject;
+          readbackStarted?.();
+        }),
+        readMaskPixels: () => null,
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+
+      await started;
+
+      // User closes/clears the tab while its autosave is still awaiting pixel readback.
+      const clearing = clearRecoverySession(tabId);
+
+      // The in-flight autosave fails with QuotaExceededError.
+      rejectReadback?.(Object.assign(new Error('disk full'), { name: 'QuotaExceededError' }));
+
+      const [saveResult, cleared] = await Promise.all([inFlightSave, clearing]);
+      expect(saveResult.status).toBe('quota');
+      expect(cleared).toBe(true);
+
+      // The tab was already closed and cleared; it must not linger as unprotected in autosaveStatus.
+      expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+      expect(autosaveUnprotectedTabsSnapshot()).toEqual([]);
+    });
+
+    // DEFECT D2: clearRecoverySession() calls releaseRecoverySessionOwnerLock(tabId) synchronously
+    // BEFORE enqueueRecoveryMutation. When saveTiledRecoverySession() is in flight and has not yet
+    // committed, it acquires the exclusive owner Web Lock at commit time AFTER clearRecoverySession's
+    // early release ran. The queued deletion then removes the IDB record without releasing the
+    // newly-acquired owner lock, leaking the lock forever.
+    it('releases the owner Web Lock when clearRecoverySession races an in-flight succeeding save', async () => {
+      const locks = createExclusiveLockManager();
+      vi.stubGlobal('navigator', { locks: locks.manager });
+
+      const tabId = 'tab-race-leaked-lock';
+      const doc = makeDoc('Locked Photo');
+      let resolveReadback = null as ((pixels: ReturnType<typeof solidPixels>) => void) | null;
+      let readbackStarted = null as (() => void) | null;
+      const started = new Promise<void>((resolve) => { readbackStarted = resolve; });
+
+      const inFlightSave = saveTiledRecoverySession({
+        document: doc,
+        savedSelections: EMPTY_SAVED_SELECTIONS,
+        readLayerPixels: () => new Promise((resolve) => {
+          resolveReadback = resolve;
+          readbackStarted?.();
+        }),
+        readMaskPixels: () => null,
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+
+      await started;
+
+      // User closes the tab while its first autosave is in flight.
+      const clearing = clearRecoverySession(tabId);
+
+      // Readback completes, save commits and acquires the owner lock, then queued clear deletes IDB.
+      resolveReadback?.(solidPixels(2, 2, 10, 20, 30));
+
+      const [saveResult, cleared] = await Promise.all([inFlightSave, clearing]);
+      expect(saveResult.status).toBe('saved');
+      expect(cleared).toBe(true);
+      await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+
+      // No recovery checkpoint remains for this tab, so its owner Web Lock must have been released.
+      expect(locks.heldNames()).toEqual([]);
+    });
+
+    // DEFECT D3: cleanupRecoveryCheckpoint(tabId, null, admit) skips calling `admit()` whenever no
+    // tiled record exists in IDB (witness === null), yet still unconditionally calls
+    // forgetAutosaveTab(tabId) at sessionRecovery.ts:1962. If a tab's autosave failed with quota
+    // (leaving no IDB record), a save triggers cleanupRecoveryCheckpoint(..., admit), and the user
+    // makes a new edit before cleanup runs (so admit() returns false), the late cleanup silently
+    // wipes the tab's live quota/limit error from autosaveStatus!
+    it('does not erase a live autosave failure when cleanupRecoveryCheckpoint is refused by admit() with no stored checkpoint', async () => {
+      const tabId = 'tab-cleanup-erases-quota';
+      const doc1 = makeDoc('Saved Version');
+      const doc2 = { ...doc1, name: 'Unsaved Edit After Save', revision: doc1.revision + 1 };
+
+      // Storage is full: autosave fails with quota, so no tiled checkpoint exists in IndexedDB.
+      vi.stubGlobal('navigator', {
+        storage: { estimate: async () => ({ quota: 100, usage: 100 }) },
+      });
+      const failedSave = await saveTiledRecoverySession({
+        document: doc1,
+        savedSelections: EMPTY_SAVED_SELECTIONS,
+        readLayerPixels: () => solidPixels(2, 2, 1, 2, 3),
+        readMaskPixels: () => null,
+        tabId,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+      expect(failedSave.status).toBe('quota');
+      expect(autosaveProtectionForTab(tabId).code).toBe('quota');
+
+      // User saves doc1, then immediately edits to doc2 before cleanupRecoveryCheckpoint runs.
+      noteRecoverySavepoint(tabId, doc1, { savedSelections: EMPTY_SAVED_SELECTIONS });
+      const admit = vi.fn(() => recoverySavepointCovers(tabId, doc2, EMPTY_SAVED_SELECTIONS));
+      await cleanupRecoveryCheckpoint(tabId, null, admit);
+
+      // Because the tab holds unsaved edits (doc2) whose recovery failed with quota, autosaveStatus
+      // must NOT be cleared to 'protected'.
+      expect(autosaveProtectionForTab(tabId).code).toBe('quota');
+      expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 1 });
+    });
+
+    it('round-trips a zero-layer document with odd characters in tabId and document name', async () => {
+      const tabId = 'tab/weird:id;with%20spaces&emoji=🎨';
+      const oddName = '  "Café / 日本語" — [draft] \u200f🎨  ';
+      const doc = makeDoc(oddName, 4, 4, false);
+
+      const saved = await saveTiledRecoverySession({
+        document: doc,
+        savedSelections: EMPTY_SAVED_SELECTIONS,
+        readLayerPixels: () => null,
+        readMaskPixels: () => null,
+        tabId,
+        viewport: { zoom: 1.5, panX: -12, panY: 24 },
+      });
+      expect(saved.status).toBe('saved');
+      expect(saved.writtenResources).toBe(0);
+
+      const inventory = await readRecoveryInventory({ lockManager: null });
+      expect(inventory.status).toBe('read');
+      if (inventory.status !== 'read') throw new Error('expected read');
+      expect(inventory.sessions).toHaveLength(1);
+      const offered = inventory.sessions[0]!;
+      expect(isTiledRecoverySession(offered)).toBe(true);
+      if (!isTiledRecoverySession(offered)) throw new Error('expected tiled');
+      expect(offered.tabId).toBe(tabId);
+      expect(offered.layerCount).toBe(0);
+      expect(recoverySummary(offered)).toBe(`${oddName.trim()} · 4 × 4 · 0 layers`);
+
+      const snapshot = await loadTiledRecoverySnapshot(offered);
+      expect(snapshot).not.toBeNull();
+      expect(snapshot?.session.document.layers).toEqual([]);
+      snapshot?.release();
+    });
+
+    it('rejects zero-sized dimensions cleanly with limit status before reading pixels', async () => {
+      const readLayerPixels = vi.fn(() => solidPixels(1, 1, 0, 0, 0));
+      const doc = makeDoc('Zero Canvas', 1, 1);
+      const brokenDoc: Document = { ...doc, width: 0, height: 0 };
+
+      const result = await saveTiledRecoverySession({
+        document: brokenDoc,
+        savedSelections: EMPTY_SAVED_SELECTIONS,
+        readLayerPixels,
+        readMaskPixels: () => null,
+        tabId: 'tab-zero-size',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+
+      expect(result.status).toBe('limit');
+      expect(readLayerPixels).not.toHaveBeenCalled();
+      expect(autosaveProtectionForTab('tab-zero-size').code).toBe('limit');
+    });
+  });
+});
+
+describe('sessionRecovery.savepoint', () => {
+  // A save marks the exact document it wrote. A checkpoint of that document is
+  // removed (and not re-written by a still-dirty Library tab); a checkpoint of
+  // later edits is kept and says it is newer than the save.
+  describe('recovery checkpoints after a save', () => {
+    beforeEach(() => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+    const base = createDocument({ name: 'Poster', width: 1, height: 1, layers: [layer] });
+    const edited = (from: Document, name: string): Document => ({ ...from, name, revision: from.revision + 1 });
+    const writeCheckpoint = (tabId: string, document: Document) => saveTiledRecoverySession({
+      document,
+      savedSelections: EMPTY_SAVED_SELECTIONS,
+      readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }),
+      readMaskPixels: () => null,
+      tabId,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    // What useDocumentIO passes after a save: remove only while the tab shows the saved document.
+    const settleRecoveryCheckpointAfterSave = (tabId: string, liveDocument: () => Document) =>
+      cleanupRecoveryCheckpoint(tabId, null, () => recoverySavepointCovers(tabId, liveDocument(), EMPTY_SAVED_SELECTIONS));
+    const live = (document: Document) => () => document;
+
+    it('save then quit: the saved document leaves nothing to offer, even while its tab stays dirty', async () => {
+      const tabId = 'tab-save-quit';
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
+
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
+      await expect(settleRecoveryCheckpointAfterSave(tabId, live(base))).resolves.toMatchObject({ outcome: 'cleared' });
+      // A Library save keeps the tab dirty, so the writer runs again at departure.
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'unchanged', writtenTiles: 0 });
+
+      await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    });
+
+    it('a held tab keeps its copy through every cleanup, and is copied even while its save stands', async () => {
+      const tabId = 'tab-held';
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
+      holdRecoveryCopy(tabId);
+      try {
+        await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
+        await expect(settleRecoveryCheckpointAfterSave(tabId, live(base))).resolves.toMatchObject({ outcome: 'superseded' });
+        // Closing the tab.
+        await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'superseded' });
+        await expect(clearRecoverySession(tabId)).resolves.toBe(false);
+        await expect(loadRecoverySession(tabId)).resolves.not.toBeNull();
+      } finally { releaseRecoveryCopy(tabId); }
+      await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'cleared' });
+      await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    });
+
+    it('save then quit before the save-time cleanup ran: the departure write removes the stale checkpoint', async () => {
+      const tabId = 'tab-save-quit-writer';
+      await writeCheckpoint(tabId, base);
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
+
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'unchanged' });
+      await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    });
+
+    it('save, edit, quit: the checkpoint of the later edits is offered and says it is newer', async () => {
+      const tabId = 'tab-save-edit-quit';
+      await writeCheckpoint(tabId, base);
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS, savedAt: Date.now() - 1000 });
+      await settleRecoveryCheckpointAfterSave(tabId, live(base));
+
+      const after = edited(base, 'Poster after save');
+      await expect(writeCheckpoint(tabId, after)).resolves.toMatchObject({ status: 'saved' });
+
+      const offered = await loadRecoverySession(tabId);
+      expect(offered && isTiledRecoverySession(offered) ? offered.document.name : null).toBe('Poster after save');
+      expect(offered ? recoveryCheckpointNewerThanSave(offered) : null).toBe(true);
+      expect(RECOVERY_STARTUP_NOTICE_COPY.single(offered!.name, '2 min ago', recoveryCheckpointNewerThanSave(offered!)))
+        .toBe('Unsaved work on “Poster after save” from 2 min ago. Restore opens it in the editor; undo history starts empty. Has edits made after your last save.');
+    });
+
+    it('keeps a checkpoint written after the save when cleanup runs late', async () => {
+      const tabId = 'tab-save-race';
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS });
+      const after = edited(base, 'Edited before cleanup');
+      await expect(writeCheckpoint(tabId, after)).resolves.toMatchObject({ status: 'saved' });
+
+      // The tab now shows the edited document, so the save no longer covers it.
+      await expect(settleRecoveryCheckpointAfterSave(tabId, live(after))).resolves.toMatchObject({ outcome: 'superseded' });
+      const kept = await loadRecoverySession(tabId);
+      expect(kept && isTiledRecoverySession(kept) ? kept.document.name : null).toBe('Edited before cleanup');
+    });
+
+    it('protects the document again once its save stops counting', async () => {
+      const tabId = 'tab-save-invalidated';
+      let saved = true;
+      noteRecoverySavepoint(tabId, base, { savedSelections: EMPTY_SAVED_SELECTIONS, stillSaved: () => saved });
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'unchanged' });
+
+      saved = false;
+      await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
+      const protectedCopy = await loadRecoverySession(tabId);
+      expect(protectedCopy && isTiledRecoverySession(protectedCopy) ? protectedCopy.document.name : null).toBe('Poster');
+      expect(protectedCopy ? recoveryCheckpointNewerThanSave(protectedCopy) : null).toBe(false);
+    });
+
+    it('does not say newer when no save is known', () => {
+      expect(RECOVERY_STARTUP_NOTICE_COPY.single('Poster', 'just now'))
+        .toBe('Unsaved work on “Poster” from a moment ago. Restore opens it in the editor; undo history starts empty.');
+      expect(RECOVERY_STARTUP_NOTICE_COPY.waiting(3)).toBe('Unsaved work on 3 documents from an earlier session.');
+    });
+  });
+});
+
+describe('sessionRecovery.snapshot', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  async function fixture(tabId: string, empty = false) {
+    const layer = { ...createRasterLayer({ name: 'Layer', width: 2, height: 1 }), hasMask: true };
+    const document = createDocument({ name: 'A', width: 2, height: 1, layers: empty ? [] : [layer] });
+    if (!empty) document.selection = createSelectionFromMask(2, 1, new Float32Array([1, 0]), 0);
+    const save = async (value: number) => {
+      const result = await saveTiledRecoverySession({
+        document: { ...document, name: String(value), revision: value }, tabId,
+        viewport: { zoom: value, panX: value, panY: -value },
+        readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(value) }),
+        readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(value + 1) }),
+      });
+      expect(result.status).toBe('saved');
+      const offer = await loadRecoverySession(tabId);
+      if (!offer || !isTiledRecoverySession(offer)) throw new Error('Expected tiled offer.');
+      return offer;
+    };
+    return { offer: await save(1), save };
+  }
+
+  async function rewrite(offer: StoredTiledSession, change: (record: TileDocumentRecord<StoredTiledSession>) => void) {
+    const store = new IndexedDbTileStore();
+    const record = await store.loadDocument<StoredTiledSession>(offer.tileDocumentId);
+    if (!record) throw new Error('Expected stored record.');
+    change(record);
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-tile-checkpoints');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('documents', 'readwrite');
+        transaction.objectStore('documents').put(record, record.documentId);
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      };
+    });
+  }
+
+  describe('recovery inventory with corrupt original sources', () => {
+    it('falls back to an older legacy checkpoint for the same tab when tiled metadata is corrupt', async () => {
+      const { offer } = await fixture('same-tab');
+      await saveRecoverySession(new Uint8Array([1, 2, 3]), { name: 'Legacy', width: 2, height: 1, layerCount: 1, savedAt: 1 }, 'same-tab');
+      await rewrite(offer, record => { record.payload.document.originalEmbeddedSources = { 'embedded-broken': 'not-a-blob' } as unknown as NonNullable<StoredTiledSession['document']['originalEmbeddedSources']>; });
+      const single = await loadRecoverySession('same-tab');
+      const inventory = await readRecoveryInventory({ lockManager: null });
+      expect.soft(single?.name).toBe('Legacy');
+      expect.soft(inventory.status === 'read' ? inventory.sessions.find(session => session.tabId === 'same-tab')?.name : null).toBe('Legacy');
+    });
+    it('keeps healthy offers available when one record has a corrupt source registry', async () => {
+      await fixture('healthy');
+      const { offer } = await fixture('corrupt');
+      await rewrite(offer, record => { record.payload.document.originalEmbeddedSources = { 'embedded-broken': 'not-a-blob' } as unknown as NonNullable<StoredTiledSession['document']['originalEmbeddedSources']>; });
+      const inventory = await readRecoveryInventory({ lockManager: null });
+      expect(inventory.status).toBe('read');
+      if (inventory.status === 'read') expect(inventory.sessions.map(session => session.tabId)).toContain('healthy');
+    });
+  });
+
+  describe('a layer whose mask is gone', () => {
+    const layer = { ...createRasterLayer({ name: 'Layer', width: 2, height: 1 }), hasMask: true };
+    const photo = (name: string) => createDocument({ id: 'photo', name, width: 2, height: 1, layers: [layer] });
+    const save = (tabId: string, document: ReturnType<typeof photo>, mask: number | null, storedDocument?: ReturnType<typeof photo>) => saveTiledRecoverySession({
+      document, storedDocument, tabId, viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(9) }),
+      readMaskPixels: () => mask === null ? null : { width: 2, height: 1, data: new Uint8Array(8).fill(mask) },
+    });
+
+    it('is written as the caller prepared it, and the checkpoint still answers for the live document', async () => {
+      const live = photo('first');
+      expect(await save('gone', live, null, { ...live, layers: [{ ...layer, hasMask: false }] })).toMatchObject({ status: 'saved' });
+      const stored = await loadRecoverySession('gone');
+      expect(stored && isTiledRecoverySession(stored) && [stored.document.layers[0]!.hasMask, stored.layerResources[0]!.mask]).toEqual([false, null]);
+      expect(await save('gone', live, null)).toMatchObject({ status: 'unchanged' });
+    });
+
+    const answer = async (tabId: string, documentId = 'photo', asked = layer) => {
+      const found = (await loadRecoveryLayerMasks(tabId, documentId, [asked])).get(asked.id);
+      return found?.kind === 'recovered' ? Math.round(found.mask.data[1]! * 255) : found?.kind;
+    };
+    const unreadable = (run: () => Promise<unknown>) => {
+      const spy = vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockRejectedValue(new Error('busy'));
+      return run().finally(() => { spy.mockRestore(); });
+    };
+
+    it('finds its last mask in the checkpoint of the same document, at the same size', async () => {
+      await save('kept', photo('first'), 51);
+      expect(await answer('kept')).toBe(51);
+      expect(await answer('kept', 'another photo')).toBeUndefined();
+      expect(await answer('kept', 'photo', { ...layer, sourceSize: { w: 1, h: 2 } })).toBeUndefined();
+      expect(await answer('another tab')).toBeUndefined();
+    });
+
+    it('leaves the last checkpoint alone when its mask cannot be read at all', async () => {
+      await save('lost', photo('first'), 77);
+      expect(await save('lost', photo('later'), null)).toMatchObject({ status: 'failed' });
+      expect((await loadRecoverySession('lost'))?.name).toBe('first');
+      expect(await answer('lost')).toBe(77);
+    });
+
+    it('keeps an unreadable mask through any number of later checkpoints, and drops it once it is left out', async () => {
+      await save('unread', photo('first'), 88);
+      const group = { ...layer, maskEnabled: false, blendMode: 'multiply' as const };
+      for (const name of ['second', 'third', 'fourth', 'fifth']) {
+        const live = createDocument({ id: 'photo', name, width: 2, height: 1, layers: [group] });
+        expect((await saveTiledRecoverySession({
+          document: live, storedDocument: { ...live, layers: [{ ...group, hasMask: false }] }, unreadMaskLayers: [group],
+          tabId: 'unread', viewport: { zoom: 1, panX: 0, panY: 0 },
+          readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(9) }), readMaskPixels: () => null,
+        })).status).toBe('saved');
+        await unreadable(async () => { expect(await answer('unread')).toBe('unreadable'); });
+        expect(await answer('unread')).toBe(88);
+      }
+      const stored = await loadRecoverySession('unread') as StoredTiledSession;
+      expect([stored.name, stored.document.layers[0]!.hasMask, stored.layerResources[0]!.mask]).toEqual(['fifth', false, null]);
+      // The photo restores whatever the mask does, and the mask is offered with what the layer needs to take it back.
+      expect(await loadTiledRecoverySnapshot(stored)).not.toBeNull();
+      expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ layerId: layer.id, maskEnabled: false, blendMode: 'multiply', pixels: { width: 2, height: 1 } }]);
+      await unreadable(async () => { expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ pixels: null }]); });
+      const damaged = vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockResolvedValue(null);
+      expect(await answer('unread')).toBe('unreadable');
+      damaged.mockRestore();
+      const live = photo('mask removed');
+      await save('unread', live, null, { ...live, layers: [{ ...layer, hasMask: false }] });
+      expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ pixels: 'missing' }]);
+    });
+
+    it('writes nothing over a checkpoint that does not hold the mask it was told to keep', async () => {
+      const live = photo('later');
+      await save('never', { ...photo('first'), layers: [{ ...layer, hasMask: false }] }, null);
+      expect(await saveTiledRecoverySession({ document: live, storedDocument: { ...live, layers: [{ ...layer, hasMask: false }] }, unreadMaskLayers: [layer],
+        tabId: 'never', viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8) }), readMaskPixels: () => null })).toMatchObject({ status: 'failed' });
+      expect((await loadRecoverySession('never'))?.name).toBe('first');
+    });
+  });
+
+  describe('coherent consuming recovery snapshots', () => {
+    it('refuses an older offered checkpoint after replacement even when resource keys are reused', async () => {
+      const { offer, save } = await fixture('replaced');
+      const replacement = await save(7);
+      await expect(loadTiledRecoverySnapshot(offer)).resolves.toBeNull();
+      const snapshot = await loadTiledRecoverySnapshot(replacement);
+      expect(snapshot?.session.name).toBe('7');
+      expect(snapshot?.consume(replacement.layerResources[0]!.source!)?.data).toEqual(new Uint8Array(8).fill(7));
+      snapshot?.release();
+    });
+
+    it('keeps source, mask, selection and metadata detached across replacement and deletion', async () => {
+      const { offer, save } = await fixture('detached');
+      const snapshot = await loadTiledRecoverySnapshot(offer);
+      if (!snapshot) throw new Error('Expected snapshot.');
+      expect(snapshot.globalInventoryBudget).toBe('unassessed');
+      await save(7);
+      await clearRecoverySession(offer.tabId);
+      expect(snapshot.session.viewport).toEqual({ zoom: 1, panX: 1, panY: -1 });
+      const refs = snapshot.session.layerResources[0]!;
+      await expect(loadTiledRecoveryPixels(snapshot, refs.source!)).resolves.toMatchObject({ data: new Uint8Array(8).fill(1) });
+      await expect(loadTiledRecoveryPixels(snapshot, refs.mask!)).resolves.toMatchObject({ data: new Uint8Array(8).fill(2) });
+      expect(snapshot.consume(snapshot.session.selectionResource!)?.data).toEqual(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]));
+      expect(snapshot.consume(refs.source!)).toBeNull();
+      snapshot.release();
+    });
+
+    it('does not consume on mismatched dimensions and permanently releases unread resources', async () => {
+      const { offer } = await fixture('retire');
+      const snapshot = await loadTiledRecoverySnapshot(offer);
+      if (!snapshot) throw new Error('Expected snapshot.');
+      const refs = snapshot.session.layerResources[0]!;
+      expect(snapshot.consume({ ...refs.source!, width: 3 })).toBeNull();
+      expect(snapshot.consume(refs.source!)?.data).toEqual(new Uint8Array(8).fill(1));
+      snapshot.release();
+      snapshot.release();
+      expect(snapshot.consume(refs.mask!)).toBeNull();
+      expect(snapshot.consume(snapshot.session.selectionResource!)).toBeNull();
+    });
+
+    it('admits empty resource documents but still requires the exact checkpoint identity', async () => {
+      const { offer, save } = await fixture('empty', true);
+      const snapshot = await loadTiledRecoverySnapshot(offer);
+      expect(snapshot?.session.layerResources).toEqual([]);
+      snapshot?.release();
+      await save(7);
+      await expect(loadTiledRecoverySnapshot(offer)).resolves.toBeNull();
+    });
+
+    it('compares normalized legacy metadata and refuses a modern replacement', async () => {
+      const { offer, save } = await fixture('legacy', true);
+      await rewrite(offer, record => { delete record.payload.checkpointId; delete record.payload.document.lutAssets; });
+      const legacy = { ...offer };
+      delete legacy.checkpointId;
+      const snapshot = await loadTiledRecoverySnapshot(legacy);
+      expect(snapshot?.session.document.layoutFrames).toEqual([]);
+      snapshot?.release();
+      await expect(loadTiledRecoverySnapshot({ ...legacy, name: 'Different offer' })).resolves.toBeNull();
+      await save(7);
+      await expect(loadTiledRecoverySnapshot(legacy)).resolves.toBeNull();
+    });
+
+    it.each(['namespace', 'resources', 'metadata', 'array-property'] as const)('refuses malformed %s before returning a snapshot', async kind => {
+      const { offer } = await fixture('invalid-' + kind, true);
+      if (kind === 'namespace') offer.tileDocumentId = 'different-namespace';
+      else if (kind === 'resources') await rewrite(offer, record => { record.resourceIds = ['unexpected']; });
+      else if (kind === 'metadata') offer.name = 'x'.repeat(4 * 1024 * 1024);
+      else Object.assign(offer.document.layers, { unexpected: new Uint8Array(1) });
+      await expect(loadTiledRecoverySnapshot(offer)).resolves.toBeNull();
+    });
   });
 });

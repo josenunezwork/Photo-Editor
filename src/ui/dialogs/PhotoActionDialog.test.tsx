@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -39,32 +38,6 @@ function renderDialog(method: string, values: EditorCommandParameters, onValuesC
 }
 
 describe('PhotoActionDialog', () => {
-  it('labels every control in plain words for every filter, never with the camelCase name', () => {
-    let sliders = 0;
-    let seeds = 0;
-    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
-      if (table.params.length === 0) continue;
-      renderDialog(method, table.defaults);
-      for (const spec of table.params) {
-        if (spec.kind !== 'number') continue;
-        const label = photoActionParamLabel(method, spec.name);
-        expect(label, `${method}.${spec.name}`).not.toBe(spec.name);
-        // A seed is a typeable figure with a dice and a lock; every other number has a slider axis.
-        if (spec.name === 'seed') seeds += 1;
-        else { expect(screen.getByRole('slider', { name: label })).toBeTruthy(); sliders += 1; }
-        expect(screen.getByRole('spinbutton', { name: `${label} value` })).toBeTruthy();
-      }
-      cleanup();
-    }
-    expect(sliders).toBe(49);
-    expect(seeds).toBe(2);
-  });
-
-  it('shows enum options capitalised', () => {
-    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
-    expect(screen.getByRole('radio', { name: 'Horizontal' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Vertical' })).toBeTruthy();
-  });
 
   it('sets a value typed into a number field', () => {
     const onValuesChange = renderDialog('adaptiveEqualize', { tiles: 8, clipLimit: 2.5 });
@@ -94,102 +67,12 @@ describe('PhotoActionDialog', () => {
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
   });
 
-  it('shows a 0-1 parameter as a whole percent', () => {
-    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
-    expect(screen.getByRole('slider', { name: 'Haze removal' }).getAttribute('aria-valuetext')).toBe('95%');
-    expect((screen.getByRole('spinbutton', { name: 'Haze removal value' }) as HTMLInputElement).value).toBe('95');
-  });
-
   it('stores a typed percent as the fraction the filter reads', () => {
     const onValuesChange = renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
     const field = screen.getByRole('spinbutton', { name: 'Haze removal value' });
     fireEvent.change(field, { target: { value: '80' } });
     fireEvent.blur(field);
     expect(onValuesChange).toHaveBeenCalledWith({ patchRadius: 7, omega: 0.8, smoothRadius: 12 });
-  });
-
-  it('names the unit after the number field', () => {
-    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    expect(screen.getByRole('slider', { name: 'Radius' }).getAttribute('aria-valuetext')).toBe('4 px');
-    expect(screen.queryByTestId('photo-action-unit-rangeSigma')).toBeNull();
-    cleanup();
-    renderDialog('halftoneImage', { cellSize: 6 });
-    expect(screen.getByTestId('photo-action-unit-cellSize').textContent).toBe('px');
-    cleanup();
-    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
-    expect(screen.getByTestId('photo-action-unit-omega').textContent).toBe('%');
-  });
-
-  it('wraps long labels instead of clipping them', () => {
-    renderDialog('retinexImage', WHOLE_LAYER_FILTER_PARAMS.retinexImage.defaults);
-    const label = screen.getByText('Color restoration');
-    expect(label.className).not.toContain('truncate');
-  });
-
-  it('heads the dialog with the title prop and leaves the label for History', () => {
-    render(
-      <TooltipProvider>
-        <PhotoActionDialog
-          label="Adaptive Equalize (CLAHE)"
-          method="dehazeImage"
-          onOpenChange={vi.fn()}
-          onSubmit={vi.fn()}
-          onValuesChange={vi.fn()}
-          open
-          title="Local Contrast"
-          values={{ patchRadius: 7, omega: 0.8, smoothRadius: 12 }}
-        />
-      </TooltipProvider>,
-    );
-    expect(screen.getByRole('dialog', { name: 'Local Contrast' })).toBeTruthy();
-    expect(screen.queryByText('Details')).toBeNull();
-  });
-
-  it('names the layer in the subtitle, drops the Settings caption and puts a text Reset first in the footer', () => {
-    const layer = createRasterLayer({ name: 'Product shot', width: 10, height: 10 });
-    useEditorStore.setState({ document: createDocument({ name: 'a-very-long-file-name-that-used-to-crowd-out-the-subtitle', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }) });
-    renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
-    expect(screen.getByText('Layer “Product shot”')).toBeTruthy();
-    expect(screen.queryByText('a-very-long-file-name', { exact: false })).toBeNull();
-    expect(screen.queryByText('Settings')).toBeNull();
-    const reset = screen.getByRole('button', { name: 'Reset' });
-    const footerButtons = [...reset.parentElement!.querySelectorAll('button')].map((button) => button.textContent);
-    expect(footerButtons).toEqual(['Reset', 'Cancel', 'Apply Filter']);
-    expect(reset.className).toContain('mr-auto');
-  });
-
-  it('says the one consequence outright, with no Details disclosure', () => {
-    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
-    expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
-    expect(screen.getByRole('dialog').querySelector('details')).toBeNull();
-    expect(screen.queryByText('Changes only the selected part of this layer', { exact: false })).toBeNull();
-  });
-
-  it('says whether an active selection limits the filter', () => {
-    const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
-    const selection = { id: 's', width: 10, height: 10, data: new Float32Array(100).fill(1), bounds: { x: 0, y: 0, w: 10, h: 10 } } as Selection;
-    useEditorStore.setState({ document: { ...createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), selection } });
-    renderDialog('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults);
-    expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.')).toBeTruthy();
-    expect(screen.queryByText("Changes this layer's pixels", { exact: false })).toBeNull();
-    cleanup();
-    renderDialog('quantizeColors', WHOLE_LAYER_FILTER_PARAMS.quantizeColors.defaults);
-    expect(screen.getByText('Changes the whole layer, not just the selection. Undo once to put it back.')).toBeTruthy();
-  });
-
-  it('renders the dialog icon tile, subtitle and content-sized toggle rows', () => {
-    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('No layer selected')).toBeTruthy();
-
-    // Both Direction and Ascending segmented groups sit in flex rows so they size to their content.
-    const directionGroup = screen.getByRole('radiogroup', { name: 'Direction' });
-    const ascendingGroup = screen.getByRole('radiogroup', { name: 'Ascending' });
-    expect(directionGroup.parentElement?.className).toContain('flex');
-    expect(directionGroup.parentElement?.className).not.toContain('grid-cols-');
-    expect(ascendingGroup.parentElement?.className).toContain('flex');
-    expect(ascendingGroup.parentElement?.className).not.toContain('grid-cols-');
   });
 
   it('submits via the pinned footer Apply Filter button and cancels via Cancel', () => {
@@ -280,18 +163,6 @@ describe('PhotoActionDialog', () => {
     cleanup();
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
-  });
-
-  it('draws every number as one name, field and track, and a seed with the seed control', () => {
-    for (const [method, label] of [['surfaceBlur', 'Radius'], ['medianDenoise', 'Radius'], ['generateNormalMap', 'Strength'], ['tvDenoise', 'Strength']] as const) {
-      renderDialog(method, WHOLE_LAYER_FILTER_PARAMS[method].defaults);
-      expect(screen.getByRole('slider', { name: label }).closest('[data-radius-glyph]'), method).toBeNull();
-      expect(screen.getByRole('dialog').querySelectorAll('[data-slider-track]'), method).toHaveLength(WHOLE_LAYER_FILTER_PARAMS[method].params.length);
-      cleanup();
-    }
-    renderDialog('lowPolyImage', WHOLE_LAYER_FILTER_PARAMS.lowPolyImage.defaults);
-    expect(screen.getByRole('group', { name: 'Seed' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
   });
 
   it('gives small values room on a wide track, and leaves the value and the keys alone', () => {

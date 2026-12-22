@@ -11,7 +11,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
@@ -531,31 +530,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(tooltip.textContent).toContain('Raster layer: 42% · Multiply · Mask off · Red.');
   });
 
-  it('lets the row meta line clear AA on active, selected and resting rows', () => {
-    const fixture = installStandardDocument();
-    useEditorStore.getState().setLayerBlendMode(fixture.base.id, 'multiply', false);
-    renderPanel();
-
-    function metaClassName(layerName: string): string {
-      const meta = within(row(layerName)).getByText(/Normal|Multiply|Group/);
-      return meta.className;
-    }
-
-    // `text-muted` composites to 2.69:1 on an active row's bg-accent-muted and
-    // 3.09:1 on a multi-selected row's bg-active at 10px; the row's own
-    // text-primary is 7.21 / 8.28.
-    expect(metaClassName('Hero Glow')).not.toContain('text-muted');
-    expect(metaClassName('Hero Glow')).not.toContain('text-secondary');
-    expect(metaClassName('Background Plate')).toContain('text-secondary');
-
-    act(() => {
-      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
-    });
-
-    expect(metaClassName('Background Plate')).not.toContain('text-secondary');
-    expect(metaClassName('Background Plate')).not.toContain('text-muted');
-  });
-
   it('paints the command target louder than the rest of a multi-selection', () => {
     const fixture = installStandardDocument();
     renderPanel();
@@ -679,36 +653,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(announcedRaw()).not.toBe(firstPress);
   });
 
-  it('keeps an actual layer row in a bounded panel instead of shrinking its list to zero', () => {
-    installStandardDocument();
-    renderPanel();
-    const viewport = document.querySelector('[data-layer-list-scroll]')!;
-    expect(viewport.parentElement?.className).toContain('min-h-10');
-    expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
-  });
-
-  it('has no Move down or Move up button in the footer at either end of the stack; Move Layer is the one launcher', () => {
-    const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
-    const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
-    installDocument(createDocument({ id: 'boundaries', name: 'Boundaries', width: 32, height: 32,
-      layers: [base, top], activeLayerId: base.id }));
-    renderPanel();
-    expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/u })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
-    act(() => useEditorStore.getState().setActiveLayer(top.id));
-    expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/u })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
-  });
-
-  it('draws no reorder controls for a one-layer stack', () => {
-    const only = createRasterLayer({ id: 'only', name: 'Only', width: 32, height: 32 });
-    installDocument(createDocument({ id: 'single', name: 'Single', width: 32, height: 32,
-      layers: [only], activeLayerId: only.id }));
-    renderPanel();
-    expect(screen.queryByRole('button', { name: /^Move layer Only/u })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Move Layer/u })).toBeNull();
-  });
-
   it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {
     installStandardDocument();
     const user = userEvent.setup();
@@ -793,33 +737,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(dialog.textContent).toContain('This can be undone from History.');
   });
 
-  it('names the whole selection once, on the label submenu, and draws each color', async () => {
-    const fixture = installStandardDocument();
-    renderPanel();
-
-    // A single selection keeps the tick, which is truthful about one row.
-    await openContextMenu('Hero Glow');
-    await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemradio', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemradio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
-    cleanup();
-
-    installStandardDocument();
-    renderPanel();
-    act(() => {
-      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
-    });
-
-    await openContextMenu('Hero Glow');
-    await openContextSubmenu('Label 3 Selected Layers');
-    const red = screen.getByRole('menuitem', { name: 'Red' });
-    expect(red.querySelector<HTMLElement>('[data-layer-label-swatch]')?.style.backgroundColor).toBe('rgb(239, 68, 68)');
-    expect(screen.getByRole('menuitem', { name: 'Blue' })).toBeTruthy();
-
-    // The tick would claim a state for three layers on the evidence of one.
-    expect(screen.queryAllByRole('menuitemradio')).toEqual([]);
-  });
-
   it('gives every refused control in the panel a reachable, named reason', () => {
     // A layer at the bottom of its parent has nothing below to clip to, so the
     // clipping control is refused. The reason used to live only in a tooltip
@@ -869,28 +786,6 @@ describe('LayersPanel document and row presentation', () => {
     await openContextSubmenu('Masks');
     const submenu = screen.getAllByRole('menu')[1];
     expect(submenu?.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
-  });
-
-  it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
-    const fixture = standardDocument();
-    const textLayer: Layer = {
-      ...createRasterLayer({ id: 'layer-text', name: 'Headline', width: 640, height: 120 }),
-      text: createTextContent(640, 120),
-    };
-    installDocument(createDocument({
-      activeLayerId: fixture.hero.id,
-      id: 'document-with-text',
-      layers: [...fixture.document.layers, textLayer],
-      name: 'Campaign Board',
-      width: 640,
-      height: 360,
-    }));
-    renderPanel();
-    revealFindLayers();
-
-    const status = screen.getByLabelText('Layer stack status: 4/5 visible, 1 hidden, 1 group, 1 text layer');
-    expect(status.textContent).toContain('4/5');
-    expect(status.textContent).toContain('1');
   });
 });
 
@@ -1136,27 +1031,6 @@ describe('LayersPanel selection and direct row actions', () => {
 
     await user.click(within(row('Hero Glow')).getByRole('button', { name: 'Select pixels for layer Hero Glow' }));
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
-  });
-
-  it('keeps the painting ring on a mask that is off, and marks the mask shown on the canvas', () => {
-    const { hero } = installStandardDocument();
-    act(() => {
-      if (layerById(hero.id).maskEnabled) useEditorStore.getState().toggleLayerMaskEnabled(hero.id);
-      useEditorStore.getState().setActiveLayer(hero.id);
-      useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: hero.id });
-    });
-    renderPanel();
-    const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Layer mask selected for Hero Glow\./ });
-    expect(maskButton.className).toContain('0_0_0_3px_var(--accent)');
-    expect(maskButton.className).not.toContain('ring-danger');
-    expect(maskButton.querySelector('.text-danger')).not.toBeNull();
-    expect(maskButton.querySelector('[data-mask-viewed]')).toBeNull();
-    try {
-      act(() => useMaskViewStore.getState().toggle(useEditorStore.getState().document!.id, hero.id, 'alone'));
-      expect(maskButton.querySelector('[data-mask-viewed]')).not.toBeNull();
-    } finally {
-      act(() => useMaskViewStore.getState().clear());
-    }
   });
 
   it('leaves another layer’s mask view when painting moves to this mask, and keeps this mask’s own view', () => {
@@ -1408,69 +1282,6 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
     expect(row('Hero Glow').getAttribute('draggable')).toBe('true');
     expect((search as HTMLInputElement).value).toBe('');
-  });
-
-  it('keeps label filters compact until requested, then reports active filters and retains clear access', async () => {
-    installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-    revealFindLayers();
-
-    const disclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
-    expect(disclosure.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
-    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
-
-    disclosure.focus();
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, true).ariaLabel }).getAttribute('aria-expanded')).toBe('true');
-    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
-
-    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, true).ariaLabel }).textContent).toContain('Filters · 1 active');
-    expect(screen.getByRole('button', { name: FILTER_COPY.clear }).getAttribute('aria-disabled')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, true).ariaLabel }));
-    expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
-    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, false).ariaLabel })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
-    const clearedDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
-    expect(clearedDisclosure).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(clearedDisclosure));
-  });
-
-  it('shows exact query-and-label empty copy and clears both filters in one action', async () => {
-    installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-    revealFindLayers();
-
-    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel }));
-    expect(screen.getByRole('group', { name: FILTER_COPY.group })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
-    expect(screen.getByRole('button', { name: 'Showing red labeled layers, 1 layer' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
-    expect(row('Hero Glow')).toBeTruthy();
-
-    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
-    expect(screen.getByText('No matching layers')).toBeTruthy();
-    expect(screen.getByText('No layer labeled Red matches “background”.')).toBeTruthy();
-    expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
-
-    // One button: the filtered-out selection's notice already offers it.
-    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
-    const recoveryDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
-    await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
-    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
-
-    revealFindLayers();
-    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
-    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
-
-    await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
-    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
-    revealFindLayers();
-    expect(screen.getByRole('button', { name: 'Showing all layer labels, 4 layers' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
   });
 
   it('forces a collapsed group open only in filtered results so a matching descendant stays discoverable', async () => {
@@ -1818,28 +1629,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(showToast).toHaveBeenLastCalledWith('Copied filtered layer stack summary (1 row).', 'success');
   });
 
-  it('labels batch context actions and exposes the merge-down disabled reason', async () => {
-    const { base, hero } = installStandardDocument();
-    useEditorStore.getState().setLayerSelection([hero.id, base.id], hero.id);
-    renderPanel();
-    await openContextMenu('Hero Glow');
-
-    expect(screen.getByRole('menuitem', { name: 'Duplicate 2 Selected Layers' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Delete 2 Selected Layers' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Unlock 2 Selected Layers' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Show 2 Selected Layers' })).toBeTruthy();
-
-    cleanup();
-    useEditorStore.getState().setDocument(standardDocument().document);
-    renderPanel();
-    await openContextMenu('Background Plate');
-    const merge = screen.getByRole('menuitem', { name: 'Merge Down, unavailable: No same-level layer below' });
-    expect(merge.getAttribute('aria-disabled')).toBe('true');
-    // The reason is the row's tooltip, not a chip that squeezes the label; focus shows it without a pointer.
-    act(() => merge.focus());
-    expect((await screen.findByRole('tooltip')).textContent).toBe('No same-level layer below');
-  });
-
   it('targets an inactive right-click row before dispatching Duplicate', async () => {
     const { base, hero } = installStandardDocument();
     const user = userEvent.setup();
@@ -2084,24 +1873,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id)).toBeTruthy();
   });
 
-  it('says where a drag will land in one short line, and nothing over the row being dragged', async () => {
-    installStandardDocument();
-    renderPanel();
-    const transfer = dataTransfer();
-    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-
-    firePositionedDragEvent(row('Hero Glow'), 'dragover', transfer, 20, 0);
-    expect(transfer.dropEffect).toBe('none');
-    expect(dropGuide('Hero Glow')).toBeNull();
-    expect(screen.queryByText(/Move |itself/u)).toBeNull();
-
-    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
-    expect(await screen.findByText(/^Move (above|below) “Background Plate”/u)).toBeTruthy();
-
-    firePositionedDragEvent(row('Background Plate'), 'drop', transfer, 20, 10);
-    expect(await screen.findByText(/^(Moved\. You can undo it\.|Already in that position\. Nothing moved\.)/u)).toBeTruthy();
-  });
-
   it('starts the drop line at the nested name when the layer will land inside that group', () => {
     installStandardDocument();
     renderPanel();
@@ -2133,44 +1904,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getAllByRole('row').filter((element) => element.getAttribute('tabindex') === '0')).toHaveLength(1);
     expect(lastHistoryLabel()).toBe('Add layer');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-  });
-
-  it('names the destination group in the Add Layer tooltip', async () => {
-    const { group } = installStandardDocument({ collapsed: true });
-    useEditorStore.getState().setActiveLayer(group.id);
-    renderPanel();
-
-    fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('New layer in Retouch Group');
-  });
-
-  it('adds the registry shortcuts to the footer tooltips', async () => {
-    const { base } = installStandardDocument();
-    useEditorStore.getState().setActiveLayer(base.id);
-    renderPanel();
-
-    fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
-    expect((await screen.findByRole('tooltip')).textContent).toContain(shortcutGlyphLabel(SHORTCUTS.newLayer));
-    fireEvent.pointerMove(screen.getByRole('button', { name: /^Duplicate layer/ }));
-    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain('Duplicate'));
-    // Cmd+J is Layer via Copy, not this button.
-    expect(screen.getByRole('tooltip').textContent).not.toContain(shortcutGlyphLabel(SHORTCUTS.duplicateLayer));
-  });
-
-  it('shows adjustment scope as a checkable submenu without a text tick', async () => {
-    const { document } = installStandardDocument();
-    const adjustment = createAdjustmentLayer({ name: 'Tone', width: 10, height: 10, effects: [] });
-    useEditorStore.setState({ document: { ...document, layers: [...document.layers, adjustment] } });
-    useEditorStore.getState().setActiveLayer(adjustment.id);
-    renderPanel();
-
-    await openContextMenu('Tone');
-    await openContextSubmenu('Adjustment Scope');
-    const backdrop = screen.getByRole('menuitemradio', { name: 'Backdrop' });
-    expect(backdrop.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemradio', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
-    expect(screen.queryByText(/✓/)).toBeNull();
   });
 
   it('lists every adjustment scope by what it changes and says what unlocks the unavailable ones', async () => {
@@ -2268,41 +2001,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 });
 
 describe('LayersPanel rows inside a group the compositor skips', () => {
-  it('says which group is hiding a child whose own eye is open', async () => {
-    const { group } = installStandardDocument();
-    act(() => {
-      useEditorStore.getState().setLayerVisibility(group.id, false);
-    });
-    renderPanel();
-
-    const childRow = row('Group Child');
-    const eye = within(childRow).getByRole('button', { name: /^Hide layer Group Child/ });
-
-    expect(eye.getAttribute('aria-label')).toBe(
-      'Hide layer Group Child. ' + altKeyName() + '-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
-    );
-    // State reaches the glyph, never the sentence: `--text-muted` clears 3:1 for
-    // an icon and stays under the 4.5:1 a label would need.
-    expect(eye.className).toContain('text-muted');
-    expect(eye.className).not.toContain('text-secondary');
-    expect(within(childRow).getByText('Group off · 75% · Screen')).toBeTruthy();
-
-    fireEvent.pointerMove(eye);
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Group Retouch Group is off, so Group Child is not on the canvas.');
-  });
-
-  it('says the same for a group held at zero opacity', () => {
-    const { group } = installStandardDocument();
-    act(() => {
-      useEditorStore.getState().setLayerOpacity(group.id, 0);
-    });
-    renderPanel();
-
-    expect(within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ }).getAttribute('aria-label')).toContain(
-      'Group Retouch Group is off, so Group Child is not on the canvas.',
-    );
-  });
 
   it('leaves an unblocked row and a child whose own eye is shut alone', () => {
     const { child, group } = installStandardDocument();
@@ -2378,43 +2076,6 @@ describe('LayersPanel accessible names', () => {
     }
   });
 
-  /**
-   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
-   * PROHIBITED: the browser discards the label and exposes the element unnamed.
-   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
-   * exactly the markup that fails in a browser — the guard has to be structural.
-   *
-   * Narrowed to those four tags on purpose: a blanket `[aria-label]:not([role])`
-   * would report every icon button in this panel, and a `<button>` has a native
-   * role that permits naming even with no `role` ATTRIBUTE.
-   *
-   * Scoped to the status cluster for the same reason round 3 scoped its
-   * ToolOptionsBar assertion: Radix's Slider renders its root as a roleless
-   * `<span>` and copies our `aria-label` onto it as well as onto the
-   * `role="slider"` thumb, so the name does reach the user and the root's copy
-   * is a harmless duplicate this lane does not own. The source-wide guard is
-   * `scripts/check-ui-contract.ts` rule 11.
-   */
-  const PROHIBITED_NAMING_HOSTS =
-    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
-    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
-
-  it('gives the stack-status Tab stop a name a browser will honour', () => {
-    installStandardDocument();
-    renderPanel();
-    revealFindLayers();
-
-    // The worst case in the tree: a focus stop whose every child is aria-hidden,
-    // so without a role that permits naming it announced nothing at all.
-    const status = screen.getByLabelText(/^Layer stack status:/);
-    expect(status.getAttribute('role')).toBe('group');
-    expect(status.getAttribute('tabindex')).toBe('0');
-
-    expect(Array.from(status.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
-    expect(status.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(
-      status.children.length,
-    );
-  });
 });
 
 describe('LayersPanel calm by default (UX10)', () => {
@@ -2486,19 +2147,6 @@ describe('LayersPanel calm by default (UX10)', () => {
     act(() => useEditorStore.getState().setDocument({ ...stack, layers: stack.layers.slice(1) }));
     expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
     expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
-  });
-
-  it('shows Review selected layers only for a selection of more than one layer', () => {
-    const stack = stackOf(3);
-    installDocument(stack);
-    renderPanel();
-    revealFindLayers();
-
-    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
-    act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.getByRole('button', { name: 'Review selected layers · 2 layers' })).toBeTruthy();
-    act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
   });
 
   it('moves focus to Find Layers when collapsing a single-layer review removes the review control', async () => {

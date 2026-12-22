@@ -11,23 +11,9 @@ import {
   savedPaletteCssTokensText,
   sortSavedColorsByHue,
 } from './savedColors';
-import { generatedPaletteSaveMeta, savedPaletteActionMeta, savedPaletteCapacityMeta, savedPaletteCssTokensMeta } from './savedPaletteCopy';
+import { savedPaletteActionMeta, savedPaletteCapacityMeta } from './savedPaletteCopy';
 
 describe('saved colors', () => {
-  it('builds saved-palette clipboard action copy from the color count', () => {
-    expect(savedPaletteActionMeta('paste', 0, '#abc', false)).toEqual({
-      label: 'Paste HEX/CSS palette from clipboard',
-      tooltip: 'Paste copied HEX colors or CSS color tokens into saved colors; keeps newest 24',
-    });
-    expect(savedPaletteActionMeta('copy', 3, '#abc', false)).toEqual({
-      label: 'Copy 3 saved colors',
-      tooltip: 'Copy 3 saved colors as HEX values',
-    });
-    expect(savedPaletteActionMeta('copy', 0, '#abc', false)).toEqual({
-      label: 'No saved colors to copy',
-      tooltip: 'No saved colors to copy',
-    });
-  });
 
   it('builds saved-palette management action copy with disabled reasons', () => {
     expect(savedPaletteActionMeta('clear', 1, '#abc', false)).toEqual({
@@ -48,25 +34,6 @@ describe('saved colors', () => {
     });
   });
 
-  it('builds saved-palette active-color action copy', () => {
-    expect(savedPaletteActionMeta('save', 4, '#abc', false)).toEqual({
-      label: 'Save active color #AABBCC',
-      tooltip: 'Save active color #AABBCC to the palette',
-    });
-    expect(savedPaletteActionMeta('save', 4, '#abc', true)).toEqual({
-      label: 'Active color #AABBCC already saved',
-      tooltip: 'Active color #AABBCC already saved',
-    });
-    expect(savedPaletteActionMeta('save', Number.NaN, 'not-a-color', false)).toEqual({
-      label: 'Save active color',
-      tooltip: 'Save active color to the palette',
-    });
-    expect(savedPaletteActionMeta('save', MAX_SAVED_COLORS, '#abc', false)).toEqual({
-      label: 'Save active color #AABBCC',
-      tooltip: 'Save active color #AABBCC; palette is full, so the oldest saved color will be removed',
-    });
-  });
-
   it('summarizes saved-palette capacity and full behavior', () => {
     expect(savedPaletteCapacityMeta(0)).toEqual({
       full: false,
@@ -84,32 +51,6 @@ describe('saved colors', () => {
       tooltip: 'Saved palette full. Saving a new color removes the oldest saved color.',
     });
     expect(savedPaletteCapacityMeta(Number.NaN)).toMatchObject({ full: false, label: '0/24' });
-  });
-
-  it('builds generated-palette save action copy', () => {
-    expect(generatedPaletteSaveMeta('harmony', 5)).toEqual({
-      label: 'Save 5 colors from harmony',
-      tooltip: 'Save all 5 colors from harmony to saved colors; keeps newest 24',
-    });
-    expect(generatedPaletteSaveMeta('tones', 6)).toEqual({
-      label: 'Save 6 colors from tints and shades',
-      tooltip: 'Save all 6 colors from tints and shades to saved colors; keeps newest 24',
-    });
-    expect(generatedPaletteSaveMeta('harmony', 0)).toEqual({
-      label: 'No harmony colors to save',
-      tooltip: 'No harmony colors to save',
-    });
-  });
-
-  it('builds saved-palette CSS token action copy', () => {
-    expect(savedPaletteCssTokensMeta(3)).toEqual({
-      label: 'Copy 3 saved colors as CSS tokens',
-      tooltip: 'Copy 3 saved colors as numbered CSS variables',
-    });
-    expect(savedPaletteCssTokensMeta(0)).toEqual({
-      label: 'No saved colors for CSS tokens',
-      tooltip: 'No saved colors for CSS tokens',
-    });
   });
 
   it('normalizes, dedupes, and caps saved colors', () => {

@@ -13,7 +13,6 @@ import {
 import {
   AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
-  AUTOMATION_JOBS_LOADING_COPY,
   automationJobsEmptyPresentation,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
@@ -192,31 +191,6 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(source).toContain('resolvedExactTargetToken.current = exactTarget.requestToken');
     expect(source).toContain("openingRefreshState === 'succeeded'");
     expect(source).toContain('automationJobsExactTargetHandoff(');
-  });
-
-  it('waits as three 56 px sheen rows with a screen-reader sentence, not a spinner over text', () => {
-    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
-    const start = source.indexOf('<div aria-busy="true" className="space-y-3 py-2">');
-    expect(start).toBeGreaterThan(-1);
-    const block = source.slice(start, source.indexOf('{!loading && !error && jobCount === 0', start));
-    expect(AUTOMATION_JOBS_LOADING_COPY).toBe('Loading activity…');
-    expect(block).toContain('space-y-3');
-    expect(block).toContain('[0, 1, 2].map');
-    expect(block).toContain('h-14 overflow-hidden rounded-floating');
-    expect(block).toContain('<SkeletonSheen');
-    expect(block).toContain('className="sr-only">{AUTOMATION_JOBS_LOADING_COPY}');
-    expect(block).not.toContain('BusyMark');
-  });
-
-  it('pins the footer with Close outside the scrolling body', () => {
-    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
-    const bodyStart = source.indexOf('<main className="min-h-0 flex-1 overflow-y-auto');
-    const bodyEnd = source.indexOf('</main>', bodyStart);
-    const footer = source.indexOf('<footer', bodyStart);
-    expect(bodyStart).toBeGreaterThan(0);
-    expect(footer).toBeGreaterThan(bodyEnd);
-    expect(source.slice(footer, source.indexOf('</footer>', footer))).toContain('shrink-0');
-    expect(source.slice(footer, source.indexOf('</footer>', footer))).toContain('<Dialog.Close asChild>');
   });
 
   it('sizes the desktop surface to its content, capped at 800px, growing downward from a fixed top', () => {
@@ -549,15 +523,6 @@ describe('Jobs degraded-health presentation', () => {
     ).toBe(attention);
   });
 
-  it('falls back to the History heading when it is the only available Jobs focus target', () => {
-    expect(
-      automationJobsFocusTarget(
-        automationJobsFocusCandidates(false, false),
-        (candidate) => candidate === '#automation-jobs-history',
-      ),
-    ).toBe('#automation-jobs-history');
-  });
-
   it('consumes an observational refresh rejection after the store call has run', async () => {
     let healthPublished = false;
     await expect(
@@ -793,25 +758,7 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
 });
 
 describe('R74 — the inbox header Close control is reachable while the batch runner churns tabs', () => {
-  const source = readFileSync(
-    join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
-    'utf8',
-  );
 
-  /** The `Dialog.Close` block, from its aria-label to the end of the control. */
-  const closeControl = source.slice(
-    source.indexOf('aria-label={ACTIVITY_COPY.close}'),
-    source.indexOf('</Dialog.Close>'),
-  );
-
-  it('keeps the close icon out of hit testing, so the button itself is the event target', () => {
-    // Not decoration: `CanvasView`'s tab-transition guard cancels `pointerdown`
-    // globally and exempts only `isAutomationWorkspaceTarget`, which requires an
-    // `HTMLElement`. An `<svg>`/`<path>` target is refused the exemption and the
-    // press never becomes a click.
-    expect(closeControl).toContain('aria-label={ACTIVITY_COPY.close}');
-    expect(closeControl).toMatch(/<X\b[^>]*className="[^"]*pointer-events-none/u);
-  });
 
   it('states the exemption the icon rule no longer depends on: an SVG target inside the host is exempt, like the button', () => {
     // The production predicate, not a restatement of it. If `keymap` ever

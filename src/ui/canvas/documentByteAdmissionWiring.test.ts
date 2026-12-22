@@ -9,8 +9,7 @@ import { describe, expect, it } from 'vitest';
  * copy, or upload exists is admission theater. Runtime tests cannot see that
  * ordering — the refused path performs no observable work either way — so this
  * suite pins it at the source level for every UI-shaped guarded callback,
- * following the source-scanning precedent of `MenuBar.memoDeps.test.ts` and
- * the agent-run rollback isolation suite. (That suite's own reference scan
+ * following the source-scanning precedent of the agent-run rollback isolation suite. (That suite's own reference scan
  * matches file paths in raw text, so it is deliberately not named here.)
  */
 

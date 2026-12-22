@@ -219,7 +219,7 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 //   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
 //   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
 //   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
-// Search for "── N." to jump. Readers that parse this file as text: @/lib/shell/toolStatus.test.ts, ../dialogs/MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
+// Search for "── N." to jump.
 // A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
 // from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -632,7 +632,7 @@ function includeAutomationInWorkspaceReset(
  * the same sentence, taken from the same constant so the two cannot drift.
  *
  * Declared at module scope on purpose: a binding inside the component would owe
- * `MenuBar.memoDeps.test.ts` a dependency-array entry it does not need.
+ * the menu memo a dependency-array entry it does not need.
  */
 function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
   if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {

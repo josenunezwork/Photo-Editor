@@ -42,7 +42,7 @@ import {
 // chord's accessible spelling in `shortcutAria.ts` and the focus and scope rules in
 // `shortcutBoundaries.ts`; their public names are re-exported here. The shortcuts sheet
 // (`shortcutHelp.ts`) is not: it loads only when opened, and an edge from here makes it start-up code.
-// Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
+// Readers that parse this file as text: none.
 export {
   SHORTCUTS,
   TOOL_SHORTCUTS,

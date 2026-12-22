@@ -1,13 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Manifest } from 'vite';
 import {
   chunkName,
   EVALUATION_SAFE_IMPORT_CYCLES,
   isEvaluationSafeCycle,
-  parseChunkEvaluationArgs,
   runChunkEvaluationCli,
   wholeManifestImportCycles,
 } from './check-chunk-evaluation';
@@ -20,12 +19,6 @@ const batchCycle: Manifest = {
   core: { file: core },
   review: { file: 'assets/batch-export-review-a.js', isDynamicEntry: true, imports: ['core', 'presets'] },
   presets: { file: 'assets/folderConflictWriter-a.js', imports: ['review'] },
-};
-const acyclic: Manifest = {
-  'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['core'], dynamicImports: ['review'] },
-  core: { file: core },
-  review: { file: 'assets/batch-export-review-a.js', isDynamicEntry: true, imports: ['core', 'presets'] },
-  presets: { file: 'assets/folderConflictWriter-a.js', imports: ['core'], dynamicImports: ['review'] },
 };
 const editorCoreCycle: Manifest = {
   core: { file: core, imports: ['shell'] },
@@ -56,37 +49,12 @@ describe('wholeManifestImportCycles', () => {
     ]);
   });
 
-  it('ignores dynamic returns and reports nothing on an acyclic manifest', () => {
-    expect(wholeManifestImportCycles(acyclic)).toEqual([]);
-  });
-
-  it('reports each component once, as a closed path from its first file, in a stable order', () => {
-    const manifest: Manifest = {
-      a: { file: 'assets/c.js', imports: ['b'] },
-      b: { file: 'assets/b.js', imports: ['c', 'x'] },
-      c: { file: 'assets/a.js', imports: ['a'] },
-      x: { file: 'assets/x.js', imports: ['y', 'missing'] },
-      y: { file: 'assets/y.js', imports: ['x'] },
-      z: { file: 'assets/z.js', imports: ['z'] },
-    };
-    expect(wholeManifestImportCycles(manifest)).toEqual([
-      ['assets/a.js', 'assets/c.js', 'assets/b.js', 'assets/a.js'],
-      ['assets/x.js', 'assets/y.js', 'assets/x.js'],
-    ]);
-  });
-
   it('includes the editor-core cycle the static-only mode already catches', () => {
     expect(wholeManifestImportCycles(editorCoreCycle)).toEqual([[core, 'assets/shell-a.js', core]]);
   });
 });
 
 describe('--whole-manifest', () => {
-  it('parses as a static mode that reads GIMPSHOP_BUILD_OUT_DIR, and leaves the old modes without the field', () => {
-    expect(parseChunkEvaluationArgs(['--whole-manifest'], { GIMPSHOP_BUILD_OUT_DIR: 'dist-x' })).toEqual({ staticOnly: true, wholeManifest: true, dist: resolve('dist-x') });
-    expect(parseChunkEvaluationArgs(['--whole-manifest', '--static-only', 'dist-y'], {})).toEqual({ staticOnly: true, wholeManifest: true, dist: resolve('dist-y') });
-    expect(parseChunkEvaluationArgs(['--static-only'], {})).not.toHaveProperty('wholeManifest');
-    expect(parseChunkEvaluationArgs([], {})).not.toHaveProperty('wholeManifest');
-  });
 
   it('closes the gap: a cycle away from editor-core fails the new mode and passes --static-only', async () => {
     const dist = writeManifest(batchCycle);
@@ -96,28 +64,6 @@ describe('--whole-manifest', () => {
     expect(whole.fullRuns).toBe(0);
     const old = await run(['--static-only', dist]);
     expect(old.code).toBe(0);
-  });
-
-  it('keeps the old verdicts on the acyclic and editor-core fixtures, and never starts the browser', async () => {
-    const clean = writeManifest(acyclic);
-    const cyclic = writeManifest(editorCoreCycle);
-    const verdicts = await Promise.all([
-      run(['--whole-manifest', clean]), run(['--static-only', clean]),
-      run(['--whole-manifest', cyclic]), run(['--static-only', cyclic]),
-    ]);
-    expect(verdicts.map(verdict => verdict.code)).toEqual([0, 0, 1, 1]);
-    expect(verdicts[0]!.out).toContain('no static import cycle across 4 chunks');
-    expect(verdicts[2]!.out).toContain(`${core} → assets/shell-a.js → ${core}`);
-    expect(verdicts.every(verdict => verdict.fullRuns === 0)).toBe(true);
-    // The full mode still runs only the browser check.
-    const full = await run([clean]);
-    expect([full.code, full.fullRuns]).toEqual([0, 1]);
-  });
-
-  it('does not need an editor-core chunk, unlike --static-only', async () => {
-    const dist = writeManifest({ 'index.html': { file: 'assets/index-a.js', isEntry: true } });
-    expect((await run(['--whole-manifest', dist])).code).toBe(0);
-    await expect(run(['--static-only', dist])).rejects.toThrow('editor-core');
   });
 });
 

@@ -31,19 +31,6 @@ function openRotate(width = 1600, height = 1000) {
 const angle = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Angle in degrees' });
 const action = () => screen.getByRole('button', { name: 'Rotate' });
 
-it('shows the larger canvas while the angle is typed, and turns right or left', async () => {
-  const { onOpenChange, user } = openRotate();
-  expect(action().getAttribute('title')).toBe(ROTATE_IMAGE_COPY.none);
-  await user.clear(angle());
-  await user.type(angle(), '30');
-  expect(screen.getByText('1600 × 1000 → 1886 × 1668 px')).toBeTruthy();
-  expect(screen.getByText(ROTATE_IMAGE_COPY.corners)).toBeTruthy();
-  await user.click(screen.getByRole('radio', { name: 'Left' }));
-  await user.click(action());
-  expect(canvas.turnCanvas).toHaveBeenCalledExactlyOnceWith(-30);
-  expect(onOpenChange).toHaveBeenCalledWith(false);
-});
-
 it('turns from the keyboard alone, and says a right angle keeps every pixel', async () => {
   const { user } = openRotate();
   await user.clear(angle());

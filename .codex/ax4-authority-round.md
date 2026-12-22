@@ -177,9 +177,9 @@ The brief's `:349` is exact.
 export function anthropicTurnUsage(response: unknown): AnthropicTurnUsageV1 {
 ```
 It returns `cacheCreationInputTokens`, `cacheReadInputTokens`, `inputTokens`, `outputTokens`. Its
-consumer is the design-council path: `src/lib/automation/provider/councilDispatch.ts:94`
+consumer is the design-council path: `councilDispatch.ts:94`
 (`reportUsage`, "accumulates this call's cost telemetry") and
-`src/lib/automation/studio/council/designCouncilBoard.ts:101-105`:
+`designCouncilBoard.ts:101-105`:
 ```
  * Cost telemetry comes from `context.reportUsage`, which only the port can call
  * because only the port sees the provider response. A port that never calls it

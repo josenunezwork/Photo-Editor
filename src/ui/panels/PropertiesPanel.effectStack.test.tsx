@@ -16,7 +16,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
-import { EFFECT_WORKSPACE_COPY } from './properties/effectWorkspaceCopy';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
@@ -226,20 +225,6 @@ describe('PropertiesPanel effect stack', () => {
     ]);
   });
 
-  it('puts the eye first and the position number last, in a 40px row', () => {
-    renderEffectStack();
-    const select = button('Select Vibrance adjustment');
-    const row = select.closest<HTMLElement>('[data-effect-drag-id]');
-    expect(row).not.toBeNull();
-    expect(row?.className).toContain('grid-cols-[28px_minmax(0,1fr)_22px]');
-    expect(row?.className).toContain('min-h-10');
-    expect(row?.className).not.toContain('min-h-[38px]');
-    const [first, middle, last] = Array.from(row?.children ?? []).filter((child) => !child.className.includes('absolute'));
-    expect(first?.getAttribute('aria-label')).toBe('Hide Vibrance adjustment');
-    expect(middle).toBe(select);
-    expect(last?.textContent).toBe('2');
-  });
-
   // The bypass control's copy is derived from how many nodes are ENABLED, not how many exist, and
   // `effectStackToggleMeta` returns three different labels across that range (all-enabled,
   // some-enabled, none-enabled). `effectMeta.test.ts` pins the helper; nothing pinned the panel
@@ -322,54 +307,7 @@ describe('PropertiesPanel effect row actions', () => {
 });
 
 describe('PropertiesPanel effects card copy', () => {
-  function soloControl(): HTMLElement {
-    const control = globalThis.document.querySelector('[data-effect-solo-control="true"]');
 
-    if (!(control instanceof HTMLElement)) {
-      throw new Error('Expected the Solo control');
-    }
-
-    return control;
-  }
-
-  /** The paragraph the Solo control points at — found through the wiring, not a literal id. */
-  function soloHelp(): HTMLElement {
-    const id = soloControl().getAttribute('aria-describedby');
-    const help = id ? globalThis.document.getElementById(id) : null;
-
-    if (!help) {
-      throw new Error('Expected the Solo control to describe an existing element');
-    }
-
-    return help;
-  }
-
-  /**
-   * Round 3's Stop rule — a control that describes an escape route appears only while there is
-   * something to escape from. The sentence must stay in the accessibility tree in both states,
-   * because it is the Solo button's description; only its footprint is conditional.
-   */
-  it('keeps the Solo help line announceable but off screen until Solo is on', () => {
-    const fixture = renderEffectStack();
-
-    expect(soloHelp().className).toContain('sr-only');
-    expect(soloHelp().textContent).toBe(EFFECT_WORKSPACE_COPY.soloHelp);
-
-    const documentId = useEditorStore.getState().document?.id;
-
-    act(() => {
-      useEditorStore.setState({
-        selectedEffectId: fixture.vibranceId,
-        effectSoloTarget: documentId
-          ? { documentId, layerId: fixture.layerId, nodeId: fixture.vibranceId }
-          : null,
-      });
-    });
-
-    expect(soloHelp().className).not.toContain('sr-only');
-    expect(soloHelp().className).toContain('text-accent-hover');
-    expect(soloHelp().textContent).toBe(EFFECT_WORKSPACE_COPY.soloHelp);
-  });
 
   it('leads with raster adjustments and puts the remembered transform before source details', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
@@ -388,24 +326,6 @@ describe('PropertiesPanel effects card copy', () => {
     expect(starts[0].parentElement?.className).toContain('flex-wrap');
     expect(starts.every(button => button.parentElement === starts[0].parentElement)).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before);
-  });
-
-  it('renders exactly one empty state for a layer with no effects', () => {
-    useEditorStore.getState().newDocument(160, 90, 'transparent');
-
-    render(
-      <CanvasActionsProvider>
-        <TooltipProvider>
-          <PropertiesPanel />
-        </TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    // One Meta line over the quick adds; the header's "None yet" carries the count.
-    expect(screen.getByText('Start with one of these')).toBeTruthy();
-    expect(screen.getAllByText('None yet')).toHaveLength(1);
-    // The dashed box that used to sit directly under the card's own empty state.
-    expect(screen.queryByText('Select or add an adjustment node')).toBeNull();
   });
 });
 

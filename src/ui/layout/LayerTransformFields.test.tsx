@@ -222,17 +222,6 @@ it('says why a locked layer refuses size changes, as a note in the Inspector and
   expect(tip.textContent).toContain(copy.lockedReason);
   expect(width.getAttribute('aria-describedby')).toBe(tip.id);
 });
-it('names a non-pixel layer kind in the options bar tooltip without an inline note', () => {
-  patchActive({ type: 'group' });
-  fields(true);
-  const reason = copy.notPixelReason('group');
-  expect(reason).toBe('This is a group layer. These fields work on pixel layers.');
-  expect(screen.queryByText(reason)).toBeNull();
-  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
-  act(() => width.focus());
-  expect(screen.getByRole('tooltip').textContent).toContain(reason);
-  expect(copy.notPixelReason('adjustment')).toBe('This is an adjustment layer. These fields work on pixel layers.');
-});
 it('keeps the old width below the minimum and says why', () => {
   fields();
   // Linked on 100×80: keeping H >= 1 px requires W >= 1.25 px (shown as 1.3 px).

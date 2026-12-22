@@ -34,7 +34,7 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   7. Sourcemap Attribution, Baselines and Allowances — VLQ span attribution, baseline schemas, allowance validation, and growth alarms evaluate per-change deltas.
 //   8. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
 //   9. Distribution Readers and CLI            — Dist scanners, git merge-base comparison, structured reports, and process exit share filesystem context.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────
@@ -361,12 +361,11 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
 // actually evicted.
 // ── 3. Source Pins and Forbidden Graphs ───────────────────────────────────────
 
-export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES = [
-  // Frontier M7 stage A: the task-success benchmark is test-and-harness-only.
-  // Scan every emitted Rollup chunk so an accidental lazy import cannot ship
-  // the benchmark while still satisfying the narrower entry/boot guards.
-  'src/lib/automation/benchmark/',
-] as const;
+/**
+ * Sources no emitted chunk may hold, lazy or not, scanned over every Rollup chunk. Empty since the task-success
+ * benchmark, a test-and-harness-only tree, was deleted; list a new harness-only tree here.
+ */
+export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES: readonly `src/${string}`[] = [];
 
 export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
@@ -1156,9 +1155,8 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
  * tree-shaking in any emitted JavaScript artifact — and neither may any other
  * dev-only provider endpoint the repo learns to speak.
  */
-// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
-// does: a gate that spelled the model out would itself be an offender against
-// the single-source-registry invariant it exists to protect.
+// Built from parts on purpose: a gate that spelled the model out would itself
+// break the single-source registry it protects.
 // ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
 
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');

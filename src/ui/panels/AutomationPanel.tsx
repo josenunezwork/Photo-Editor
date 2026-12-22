@@ -108,7 +108,7 @@ import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOC
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
 //   2. Report and Input Helpers       — Report projections, editor text, verification labels, and document creation share panel inputs.
 //   3. Automation Panel Closure       — Recipe, batch, brief, mock-edit, command, and export UI share one operator state boundary.
-// Search for "── N." to jump. Readers that parse this file as text: AutomationPanel.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Agent and Companion Boundaries ─────────────────────────────────────────

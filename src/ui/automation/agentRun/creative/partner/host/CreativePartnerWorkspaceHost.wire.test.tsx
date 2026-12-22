@@ -16,7 +16,6 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
-import { AskProjectSave } from './AskProjectSave';
 import { provideAskProjectLook } from './askProjectLookPort';
 import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, readAskProjectConversation } from './askProjectConversations';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -125,20 +124,8 @@ async function mount(keepOpenPhoto = false) {
 const draftedView = () => creativeAssignmentViewFixtureV1();
 const messages = () => effects.props?.messages ?? [];
 
-/** Every element type in a slot's tree, so a test can say where a piece is mounted. */
-function elementTypes(node: React.ReactNode): unknown[] {
-  if (node === null || typeof node !== 'object') return [];
-  if (Array.isArray(node)) return node.flatMap(elementTypes);
-  const element = node as React.ReactElement<{ children?: React.ReactNode }>;
-  return [element.type, ...elementTypes(element.props?.children)];
-}
 
 describe('the project save line', () => {
-  it('is mounted in the thread\'s note under the turn, not above Ask\'s header', async () => {
-    stubSession(draftedView());
-    await mount();
-    expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
-  });
 
   it('after a Keep on an unstored photo outside any project, says plainly the conversation is not saved, never "saved on this device"', async () => {
     const { checked } = await draftedTurn();

@@ -115,7 +115,7 @@ export default tseslint.config(
       '.tmp/**',
       // Lane evidence directories that `.gitignore` keeps local: their scratch scripts can stay on
       // disk after a lane ends. Keep this list in step with the lane-evidence block in `.gitignore`;
-      // any other .artifacts/ file is still linted (scripts/eslint-artifacts.lint.test.ts).
+      // any other .artifacts/ file is still linted.
       '.artifacts/bootcut2/**',
       '.artifacts/bootcut3/**',
       '.artifacts/bootweight/**',
@@ -413,7 +413,7 @@ export default tseslint.config(
   // documents for `no-restricted-imports` — so configuring `no-restricted-syntax` here with only the
   // layering selectors would silently un-guard the record vocabulary across all of `src/lib`,
   // `src/engine`, `src/model` and `src/tools`. Both halves are shared constants precisely so this
-  // composition cannot drift; `eslintLayering.lint.test.ts` proves both still fire from here.
+  // composition cannot drift.
   {
     files: LOWER_LAYER_FILES,
     // Both exemptions of the block above are repeated for the same replace-not-merge reason: the

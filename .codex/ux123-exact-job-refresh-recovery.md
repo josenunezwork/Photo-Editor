@@ -88,7 +88,7 @@ Do not add a success message for healthy false or automatically consume it.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx src/ui/automation/jobs/AutomationJobsDialog.series.test.tsx
+npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts AutomationJobsDialog.focus.test.tsx AutomationJobsDialog.cancel.test.tsx AutomationJobsDialog.series.test.tsx
 npm run verify:quick
 npm run gate
 ```
