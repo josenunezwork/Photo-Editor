@@ -54,7 +54,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
+import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -437,7 +437,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine, FRAME_CASING } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -4365,7 +4365,7 @@ export function CanvasView() {
         [a.x + w / 2, a.y + h],
         [a.x + w, a.y + h],
       ] as const) {
-        context.fillStyle = '#1f1f22';
+        context.fillStyle = inkHandleFill(canvasInk);
         context.strokeStyle = accent;
         context.fillRect(handle[0] - 4, handle[1] - 4, 8, 8);
         context.strokeRect(handle[0] - 4, handle[1] - 4, 8, 8);
@@ -4436,7 +4436,7 @@ export function CanvasView() {
     const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
       const accent = canvasInk.ink;
       const handleFill = (kind: 'corner' | 'edge', index: number) => (
-        drag?.mode === kind && drag.handleIndex === index ? accent : '#1f1f22'
+        drag?.mode === kind && drag.handleIndex === index ? accent : inkHandleFill(canvasInk)
       );
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
@@ -4459,7 +4459,7 @@ export function CanvasView() {
       }
 
       context.closePath();
-      context.strokeStyle = FRAME_CASING;
+      context.strokeStyle = inkCasing(canvasInk, 0.6);
       context.lineWidth = outlineWidth + 2;
       context.stroke();
       context.strokeStyle = accent;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CANVAS_INK_FALLBACK, inkAlpha, inkCasing, readCanvasInk } from './canvasInk';
+import { CANVAS_INK_FALLBACK, inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './canvasInk';
 
 const root = document.documentElement;
 afterEach(() => { root.removeAttribute('style'); delete root.dataset.theme; });
@@ -24,6 +24,16 @@ describe('canvas ink', () => {
   it('cases a dark ink in white and a light ink in near-black', () => {
     expect(inkCasing({ ink: '#54a7ff', light: false }, 0.9)).toBe('rgba(14,14,16,0.9)');
     expect(inkCasing({ ink: '#1d4ed8', light: true }, 0.9)).toBe('rgba(255,255,255,0.9)');
+  });
+
+  it('fills a handle with the tone its ink shows on', () => {
+    expect(inkHandleFill({ ink: '#54a7ff', light: false })).toBe('#1f1f22');
+    expect(inkHandleFill({ ink: '#1d4ed8', light: true })).toBe('#ffffff');
+    for (const file of ['../CanvasView.tsx', './overlayPainters.tsx', './selectionDragOverlay.ts']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source, file).toContain('inkHandleFill(');
+      expect(source.match(/'#1f1f22'/gu)?.length ?? 0, file).toBe(file === '../CanvasView.tsx' ? 1 : 0);
+    }
   });
 
   it('keeps the canvas and its painters free of their own blues', () => {

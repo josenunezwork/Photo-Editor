@@ -31,7 +31,7 @@ export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
     <div className="sr-only" role="status">{instructionsVisible ? preview.message : ''}</div>
     {rect ? <div
       aria-hidden="true"
-      className="pointer-events-none absolute z-[7] border border-accent bg-accent-veil"
+      className="pointer-events-none absolute z-[7] border border-accent bg-accent-veil shadow-[0_0_0_1px_var(--mark-casing)]"
       data-zoom-region-overlay="true"
       style={{ left, top, width, height }}
     /> : null}
