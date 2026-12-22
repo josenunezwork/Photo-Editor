@@ -410,43 +410,69 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     { label: COPY.detailOpenLabel, value: COPY.detailOpenValue, tone: 'muted', glyph: Clock },
   ], []);
 
-  const scheduledSection = (
+  // Only runs still to come stay above the form; everything else waits in the fold-out, newest first.
+  const upcoming = entries.filter(entry => entry.state === 'waiting' || entry.state === 'starting');
+  const earlier = entries.filter(entry => !upcoming.includes(entry)).sort((a, b) => b.at - a.at);
+
+  const viewInActivity = () => {
+    setOpen(false);
+    // The same request as Project Activity… in ⋯; focus comes back to the project's options from there.
+    window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', { detail: { opener: 'recipe-history', projectId: project.id } }));
+  };
+
+  const runRow = (entry: ScheduledRun) => {
+    const resolvedName = lookName(entry.methodId);
+    const formattedWhen = formatWhen(entry.at);
+    const refusal = refusalLine(entry, resolvedName);
+    return (
+      <li className="flex min-h-9 items-center justify-between gap-2 px-3 py-2" key={entry.id}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-medium leading-5 text-primary">{resolvedName}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] tabular-nums text-secondary">{formattedWhen}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${statePillClass(entry.state)}`}>
+              {COPY.state(entry.state)}
+            </span>
+          </div>
+          {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
+        </div>
+        {entry.state === 'waiting' ? (
+          <button
+            aria-label={COPY.cancelRunLabel(resolvedName, formattedWhen)}
+            className={GHOST}
+            onClick={() => { realScheduler()?.cancel(entry.id); }}
+            type="button"
+          >
+            {COPY.cancelRun}
+          </button>
+        ) : entry.state === 'started' ? (
+          // Only a run that started has anything in Activity.
+          <button
+            aria-label={COPY.viewInActivityLabel(resolvedName, formattedWhen)}
+            className={GHOST}
+            onClick={viewInActivity}
+            type="button"
+          >
+            {COPY.viewInActivity}
+          </button>
+        ) : null}
+      </li>
+    );
+  };
+
+  const scheduledSection = upcoming.length > 0 ? (
     <section aria-label={COPY.scheduledHeading} className="space-y-2 border-b border-hairline pb-3">
       <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.scheduledHeading}</h3>
-      <ul aria-label={COPY.scheduledHeading} className={ROW_CARD_CLASS}>
-        {entries.map((entry) => {
-          const resolvedName = lookName(entry.methodId);
-          const formattedWhen = formatWhen(entry.at);
-          return (
-            <li className="flex min-h-9 items-center justify-between gap-2 px-3 py-2" key={entry.id}>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium leading-5 text-primary">{resolvedName}</p>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] tabular-nums text-secondary">{formattedWhen}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${statePillClass(entry.state)}`}>
-                    {COPY.state(entry.state)}
-                  </span>
-                </div>
-                {refusalLine(entry, resolvedName) ? (
-                  <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusalLine(entry, resolvedName)}</p>
-                ) : null}
-              </div>
-              {entry.state === 'waiting' ? (
-                <button
-                  aria-label={COPY.cancelRunLabel(resolvedName, formattedWhen)}
-                  className={GHOST}
-                  onClick={() => { realScheduler()?.cancel(entry.id); }}
-                  type="button"
-                >
-                  {COPY.cancelRun}
-                </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      <ul aria-label={COPY.scheduledHeading} className={ROW_CARD_CLASS}>{upcoming.map(runRow)}</ul>
     </section>
-  );
+  ) : null;
+
+  // Open on its own only when the latest run did not go, so the reason is not hidden behind a click.
+  const earlierSection = earlier[0] ? (
+    <DialogDetails defaultOpen={earlier[0].state !== 'started'} summary={COPY.earlierRuns(earlier.length)}>
+      <ul aria-label={COPY.earlierRuns(earlier.length)} className={ROW_CARD_CLASS}>{earlier.map(runRow)}</ul>
+    </DialogDetails>
+  ) : null;
 
   return (
     <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
@@ -498,7 +524,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
               <p className="py-6 text-center text-[12px] text-secondary" role="status">{COPY.loadingLooks}</p>
             ) : !canSchedule ? (
               <>
-                {entries.length > 0 ? scheduledSection : null}
+                {scheduledSection}
                 {readError ? (
                   <div role="alert">
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
@@ -506,10 +532,11 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 ) : (
                   <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
                 )}
+                {earlierSection}
               </>
             ) : (
               <>
-                {entries.length > 0 ? scheduledSection : null}
+                {scheduledSection}
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
@@ -581,6 +608,8 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     />
                   ) : null}
                 </div>
+
+                {earlierSection}
 
                 {message ? (
                   <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">

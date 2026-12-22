@@ -181,6 +181,34 @@ describe('ScheduleRunDialog', () => {
     expect(before(screen.getByText(COPY.subtitle(project.name)), onDevice)).toBe(true);
   });
 
+  it('keeps only runs still to come above the form and folds earlier ones away, newest first', async () => {
+    const run = (id: string, state: string, day: number) => ({ id, projectId: 'p1', methodId: 'look-1', at: new Date(2030, 0, day, 9, 30).getTime(), runIfMissed: false, state });
+    const stored = JSON.stringify([run('old', 'missed', 1), run('new', 'started', 3), run('next', 'waiting', 5)]);
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, stored);
+    await openDialog();
+    expect(screen.getByRole('region', { name: COPY.scheduledHeading }).querySelectorAll('li')).toHaveLength(1);
+    const fold = screen.getByText('Earlier runs (2)').closest('details')!;
+    expect(fold.open).toBe(false);
+    expect([...fold.querySelectorAll('li')].map(row => row.textContent?.includes('Started'))).toEqual([true, false]);
+    const request = vi.fn();
+    window.addEventListener('gimpshop:open-automation-jobs', request, { once: true });
+    const view = [...fold.querySelectorAll('button')];
+    expect(view.map(button => button.textContent)).toEqual([COPY.viewInActivity]);
+    await act(async () => { fireEvent.click(view[0]!); });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ detail: { opener: 'recipe-history', projectId: 'p1' } }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(localStorage.getItem(RUN_SCHEDULE_STORAGE_KEY)).toBe(stored);
+  });
+
+  it('opens the earlier runs on its own when the latest one did not go', async () => {
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
+      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'missed' },
+    ]));
+    await openDialog();
+    expect(screen.getByText(COPY.earlierRuns(1)).closest('details')!.open).toBe(true);
+    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
+  });
+
   it('shows no Scheduled section when nothing is scheduled', async () => {
     await openDialog();
     expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
