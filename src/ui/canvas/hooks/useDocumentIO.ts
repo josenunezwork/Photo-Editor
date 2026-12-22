@@ -83,7 +83,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession, type SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
@@ -147,6 +147,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -751,6 +752,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                   compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
                 }
               : undefined,
+            uploadDeepToLayer: compositor.caps.colorBufferFloat
+              ? (layerId, pixels) => { compositor.uploadDeepPixelsToLayer(layerId, pixels); }
+              : undefined,
           },
         ));
         const extraNotes = await openedNotes;
@@ -790,7 +794,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               if (!documentStillPresent) {
                 return;
               }
-              liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
+              if (full.deepPixels) liveCompositor.uploadDeepPixelsToLayer(full.layerId, full.deepPixels);
+              else liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
               dirtyRef.current = true;
             } finally {
               full.close();
@@ -969,6 +974,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
@@ -1062,6 +1068,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const createdResourceIds = new Set<string>();
+      let unusableDepthLayers = 0;
 
       try {
         if (!tabTransitionRef.current) {
@@ -1072,8 +1079,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           createdResourceIds.add(loadedLayer.layer.id);
           compositor.resources.createLayerSourceTexture(loadedLayer.layer);
 
+          // Decoded one layer at a time, here, so a many-layer file never holds every layer's 16-bit copy at once.
           if (loadedLayer.bitmap) {
             compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+            const deep = readProjectLayerDepth(project, layerAssets.get(runtimeProject.sourceLayerIdByRuntimeId.get(loadedLayer.layer.id) ?? ''),
+              () => compositor.readLayerPixelsSrgb(loadedLayer.layer), () => { unusableDepthLayers += 1; });
+            if (deep) compositor.uploadDeepPixelsToLayer(loadedLayer.layer.id, deep);
           } else {
             compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
           }
@@ -1109,6 +1120,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
+          if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
+          else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1119,7 +1132,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, noteOpened],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -2518,6 +2531,40 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
+  // its own History and no project or file link. It opens unsaved, so closing it asks first.
+  const duplicateDocumentTab = useCallback(async (tabId: string): Promise<void> => {
+    if (activeDocumentTabIdRef.current !== tabId) {
+      await switchDocumentTab(tabId);
+      if (activeDocumentTabIdRef.current !== tabId) return;
+    }
+    const compositor = compositorRef.current;
+    const document = useEditorStore.getState().document;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!compositor || !document || !tab) return;
+    if (fullResolutionBlockReason(document.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(document.id); }
+      catch { showToast(FULL_RESOLUTION_COPY.failed, 'error'); return; }
+    }
+    const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
+    const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
+    let copy: File | null = null;
+    let reducedLayers = 0;
+    await runAsNewDocumentTab(name, async (transitionToken) => {
+      await openProject(copy!, { dirty: true, savedProjectName: null, recordRecent: false, announce: false, transitionToken });
+      if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.duplicateReduced(reducedLayers), 'info');
+    }, {
+      allowSessionByteCeiling: true,
+      // Read before the new tab exists: opening it pages the source's pixels out of the renderer.
+      beforePending: async (_token, source) => {
+        if (source.tabId !== tabId) throw new Error('The active tab changed before it could be duplicated.');
+        acquireTabBusy();
+        copy = await captureDocumentCopy(compositor, tabId, name, (layers) => { reducedLayers = layers; });
+      },
+      onFailure: () => showToast(DOCUMENT_TAB_MENU_COPY.duplicateFailed(tab.title), 'error'),
+    });
+  }, [acquireTabBusy, activeDocumentTabIdRef, compositorRef, documentTabsRef, openProject, runAsNewDocumentTab, showToast, switchDocumentTab]);
+
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
     | { action: 'save-to-project'; document: EditorDocument; link: ProjectDocumentLink }
@@ -3215,6 +3262,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     readonly savedSelections: ReturnType<ReturnType<typeof useEditorStore.getState>['savedSelectionsForDocument']>;
     readonly stored: Awaited<ReturnType<typeof settleMissingMasks>>;
     readonly archive: Uint8Array;
+    readonly reducedLayers: number;
   } | null>(null);
 
   const liveTabIsDirty = useCallback((tabId: string): boolean => (activeDocumentTabIdRef.current === tabId
@@ -3419,6 +3467,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       readySaveRef.current = null;
       const reused = !writableHandle && ready?.document === currentDocument && ready.savedSelections === savingSavedSelections ? ready : null;
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const { deepSaveOptions } = await import('./documentDepth');
+      let reducedLayers = reused?.reducedLayers ?? 0;
       const stored = reused?.stored
         ?? await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
@@ -3430,6 +3480,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
+        ...deepSaveOptions(compositor, stored.document, (layerIds) => { reducedLayers = layerIds.length; }),
       });
       archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
@@ -3468,7 +3519,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // the next Save opens the dialog at once. If even that fresh click is
           // refused, or the dialog cannot open at all, the download still works.
           if (!reused && isFsAccessGestureRefusal(error)) {
-            const kept = { document: currentDocument, savedSelections: savingSavedSelections, stored, archive };
+            const kept = { document: currentDocument, savedSelections: savingSavedSelections, stored, archive, reducedLayers };
             readySaveRef.current = kept;
             setTimeout(() => { if (readySaveRef.current === kept) readySaveRef.current = null; }, READY_SAVE_KEEP_MS);
             return refuse(projectSaveReadyReason(fileName));
@@ -3595,6 +3646,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
+          if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.savedReduced(fileName, reducedLayers), 'info');
           refusalReason = savedWithoutMasksReason(stored);
           editorComplete = true;
           return true;
@@ -3900,6 +3952,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     createNewDocumentInTab,
     createSample,
     createSampleInTab,
+    duplicateDocumentTab,
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,

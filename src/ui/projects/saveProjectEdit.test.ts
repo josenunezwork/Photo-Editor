@@ -65,6 +65,20 @@ describe('save a project photo edit', () => {
     expect(ports.captureLibrarySnapshot).toHaveBeenCalledOnce();
   });
 
+  it('says once per open 16-bit photo that the project copy holds 8 bits, and nothing for an 8-bit one', async () => {
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    const showToast = vi.fn();
+    const save = async (edited: typeof document) => {
+      useEditorStore.setState({ document: edited, hubOpen: false });
+      await expect(saveCurrentDocument({ ...actions, saveProject: vi.fn(), showToast })).resolves.toBe(true);
+    };
+    await save({ ...document, revision: document.revision + 1 });
+    expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
+    await save({ ...document, revision: document.revision + 2, bitDepth: 16 });
+    await save({ ...document, revision: document.revision + 3, bitDepth: 16 });
+    expect(showToast.mock.calls.filter(([message]) => message === COPY.savedIn8Bit)).toHaveLength(1);
+  });
+
   it('reports the storage needed for an edited photo and leaves it open for retry', async () => {
     rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
     const edited = { ...document, revision: document.revision + 1 };

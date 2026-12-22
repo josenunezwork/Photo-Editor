@@ -322,7 +322,8 @@ removed.
 > Restore a recovery copy to continue a document from an earlier session. A restore brings back visible
 > pixels, masks and the active selection.
 
-The pixels come back at 8 bits. Undo history and full float precision do not.
+A photo opened in 16 bits comes back in 16; any other photo's pixels come back at 8 bits. When storage has no room for the
+16-bit copy, the 8-bit one is kept and the restore says so. Undo history does not come back.
 
 On load, eligible recovery copies are announced by a one-line Hub notice ("Unsaved work on …
 from an earlier session.") with **Review…** and **Not Now** (×) (or **Restore** and **Review…** on a single-copy notice), never by a dialog over the app; **Review…** opens
@@ -639,8 +640,7 @@ keeps the red frame and leads with **Reload**. On restore you may see
 "The display is back. Checking whether the editor can resume with all your edits…". If it cannot:
 
 > The photo display returned, but the editor could not resume this session. Your saved files are
-> unchanged. Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo
-> history.
+> unchanged. Reload to check for a recovery copy. Restored tabs start with no Undo history.
 
 **A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
 distinguishes this from an application crash and offers **Reload**; the diagnostic log records

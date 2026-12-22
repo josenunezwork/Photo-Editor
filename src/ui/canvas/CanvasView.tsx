@@ -134,6 +134,7 @@ import {
   getRecoveryResourcePoolSize,
   isTiledRecoverySession,
   loadTiledRecoveryMaskFloat32,
+  loadTiledRecoveryDepth,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
@@ -149,6 +150,7 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
@@ -3446,13 +3448,15 @@ export function CanvasView() {
       prepare: async (documentId) => {
         const recorded = contextReopenSourceFor(documentId);
         if (!recorded) throw new Error('No source was recorded for this document.');
-        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize });
+        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize, deepSource: compositor.caps.colorBufferFloat });
       },
       install: (prepared, document) => installPreparedReopen(prepared, document as EditorDocument, {
         resources: compositor.resources,
         uploadImageToLayer: (layerId, source) => compositor.uploadImageToLayer(layerId, source),
         clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
         uploadPixelsToLayer: (layerId, width, height, pixels) => compositor.uploadPixelsToLayer(layerId, width, height, pixels),
+        uploadDeepPixelsToLayer: (layerId, pixels) => compositor.uploadDeepPixelsToLayer(layerId, pixels),
+        readLayerPixelsSrgb: (layer) => compositor.readLayerPixelsSrgb(layer),
       }),
       release: releasePreparedContextReopen,
       publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
@@ -6088,6 +6092,7 @@ export function CanvasView() {
     closeDocumentTab,
     createNewDocumentInTab,
     createSampleInTab,
+    duplicateDocumentTab,
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
@@ -6391,6 +6396,7 @@ export function CanvasView() {
         const concurrency = Math.min(getRecoveryResourcePoolSize(), layers.length);
         let nextLayerIndex = 0;
         let firstError: unknown = null;
+        let restoredIn8Bit = false;
 
         await Promise.all(
           Array.from({ length: concurrency }, async () => {
@@ -6419,7 +6425,13 @@ export function CanvasView() {
                   source = pixels.data;
                   createdResourceIds.push(layer.id);
                   resourceTracked = true;
-                  compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                  const deep = references.deepSource && compositor.caps.colorBufferFloat ? await loadTiledRecoveryDepth(snapshot, references.deepSource) : null;
+                  if (firstError !== null) return;
+                  if (deep) compositor.uploadDeepPixelsToLayer(layer.id, deep);
+                  else {
+                    compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                    if (sourceDocument.bitDepth === 16) restoredIn8Bit = true;
+                  }
                   source = null;
                 }
 
@@ -6477,6 +6489,9 @@ export function CanvasView() {
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
           { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
+        if (restoredIn8Bit) {
+          showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
+        }
         // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
         reportLostMasks(settled, 'restored', (message, tone) => {
           showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
@@ -9967,6 +9982,7 @@ export function CanvasView() {
       openFileList,
       openFolderPicker,
       openDocumentInTab,
+      duplicateDocumentTab,
       captureLibrarySnapshot,
       openLibrarySnapshotInTab,
       withTransientLibrarySnapshotDocument,

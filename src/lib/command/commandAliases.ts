@@ -34,6 +34,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'try sample: handoff': 'try sample: try sample text as code handoff css sample demo text html svg export code tour',
   'open recent': 'history previous files',
   'open folder in tabs': 'directory batch photos catalogue catalog browse folder',
+  'duplicate document': 'duplicate copy clone photo image tab second version',
   'close document': 'quit exit leave tab file photo image',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',

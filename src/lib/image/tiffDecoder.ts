@@ -770,6 +770,14 @@ export function isDeepTiff(bytes: Uint8Array): boolean {
   }
 }
 
+/** True for a TIFF of 16-bit whole numbers: deep, and without the out-of-range values a floating-point file may hold. */
+export function isSixteenBitIntegerTiff(bytes: Uint8Array): boolean {
+  if (!isDeepTiff(bytes)) return false;
+  const { reader, entries } = readHeader(bytes);
+  return readValues(reader, entries.get(TAG.bitsPerSample), 16).every((bits) => bits === 16)
+    && readValues(reader, entries.get(TAG.sampleFormat), 8).every((format) => format === 1);
+}
+
 /**
  * Opt-in deep-source TIFF decoder: preserves full 16-bit integer sRGB (`'rgba16-srgb'`) or
  * linear IEEE 754 binary16 (`'rgba16f-linear'` for floating-point TIFFs) without reducing to 8 bits.

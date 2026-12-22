@@ -25,6 +25,8 @@ export interface Document {
   height: number;
   dpi: number;
   colorSettings: DocumentColorSettings;
+  /** Set when the photo came in with 16 bits per channel, so saved copies keep them. Absent means 8. */
+  bitDepth?: 16;
   embeddedColorProfile: Uint8Array | null;
   guides: Guide[];
   annotations: Annotation[];
@@ -45,6 +47,7 @@ export interface CreateDocumentOptions {
   height: number;
   dpi?: number;
   colorSettings?: DocumentColorSettings;
+  bitDepth?: 16;
   embeddedColorProfile?: Uint8Array | null;
   guides?: Guide[];
   annotations?: Annotation[];
@@ -71,6 +74,7 @@ export function createDocument({
   height,
   dpi = 72,
   colorSettings = createDocumentColorSettings(),
+  bitDepth,
   embeddedColorProfile = null,
   guides = [],
   annotations = [],
@@ -92,6 +96,7 @@ export function createDocument({
       ...colorSettings,
       sourceProfile: { ...colorSettings.sourceProfile },
     },
+    ...(bitDepth ? { bitDepth } : {}),
     embeddedColorProfile: embeddedColorProfile ? embeddedColorProfile.slice() : null,
     guides: [...guides],
     annotations: [...annotations],
