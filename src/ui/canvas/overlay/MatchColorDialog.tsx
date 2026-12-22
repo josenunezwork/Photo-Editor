@@ -9,11 +9,13 @@ import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
-import { Dialog, Select, Slider } from '@/ui/primitives';
+import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
+/** The filter dialogs' row label, so both kinds of Image dialog read as one. */
+const LABEL_CLASS = 'text-[12px] leading-4 text-secondary';
 const KEEP_REASON_ID = 'match-color-keep-reason';
 /** Radix items cannot carry an empty value, so the unchosen state is a disabled sentinel option. */
 const CHOOSE_VALUE = '__choose__';
@@ -93,6 +95,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [clampNotice, setClampNotice] = useState<HeldClampNotice | null>(null);
   const [previewRetry, setPreviewRetry] = useState(0);
   const referenceInput = useRef<HTMLButtonElement>(null);
   const leaseTokenRef = useRef<string | null>(null);
@@ -211,6 +214,13 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   const hasSwatches = Boolean(activeLoaded && activeLoaded.targetSwatches.length > 0 && activeLoaded.referenceSwatches.length > 0);
   const targetLabel = review.source?.name?.trim() || review.target?.name?.trim() || 'This photo';
 
+  function changeStrength(next: number) {
+    if (next === strength) return;
+    setStrength(next);
+    setShown(null);
+    setFeedback('');
+  }
+
   function handleTurnOffCompare() {
     turnOffCompare?.();
     setFeedback('');
@@ -287,7 +297,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
         )}
 
         <div className="flex flex-col gap-2">
-          <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.reference}</span>
+          <span className={LABEL_CLASS}>{COPY.reference}</span>
           <Select
             className="h-8 w-full text-[13px]"
             groups={(['tab', 'layer'] as const)
@@ -310,28 +320,34 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.strength}</span>
-            <span aria-hidden="true" className="text-[12px] font-medium tabular-nums text-primary">{strength}%</span>
+            <span className={LABEL_CLASS}>{COPY.strength}</span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <DraftNumberInput
+                aria-label={`${COPY.strength} value`}
+                disabled={!asset}
+                label=""
+                max={100}
+                min={0}
+                onClamp={(typed, committed) => setClampNotice(heldClampNotice(COPY.strength, typed, committed, '%'))}
+                onCommit={next => { setClampNotice(null); changeStrength(Math.round(next)); }}
+                step={1}
+                value={strength}
+                variant="inline"
+              />
+              <span aria-hidden="true" className="text-[12px] tabular-nums text-muted">%</span>
+            </div>
           </div>
           <Slider
             disabled={!asset}
             label={COPY.strength}
             max={100}
             min={0}
-            onChange={value => {
-              setStrength(value);
-              setShown(null);
-              setFeedback('');
-            }}
-            onThumbDoubleClick={() => {
-              if (strength === 100) return;
-              setStrength(100);
-              setShown(null);
-              setFeedback('');
-            }}
+            onChange={changeStrength}
+            onThumbDoubleClick={() => changeStrength(100)}
             value={strength}
             valueText={`${strength}%`}
           />
+          <ClampNotice text={heldClampText(clampNotice, { [COPY.strength]: strength })} />
         </div>
 
         {statusText && (
