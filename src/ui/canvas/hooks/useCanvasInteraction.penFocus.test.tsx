@@ -165,6 +165,15 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     expect(canvas.dataset.anchors).toBe('0');
   });
 
+  it('does not stack a second anchor when the last one is double-clicked', () => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    press(canvas, [36, 71]);
+    expect(canvas.dataset.anchors).toBe('3');
+    press(canvas, [45, 80]);
+    expect(canvas.dataset.anchors).toBe('4');
+  });
+
   it('still closes and commits a path when the first anchor is clicked', () => {
     const { canvas, penTool } = selectPen();
     const before = useEditorStore.getState();

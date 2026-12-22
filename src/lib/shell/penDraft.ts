@@ -39,6 +39,18 @@ export function penDraftCanClose(anchors: readonly PenDraftAnchorLike[], point: 
   return anchors.length >= 2 && first !== undefined && point !== null && penAnchorsClose(first, point, penCloseDistance(zoom));
 }
 
+/** Half the drawn anchor square plus a pixel: a press this near the last anchor is on it. */
+const PEN_RETAKE_SCREEN_RADIUS_PX = 4;
+
+/**
+ * True when `point` is on the anchor just placed. That press takes the anchor up again;
+ * adding another there would leave two stacked anchors that look like one.
+ */
+export function penDraftRetakesLast(anchors: readonly PenDraftAnchorLike[], point: Point, zoom: number): boolean {
+  const last = anchors[anchors.length - 1];
+  return last !== undefined && penAnchorsClose(last, point, PEN_RETAKE_SCREEN_RADIUS_PX / Math.max(zoom, 0.001));
+}
+
 /** What a click on the first anchor would do, or null when the pointer is not on it. Two anchors enclose nothing. */
 export function penCloseCue(anchors: readonly PenDraftAnchorLike[], point: Point | null, zoom: number): string | null {
   if (!penDraftCanClose(anchors, point, zoom)) return null;

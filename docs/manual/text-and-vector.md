@@ -521,6 +521,8 @@ other kinds normalize a backwards drag.
 1. Press **P** (or pick **Pen**).
 2. Click to drop a corner anchor. Click **and drag** to pull symmetric handles through the
    anchor and make it smooth — releasing without moving leaves it a corner.
+   Press the anchor you just placed to reshape it: a click makes it a corner, a drag gives it
+   new handles.
 3. Click the first anchor again, within about 7 screen pixels, to close the subpath and
    commit it. The anchor grows and reads **Click to close** when the pointer is on it.
 
