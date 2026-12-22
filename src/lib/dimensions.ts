@@ -93,10 +93,10 @@ export function checkedRgba16BufferByteLength(width: number, height: number, lab
 
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
-    return (bytes / (1024 * 1024 * 1024)).toFixed(1) + 'GB';
+    return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
   }
 
-  return (bytes / (1024 * 1024)).toFixed(0) + 'MB';
+  return (bytes / (1024 * 1024)).toFixed(0) + ' MB';
 }
 
 function roundedDimension(value: number | null): number | null {

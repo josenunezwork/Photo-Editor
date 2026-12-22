@@ -135,18 +135,18 @@ describe('OpenRaster archive safety', () => {
 
     expect(() => parseOpenRasterArchive(archiveFromXml(layerXml, {
       'data/bomb.png': oversizedPng,
-    }))).toThrow(/data\/bomb\.png.*Maximum supported is 512MB/);
+    }))).toThrow(/data\/bomb\.png.*Maximum supported is 512 MB/);
 
     const oversizedCanvasXml = `<image version="0.0.6" w="${oversizedWidth.toString()}" h="${oversizedHeight.toString()}"><stack /></image>`;
     expect(() => parseOpenRasterArchive(archiveFromXml(oversizedCanvasXml, {}, {
       merged: oversizedPng,
       thumbnail: fakePng(1, 1),
-    }))).toThrow(/mergedimage\.png.*Maximum supported is 512MB/);
+    }))).toThrow(/mergedimage\.png.*Maximum supported is 512 MB/);
 
     const smallCanvasXml = '<image version="0.0.6" w="100" h="80"><stack /></image>';
     expect(() => parseOpenRasterArchive(archiveFromXml(smallCanvasXml, {}, {
       thumbnail: oversizedPng,
-    }))).toThrow(/Thumbnails\/thumbnail\.png.*Maximum supported is 512MB/);
+    }))).toThrow(/Thumbnails\/thumbnail\.png.*Maximum supported is 512 MB/);
   });
 
   it('preserves archive limit errors raised while inspecting the ZIP directory', () => {

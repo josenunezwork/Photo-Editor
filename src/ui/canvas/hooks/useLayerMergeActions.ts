@@ -24,7 +24,8 @@ import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
 import type { Compositor } from '@/engine/Compositor';
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
-import { MAX_RGBA8_BUFFER_BYTES, formatBytes } from '@/lib/dimensions';
+import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
@@ -845,7 +846,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       showToast(
         'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
         + dimensionText(currentDocument.width, currentDocument.height)
-        + ' needs about ' + formatBytes(workingSetBytes)
+        + ' needs about ' + byteSizeText(workingSetBytes)
         + ' of memory. Select fewer layers or scale the image down.',
         'error',
       );

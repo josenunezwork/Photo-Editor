@@ -244,7 +244,7 @@ describe('DocumentTabStrip', () => {
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'New Document' }).getAttribute('aria-disabled')).toBe('true');
     expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
-    expect(screen.getByText('0 KB retained').getAttribute('data-document-tabs-memory')).toBe('true');
+    expect(screen.getByText('0 B retained').getAttribute('data-document-tabs-memory')).toBe('true');
 
     const nextState: GatewayState = {
       activeDocumentTabId: 'tab-b',

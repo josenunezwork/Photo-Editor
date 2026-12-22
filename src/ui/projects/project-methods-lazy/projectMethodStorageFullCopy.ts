@@ -7,11 +7,11 @@
  * `fixThisRun` says so without blaming other runs.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 
 /** Same units as the storage-limit reason, so the button and the reason agree on the size. */
 export function formatPreparedResultBytes(bytes: number): string {
-  const gigabytes = bytes / 1024 ** 3;
-  return gigabytes >= 0.1 ? `${gigabytes.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+  return byteSizeText(bytes);
 }
 
 export const PROJECT_METHOD_STORAGE_FULL_GROUP = Object.freeze({

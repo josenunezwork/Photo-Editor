@@ -1,4 +1,4 @@
-import { formatBytes } from '@/lib/dimensions';
+import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 
 /** Actionable copy for the typed per-document Cloud archive size refusal. */
 export function syncArchiveTooLargeErrorText(
@@ -6,5 +6,6 @@ export function syncArchiveTooLargeErrorText(
   actualBytes: number,
   maxBytes: number,
 ): string {
-  return `“${title}” is too large for Cloud backup (${formatBytes(actualBytes)}; limit ${formatBytes(maxBytes)}). Reduce its size, then retry.`;
+  const [size, limit] = byteSizeAndLimit(actualBytes, maxBytes);
+  return `“${title}” is too large for Cloud backup (${size}; limit ${limit}). Reduce its size, then retry.`;
 }

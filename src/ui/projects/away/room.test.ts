@@ -328,7 +328,7 @@ describe('roomCopy: exact wording and claims', () => {
     expect(ROOM_COPY.others(null, 3, 3.4 * GIB)).toBe('Results waiting in 3 other projects are using 3.4 GB.');
     expect(ROOM_COPY.openProject('Spring catalogue')).toBe('Open “Spring catalogue”');
     expect(formatRoomBytes(50 * MIB)).toBe('50 MB');
-    expect(formatRoomBytes(0)).toBe('0 MB');
+    expect(formatRoomBytes(0)).toBe('0 B');
   });
 
   it('maps every copy key to a backing and sweeps every sentence for banned words', () => {

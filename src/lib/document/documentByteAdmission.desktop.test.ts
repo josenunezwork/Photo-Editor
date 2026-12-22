@@ -13,7 +13,8 @@ import {
   documentByteAdmissionCeilingBytes,
   documentByteAdmissionDesktopCeilingReads,
 } from './documentByteAdmission';
-import { MAX_DOCUMENT_TABS_SESSION_BYTES, formatBytes } from './documentTabs';
+import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
+import { MAX_DOCUMENT_TABS_SESSION_BYTES } from './documentTabs';
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -111,7 +112,7 @@ describe('24 MP duplicate with history', () => {
       admitted: false,
       refusal: {
         code: 'document-bytes-over-ceiling',
-        message: `This change would grow the document to about ${formatBytes(afterBytes)}, above the ${formatBytes(1 * GIB)} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`,
+        message: `This change would grow the document to about ${byteSizeAndLimit(afterBytes, 1 * GIB).join(', above the ')} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`,
         predictedBytes: afterBytes,
         ceilingBytes: 1 * GIB,
       },

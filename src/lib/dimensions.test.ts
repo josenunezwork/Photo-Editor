@@ -44,8 +44,8 @@ describe('checkedRgba8BufferByteLength', () => {
 
 describe('formatBytes', () => {
   it('formats MB and GB', () => {
-    expect(formatBytes(512 * 1024 * 1024)).toBe('512MB');
-    expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2.0GB');
+    expect(formatBytes(512 * 1024 * 1024)).toBe('512 MB');
+    expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2.0 GB');
   });
 });
 
