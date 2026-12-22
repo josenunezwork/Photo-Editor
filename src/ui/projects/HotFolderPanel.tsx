@@ -276,7 +276,8 @@ export function hotFolderAvailable(): boolean {
 /** Renders nothing unless the desktop shell offers folders. */
 export function HotFolderPanel({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
   const folders = getPlatformHost().folders;
-  return folders ? <HotFolderPanelBody folders={folders} opener={opener} project={project} /> : null;
+  // Keyed: the saved folder is read once per project, and one project's folder must never show on another.
+  return folders ? <HotFolderPanelBody folders={folders} key={project.id} opener={opener} project={project} /> : null;
 }
 
 function HotFolderPanelBody({ folders, project, opener }: {
@@ -349,6 +350,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
       return;
     }
     if (looks && looks.length > 0) {
+      // A remembered folder needs only the one click, so the focus is already on it.
+      if (saved && grant) { primaryActionRef.current?.focus(); return; }
       ((grant ? lookTriggerRef.current : chooseFolderButtonRef.current) ?? primaryActionRef.current)?.focus();
       return;
     }
@@ -358,7 +361,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
     }
     // While saved Looks are still loading, keep focus on the popover surface — never on ×.
     popoverContentRef.current?.focus();
-  }, [isActive, looks, grant]);
+  }, [isActive, looks, grant, saved]);
 
   // Once saved Looks finish loading, hand focus from the container to the primary field or button without stealing user focus.
   useEffect(() => {
@@ -442,8 +445,9 @@ function HotFolderPanelBody({ folders, project, opener }: {
       : UI.subtitleSetup(project.name);
 
   const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
-  // Opened from ⋯, the header button shows only while a watch is on (watching or paused), and says which.
-  const headerShown = !opener || status.kind !== 'off';
+  // Opened from ⋯, the header button shows once the project has a folder, and says what it is doing. A folder left over
+  // from before the app closed shows too: nothing watches it until the person starts it, and that must not be silent.
+  const headerShown = !opener || status.kind !== 'off' || saved !== null;
 
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
   const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
@@ -453,7 +457,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
       {headerShown ? <Popover.Trigger asChild>
         <button className={GHOST} data-watch-folder-open="" type="button">
           <FolderOpen aria-hidden="true" className={`h-3.5 w-3.5 ${status.kind === 'watching' ? 'text-success' : status.kind === 'paused' ? 'text-warn' : ''}`} />
-          {hotFolderLaunchLabel(status)}
+          {hotFolderLaunchLabel(status, saved !== null)}
         </button>
       </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}
       {/* One button for both, so focus stays on it. A folder that stopped on a problem needs the panel, not a switch. */}
@@ -586,7 +590,17 @@ function HotFolderPanelBody({ folders, project, opener }: {
               )
             ) : (
               <>
-                <p className="text-[12px] leading-5 text-secondary">{COPY.intro}</p>
+                {saved && grant?.id === saved.grantId ? (
+                  <p className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
+                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    <span>{COPY.notWatched(saved.grantName)}</span>
+                  </p>
+                ) : (
+                  <div className="space-y-1 text-[12px] leading-5 text-secondary">
+                    <p>{COPY.intro}</p>
+                    <p>{COPY.whileOpen}</p>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{UI.folderHeading}</span>

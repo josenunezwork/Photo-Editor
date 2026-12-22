@@ -241,9 +241,11 @@ describe('HotFolderPanel', () => {
     localStorage.clear();
     saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
     render(<HotFolderPanel project={project} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchNotWatched })); });
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: COPY.start })).toBeTruthy();
+    expect(screen.getByText(COPY.notWatched('Old'))).toBeTruthy();
+    expect(screen.queryByText(COPY.intro)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.start }));
     expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
     expect(screen.queryByText(COPY.noFolder)).toBeNull();
@@ -576,6 +578,16 @@ describe('a watched folder\'s re-shot files and written files', () => {
       await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
       await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await vi.waitFor(() => expect(document.activeElement).toBe(menu));
+    });
+
+    it('after a restart, shows in the header that the saved folder is not watched, and starts nothing', () => {
+      localStorage.clear();
+      saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
+      const opener: ProjectMenuOpener = { openRef: { current: null }, menuTriggerRef: createRef<HTMLButtonElement>() };
+      render(<HotFolderPanel opener={opener} project={project} />);
+      expect(screen.getByRole('button', { name: 'Folder Not Watched' })).toBeTruthy();
+      expect(fake.switchOn).not.toHaveBeenCalled();
+      localStorage.clear();
     });
 
     it.each([

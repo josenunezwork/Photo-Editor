@@ -13,6 +13,9 @@ export const HOT_FOLDER_COPY = {
   title: 'Watch a folder',
   /** The first pass adds the photos already in the folder too, so this must not promise new ones only. */
   intro: 'Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
+  /** A folder is saved but nothing watches it: the app was closed or reloaded since. Only a click starts it again. */
+  notWatched: (folder: string) => `“${folder}” isn’t being watched. Watching stops when the app closes. Start Watching picks up photos added since.`,
+  whileOpen: 'Works while the app is open, even with this project closed.',
   onDevice: 'Photos stay on this device. Nothing is uploaded.',
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
