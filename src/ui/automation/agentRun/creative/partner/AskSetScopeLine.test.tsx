@@ -115,6 +115,23 @@ it('offers one photo first only for a request that treats each photo alone on th
   expect(tryOne()).toBeNull();
 });
 
+it('hands keyboard focus to the box as the pressed button leaves', () => {
+  const { view, props } = line({ request: read('make it warmer') });
+  const box = document.createElement('textarea');
+  box.dataset.askComposer = 'true';
+  view.container.setAttribute('data-ask-experience', 'true');
+  view.container.append(box);
+  const tryOne = screen.getByRole('button', { name: 'Try One First' });
+  tryOne.focus();
+  fireEvent.click(tryOne);
+  expect(document.activeElement).toBe(box);
+  view.rerender(<AskSetScopeLine {...props} sample={{ name: 'Lamp', total: 5, ready: true, keepFirst: false }} />);
+  const rest = screen.getByRole('button', { name: 'Do the Other 4' });
+  rest.focus();
+  fireEvent.click(rest);
+  expect(document.activeElement).toBe(box);
+});
+
 it('goes from one good sample to the rest in one press, and waits while the sample is not ready or would lose a hand pick', () => {
   const sample = { name: 'Lamp', total: 5, ready: false, keepFirst: false };
   const { view, props } = line({ sample, preparing: true });

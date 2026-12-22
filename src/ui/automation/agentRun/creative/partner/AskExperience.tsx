@@ -1,3 +1,4 @@
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
@@ -1519,9 +1520,11 @@ export function AskExperience(props: AskExperienceProps) {
     : stopRunning || stopWaiting ? () => emit({ type: 'stop' }) : null;
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
-  // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
+  // A request owns one spoken reply; view revisions and strength ticks do not speak it again. The line a set starts with
+  // is not that reply: what the set came to is said when it lands.
+  const saidOnlyStart = announcedReply.current?.key === replyRequestKey && ASK_SET_GRID_COPY.isPreparingStart(announcedReply.current.text);
   if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
-    && (announcedReply.current?.key !== replyRequestKey || setReviewOpen)) announcedReply.current = { key: replyRequestKey, text: replyLine };
+    && (announcedReply.current?.key !== replyRequestKey || setReviewOpen || saidOnlyStart)) announcedReply.current = { key: replyRequestKey, text: replyLine };
   // A discarded draft's description is no longer true of the photo, so the live region stops saying it.
   const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && !latestMessage?.discarded
     && announcedReply.current?.key === replyRequestKey ? announcedReply.current.text : null;

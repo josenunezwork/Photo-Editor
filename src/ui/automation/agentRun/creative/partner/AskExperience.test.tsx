@@ -103,6 +103,17 @@ describe('Ask controlled continuity and admission', () => {
     }
   });
 
+  it('announces what a set came to after the line it started with', () => {
+    const view = { ...creativeAssignmentViewFixtureV1(), announcement: null }, projectRequest = { matches: () => true, submit: vi.fn() };
+    const said = (reply: string): AskMessage[] => [{ id: 'request-1', role: 'user', text: 'make it warmer', reply }];
+    const mounted = render(<AskExperience {...props({ view, projectRequest, messages: said('Making drafts: 0 of 1…') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Making drafts: 0 of 1…');
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Drafted 1 of 6 photos.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Drafted 1 of 6 photos.');
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Drafted 2 of 6 photos.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Drafted 1 of 6 photos.');
+  });
+
   it('announces each request reply once, without the generic completion or strength ticks', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const reply = { kind: 'draft' as const, text: ASK_STARTERS[0]!.label, parts: [] };
