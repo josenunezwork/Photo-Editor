@@ -79,6 +79,8 @@ import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCo
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { latestProjectMethods } from './generalImageMethodsSelection';
+import { plannerReceivesImageMethod } from '@/lib/automation/generalImage/methodRetrieval';
+import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
@@ -218,6 +220,12 @@ export const REGIONAL_CROP_2K_HOLD_MICROS = 200_000;
 export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['imageService']): number {
   return service ? regionalImageDisclosedHoldMicros(service) : 0;
 }
+/** The open project's Looks as Start reads them; the Send card runs the same read, so what it says is what Start sends. */
+async function readProjectLooks(projectId: string, worker: GeneralImageWorkerStatus | null): Promise<GeneralImageMethodList> {
+  const store = await import('@/lib/automation/generalImage/methodLibrary');
+  return worker?.methodSupportSet ? store.listProjectMethods(projectId, worker.methodPreparedReference, worker.methodSupportSet)
+    : worker?.methodPreparedReference ? store.listProjectMethods(projectId, worker.methodPreparedReference) : store.listProjectMethods(projectId);
+}
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 // Phases that draw the result layer over the photo.
 const CANVAS_RESULT_PHASES = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped']);
@@ -355,6 +363,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [admittedMethods, setAdmittedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
   const [projectId, setProjectId] = useState<string | null>(initialProjectId);
   const [selectedMethods, setSelectedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
+  const [projectLooks, setProjectLooks] = useState<Readonly<{ projectId: string; methods: readonly GeneralImageMethodVersion[]; evidence: readonly GeneralImageSelectedMethodEvidence[] }> | null>(null);
   const [selectedFence, setSelectedFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
   const [assignmentProjectId, setAssignmentProjectId] = useState<string | null>(null);
   const [assignmentFence, setAssignmentFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
@@ -1241,8 +1250,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       let selectedMethodEvidence: readonly GeneralImageSelectedMethodEvidence[] = [];
       if (projectId) {
         try {
-          const store = await import('@/lib/automation/generalImage/methodLibrary');
-          const result = await (state.worker?.methodSupportSet ? store.listProjectMethods(projectId, state.worker.methodPreparedReference, state.worker.methodSupportSet) : state.worker?.methodPreparedReference ? store.listProjectMethods(projectId, state.worker.methodPreparedReference) : store.listProjectMethods(projectId));
+          const result = await readProjectLooks(projectId, state.worker);
           if (result.status === 'ready') {
             fence = result.fence;
             if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods, methodRetrievalContext);
@@ -2060,6 +2068,20 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }, [engineAreaOverlayActive]);
   const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
   const sendCardShown = settingUp && cardActive && !localUpscaleGoal;
+  const looksReader = useRef(state.worker);
+  looksReader.current = state.worker;
+  useEffect(() => {
+    if (!sendCardShown || !projectId) return undefined;
+    let current = true;
+    // A read that fails names no Looks: Start repeats it, and stops there without sending.
+    void readProjectLooks(projectId, looksReader.current).catch(() => null).then(result => {
+      if (current) setProjectLooks(result?.status === 'ready' ? { projectId, methods: result.methods, evidence: result.selectedEvidence ?? [] } : null);
+    });
+    return () => { current = false; };
+  }, [sendCardShown, projectId, state.worker?.methodPreparedReference, state.worker?.methodSupportSet]);
+  const savedLooksGoAlong = sendCardShown && projectLooks !== null && projectLooks.projectId === projectId
+    && (selectionMode === 'manual' ? selectedMethods : latestProjectMethods(projectLooks.methods, methodRetrievalContext))
+      .some(method => plannerReceivesImageMethod(method, projectLooks.evidence));
   /** Escape on the send card is Back to Ask. An active Point or Brush, a list or dialog, and composition keep theirs. */
   function escapeLeavesSendCard(event: globalThis.KeyboardEvent, panel: Element): boolean {
     if (!sendCardShown || confirmClose || event.defaultPrevented || activeAskArea.toolMode !== 'idle' || activeAskArea.finding
@@ -2574,6 +2596,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             onMaxImageCostMicrosChange={updateUserImageAllowance}
             requiredImageHoldMicros={cardRequiredImageHoldMicros}
             regionalCropScope={cardRegionalCropScope}
+            savedLooks={savedLooksGoAlong}
             rememberedAllowance={cardRememberedAllowanceBelowHold}
             remainingImageAllowanceMicros={activeRemainingAllowance}
             paidHoldSummary={sendCardHoldSummary}

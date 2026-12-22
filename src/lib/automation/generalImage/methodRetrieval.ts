@@ -1,7 +1,7 @@
 import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import type { GeneralImageMethodRegionPreparationCapability, GeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationTypes';
-import type { GeneralImageMethodVersion } from './methodTypes';
+import { GENERAL_IMAGE_METHOD_SCHEMA_V6, type GeneralImageMethodVersion, type GeneralImageSelectedMethodEvidence } from './methodTypes';
 
 export interface GeneralImageMethodRetrievalContext {
   readonly goal: string;
@@ -75,6 +75,15 @@ export function extractGoalTerms(goal: string, respectNegation = true): Readonly
 /** Known missing structural inputs exclude automatic selection, never establish semantic suitability. */
 export function hasKnownImageMethodStructuralIncompatibility(method: GeneralImageMethodVersion, context: GeneralImageMethodRetrievalContext): boolean {
   return inspectGeneralImageMethodCompatibility(method, context).state === 'unavailable';
+}
+
+/**
+ * True when a selected Look's name and description go to the planner: a recipe always, any other kind once a test on
+ * this project qualified it. The engine picks what to send with this, and the Send card says so with the same call.
+ */
+export function plannerReceivesImageMethod(method: GeneralImageMethodVersion, evidence: readonly GeneralImageSelectedMethodEvidence[]): boolean {
+  return method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6
+    || evidence.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest && item.qualification !== undefined);
 }
 
 /** Ranking is only a local retrieval hint; each selected method still requires task-specific admission and review. */

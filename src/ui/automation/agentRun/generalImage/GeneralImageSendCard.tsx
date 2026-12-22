@@ -5,6 +5,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { wholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
@@ -253,6 +254,8 @@ export interface GeneralImageSendCardProps {
   readonly requiredImageHoldMicros?: number;
   /** Regional edits send a focus crop around the marked area first; whole-photo sends remain behind an explicit per-turn click (ADR 0163). */
   readonly regionalCropScope?: boolean;
+  /** True when Start would send the open project's saved Looks to the planner. */
+  readonly savedLooks?: boolean;
   /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
   readonly rememberedAllowance?: boolean;
   /** Remaining image-service allowance shown once next to Send ("· $2.00 left"); defaults to `maxImageCostMicros` when positive. */
@@ -300,7 +303,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, savedLooks = false, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -343,6 +346,8 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
     serviceLabel,
     approvedReferenceNames,
     cropFirst,
+    ...(service ? { wholePhoto: wholePhotoRoute(service) } : {}),
+    savedLooks,
   });
   const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
@@ -681,6 +686,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
             {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
             <p>{COPY.noSharing}</p>
             <p>{COPY.modelSharing}</p>
+            {savedLooks ? <p>{COPY.savedLooksSharing}</p> : null}
             {routing ? <p className="break-words">{routing}</p> : null}
             <p>{COPY.previewsMeaning}</p>
             <p>{imageServiceActive ? COPY.imageServiceOn : COPY.imageServiceOff}</p>
@@ -700,8 +706,10 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-1.5 text-[12px] leading-4">
           {worker.workerId === REPLAY_ENGINE_WORKER_ID ? <p data-general-image-send-stand-in="true" className="break-words font-semibold text-primary">{COPY.standIn}</p> : null}
           <div data-general-image-send-recipient-row="planner" className="grid min-w-0 gap-0.5">
-            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.plannerRecipientLabel}</span>{recipients.plannerName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.plannerName}</span> : null}</p>
-            <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} className="min-h-8 break-words text-secondary">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</p>
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.plannerRecipientLabel}</span>{recipients.plannerName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.plannerName}</span> : null}{recipients.plannerCost ? <span data-general-image-send-planner-cost="true" className="text-[11px] text-secondary">{recipients.plannerCost}</span> : null}</p>
+            {/* The other button's sentence is laid out unseen in the same cell, so the row and the Send buttons never move. */}
+            <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} data-other-choice={wordsOnlyChoice ? recipients.plannerSentence : recipients.plannerWordsOnlySentence}
+              className="grid min-w-0 break-words text-secondary after:invisible after:min-w-0 after:[grid-area:1/1] after:content-[attr(data-other-choice)]"><span className="min-w-0 [grid-area:1/1]">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</span></p>
           </div>
           {recipients.imageServiceSentence ? <div data-general-image-send-recipient-row="image-service" className="grid min-w-0 gap-0.5">
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.imageServiceRecipientLabel}</span>{recipients.imageServiceName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.imageServiceName}</span> : null}</p>

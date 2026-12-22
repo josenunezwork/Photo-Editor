@@ -137,7 +137,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, wholePhotoCallFitsServiceCeiling, wholePhotoNeedsOwnClick } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -160,6 +160,7 @@ import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
 import {
   hasKnownImageMethodStructuralIncompatibility,
+  plannerReceivesImageMethod,
   rankImageMethods,
 } from '@/lib/automation/generalImage/methodRetrieval';
 import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
@@ -1055,10 +1056,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const qualifiedCandidates = selectedMethodsList.filter(method => {
         const isV6Recipe = method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6;
         if (!isV6Recipe && hasKnownImageMethodStructuralIncompatibility(method, retrievalContext)) return false;
-        const hasQualifiedEvidence = selectedEvidenceList.some(
-          ev => ev.methodId === method.methodId && ev.contentDigest === method.contentDigest && ev.qualification !== undefined,
-        );
-        return hasQualifiedEvidence || isV6Recipe;
+        return plannerReceivesImageMethod(method, selectedEvidenceList);
       });
       const rankedQualifiedMethods = qualifiedCandidates.length > 0
         ? rankImageMethods(qualifiedCandidates, retrievalContext)
@@ -1589,7 +1587,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const shownFirstHold = ports.spend.turnSlots();
       if (!cropOnly && activeImageService && shownFirstHold.firstFree && shownFirstHold.firstHoldMicros !== null
-        && serviceCeiling > shownFirstHold.firstHoldMicros && ports.imageServiceCapacity(true)) {
+        && wholePhotoNeedsOwnClick(activeImageService, shownFirstHold.firstHoldMicros) && ports.imageServiceCapacity(true)) {
         throw new WholePhotoHoldConsentRequiredError();
       }
       if (!activeImageService || serviceCeiling <= 0

@@ -61,6 +61,20 @@ export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor
   return minimum === null || service.maxCostMicrosPerCall >= minimum;
 }
 
+/**
+ * True when a whole-photo call would reserve more than the turn's paid control showed, so the engine stops and asks for
+ * it first. Beside a marked area the control shows the regional hold.
+ */
+export function wholePhotoNeedsOwnClick(service: ImageServiceDescriptor, shownHoldMicros = regionalImageDisclosedHoldMicros(service)): boolean {
+  return service.maxCostMicrosPerCall > shownHoldMicros;
+}
+/** What happens to the whole photo in a request with a marked area: the two tests the engine runs before it sends one. */
+export type WholePhotoRoute = 'never' | 'asks-first' | 'sent-without-asking';
+export function wholePhotoRoute(service: ImageServiceDescriptor): WholePhotoRoute {
+  if (!wholePhotoCallFitsServiceCeiling(service)) return 'never';
+  return wholePhotoNeedsOwnClick(service) ? 'asks-first' : 'sent-without-asking';
+}
+
 export interface ImageRouteAvailabilityInput {
   /** The paired worker's admitted image service, or null when it advertises none. */
   readonly imageService: ImageServiceDescriptor | null;

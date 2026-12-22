@@ -25,8 +25,11 @@ leaves this computer. Choose one of:
 
 - **Send with photo** — also sends previews and close-ups of the photo to the named model provider.
 - **Send only words to the planner** — the planner receives your words, the photo's
-  size and what this device found in it (names, places and colours of its parts), but no picture; an
+  size, and the names, places and colours of things in it, but no picture; an
   image service that is on still receives the photo.
+
+When the open project has saved Looks, their names and descriptions go to the planner with either
+button, and the card says so.
 
 The card names the image service that may receive the whole photo or crops of it when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the

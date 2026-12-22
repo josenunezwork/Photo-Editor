@@ -1,4 +1,10 @@
+import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+const plusReferences = (count: number) => count > 0 ? `, plus ${countNoun(count, 'reference photo')}` : '';
+const plusLooks = (savedLooks: boolean) => savedLooks ? ' Also Look names and descriptions.' : '';
+const serviceInstruction = (references: number) =>
+  `sometimes with an outline of where to edit${plusReferences(references)}, and a written instruction based on your words. To remove something, the instruction can name it and up to three things near it.`;
 
 /**
  * Copy for the Ask-to-Engine Send card and the follow-up offer when the model asked a question without seeing
@@ -28,30 +34,25 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   plannerRecipientLabel: 'Planner',
   imageServiceRecipientLabel: 'Image service',
   /**
-   * What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label.
+   * What the planner gets, with one short sentence when saved Looks go along. Its display name and a paid API's limit
+   * sit beside the row label, so neither adds a line.
    * scripts/generalImageWorker/sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
    */
-  plannerRecipient: (paidApiLimit: string | null = null, approvedReferenceCount = 0) => {
-    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return paidApiLimit
-      ? `Your words, previews of the photo, its size and what this device found in it${references}, up to ${paidApiLimit}.`
-      : `Your words, previews of the photo, its size and what this device found in it${references}.`;
-  },
+  plannerRecipient: (approvedReferenceCount = 0, savedLooks = false) =>
+    `Your words, photo size, previews, close-ups, and names, places and colours of things in it${plusReferences(approvedReferenceCount)}.${plusLooks(savedLooks)}`,
   /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
-  plannerRecipientWordsOnly: (paidApiLimit: string | null = null) =>
-    paidApiLimit
-      ? `Your words, the photo’s size and what this device found in it, up to ${paidApiLimit}. It does not see the photo.`
-      : 'Your words, the photo’s size and what this device found in it. It does not see the photo.',
+  plannerRecipientWordsOnly: (savedLooks = false) =>
+    `Your words, photo size, and names, places and colours of things in it. It does not see the photo.${plusLooks(savedLooks)}`,
+  plannerCostLimit: (amount: string) => `Costs up to ${amount}`,
   /** An edit mask can limit changes while the service still receives the full source. */
-  imageServiceRecipient: (approvedReferenceCount = 0) => {
-    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `Your whole photo or crops of it, sometimes with an outline of where to edit${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it.`;
-  },
-  /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
-  imageServiceCropRecipient: (approvedReferenceCount = 0) => {
-    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `Crops around the marked area, sometimes with an outline of where to edit${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it. The whole photo needs a separate click.`;
-  },
+  imageServiceRecipient: (approvedReferenceCount = 0) =>
+    `Your whole photo or crops of it, ${serviceInstruction(approvedReferenceCount)}`,
+  /**
+   * Regional edits send crops around the marked area. The last sentence is said only when the engine stops and asks
+   * before a whole photo (ADR 0163, `wholePhotoRoute`).
+   */
+  imageServiceCropRecipient: (approvedReferenceCount = 0, wholePhotoAsksFirst = true) =>
+    `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
   /**
@@ -59,7 +60,9 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
    * card's verb: the card has Send buttons, not Start. Every fact must stay word for word with the setup strings.
    */
   noSharing: 'No image bytes leave this device before you send.',
-  modelSharing: 'Sending sends your prompt, image names/dimensions and what this device found in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  modelSharing: 'Sending sends your prompt, image names/dimensions and the names, places and colours of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  /** Said after `modelSharing` when the open project has Looks that go along (`plannerReceivesImageMethod`). */
+  savedLooksSharing: 'The names and descriptions of this project’s saved Looks go to the displayed model provider too, with either Send button.',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after you send. Shared maps can increase model usage within your spending limit.',
   /** Names the card's own image-service box, not the setup form's "Allow optional image services". */
   imageServiceOn: 'The image service is on for this request.',
@@ -121,6 +124,8 @@ export interface GeneralImageSendRecipientsDisclosure {
   readonly plannerSentence: string;
   /** The planner sentence for the words-only send, shown while that button is pointed at or focused. */
   readonly plannerWordsOnlySentence: string;
+  /** The most a paid planner may cost, shown beside its name; null when it is not paid per call. */
+  readonly plannerCost: string | null;
   readonly imageServiceSentence: string | null;
   /** Plain display names shown muted beside each row's label; null when unknown or the image service is off. */
   readonly plannerName: string | null;
@@ -140,18 +145,23 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
   serviceLabel: string | null;
   approvedReferenceNames?: readonly string[];
   cropFirst?: boolean;
+  /** What happens to the whole photo beside a marked area (`wholePhotoRoute`). */
+  wholePhoto?: WholePhotoRoute;
+  /** True when Start would send the open project's Looks (`plannerReceivesImageMethod`). */
+  savedLooks?: boolean;
 }>): GeneralImageSendRecipientsDisclosure {
   const approvedNames = input.imageServiceActive
     ? Object.freeze((input.approvedReferenceNames ?? []).filter(name => name.trim().length > 0))
     : Object.freeze([] as string[]);
-  const count = approvedNames.length;
+  const count = approvedNames.length, savedLooks = input.savedLooks === true, wholePhoto = input.wholePhoto ?? 'asks-first';
   return Object.freeze({
     // Approved references also go to the planner as previews (with the photo preview), so its row names them too.
-    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerPaidLimit, count),
-    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.plannerPaidLimit),
+    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(count, savedLooks),
+    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(savedLooks),
+    plannerCost: input.plannerPaidLimit ? GENERAL_IMAGE_SEND_CARD_COPY.plannerCostLimit(input.plannerPaidLimit) : null,
     imageServiceSentence: input.imageServiceActive
-      ? (input.cropFirst
-        ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(count)
+      ? (input.cropFirst && wholePhoto !== 'sent-without-asking'
+        ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(count, wholePhoto === 'asks-first')
         : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(count))
       : null,
     plannerName: input.plannerLabel,

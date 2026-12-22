@@ -21,7 +21,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import { wholePhotoHoldStopChoice } from './generalImageProgramTask';
-import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from './imageRouteAvailability';
+import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros, wholePhotoRoute } from './imageRouteAvailability';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
@@ -805,5 +805,17 @@ describe('the reservation point', () => {
     } finally {
       l.dispose();
     }
+  });
+});
+
+describe('the Send card’s separate-click sentence', () => {
+  it.each([500_000, 150_001, 150_000, 100_000])('is shown exactly when a marked-area turn stops and asks for the whole photo (cap %i)', async cap => {
+    const f = makeFixture(ONE, 2_000_000, cap);
+    try {
+      await f.start(false);
+      const asked = f.controller.getSnapshot().question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline;
+      expect(vi.mocked(f.worker.imageEdit).mock.calls.length > 0).toBe(!asked);
+      expect(wholePhotoRoute((await f.worker.status(new AbortController().signal)).imageService!)).toBe(asked ? 'asks-first' : 'sent-without-asking');
+    } finally { f.controller.dispose(); }
   });
 });

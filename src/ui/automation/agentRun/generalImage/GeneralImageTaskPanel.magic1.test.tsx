@@ -22,9 +22,10 @@ import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRe
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
 /** Matches a Send card recipient row by its label row, the model name shown beside it, and its sentence. */
-const recipientRow = (row: 'planner' | 'image-service', name: string, sentence: string) => (_content: string, element: Element | null) =>
+const recipientRow = (row: 'planner' | 'image-service', name: string, sentence: string, cost: string | null = null) => (_content: string, element: Element | null) =>
   element?.getAttribute('data-general-image-send-recipient-row') === row
   && element.querySelector('[data-general-image-send-recipient-name]')?.textContent === name
+  && (cost === null || element.querySelector('[data-general-image-send-planner-cost]')?.textContent === CARD.plannerCostLimit(cost))
   && (element.textContent ?? '').endsWith(sentence);
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
@@ -99,7 +100,7 @@ describe('MAGIC1 E1: one card, then none', () => {
     const pairWorker = vi.fn(async () => ({ controller, status: worker }));
     const { capture, previewPhoto } = panel({ pairWorker });
     const card = await screen.findByRole('region', { name: CARD.region });
-    await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')))).toBeTruthy());
+    await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$1.50'))).toBeTruthy());
     // The request once, the photo thumbnail, the plain-name recipient line, and both unselected sends.
     expect(within(card).getByText(SETUP_COPY.requestQuote('Make the tote forest green'))).toBeTruthy();
     expect(screen.queryByLabelText(SETUP_COPY.goal)).toBeNull();
@@ -192,7 +193,7 @@ describe('MAGIC1 E1: one card, then none', () => {
       const { controller } = liveController();
       const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
       const card = await screen.findByRole('region', { name: CARD.region });
-      await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')))).toBeTruthy());
+      await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$1.50'))).toBeTruthy());
 
       // Clicking Point and Brush on the Send card starts Ask's area tools without starting or capturing anything.
       fireEvent.click(within(card).getByRole('button', { name: ASK_AREA_COPY.pointToolShort }));
@@ -526,7 +527,7 @@ describe('starter send review with remembered choices', () => {
     const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: worker })) });
     const send = await screen.findByRole('button', { name: share ? CARD.sendWithPhoto : CARD.sendWithoutPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$0.90')))).toBeTruthy();
+    expect(screen.getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$0.90'))).toBeTruthy();
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
@@ -720,7 +721,7 @@ it.each([2, 3])('states how many of three options are ready (%s)', async count =
   const live = liveController();
   const pricedWorker = { ...worker, imageService: { provider: 'fixture', model: 'fixture', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 } };
   panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: pricedWorker })) });
-  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$1.50'));
   const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
   live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, failures: count < 3 ? [{ option: 3, kind: 'rate', dispatch: 'notSent' }] : [], imageBoundMicros: 40_000 } });
   expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
@@ -738,7 +739,7 @@ it('rechecks idle setup when polling confirms a configured model', async () => {
   await screen.findAllByText(ENGINE_CONNECTION_COPY.modelMissing);
   ready = true;
   act(() => generalImageConnection.paired(worker));
-  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$1.50'));
   expect(pairWorker).toHaveBeenCalledTimes(2);
   expect(controller.start).not.toHaveBeenCalled();
 });
@@ -751,7 +752,7 @@ it('rechecks idle setup when object detection finishes loading after the editor 
   let regionCapabilities: GeneralImageWorkerStatus['regionCapabilities'] = [];
   const pairWorker = vi.fn(async () => ({ controller, status: { ...worker, regionCapabilities } }));
   panel({ pairWorker });
-  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient(), '$1.50'));
   expect(pairWorker).toHaveBeenCalledTimes(1);
   regionCapabilities = [sam];
   act(() => generalImageConnection.paired({ ...worker, regionCapabilities }));
