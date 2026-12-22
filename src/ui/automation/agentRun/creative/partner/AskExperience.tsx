@@ -1328,12 +1328,14 @@ export function AskExperience(props: AskExperienceProps) {
   const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
+  // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
+  const keptRouteLine = nextMoment === 'kept' && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
   // The note's save line and next step hand their buttons to the Next row only where that row is drawn beside them.
@@ -1813,7 +1815,7 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
-          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen ? null : props.turnRoute ?? null}
+          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {

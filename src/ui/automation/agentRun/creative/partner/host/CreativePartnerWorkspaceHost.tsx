@@ -35,7 +35,7 @@ import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
-import { askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
+import { AskConversationNotSaved, askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
@@ -3156,7 +3156,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           // conversation that could not be stored is said whatever else shows.
           savedNote: <>{currentDocumentId && !projectWorkspace?.thread && photoStorageFailed ? <p data-ask-conversation-note="true" className="mt-2 text-[11px] text-secondary">{ASK_PROJECT_COPY.storageFailed}</p> : null}
             <AskProjectSave actions={actions} active={active} otherwise={currentDocumentId && !projectWorkspace?.thread && !photoStorageFailed && messages.length > 0 && keptUndo.available && !undone
-              && !documentWorkspace.storageKey ? <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{ASK_PROJECT_COPY.notSaved}</p> : null} /></>,
+              && !documentWorkspace.storageKey ? <AskConversationNotSaved /> : null} /></>,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,
