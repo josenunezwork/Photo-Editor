@@ -2096,6 +2096,18 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
   });
 
+  it('offers a line only its width: Fill and Stroke cannot change it', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });
+    expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stroke' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
+
+    setTool('pen');
+    expect(screen.getByRole('button', { name: 'Fill' })).not.toBeNull();
+  });
+
   it('leaves zoom to the view bar: Zoom and Hand carry no zoom cluster', () => {
     renderReadyBar('zoom');
     for (const tool of ['zoom', 'hand'] as const) {

@@ -143,6 +143,23 @@ describe('Shape tool line direction', () => {
     expect(committedSubpaths()).toEqual(line(start, end));
   });
 
+  it('draws a line with its stroke when Fill and Stroke are both off, and still refuses a rectangle', () => {
+    useEditorStore.getState().updateToolOptions({ vectorFillEnabled: false, vectorStrokeEnabled: false });
+    try {
+      const canvas = openCanvas();
+      drag(canvas, [20, 40], [70, 40]);
+      expect(committedSubpaths()).toEqual(line([20, 40], [70, 40]));
+      expect(activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0]?.stroke.enabled).toBe(true);
+
+      act(() => useEditorStore.getState().updateToolOptions({ shapeKind: 'rect' }));
+      const before = useEditorStore.getState();
+      drag(canvas, [10, 10], [40, 40]);
+      expect(useEditorStore.getState().document).toBe(before.document);
+    } finally {
+      useEditorStore.getState().updateToolOptions({ vectorFillEnabled: true, vectorStrokeEnabled: false });
+    }
+  });
+
   it('refuses a press with no drag', () => {
     const canvas = openCanvas();
     const before = useEditorStore.getState();

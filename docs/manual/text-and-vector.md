@@ -478,7 +478,7 @@ layer keeps its id, its type, and everything else about it.
    Polygon adds a **Sides** slider and Star a **Points** slider, both 3–12, default 5. Rect
    adds a **Radius** slider, 0–500 px, default 0.
 3. Press **Fill** and **Stroke** on or off, and a **Width** (1–128) when
-   stroke is on.
+   stroke is on. A **Line** is always a stroke, so it shows only **Width**.
 4. Drag on the canvas.
 
 Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (**Option** on a Mac) draws from the
@@ -497,8 +497,8 @@ Three guards apply on release:
   invisibly.
 - With both fill and stroke off, the gesture is refused with the toast **Enable fill or
   stroke before drawing a shape.**
-- A **Line** is an open subpath and so has no interior to fill. If you draw one with stroke
-  off, the stroke is turned on (width at least 1) rather than committing an invisible layer.
+- A **Line** is an open subpath and so has no interior to fill. It is always drawn with a
+  stroke (width at least 1), whatever Fill and Stroke were set to for other shapes.
 
 A successful drag adds one History step, **Add shape layer**, and the toast `Shape layer
 added`.
@@ -809,8 +809,8 @@ A click with no drag has zero area. This is deliberate — a zero-area layer wou
 invisible and unfindable. Drag instead.
 
 **A drawn line has no fill even though Fill is on.**
-A line is an open subpath and has no interior. The app turns the stroke on for you rather
-than committing an invisible layer.
+A line is an open subpath and has no interior. It is always drawn with its stroke, in the
+background color.
 
 **Vector Path to Selection does nothing.**
 Only closed subpaths produce coverage. An all-open path layer yields nothing, so no

@@ -180,6 +180,7 @@ export function ToolOptionsBar() {
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const vectorPaint = newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
+  const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
@@ -1170,17 +1171,22 @@ export function ToolOptionsBar() {
               value={options.shapeCornerRadius}
             />
           ) : null}
-          <OptionSwitchButton
-            meta={vectorFillSwitchMeta()}
-            onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
-            pressed={options.vectorFillEnabled}
-          />
-          <OptionSwitchButton
-            meta={vectorStrokeSwitchMeta()}
-            onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
-            pressed={options.vectorStrokeEnabled}
-          />
-          {options.vectorStrokeEnabled ? (
+          {/* A line is always a stroke, so neither switch would change it. */}
+          {drawsLine ? null : (
+            <>
+              <OptionSwitchButton
+                meta={vectorFillSwitchMeta()}
+                onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
+                pressed={options.vectorFillEnabled}
+              />
+              <OptionSwitchButton
+                meta={vectorStrokeSwitchMeta()}
+                onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+                pressed={options.vectorStrokeEnabled}
+              />
+            </>
+          )}
+          {vectorPaint.stroke ? (
             <SliderField
               ariaLabel="Vector stroke width"
               unit="px"
