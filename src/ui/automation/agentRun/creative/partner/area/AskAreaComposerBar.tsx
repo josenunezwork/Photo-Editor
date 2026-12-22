@@ -6,6 +6,7 @@ import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_TOOL_ON_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
 import { AskAreaChip } from './AskAreaChip';
@@ -42,13 +43,13 @@ export interface AskAreaComposerBarProps {
 }
 
 /**
- * Ghost tools inside the composer surface; the one that is on takes a wash and an edge in the Ask hue, the same hue
- * as the composer's own ring and focus ring round it, so the control never carries two accents.
+ * Ghost tools inside the composer surface; the one that is on takes the Ask tint (`ASK_TOOL_ON_CLASS`), the hue of the
+ * composer's own ring round it, so the control never carries two accents.
  */
 function toggleButtonClass(active: boolean): string {
   return `btn focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded border border-transparent px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${
     active
-      ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]'
+      ? ASK_TOOL_ON_CLASS
       : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'
   }`;
 }

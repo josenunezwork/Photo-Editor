@@ -11,3 +11,9 @@ export const ASK_QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring inline-flex h-6 
 
 /** A follow-up or answer chip under Ask's line: small, round as chips are, a quiet fill and no outline, with the coarse-pointer floor kept. */
 export const ASK_CHIP_CLASS = 'btn btn-quiet focus-ring inline-flex h-6 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 mo-press ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+
+/** A composer tool that is on: the Ask tint and an Ask glyph. The box round it draws the only Ask outline. */
+export const ASK_TOOL_ON_CLASS = 'bg-[color-mix(in_srgb,var(--ask)_18%,transparent)] text-primary [&_svg]:text-ask';
+
+/** The picture in a row or tile that offers one: hover or keyboard focus on the `group` lifts it a pixel off the panel, a press sets it down. Under reduced motion only the shadow answers. */
+export const ASK_LIFT_CLASS = 'transition-[transform,box-shadow] duration-150 ease-pro group-hover:-translate-y-px group-hover:shadow-[0_3px_8px_var(--shadow-floating)] group-focus-visible:-translate-y-px group-focus-visible:shadow-[0_3px_8px_var(--shadow-floating)] group-active:translate-y-0 group-active:shadow-none motion-reduce:transform-none motion-reduce:transition-none';

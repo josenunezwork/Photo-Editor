@@ -5,6 +5,7 @@ import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStor
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { playMotion } from '@/ui/primitives/motion';
 import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
+import { ASK_LIFT_CLASS } from './askConversationStyle';
 import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
 import { ASK_JOB_LIST_COPY, ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
 import type { AskStarterThumbnailsView } from './askPresentationTypes';
@@ -32,20 +33,20 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
   const lookUrl = row.thumb ? thumbnails?.looks[row.thumb] ?? null : null;
   if (setPhotos) {
     const shown = setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS);
-    return <span aria-hidden="true" data-ask-job-thumb="set" className={`flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised${shown.length === 0 ? ' w-11' : ''}`}>
+    return <span aria-hidden="true" data-ask-job-thumb="set" className={`${ASK_LIFT_CLASS} flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised${shown.length === 0 ? ' w-11' : ''}`}>
       {shown.map((url, index) => <SetPhotoTile key={`${index}-${url}`} value={url} alone={shown.length === 1} />)}
     </span>;
   }
   if (row.hero) {
     // The photo as it is on the left, this job on the right: one picture cut down the middle, so the row explains itself.
     return <span aria-hidden="true" data-ask-job-thumb="split" data-ask-job-split={lookUrl ? 'ready' : 'pending'}
-      className={`relative block h-24 w-36 shrink-0 overflow-hidden rounded [@media(max-height:820px)]:size-11 ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+      className={`${ASK_LIFT_CLASS} relative block h-24 w-36 shrink-0 overflow-hidden rounded [@media(max-height:820px)]:size-11 ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
       {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} data-ask-job-before="true" className="absolute inset-0 size-full object-cover" /> : null}
       {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} data-ask-job-after="true" className="absolute inset-0 size-full object-cover [clip-path:inset(0_0_0_50%)] animate-fade-in motion-reduce:animate-none" /> : null}
       {lookUrl ? <span className="absolute inset-y-0 left-1/2 w-px bg-panel animate-fade-in motion-reduce:animate-none" /> : null}
     </span>;
   }
-  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`${ASK_LIFT_CLASS} relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
     {/* The job's own picture fades in over the plain photo, so a row fills in rather than blinking.
         A PNG is a see-through result, and the plain photo would show in its holes, so it stands alone. */}
     {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} className="relative z-[1] size-full object-cover animate-fade-in motion-reduce:animate-none" /> : null}
@@ -163,7 +164,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
         <button type="button" data-ask-job-row={row.id} data-ask-job-action={row.action} data-ask-job-hero={row.hero ? 'true' : undefined}
           aria-expanded={isLooks ? looksOpen : undefined} aria-controls={isLooks && looksOpen ? stripId : undefined}
           title={row.paid && row.action !== 'open-setup' ? ASK_JOB_LIST_COPY.usesPaid : undefined}
-          className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors duration-150 ease-pro hover:bg-button-fill ${row.hero ? 'h-[104px] [@media(max-height:820px)]:h-[52px]' : 'h-[52px]'}`}
+          className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-2 text-left mo-press [--mo-press-scale:0.985] motion-reduce:[--mo-press-scale:1] hover:bg-button-fill ${row.hero ? 'h-[104px] [@media(max-height:820px)]:h-[52px]' : 'h-[52px]'}`}
           onFocus={() => { if (row.previews) onPreview?.(row); }}
           onBlur={() => onPreview?.(null)}
           onPointerEnter={event => { if (event.pointerType !== 'touch' && row.previews) onPreview?.(row); }}
@@ -175,7 +176,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
             ? <span data-ask-job-tag="engine" className="shrink-0 text-[11px] leading-4 text-secondary">{row.tag}</span>
             : <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full bg-button-fill px-2 text-[11px] leading-4 text-primary">{row.tag}</span> : null}
           {isLooks ? <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth
-            className={`shrink-0 text-secondary transition-transform duration-150 ease-pro motion-reduce:transition-none ${looksOpen ? 'rotate-90' : ''}`} /> : null}
+            className={`shrink-0 text-secondary transition-transform duration-150 ease-pro motion-reduce:transition-none ${looksOpen ? 'rotate-90' : 'group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5 motion-reduce:transform-none'}`} /> : null}
         </button>
         {isLooks && looksOpen ? <div id={stripId}>
           <AskLooksStrip handleRef={stripRef} looks={askJobLooks({ area, engine, measuredEnhance, looks: thumbnails?.looks })} thumbnails={thumbnails}
