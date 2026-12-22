@@ -600,15 +600,16 @@ export function automationJobLiveStatus(
   );
 }
 
+/** A project in Recently deleted is still in the list but its page cannot open, so it is not available. */
 export function automationJobProjectIdentity(
   job: Pick<AutomationJobRecord, 'plan'>,
-  projects: readonly Pick<LibraryProject, 'id' | 'name'>[],
+  projects: readonly Pick<LibraryProject, 'id' | 'name' | 'deletedAt'>[],
 ): { name: string; id: string; available: boolean } | null {
   const target = job.plan.target;
   if (target.kind !== 'project') return null;
   const current = projects.find((project) => project.id === target.projectId);
   return current
-    ? { name: current.name, id: current.id, available: true }
+    ? { name: current.name, id: current.id, available: current.deletedAt === undefined }
     : {
         name: target.projectName ?? 'Deleted Project',
         id: target.projectId,

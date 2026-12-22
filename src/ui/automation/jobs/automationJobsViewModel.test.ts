@@ -352,6 +352,10 @@ describe('automation jobs view model', () => {
         { id: 'current', name: 'Current Campaign' },
       ]),
     ).toEqual({ name: 'Archived Campaign', id: 'gone', available: false });
+    expect(automationJobProjectIdentity(source, [{ id: 'gone', name: 'Spring' }]))
+      .toEqual({ name: 'Spring', id: 'gone', available: true });
+    expect(automationJobProjectIdentity(source, [{ id: 'gone', name: 'Spring', deletedAt: 5 }]))
+      .toEqual({ name: 'Spring', id: 'gone', available: false });
     expect(automationJobExportSource(source, artifact)).toBe('hero.png');
     expect(canResumeAutomationJob(source)).toBe(false);
     source.attempts = [
