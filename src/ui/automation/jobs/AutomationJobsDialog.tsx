@@ -136,7 +136,7 @@ import {
 } from './automationJobTargetResults';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { StoredReasonDetails } from './StoredReasonText';
-import { storedRunReason, storedRunReportText } from './storedRunReason';
+import { storedRunReason, storedRunReportName, storedRunReportText } from './storedRunReason';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
@@ -783,16 +783,17 @@ function ArtifactList({
       </p>
       <ul className="mt-2 divide-y divide-hairline rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
         {displayedArtifacts.map((artifact) => (
-          <li className="flex items-start gap-2 px-3 py-2" key={artifact.id}>
+          <li className="flex items-start gap-2 px-3 py-2" data-automation-artifact={artifact.kind} key={artifact.id}>
             <FileOutput
               aria-hidden="true"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted"
             />
             <div className="min-w-0">
               <p className="truncate text-[12px] text-primary">
-                {artifact.name}
+                {artifact.kind === 'report' ? storedRunReportName(artifact.name) : artifact.name}
               </p>
-              <p className="mt-0.5 text-[11px] leading-4 text-secondary">
+              {/* A report is several lines; without this they run together as one sentence. */}
+              <p className={`mt-0.5 break-words text-[11px] leading-4 text-secondary${artifact.kind === 'report' ? ' whitespace-pre-line' : ''}`}>
                 {artifactDescription(job, artifact)}
                 {artifact.kind === 'file-export' &&
                 automationJobExportSource(job, artifact)
@@ -3312,16 +3313,17 @@ export function AutomationJobsDialog({
             </div>
           </header>
 
+          {/* Outside the body, so whatever leads it is its first child and drops its top margin. */}
+          <div aria-live="polite" className="sr-only">
+            {dialogAnnouncement ? (
+              <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
+            ) : loading
+              ? 'Loading activity.'
+              : error
+                ? 'Some activity needs attention.'
+                : activityCounts.length > 0 ? `${activityCounts.join(', ')}.` : ACTIVITY_COPY.idle}
+          </div>
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-            <div aria-live="polite" className="sr-only">
-              {dialogAnnouncement ? (
-                <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
-              ) : loading
-                ? 'Loading activity.'
-                : error
-                  ? 'Some activity needs attention.'
-                  : activityCounts.length > 0 ? `${activityCounts.join(', ')}.` : ACTIVITY_COPY.idle}
-            </div>
             {healthPresentation ? (
               <section
                 className={`rounded-floating p-3 text-[12px] leading-5 ring-1 ring-inset ${health.isFatal ? 'bg-danger-surface ring-danger' : 'bg-warn-surface ring-warn-border'}`}
@@ -3438,7 +3440,7 @@ export function AutomationJobsDialog({
                   </section>
                 ) : null}
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 first:mt-0"
                   aria-label={ACTIVITY_COPY.title}
                 >
                   {sections
@@ -3473,7 +3475,7 @@ export function AutomationJobsDialog({
                     </Fragment>)}
                 </section>
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 [section:first-child:empty+&]:mt-0"
                   aria-label="Automation history"
                 >
                   {sections
