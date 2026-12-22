@@ -105,13 +105,14 @@ describe('Transform Selection', () => {
     release();
   });
 
-  it('leaves the Undo and Redo keys to the editor and keeps every other key', () => {
+  it('leaves the Undo, Redo and palette keys to the editor and keeps every other key', () => {
     const heard: string[] = [];
     const listen = (event: KeyboardEvent) => heard.push(event.key);
     window.addEventListener('keydown', listen);
     fireEvent.keyDown(box(), { key: 'z', metaKey: true });
+    fireEvent.keyDown(box(), { key: 'k', metaKey: true });
     fireEvent.keyDown(box(), { key: '5' });
     window.removeEventListener('keydown', listen);
-    expect(heard).toEqual(['z']);
+    expect(heard).toEqual(['z', 'k']);
   });
 });

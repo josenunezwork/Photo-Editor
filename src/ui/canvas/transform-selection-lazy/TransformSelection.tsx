@@ -172,8 +172,8 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     // Space pans and Cmd with + − 0 1 zooms as ever; every other key would act on the photo under an open box.
     if (event.key === ' ' || event.key === 'Tab' || (command && /^[-+=_01]$/u.test(event.key))) return;
     if (event.target instanceof HTMLButtonElement && event.key === 'Enter') { event.stopPropagation(); return; }
-    // The editor's own Undo and Redo weigh this box against the document's edits.
-    if (command && event.key.toLowerCase() === 'z') return;
+    // The editor's own Undo and Redo weigh this box against the document's edits, and so does Undo in the palette.
+    if (command && (event.key.toLowerCase() === 'z' || (event.key.toLowerCase() === 'k' && !event.shiftKey))) return;
     if (event.nativeEvent.isComposing || event.key === 'Shift' || event.key === 'Alt') return;
     event.stopPropagation();
     const step = event.shiftKey ? 10 : 1;
