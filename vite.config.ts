@@ -681,6 +681,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
     // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
     'src/lib/automation/generalImage/cylinderSurface.ts',
+    // The kernels' operation list, also read by the recorded compiler; unpinned it lands in agent-image-task and forms a cycle.
+    'src/lib/automation/generalImage/cpuAdjustmentOps.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
