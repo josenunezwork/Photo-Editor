@@ -2,12 +2,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ColorRangeSettings } from '@/lib/color/colorRange';
+import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
 import { COLOR_RANGE_COPY } from './colorRangeDialogCopy';
+import { SAVED_SELECTION_DIALOG_COPY } from './savedSelectionDialogCopy';
 
 afterEach(cleanup);
 
@@ -72,6 +74,11 @@ it('describes itself in plain words, without "merged image"', () => {
   const { dialog } = renderDialog();
   expect(dialog.textContent).toContain(COLOR_RANGE_COPY.description);
   expect(dialog.textContent).not.toMatch(/merged image/i);
+});
+
+it('names each criterion and combine mode as Magic Wand and Load Selection do', () => {
+  expect(COLOR_RANGE_CRITERION_OPTIONS).toEqual(toolOptionsBarCopy.selectCriteria);
+  expect(SAVED_SELECTION_DIALOG_COPY.combineItems.map((item) => item.label)).toEqual(COLOR_RANGE_MODE_OPTIONS.map((item) => item.label));
 });
 
 describe('Match preview', () => {

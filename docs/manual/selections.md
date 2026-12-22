@@ -144,7 +144,7 @@ Tool options:
 | Control | Range / values | Default | Meaning |
 | --- | --- | --- | --- |
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
-| **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
+| **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | Composite | Which quantity is compared |
 | **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
 | **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
 | **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
@@ -187,7 +187,7 @@ empty selection.
 The same four modes appear, with fuller labels, in three other places:
 
 - The **Color Range** dialog's **Combine** row (**New / Add / Subtract / Intersect**).
-- The **Load Selection** dialog's **Combine** row (**Replace / Add / Subtract / Intersect**).
+- The **Load Selection** dialog's **Combine** row (**New / Add / Subtract / Intersect**).
 - The Layer menu's to-selection commands, as separate items ("Add Text to Selection", "Subtract
   Layer Bounds from Selection", and so on).
 
@@ -316,7 +316,7 @@ visible layers."
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
 | **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
-| **Select by** | Composite, Red, Green, Blue, Alpha, Hue, Saturation, Value | the wand's **Select by** |
+| **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
 | **Feather** | 0–256 px (slider and field) | the tool options **Feather** |
@@ -418,7 +418,7 @@ change asks you to inspect stored selections and History before trying again.
 
 ### Load Selection…
 
-Pick a stored entry from **Source**, choose a **Combine** mode (**Replace**, **Add**, **Subtract**,
+Pick a stored entry from **Source**, choose a **Combine** mode (**New**, **Add**, **Subtract**,
 **Intersect**), optionally tick **Invert the stored selection before combining**, and choose
 **Apply to Selection**. The review keeps your choices so you can combine another stored selection
 without reopening the menu. It shows the resulting bounds or empty selection; **Done** keeps the

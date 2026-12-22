@@ -15,15 +15,16 @@ export interface ColorRangeSettings {
   threshold: number;
 }
 
+/** Labels match Magic Wand's Select by (`toolOptionsBarCopy.selectCriteria`): one criterion, one name. */
 export const COLOR_RANGE_CRITERION_OPTIONS: ReadonlyArray<{ value: SelectCriterion; label: string }> = [
   { value: 'composite', label: 'Composite' },
   { value: 'red', label: 'Red' },
   { value: 'green', label: 'Green' },
   { value: 'blue', label: 'Blue' },
-  { value: 'alpha', label: 'Alpha' },
+  { value: 'alpha', label: 'Transparency' },
   { value: 'hue', label: 'Hue' },
   { value: 'saturation', label: 'Saturation' },
-  { value: 'value', label: 'Value' },
+  { value: 'value', label: 'Brightness' },
 ];
 
 export const COLOR_RANGE_MODE_OPTIONS: ReadonlyArray<{ value: SelectionCombineMode; label: string }> = [
