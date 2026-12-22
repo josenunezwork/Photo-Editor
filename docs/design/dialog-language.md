@@ -102,7 +102,7 @@ Rules:
   | `success` | `bg-success-surface text-success` | receipts, finished results |
   | `warn` | `bg-warn-surface text-warn` | partial results, skips, limits reached |
 
-- **Title**: `text-[15px] font-semibold`, verb + object, sentence case ("Export 6 photos").
+- **Title**: `text-[15px] font-semibold`, verb + object, Title Case ("Export 6 Photos").
 - **Subtitle**: one line, `text-[12px] text-secondary`, *what* and *on what* ("scene · 1600 × 1067").
 - **Close**: a quiet 28 px icon button. Never a bordered "Close" button in the header.
 

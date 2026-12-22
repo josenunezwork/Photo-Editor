@@ -17,6 +17,6 @@ export const ASK_COMPOSER_COPY = Object.freeze({
   ideas: 'Ideas',
   ideasTooltip: 'Things Ask can do with this photo',
   ideasTooltipSet: 'Things Ask can do with these photos',
-  addImage: 'Add image',
+  addImage: 'Add Image',
   recallPosition: (n: number, of: number) => `${n} / ${of}`,
 });
