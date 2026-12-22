@@ -43,7 +43,7 @@ function CaptureDetails({ color }: { color: CapturedComparisonColor }) {
     </div>
     <p className="text-[11px] text-secondary">{color.origin === 'pinned' ? COPY.pinned : COPY.latest}</p>
     <p className="break-words text-[11px] leading-5 text-secondary">{comparisonCaptureContext(color)}</p>
-    <p className="break-words text-[10px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
+    <p className="break-words text-[11px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
   </div>;
 }
 
@@ -201,7 +201,7 @@ export function CapturedColorComparison() {
         <p className="truncate text-[11px] text-secondary">{slotCaption(color)}</p>
         <div className="pt-1 text-left"><DialogDetails summary={COPY.captureDetails}>
           <p className="break-words text-[11px] leading-5 text-secondary">{comparisonCaptureContext(color)}</p>
-          <p className="break-words text-[10px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
+          <p className="break-words text-[11px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
         </DialogDetails></div>
       </div> : <p className="text-[11px] leading-4 text-muted">{COPY.emptySlot}</p>}
     </section>;

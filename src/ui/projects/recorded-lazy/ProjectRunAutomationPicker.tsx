@@ -64,7 +64,7 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
                   </span>
                 ) : null}
               </span>
-              <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>
+              <span aria-hidden="true" className={'text-[11px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>
             </button>
           </li>
         );

@@ -573,7 +573,7 @@ export function GeneralImageCanvasProgress({
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute" style={region.frame}>
         <DrawnOutline order={region.number - 1} reducedMotion={reducedMotion} />
-        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
+        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[11px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
     </div> : null}
     {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>

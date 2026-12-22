@@ -1236,7 +1236,7 @@ function JobRow({
             <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
-            : `shrink-0 rounded border px-2 py-1 text-[10px] font-medium ${automationJobHasSkippedPhotos(job)
+            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)
               ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)}`}>
             {automationJobOutcomeLabel(job)}
           </span>

@@ -495,10 +495,10 @@ export function AutomationWorkspaceHost() {
             <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
             {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
             <span className={launcherSummary.badge ? undefined : 'sr-only'}>Activity</span>
-            {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
-            {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
-            {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
-            {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
+            {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary">!</span> : null}
+            {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary">!</span> : null}
+            {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
+            {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
           </>}
         </button>
       ) : !hubOpen && hydrationState === 'loading' ? (

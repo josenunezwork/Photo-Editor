@@ -71,9 +71,9 @@ function StageRow({ stage, rowId }: { readonly stage: PixelProvenanceStage; read
       <th className="py-2 pr-3 text-left text-[12px] font-medium text-primary" scope="row">
         <span>{stage.label}</span>
         {!stage.enabled ? <span className="ml-2 text-[11px] font-normal text-muted">{COPY.disabled}</span> : null}
-        <span className="mt-1 block text-[10px] font-normal text-muted">{spatialCopy}</span>
+        <span className="mt-1 block text-[11px] font-normal text-muted">{spatialCopy}</span>
         {stage.parameters.length > 0 ? (
-          <span className="mt-1 block break-words text-[10px] font-normal text-secondary">
+          <span className="mt-1 block break-words text-[11px] font-normal text-secondary">
             {stage.parameters.join(' · ')}
           </span>
         ) : null}
