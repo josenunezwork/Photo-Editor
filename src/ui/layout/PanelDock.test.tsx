@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const dockFixture = vi.hoisted(() => ({ effect: false, secondary: false }));
+const dockFixture = vi.hoisted(() => ({ control: false, effect: false, secondary: false }));
 vi.mock('@/ui/panels/ColorPanel', () => ({
   ColorPanel: () => <div>Color content</div>,
 }));
@@ -16,7 +16,7 @@ vi.mock('@/ui/panels/NavigatorPanel', () => ({
   NavigatorPanel: () => <div>Navigator content</div>,
 }));
 vi.mock('@/ui/panels/PropertiesPanel', () => ({
-  PropertiesPanel: () => <div data-inspector-primary={dockFixture.secondary ? 'effects-secondary' : 'effects'}><div data-effect-editor={dockFixture.effect ? 'effect' : undefined}>Inspector content</div></div>,
+  PropertiesPanel: () => <div data-inspector-primary={dockFixture.secondary ? 'effects-secondary' : 'effects'}><div data-effect-editor={dockFixture.effect ? 'effect' : undefined}>Inspector content{dockFixture.control ? <span role="slider" aria-label="First setting" aria-valuenow={0} tabIndex={0} /> : null}</div></div>,
 }));
 vi.mock('@/ui/panels/ScopesPanel', () => ({
   ScopesPanel: () => <div>Scopes content</div>,
@@ -45,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  dockFixture.control = false;
   dockFixture.effect = false;
   dockFixture.secondary = false;
   cleanup();
@@ -189,6 +190,23 @@ describe('Pro dock content reveal', () => {
     viewport.scrollTop = 300;
     act(() => useEditorStore.setState({ activeLayerId: 'second' }));
     expect(viewport.scrollTop).toBe(0);
+  });
+
+  it('lands on the first control of an adjustment that was just added, not on its region', async () => {
+    const seeded = createBlankDocument(40, 30);
+    dockFixture.effect = true;
+    dockFixture.control = true;
+    useEditorStore.setState({
+      experienceMode: 'pro', document: seeded, activeLayerId: seeded.layers[0]!.id, selectedEffectId: 'effect',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, properties: false },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    act(() => useEditorStore.getState().requestPanelDockFocus('properties', {
+      kind: 'effect', documentId: seeded.id, layerId: seeded.layers[0]!.id, nodeId: 'effect', firstControl: true,
+    }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'First setting' })));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+    act(() => useEditorStore.getState().setDocument(null));
   });
 
   it('reveals a panel opened from an entirely collapsed group', () => {

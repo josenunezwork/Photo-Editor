@@ -90,6 +90,28 @@ describe('Inspector Add pickers', () => {
     expect(screen.queryByRole('searchbox', { name: 'Search adjustments' })).toBeNull();
   });
 
+  it('hands focus to the adjustment it added instead of the Add button', async () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    renderInspector();
+    const add = within(globalThis.document.querySelector<HTMLElement>('[data-inspector-primary="effects"]')!).getByRole('button', { name: 'Add' });
+    fireEvent.click(add);
+    const search = screen.getByRole('searchbox', { name: 'Search adjustments' });
+    fireEvent.change(search, { target: { value: 'Vibrance' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const layer = activeLayer();
+    expect(useEditorStore.getState().panelDockFocusRequest?.target).toEqual({
+      kind: 'effect', documentId: useEditorStore.getState().document!.id, layerId: layer.id, nodeId: layer.effects.at(-1)!.id, firstControl: true,
+    });
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    expect(globalThis.document.activeElement).not.toBe(add);
+
+    // Closing without adding still gives focus back to the button.
+    fireEvent.click(add);
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search adjustments' }), { key: 'Escape' });
+    fireEvent.keyDown(globalThis.document.activeElement ?? globalThis.document.body, { key: 'Escape' });
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(add));
+  });
+
   it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     renderInspector();

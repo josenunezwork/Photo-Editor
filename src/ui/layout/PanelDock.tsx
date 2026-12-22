@@ -141,6 +141,34 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
   );
 }
 
+/**
+ * The adjustment's first setting; null when it has none (3D LUT) or edits on a plot (Curves). Menus are passed over:
+ * a focused one takes letters as typeahead, so the next tool key would change its channel instead.
+ */
+function firstEffectControl(editor: HTMLElement): HTMLElement | null {
+  return Array.from(editor.querySelectorAll<HTMLElement>('[role="slider"], [role="radio"][aria-checked="true"], [role="switch"], [role="checkbox"]'))
+    .find(control => canFocusPanelDockTarget(control) && !control.hasAttribute('disabled')) ?? null;
+}
+
+/** Shows the open adjustment's controls whole, with its name and Back above them wherever both fit. */
+function revealEffectEditor(viewport: HTMLElement, editor: HTMLElement): void {
+  const primary = editor.querySelector<HTMLElement>('[data-tone-primary], [data-hue-range-ring]') ?? editor;
+  const toolbar = viewport.querySelector<HTMLElement>('[data-selected-effect-toolbar]');
+  if (toolbar) {
+    const view = viewport.getBoundingClientRect();
+    const name = toolbar.getBoundingClientRect();
+    const controls = primary.getBoundingClientRect();
+    // Controls taller than the panel cannot show whole, so the name leads and they start right under it.
+    const taller = controls.height > viewport.clientHeight;
+    if (taller || controls.bottom - name.top <= viewport.clientHeight) {
+      if (taller || name.top < view.top) viewport.scrollTop += name.top - view.top;
+      else if (controls.bottom > view.bottom) viewport.scrollTop += controls.bottom - view.bottom;
+      return;
+    }
+  }
+  revealProPanelDockTarget(viewport, primary, 0);
+}
+
 /** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
 function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
   return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
@@ -350,13 +378,7 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (!viewport || !editor) return;
-    const primary = editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor;
-    // Controls taller than the panel cannot show whole, so the adjustment's name and Back stay above them.
-    const toolbar = viewport.querySelector<HTMLElement>('[data-selected-effect-toolbar]');
-    if (toolbar && primary.getBoundingClientRect().height > viewport.clientHeight) {
-      viewport.scrollTop += toolbar.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    } else revealProPanelDockTarget(viewport, primary, 0);
+    if (viewport && editor) revealEffectEditor(viewport, editor);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
@@ -685,9 +707,10 @@ export function PanelDock({
         if (destination.kind === 'effect') {
           const editor = viewport.querySelector<HTMLElement>('[data-effect-editor]');
           if (!canFocusPanelDockTarget(editor) || editor.dataset.effectEditor !== destination.nodeId) return false;
-          editor.focus({ preventScroll: true });
-          if (document.activeElement !== editor) return false;
-          revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
+          const control = (destination.firstControl ? firstEffectControl(editor) : null) ?? editor;
+          control.focus({ preventScroll: true });
+          if (document.activeElement !== control) return false;
+          revealEffectEditor(viewport, editor);
         } else {
           const disclosure = viewport.querySelector<HTMLElement>(`[data-inspector-section="${destination.id}"]`);
           const button = disclosure?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="true"]');

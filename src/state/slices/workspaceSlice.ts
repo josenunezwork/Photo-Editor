@@ -110,7 +110,8 @@ export interface WorkspaceSliceActions {
 }
 
 export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
-  | { kind: 'effect'; nodeId: string }
+  /** `firstControl`: a just-added adjustment is ready to use, so focus skips its region and lands on its first control. */
+  | { kind: 'effect'; nodeId: string; firstControl?: true }
   | { kind: 'disclosure'; id: InspectorDisclosureId }
 );
 
