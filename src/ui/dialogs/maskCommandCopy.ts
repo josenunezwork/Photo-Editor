@@ -7,7 +7,7 @@ export const MASK_COMMAND_COPY = {
   allDestinationsLocked: 'Every other layer is locked or in a locked group. Unlock one first',
   noSelection: 'Make a selection first', cancel: 'Cancel',
   setFeather: 'Set Feather', setDensity: 'Set Density', copyMask: 'Copy Mask',
-  featherRange: 'Enter 0 to 1000 px', densityRange: 'Enter 0 to 100 %',
+  featherRange: 'Enter 0 to 1,000 px', densityRange: 'Enter 0 to 100%',
   featherLabel: 'Mask feather (px)', densityLabel: 'Mask density (%)', destination: 'Destination layer',
   unavailable: 'The mask changed. Close this dialog and try again.',
 } as const;
