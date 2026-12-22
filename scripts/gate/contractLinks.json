@@ -307,13 +307,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/automation/agentRun/creative/partner/useAskSetController.round8.test.tsx",
-      "reason": "Scans Ask set controller sources so every reset path enters beginSetLifecycleEvent.",
-      "include": ["^src/ui/automation/agentRun/creative/partner/.*\\.tsx?$"],
-      "exclude": ["\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx",
       "reason": "Scans src/ production sources and Ask set sources for whole-photo authorization boundaries.",
       "include": ["^src/.*\\.tsx?$"],
@@ -325,13 +318,6 @@
       "reason": "Scans generalImage UI sources for paid-disclosure call-site coverage.",
       "include": ["^src/ui/automation/agentRun/generalImage/.*\\.tsx?$"],
       "exclude": ["^src/ui/automation/agentRun/generalImage/collection/", "\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/automation/agentRun/hooks/useRegionPause.reviewedRun.test.ts",
-      "reason": "Scans src/ui/ production sources for reviewed-run region pause producers.",
-      "include": ["^src/ui/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
     {

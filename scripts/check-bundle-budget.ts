@@ -32,7 +32,7 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   7. Sourcemap Attribution, Baselines and Allowances — VLQ span attribution, baseline schemas, allowance validation, and growth alarms evaluate per-change deltas.
 //   8. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
 //   9. Distribution Readers and CLI            — Dist scanners, git merge-base comparison, structured reports, and process exit share filesystem context.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────

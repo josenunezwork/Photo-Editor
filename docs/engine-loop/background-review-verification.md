@@ -53,7 +53,7 @@ BACKGROUND_REVIEW_SWEEP_DIR=<sweep-out> BACKGROUND_REVIEW_PLANTED_DIR=<fringe-fi
   npx vitest run --maxWorkers 2 src/lib/automation/generalImage/backgroundReviewMeasurements.test.ts \
     src/lib/automation/generalImage/measuredVerification.test.ts \
     src/automationRuntime/generalImage/layerProgramFlow.test.ts \
-    scripts/engine-eval/replayBackgroundReview.test.ts
+    replayBackgroundReview.test.ts
 ```
 
 ```text

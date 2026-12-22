@@ -928,7 +928,7 @@ spec's integration instructions are recorded last.
 
 > **DEVIATION (implementation, 2026-09-14):** **CONFIRMATIONS of the brief's own stated
 > corrections, each re-checked at `92f3939c` before building on it:**
-> `src/ui/primitives/ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
+> `ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
 > `:1352`, is `options.textFontFamily` (the function opens at `:1350`).
 > `ToolOptionsBar.tsx:2261`, not `:2262`, is the `w-[118px]` wrapper. The selection status-
 > bar field is `{ minWidth: 1536, rank: 7 }`, so the brief is right that a 1280 px check is

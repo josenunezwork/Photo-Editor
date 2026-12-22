@@ -229,7 +229,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 //   2. History panel orchestration — Timeline navigation, thumbnail requests, bookmarks, and dialogs share one document-scoped lifecycle.
 //   3. Snapshot and action controls — Toast helpers and supporting controls present bookmark, action, and memory state.
 //   4. Timeline rows and visuals — Roving focus, preview, thumbnail, and phase rendering stay with each history row.
-// Search for "── N." to jump. Readers that parse this file as text: ../automation/shared/qr1ExhaustiveDeps.behavior.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Panel contracts and annotations ───────────────────────────────────────

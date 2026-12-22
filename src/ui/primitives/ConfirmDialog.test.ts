@@ -49,7 +49,7 @@ describe('ConfirmDialog accessibility contract', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('blocks outside clicks on every confirmation; Escape is covered in ConfirmDialog.escape.test.tsx', () => {
+  it('blocks outside clicks on every confirmation', () => {
     const event = { preventDefault: vi.fn() };
     preventDialogDismissal(CONFIRM_DIALOG_ACCESSIBILITY.dismissable, event);
     expect(event.preventDefault).toHaveBeenCalledOnce();

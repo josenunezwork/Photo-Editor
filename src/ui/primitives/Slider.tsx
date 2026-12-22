@@ -81,7 +81,6 @@ const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -transl
 // The box is the target, so the box takes the width; the dot is the paint, so the dot gives
 // that width back — (box - dot) * (p - 0.5) is exactly the difference between the two rest
 // positions. On a coarse pointer box and dot are both 24, and the shift is 0.
-// `Slider.test.tsx` pins the resulting transform and both `--slider-dot-shift` values.
 function thumbDotShiftStyle(value: number, min: number, max: number): { transform: string } {
   const span = max - min;
   const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));

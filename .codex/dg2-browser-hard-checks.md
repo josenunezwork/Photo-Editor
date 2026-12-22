@@ -594,7 +594,7 @@ npm run -s comments:check 2>&1 | tee /tmp/dg2-base-comments.txt | tail -3  # exp
    pre-existing `pixels.ts` one; it is not yours).
 6. `npm run -s docs:check` shows the same single pre-existing error and nothing new.
    `npm run automation:check` passes, or fails identically to the baseline (record which).
-7. `git diff main --stat -- scripts/generalImageWorker/identityGate.ts scripts/generalImageWorker/collateralGate.ts src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts src/automationRuntime/generalImage/generalImageDeadlineReserve.ts`
+7. `git diff main --stat -- scripts/generalImageWorker/identityGate.ts scripts/generalImageWorker/collateralGate.ts src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts generalImageDeadlineReserve.ts`
    is empty.
 8. **Replay unchanged ($0, local).** The runner imports the repo modules by path. Run the replay
    with `--repo` pointing first at the main checkout, then at the worktree, and compare:

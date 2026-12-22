@@ -65,7 +65,7 @@ reader migration is identified.
 
 ## Deferred acceptance and report
 
-At authorized end: `npm test -- src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx`,
+At authorized end: `npm test -- src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx AskContextPanel.test.tsx`,
 `npm run verify:quick`, and one shared frozen combined `npm run gate` plus boot
 acceptance. Witness owned direction→Inspect→Delete, shared/independently claimed
 preview→Inspect→Delete, no-reference note/written veto→Inspect, missing-reference

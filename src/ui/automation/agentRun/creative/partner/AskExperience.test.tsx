@@ -1545,7 +1545,6 @@ it('answers an extension with a one-click on-device extension and never an engin
   expect(screen.queryByRole('button', { name: 'Extend to Square' })).toBeNull();
 });
 
-// What it gets with no engine (one answer and offers, nothing sent for the person) is in AskExperience.offers.test.tsx.
 describe('an engine-only request', () => {
   const base = creativeAssignmentViewFixtureV1();
   const hintFor = (words: string, revision: number): CreativeAssignmentViewV1 => ({ ...base, viewRevision: revision, currentDraft: null, refusal: 'unsupported', execution: 'idle',

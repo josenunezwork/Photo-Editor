@@ -617,7 +617,7 @@ describe('related unit planning', () => {
   it('adds contract-linked scanners matching changed files, including .test.tsx edits', () => {
     const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
     const allWithContract = [...all, extraScanner];
-    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/CanvasSizeDialog.test.tsx'])).toContain(extraScanner);
+    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/ExportDialog.test.tsx'])).toContain(extraScanner);
     expect(selectUnitFiles([], allWithContract, ['docs/README.md'])).not.toContain(extraScanner);
   });
   it('falls back for full, infrastructure, unknown and broad changes but keeps bounded source edits related', () => {

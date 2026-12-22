@@ -247,7 +247,7 @@ ADDING a word** — six modules carry negative regexes over their *whole source,
 
 | File(s) | Pin | What it pins | Rule |
 | --- | --- | --- | --- |
-| `src/ui/automation/AgentOutputWorkspace.tsx:108` | `src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:43` | the literal `// A new route is a new human-review boundary.` as a `sourceRegion` startMarker [J verified] | byte-exact; rewording throws `Missing start marker` |
+| `src/ui/automation/AgentOutputWorkspace.tsx:108` | `qr1ExhaustiveDeps.behavior.test.ts:43` | the literal `// A new route is a new human-review boundary.` as a `sourceRegion` startMarker [J verified] | byte-exact; rewording throws `Missing start marker` |
 | `src/ui/canvas/CanvasView.tsx:2214` | `transientResourcePlaneWiring.contract.test.ts:30` — `source.indexOf('CR1 — ends the active speculative frame')` [J verified] | the **round tag itself** | a blanket "strip `CR1 —`" sweep goes red |
 | `CanvasView.tsx:2248`, `:6346`, `:6491` | `transientResourcePlaneWiring.contract.test.ts:103`, `transientDocumentPreviewWiring.contract.test.ts:247`, `CanvasView.agentLook.test.tsx`, `agentDocumentGeometry.gateway.test.ts:18` [b4 §2.1] | four comment phrases | phrase-exact |
 | `AppShell.tsx`, `MenuBar.tsx`, `CanvasView.tsx` (**whole source**) | `agentLookBoundary.contract.test.ts:109–112` — `eagerSource.includes('agentLook') === false`, same for `'AgentLook'` [J verified] | the *absence* of a string | never write `agentLook` in a comment in these three files |
@@ -364,7 +364,7 @@ standard on safe ground before L2 applies it to ~69 headers at once.
    (*"CP15 R107 (a mid-batch cancel can lose the race with its runner on the shipped artifact)"*),
    `:209` closes it, `:217` assigns the lane [J verified]. The finding survives only in its weaker
    form: R107 is a lane id, resolvable in one ledger and nowhere else.
-2. **b1 G3's path is wrong.** The pin is at `src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:43`,
+2. **b1 G3's path is wrong.** The pin is at `qr1ExhaustiveDeps.behavior.test.ts:43`,
    not `.../agentRun/shared/...`. The pin itself is real and byte-exact [J verified].
 3. **b1 F2 undercounts.** `Refunds are run-scoped` appears at **8** sites, not 6 (add `:9682`,
    `:12139`); `ADR 0024 amendment…` at **7** (add `:12128`); `IMP15 lane F…` at **6** including a

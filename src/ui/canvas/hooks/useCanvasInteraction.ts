@@ -347,7 +347,7 @@ import type {
 //   4. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
 //   5. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
 //   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
-// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, useCanvasInteraction.circleIt.test.ts, wandPreviewReadbackCache.test.ts, sessionMachineWiring.test.ts, ../manualDocumentGeometryHistory.test.ts, ../pixelOps/pickerSample.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts, @/lib/shell/toolHints.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, transformCommitPredecessor.test.ts, ../manualDocumentGeometryHistory.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts, @/lib/shell/toolHints.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
 // useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
 // useCanvasInteractionState.ts (the last re-exported here under the name CanvasView imports);
@@ -9114,10 +9114,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // CR7 Cut 2's one behavioural difference from freehand: this branch calls
       // nothing that mutates — no selection publish, no history entry, no
       // capability. It hands the finished path to the review surface and ends
-      // the gesture. Its guard is textual, in
-      // `useCanvasInteraction.circleIt.test.ts`, which reads this exact branch
-      // and fails on any mutating identifier inside it. Keep that in mind
-      // before naming one in a comment here.
+      // the gesture.
       const staged: readonly PointShape[] = interaction?.type === 'lasso' ? interaction.points : [];
       setInteraction(null);
       if (staged.length >= 3) {

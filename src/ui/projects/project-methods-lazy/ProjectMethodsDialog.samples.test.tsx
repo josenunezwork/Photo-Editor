@@ -21,8 +21,7 @@ const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttrib
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(),
   learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
-// The run's remembered-choices binding is proven in useRememberedChoices.test.ts; loading its record code here would
-// spend the next case's time.
+// Loading the run's remembered-choices record code here would spend the next case's time.
 vi.mock('@/ui/projects/useRememberedChoices', async (original) => ({
   ...(await original<typeof import('@/ui/projects/useRememberedChoices')>()),
   bindPersonStartedRun: async () => undefined,

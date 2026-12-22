@@ -138,8 +138,7 @@ const savedRecords = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listSeriesDraftRecordsV1: savedRecords.list } }));
 
 beforeEach(() => {
-  // These reach Context, Activity, Compare, Mark Area and the reuse launchers through More Options, which are Pro's;
-  // Essentials' three-row menu is pinned in AskExperience.options.test.tsx.
+  // These reach Context, Activity, Compare, Mark Area and the reuse launchers through More Options, which are Pro's.
   useEditorStore.setState({ experienceMode: 'pro' });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
