@@ -196,7 +196,7 @@ describe('Review to Jobs exact-row handoff', () => {
 
   it('waits as three 56 px sheen rows with a screen-reader sentence, not a spinner over text', () => {
     const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
-    const start = source.indexOf('data-automation-jobs-loading="true"');
+    const start = source.indexOf('className="space-y-3 py-2" data-automation-jobs-loading="true"');
     const block = source.slice(start, source.indexOf('{!loading && !error && jobCount === 0', start));
     expect(AUTOMATION_JOBS_LOADING_COPY).toBe('Loading activity…');
     expect(block).toContain('space-y-3');
