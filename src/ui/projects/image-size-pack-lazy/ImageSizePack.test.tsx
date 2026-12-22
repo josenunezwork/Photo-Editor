@@ -37,7 +37,7 @@ async function ready() {
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('s01-source.png') }));
   fireEvent.load(await screen.findByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).disabled).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
   fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
 }
 it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
@@ -70,7 +70,7 @@ it('works in StrictMode and invalidates reviewed selection and URLs on replaceme
 });
 it('preserves planned stopped rows and disposes a worker at unmount', () => {
   const view = mount(); start(); fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
-  expect(screen.getByText(COPY.progress(1, 1))).toBeTruthy(); expect(worker.terminate).toHaveBeenCalled();
+  expect(screen.getByText(COPY.counts(0, 1))).toBeTruthy(); expect(document.querySelectorAll('[data-size-pack-row=held]')).toHaveLength(1); expect(worker.terminate).toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) })); view.unmount(); expect(worker.terminate).toHaveBeenCalledTimes(2);
 });
 it('single-flights a pending directory picker and rejects stale delivery after Stop', async () => {
@@ -109,14 +109,13 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).disabled).toBe(true);
   act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
   expect(screen.queryByRole('img')).toBeNull();
-  expect(screen.getByText(COPY.visits(false, false))).toBeTruthy();
-  // The footer's secondary buttons share the 32 px, 13 px dialog size with the filled action beside them.
+  // The list's bulk action shares the 32 px, 13 px dialog size with the footer's buttons.
   expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));
   fireEvent.load(await screen.findByRole('img'));
-  fireEvent.click(screen.getByRole('button', { name: COPY.native }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.native }));
   fireEvent.load(screen.getByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
@@ -178,6 +177,11 @@ it('binds ZIP completion to its intent and ignores valid replies for another int
   expect(click).not.toHaveBeenCalled();
   await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: { id: intent.id, zip: new Uint8Array([1]) } } as MessageEvent));
   expect(click).toHaveBeenCalledOnce(); expect(zip.terminate).toHaveBeenCalled();
+  const receipt = document.querySelector('[data-size-pack-receipt]')!;
+  expect(receipt.textContent).toContain(COPY.zipRequested(1));
+  expect(receipt.textContent).toContain(COPY.zipFact);
+  expect(receipt.textContent).toContain(COPY.downloaded);
+  expect(receipt.textContent).not.toContain(COPY.saved);
 });
 it.each([null, {}, { id: 'current', zip: 'bad' }, { generation: 'wrong-phase', done: true }])('refuses malformed ZIP replies without download: %j', async data => {
   mount(); start(); await ready();
@@ -205,11 +209,13 @@ it('terminates ZIP on Stop and refuses its late completion', async () => {
 });
 it('fits the measured remaining viewport on resize while preserving selection and Native dimensions', async () => {
   let height = 244;
-  let resize!: () => void;
+  // The preview's segmented control observes its own size too, so every observer is told.
+  const observers = new Set<() => void>();
+  const resize = () => observers.forEach(notify => notify());
   const scroll = vi.fn();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height);
   vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { resize = callback; }
+    constructor(callback: () => void) { observers.add(callback); }
     observe() {} disconnect() {}
   });
   Element.prototype.scrollIntoView = scroll;
@@ -222,12 +228,11 @@ it('fits the measured remaining viewport on resize while preserving selection an
   expect(screen.getByRole('img').style.width).toBe('600px');
   expect(screen.getByRole('img').style.height).toBe('600px');
   expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
-  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.fit }));
   expect(screen.getByRole('img').style.width).toBe('auto');
   act(() => { height = 180; resize(); });
   expect(stage.style.height).toBe('180px');
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).checked).toBe(true);
-  expect(screen.getByText(COPY.delivery, { selector: 'summary' }).parentElement?.hasAttribute('open')).toBe(true);
   expect(document.activeElement).toBe(focused);
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
@@ -237,7 +242,7 @@ it('sizes to setup until files arrive and leaves closing to the dialog chrome', 
   expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(false);
   expect((document.querySelector('section[aria-label="' + COPY.preview + '"]') as HTMLElement).hidden).toBe(true);
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-  expect(screen.getByText(COPY.empty)).toBeTruthy();
+  expect(screen.getByText(COPY.needFiles)).toBeTruthy();
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
   expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(true);
   expect(screen.getByRole('region', { name: COPY.preview }).hidden).toBe(false);
@@ -296,4 +301,80 @@ it('holds both delivery buttons with their reason until an output is selected', 
     expect(button.hasAttribute('aria-disabled')).toBe(false);
     expect(button.hasAttribute('title')).toBe(false);
   }
+});
+it('leaves a new size unmarked until it is typed in or Prepare is tried, and keeps focus while sizes change', () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
+  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  const name = screen.getByLabelText(`${COPY.name} 2`), width = screen.getByLabelText(`${COPY.width} 2`);
+  expect(document.activeElement).toBe(name);
+  expect(document.querySelectorAll('[aria-invalid=true]')).toHaveLength(0);
+  fireEvent.change(width, { target: { value: '9999' } });
+  expect([...document.querySelectorAll('[aria-invalid=true]')]).toEqual([width]);
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare(2) }));
+  expect(document.querySelectorAll('[aria-invalid=true]')).toHaveLength(3);
+  expect(document.activeElement).toBe(name);
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeSize(1) }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.add }));
+  for (let i = 0; i < 7; i++) fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  const add = screen.getByRole('button', { name: COPY.add });
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  expect(add.title).toBe(COPY.sizeLimit);
+  fireEvent.click(add);
+  expect(screen.queryByLabelText(`${COPY.name} 9`)).toBeNull();
+});
+it('groups each photo’s sizes under its name, says why one was not made, and closes a preview on a second press', async () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png'), new File(['y'], 'b.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel)); fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
+  const bytes = new Uint8Array([7]); const hash = await hashBytes(bytes);
+  const send = (data: unknown) => act(() => worker.onmessage?.({ data } as MessageEvent<WorkerReply>));
+  send({ generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'ready', bytes, hash, filename: 'a-out.png' } });
+  send({ generation: request.generation, outcome: { id: '1:0', sourceIndex: 1, targetIndex: 0, sourceName: 'b.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } });
+  send({ generation: request.generation, done: true });
+  const list = screen.getByRole('list', { name: COPY.results });
+  expect([...list.children].map(item => item.querySelector('p')!.textContent)).toEqual([`a.png${COPY.photo(0)}`, `b.png${COPY.photo(1)}`]);
+  expect(list.children[1]!.textContent).toContain(COPY.held);
+  expect(list.children[1]!.textContent).toContain('This size would enlarge the photo.');
+  expect(list.children[1]!.querySelector('button, input')).toBeNull();
+  const preview = screen.getByRole('button', { name: COPY.inspect('a-out.png') });
+  fireEvent.click(preview);
+  expect(await screen.findByRole('img')).toBeTruthy();
+  expect(preview.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(preview);
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(preview.getAttribute('aria-pressed')).toBe('false');
+});
+it('hands focus from Prepare to Stop and on to the results, and shows progress as a bar', async () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
+  expect(screen.getByText(COPY.plan(1))).toBeTruthy();
+  const prepare = screen.getByRole('button', { name: COPY.prepare(1) });
+  prepare.focus(); fireEvent.click(prepare);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.stop }));
+  const bar = screen.getByRole('progressbar', { name: COPY.preparing });
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['0', '1']);
+  await act(async () => worker.onmessage?.({ data: { generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } } } as MessageEvent<WorkerReply>));
+  act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: COPY.preview }));
+  expect(screen.getByText(COPY.noneReady)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.allReady(0) })).toBeNull();
+});
+it('says so when dropped files are not photos, and keeps the drop highlight while crossing its own contents', () => {
+  mount();
+  const zone = document.querySelector('[data-image-size-pack-drop-zone]') as HTMLElement;
+  fireEvent.dragOver(zone, { dataTransfer: { types: ['Files'] } });
+  expect(zone.className).toContain('border-accent');
+  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: zone.firstElementChild }));
+  expect(zone.className).toContain('border-accent');
+  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: document.body }));
+  expect(zone.className).not.toContain('border-accent');
+  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'b.txt', { type: 'text/plain' })] } });
+  expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();
+  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+  expect(screen.queryByText(COPY.wrongType(1))).toBeNull();
 });

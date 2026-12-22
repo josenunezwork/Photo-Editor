@@ -45,14 +45,15 @@ there — open a document first.
 ## Make marketplace-ready images from the open photo
 
 1. Choose **File → Make Marketplace-Ready Images…**, or find it in **Search Commands**.
-2. The dialog lists **This photo** and its dimensions. Choose the marketplace profiles and
+2. The dialog lists **This photo** and its dimensions. Choose the marketplaces and
    shadow setting, then **Make Marketplace-Ready**. The current pixels are captured when you run;
    the source document stays unchanged. You can also add files, a folder or project sources.
-3. Inspect the results and their checks. **Open Result** opens the current photo's rendered PNG
-   in a new document tab; when several profiles produced files, each button names its profile.
+3. Inspect the results. Each says what did not pass in plain words, with the exact numbers under
+   **Measurements**. **Open Result** opens the current photo's rendered PNG
+   in a new document tab; when several marketplaces produced files, each button names its marketplace.
    This is a flattened image for further editing, not a layered copy of the source.
-4. Use **Download** for passing images and **Download report (JSON)** for the report. **Include
-   warnings** includes warned outputs in the download choice. Opening a result does not certify
+4. Use **Download** in the footer for passing images and **Download Report** for the report (JSON).
+   When some images passed with warnings, **Include warnings** adds them to the download. Opening a result does not certify
    that a marketplace will accept it.
 
 Already cut-out, untagged sRGB PNGs can run offline with **No shadow**. For an ordinary photo,

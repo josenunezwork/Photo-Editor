@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createDocument } from '@/model/Document';
-import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
+import { COPY, RULE_HELP, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { useEditorStore } from '@/state/editorStore';
 import { cutoutMarketplaceInput, retainMarketplaceInput, MarketplaceSubjectNotFound } from './sourceCutout';
@@ -46,6 +46,10 @@ describe('marketplace dialog', () => {
     const profiles = screen.getByRole('group', { name: COPY.profiles });
     expect(profiles.getAttribute('aria-describedby')).toBe(screen.getByText(caveat).id);
     for (const name of [/Amazon/, /Shopify/, /eBay/, /Walmart/]) expect(within(profiles).getByRole('checkbox', { name }).closest('label')?.textContent).not.toContain('third-party');
+    // Each card says the size it makes, read from the profile the run uses.
+    expect(within(profiles).getByRole('checkbox', { name: /Amazon/ }).closest('label')!.textContent).toContain('Up to 2000 × 2000 px');
+    expect(within(profiles).getByRole('checkbox', { name: /Shopify/ }).closest('label')!.textContent).toMatch(/image2048 × 2048 px/);
+    expect(within(profiles).getByRole('checkbox', { name: /Walmart/ }).closest('label')!.textContent).toContain(COPY.sizeYouSet);
     expect(screen.getByText(COPY.shadowRefusal)).toBeTruthy();
     expect(COPY.sourceStatus(['eBay listing photo'])).toContain('eBay listing photo');
   });
@@ -85,7 +89,10 @@ it('shows failures before passes with exact reasons and skipped inputs', async (
   const cards = [...document.querySelectorAll('article[role=listitem]')];
   expect(cards.map(card => card.textContent)).toEqual([expect.stringContaining('bad.png'), expect.stringContaining('good.png')]);
   expect(within(cards[0] as HTMLElement).getByText(COPY.fail)).toBeTruthy();
-  expect(cards[0]?.textContent).toContain(RULE_LABELS.enlargement + ': 70 — layout scale <= 4');
+  expect(within(cards[0] as HTMLElement).getByText(RULE_HELP.enlargement).closest('details')).toBeNull();
+  const exact = within(cards[0] as HTMLElement).getByText(RULE_LABELS.enlargement + ': 70 — layout scale <= 4');
+  expect(exact.closest('details')?.querySelector('summary')?.textContent).toBe(COPY.measurements);
+  expect(cards[0]?.textContent).toContain('Amazon main image');
   expect(screen.getByText('opaque.png: ' + COPY.skipped + ' — ' + SKIP_LABELS.opaque)).toBeTruthy();
 });
 it('can add another input after Stop and identifies partial results', async () => {
@@ -443,7 +450,8 @@ it('previews a failed source and requires an explicit keep-background choice bef
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   await screen.findByRole('heading', { name: COPY.results });
   expect(screen.getByRole('button', { name: COPY.downloadKept('good-amazon-main.png') })).toBeTruthy();
-  expect(screen.getByText(source.name + ': ' + COPY.keptBackground)).toBeTruthy();
+  const keptCard = [...document.querySelectorAll<HTMLElement>('article[role=listitem]')].find(card => card.textContent!.includes(source.name))!;
+  expect(within(keptCard).getByText(COPY.keptBackground)).toBeTruthy();
   expect(vi.mocked(runMarketplaceBatchInBrowser).mock.calls[0]![0][0]!.keepBackground).toBe(true);
 });
 it.each([false, true])('offers the engine only for a saved tab setup and never auto-starts it (%s)', async connected => {
@@ -491,6 +499,7 @@ it('adds dropped PNG and JPEG photos through the same intake as the picker and i
   await screen.findByText('dropped.png');
   await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
   expect(screen.queryByText('notes.txt')).toBeNull();
+  expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();
   expect(prepareMarketplaceInput).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: COPY.run(1) })).toBeTruthy();
 });
@@ -532,4 +541,47 @@ it('shows actionable empty-matte guidance on error cards without exposing unexpe
   expect(cards[0]?.textContent).not.toContain('alpha >= 0.5');
   expect(cards[1]?.textContent).toContain(COPY.imageFailed);
   expect(cards[1]?.textContent).not.toContain('secret wasm trap');
+});
+
+it('makes Download the one filled action once images pass, and says why there is none otherwise', async () => {
+  const result = stubResult();
+  result.files = new Map([['images/amazon-main/good.png', new Blob(['png'])]]);
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce(async (_items, _options, _ports, control) => { control.progress?.(1, 1, null); return result; });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const footer = screen.getByTestId('dialog-footer');
+  const filled = () => within(footer).getAllByRole('button').filter(button => button.classList.contains('bg-action')).map(button => button.textContent);
+  expect(within(footer).getByText(COPY.noImages)).toBeTruthy();
+  await addFile();
+  expect(filled()).toEqual([COPY.run(1)]);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(filled()).toEqual([COPY.download(1)]);
+  expect(screen.queryByLabelText(COPY.includeWarnings)).toBeNull();
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValueOnce(stubResult());
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByText(COPY.nonePassed);
+  expect(filled()).toEqual([COPY.run(1)]);
+});
+it('shows a run as a bar that starts at nothing done', async () => {
+  let report!: (done: number, total: number, current: string | null) => void;
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce((_items, _options, _ports, control) => { report = control.progress!; return new Promise(() => {}); });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('one.png'); await addFile('two.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(2) }));
+  const bar = await screen.findByRole('progressbar', { name: COPY.running });
+  expect(screen.getByRole('status').textContent).toBe(COPY.progress(0, 2, null));
+  expect(bar.getAttribute('aria-valuenow')).toBe('0');
+  act(() => report(1, 2, 'two.png'));
+  expect(bar.getAttribute('aria-valuenow')).toBe('1');
+});
+it('counts the photos and keeps focus in the list as they are removed', async () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('one.png');
+  expect(screen.queryByText(COPY.imageCount(1))).toBeNull();
+  await addFile('two.png');
+  expect(screen.getByText(COPY.imageCount(2))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage('one.png') }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.removeImage('two.png') }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage('two.png') }));
+  expect(document.activeElement).toBe(document.querySelector('input[type=file]'));
 });

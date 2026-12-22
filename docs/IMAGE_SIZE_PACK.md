@@ -3,65 +3,65 @@
 Open **File → Prepare Image Sizes…**, or choose **Prepare Image Sizes…** from
 the Project Hub. You do not need an open document.
 
-Choose your files once, enter each size's name and exact width and height in
-pixels, and check **Treat these metadata-free files as sRGB** if that describes
-your intended interpretation. Select **Prepare Sizes**. The workflow runs on
+Choose your photos once, enter each size's name and exact width and height in
+pixels, and turn on **Standard colour (sRGB)** if that describes
+your intended interpretation. The footer says how many copies that makes; then
+select **Prepare Sizes**. The workflow runs on
 this device and makes no model request or upload.
 
-Each source gets an outcome for every size. A ready image contains the entire
-source, scaled uniformly onto white. It does not crop, stretch or enlarge the
-source. Held outcomes explain why that source or size could not be produced.
-Sources with identical names have distinct source numbers and output filenames;
+Each photo gets an outcome for every size. A ready copy contains the entire
+photo, scaled uniformly onto white. It does not crop, stretch or enlarge the
+photo. **Not made** rows explain why that photo or size could not be produced.
+Photos with identical names have distinct photo numbers and output filenames;
 identical source bytes are reported and remain separate inputs.
 
-Selection starts empty. When preparation finishes, choose **Select All Ready**
-(the button shows the ready count), clear the selection, or toggle individual
-outputs directly in the results list. Held and unfinished outcomes cannot be
+Results are grouped by photo, one row per size, each drawn as its shape rather
+than as a picture of the output (see the memory budget below). Selection starts
+empty. When preparation finishes, choose **Select All** above the list
+(the button shows the ready count), clear the selection, or tick individual
+copies. Copies that were not made cannot be
 selected. Bulk selection captures the current results only; later results do not
-join an earlier selection. The delivery footer shows ready, held, selected and
-omitted counts, plus the selected byte total. **Selected Delivery** beside the delivery buttons starts expanded; scroll its
-list to read every exact filename and dimension, or collapse it when you want
-more room for the results. Omitted counts
-include held outcomes and ready outputs you have left out.
+join an earlier selection. The footer shows how many copies are ready and not
+made, then the number selected and their total size.
 
-Inspection is optional. **View Results** takes you to the results; open an output
-with its preview button. **Fit** sizes the whole image to the actual remaining
-results viewport, including when Selected Delivery is expanded or the window
-resizes. Explicit inspection reveals the preview after layout settles; it does
-not collapse your selection list. **Native** shows one image
-pixel per CSS pixel in a scrollable view. The visit labels record actual image
-loads in each mode. They do not indicate visual approval, and switching modes
+A preview is optional. **Preview** opens a copy and pressing it again closes it.
+**Fit** sizes the whole image to the actual remaining results viewport, including
+when the window resizes. **100%** shows one image
+pixel per CSS pixel in a scrollable view. Previewing does not indicate visual
+approval, and switching sizes
 preserves selection. Use Up/Down between preview buttons, or Tab and Space to
-toggle outputs and operate bulk selection.
+toggle copies and operate bulk selection.
 
-Prepare, progress/Stop, selection totals and delivery remain in the same dialog's
-footer while setup and results scroll, including on a phone. Source lists and
+Prepare, progress/Stop, selection totals and saving remain in the same dialog's
+footer while setup and results scroll. The photo list and
 format details can be expanded when needed. Completion announces its status
-without moving focus or scrolling; use **View Results** when you are ready.
-All setup changes are disabled during processing or delivery. Use **Stop** before
-changing setup. Size validation keeps your typed values visible, explains invalid
+without scrolling, and moves focus only when the focused Stop button has gone
+(to the results).
+All setup changes are disabled during processing or saving. Use **Stop** before
+changing setup. A new size is unmarked until you type in it or choose **Prepare
+Sizes**; validation then keeps your typed values visible, explains invalid
 names, duplicate names/dimensions and dimension limits, and focuses the first
-invalid field when you choose **Prepare Sizes**. Correct that field with the
-keyboard and prepare again. Source-specific and aspect-specific holds appear in
+invalid field. Correct that field with the
+keyboard and prepare again. Photo-specific and aspect-specific refusals appear in
 the results after preparation.
 
-**Choose Destination…** asks for a folder in browsers supporting File System
+**Save to Folder…** asks for a folder in browsers supporting File System
 Access. Every attempt creates a fresh `image-sizes-<unique ID>` child directory.
 The workflow refuses pre-existing entries, writes only selected PNGs and compares
 each file's readback with its exact prepared bytes. A successful row says **Saved
-and byte-verified**. A failed write, close or readback may leave a visible file;
-its row says **May exist; not verified**. Other rows distinguish saved from
+and checked**. A failed write, close or readback may leave a visible file;
+its row says **May be saved; not checked**. Other rows distinguish saved from
 unwritten files. Retrying always uses a new directory. The browser API does not
 provide atomic exclusive creation against another program writing into the same
 new directory at the same instant.
 
-**Download Selected ZIP** is also available. It contains only the selected PNGs.
+**Download ZIP** is also available. It contains only the selected PNGs.
 The UI says **Download requested** because requesting a download cannot prove
 where or whether the browser saved it. Keep or reopen the downloaded archive
 using your browser's ordinary download controls.
 
 **Stop**, replacing files, editing sizes or changing the sRGB assertion revokes
-the previous results and selections. Stop keeps the planned rows visible as held.
+the previous results and selections. Stop keeps the planned rows visible as not made.
 Closing also terminates computation. If delivery is already in progress, a close
 request stops future writes and keeps the receipt visible until the in-flight
 operation settles; close again after reviewing it. Files already created remain.
@@ -87,7 +87,7 @@ PNGs are separate valid inputs. The oriented real-001 and EXIF/12.98 MP real-002
 controls retain their holds. This workflow adds no ICC, EXIF or progressive
 interpretation. The existing camera native/LittleCMS qualification remains separate.
 
-The sRGB checkbox is your explicit interpretation of these samples; it does
+The sRGB switch is your explicit interpretation of these samples; it does
 not infer or convert a color profile. Sources retain their native dimensions.
 There is no ordinary document-open, GPU upload or optional import fitting in
 this worker path.
