@@ -1635,6 +1635,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/HotFolderPanel.tsx',
     'src/ui/projects/ScheduleRunDialog.tsx',
+    'src/ui/projects/useProjectMenuOpener.ts',
     'src/lib/automation/project/schedule/runSchedule.ts',
     'src/lib/platform/scheduledRunNotice.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),

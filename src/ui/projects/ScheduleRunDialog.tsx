@@ -35,7 +35,8 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIcon
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
