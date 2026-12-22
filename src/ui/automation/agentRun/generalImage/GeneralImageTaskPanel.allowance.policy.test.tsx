@@ -283,7 +283,7 @@ describe('image-service allowance and hold policy', () => {
       const limitInput = await screen.findByRole('textbox', { name: SEND_COPY.imageLimit }) as HTMLInputElement;
       await waitFor(() => expect(limitInput.value).toBe('$0.50'));
       // Crop-first, and the outline that goes with the crop, are said in the visible sentence (no pill, no hover-only detail).
-      expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe('A crop around the marked area, with its outline. The whole photo needs a separate click.');
+      expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe('A crop around the marked area, sometimes with its outline, and a written instruction based on your words. To remove something, it can name that and up to three things near it. The whole photo needs a separate click.');
       expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(SEND_COPY.imageServiceCropRecipient());
       expect(document.querySelector('[data-general-image-send-recipient-row="image-service"] [data-general-image-send-recipient-name]')?.textContent).toBe('Gemini');
       expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15');

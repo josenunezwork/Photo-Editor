@@ -104,7 +104,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, with its outline\. The whole photo needs a separate click\./u);
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, sometimes with its outline, and a written instruction .* The whole photo needs a separate click\./u);
   // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();
@@ -274,7 +274,7 @@ it('says each thing once with plain display names, single money line beside the 
 
   const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText('Your words, previews of the photo, its size and what this device found in it.')).toBeTruthy();
   expect(screen.getByText('GPT-6.2 Sol')).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
@@ -319,7 +319,7 @@ it('says each thing once with plain display names, single money line beside the 
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText('Your words, previews of the photo, its size and what this device found in it.')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(screen.getByText('Gemini')).toBeTruthy();
   const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
@@ -372,7 +372,7 @@ it('says each thing once with plain display names, single money line beside the 
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview, up to $1.50.')).toBeTruthy();
+  expect(screen.getByText('Your words, previews of the photo, its size and what this device found in it, up to $1.50.')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30');
   expect(cardFaceText(container)).not.toContain('$0.05');
@@ -726,13 +726,13 @@ it('labels the words-only send honestly and rewords the planner line while it is
   // The label names who gets only words; the image service line above still says the photo goes to it.
   expect(wordsOnly.textContent).toBe('Send only words to the planner');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
-  expect(planner().textContent).toBe('Your words and a small preview.');
+  expect(planner().textContent).toBe('Your words, previews of the photo, its size and what this device found in it.');
   expect(planner().parentElement?.textContent).toContain('GPT-6.2 Sol');
   fireEvent.focus(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
-  expect(planner().textContent).toBe('Only your words; it does not see the photo.');
+  expect(planner().textContent).toBe('Your words, the photo’s size and what this device found in it. It does not see the photo.');
   fireEvent.blur(wordsOnly);
-  expect(planner().textContent).toBe('Your words and a small preview.');
+  expect(planner().textContent).toBe('Your words, previews of the photo, its size and what this device found in it.');
   fireEvent.pointerEnter(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);

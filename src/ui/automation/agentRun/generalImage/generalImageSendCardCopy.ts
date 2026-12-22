@@ -22,27 +22,30 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   /** Bold short labels for the two recipient rows; the model names sit beside them, muted. */
   plannerRecipientLabel: 'Planner',
   imageServiceRecipientLabel: 'Image service',
-  /** What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label. */
+  /**
+   * What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label.
+   * sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
+   */
   plannerRecipient: (paidApiLimit: string | null = null, approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
     return paidApiLimit
-      ? `Your words and a small preview${references}, up to ${paidApiLimit}.`
-      : `Your words and a small preview${references}.`;
+      ? `Your words, previews of the photo, its size and what this device found in it${references}, up to ${paidApiLimit}.`
+      : `Your words, previews of the photo, its size and what this device found in it${references}.`;
   },
   /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
   plannerRecipientWordsOnly: (paidApiLimit: string | null = null) =>
     paidApiLimit
-      ? `Only your words, up to ${paidApiLimit}; it does not see the photo.`
-      : 'Only your words; it does not see the photo.',
+      ? `Your words, the photo’s size and what this device found in it, up to ${paidApiLimit}. It does not see the photo.`
+      : 'Your words, the photo’s size and what this device found in it. It does not see the photo.',
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `Your whole photo or a crop${references}.`;
+    return `Your whole photo or a crop, sometimes with the area’s outline${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it.`;
   },
   /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
   imageServiceCropRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `A crop around the marked area, with its outline${references}. The whole photo needs a separate click.`;
+    return `A crop around the marked area, sometimes with its outline${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it. The whole photo needs a separate click.`;
   },
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
@@ -51,7 +54,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
    * card's verb: the card has Send buttons, not Start. Every fact must stay word for word with the setup strings.
    */
   noSharing: 'No image bytes leave this device before you send.',
-  modelSharing: 'Sending sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  modelSharing: 'Sending sends your prompt, image names/dimensions and what this device found in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after you send. Shared maps can increase model usage within your spending limit.',
   /** Names the card's own image-service box, not the setup form's "Allow optional image services". */
   imageServiceOn: 'The image service is on for this request.',

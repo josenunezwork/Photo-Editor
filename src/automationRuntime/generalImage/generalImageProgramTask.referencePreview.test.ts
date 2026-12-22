@@ -148,11 +148,11 @@ describe('planner reference send is disclosed and recorded (review round 1)', ()
     const without = describeGeneralImageSendRecipients(base);
     console.info(`refplanner copy: "${withRef.plannerSentence}" / "${without.plannerSentence}"`);
     expect(withRef.plannerSentence).toMatch(/1 reference photo/);
-    expect(without.plannerSentence).toBe('Your words and a small preview.');
+    expect(without.plannerSentence).toBe('Your words, previews of the photo, its size and what this device found in it.');
     // Words only: the planner sees no photo and no reference.
     expect(withRef.plannerWordsOnlySentence).not.toMatch(/reference/);
     // Off image service: no approval exists, so no reference goes to the planner either.
-    expect(describeGeneralImageSendRecipients({ ...base, imageServiceActive: false, approvedReferenceNames: ['Post'] }).plannerSentence).toBe('Your words and a small preview.');
+    expect(describeGeneralImageSendRecipients({ ...base, imageServiceActive: false, approvedReferenceNames: ['Post'] }).plannerSentence).toBe('Your words, previews of the photo, its size and what this device found in it.');
   });
 });
 

@@ -206,9 +206,9 @@ export const ASK_SET_REVIEW_COPY = {
   cancelEngine: 'Cancel',
   engineConcurrency: 'Up to 4 photos at a time. Each step is reserved inside your spending limit before it is sent.',
   engineRecipient: (recipients: string) => `Goes to: ${recipients}.`,
-  enginePreviewSharing: 'Photo previews up to 512 px on the longest edge may be sent to the model.',
-  engineNoPreviewSharing: 'Photo previews will not be sent to the model.',
-  engineImageSharing: 'The image service may receive the photos for editing.',
+  enginePreviewSharing: 'The model may get your words, photo sizes, what this device found in each photo, and previews and close-ups of it.',
+  engineNoPreviewSharing: 'The model may get your words, photo sizes and what this device found in each photo. Photo previews will not be sent to it.',
+  engineImageSharing: 'The image service may receive the photos, and a written instruction based on your words. To remove something, it can name that and up to three things near it.',
   engineLimit: (amount: string) => `Spending limit: ${amount}.`,
   engineSpend: (reserved: string, spent: string, remaining: string) => `Reserved ${reserved} · Spent ${spent} · Remaining ${remaining}`,
   /** The same line while the engine is the replay stand-in, so its scripted money is never read as a real charge. */

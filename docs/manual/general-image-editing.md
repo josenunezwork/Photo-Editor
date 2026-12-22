@@ -22,9 +22,10 @@ For a connected engine's first request, the **Send to the engine** card shows yo
 thumbnail of the photo (and of any reference), the image-service switch with its money line and
 image limit, then optional marking and references. Choose one of:
 
-- **Send with photo** — also sends previews to the named model provider.
-- **Send only words to the planner** — the planner receives only your words and metadata; an image
-  service that is on still receives the photo.
+- **Send with photo** — also sends previews and close-ups of the photo to the named model provider.
+- **Send only words to the planner** — the planner receives your words, the photo's
+  size and what this device found in it (names, places and colours of its parts), but no picture; an
+  image service that is on still receives the photo.
 
 The card names the image service that may receive the whole photo or a crop when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the
