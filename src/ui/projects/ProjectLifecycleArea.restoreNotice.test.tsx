@@ -87,3 +87,24 @@ it('a restore finishing after leaving and returning to the same view shows no no
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(status(container)).toBeNull();
 });
+it('a second row’s Restore pressed while the first is running waits, then restores too', async () => {
+  const finish: Record<string, () => void> = {};
+  const restoreDeletedProject = vi.fn(async (id: string) => {
+    await new Promise<void>(resolve => { finish[id] = resolve; });
+    useLibraryStore.setState(s => ({ projects: s.projects.filter(p => p.id !== id) }));
+  });
+  useLibraryStore.setState({ projects: [make('a', { deletedAt: 2 }), make('b', { deletedAt: 1 })], restoreDeletedProject } as never);
+  const { container } = render(<ProjectLifecycleList view="deleted" />);
+  const [first, second] = screen.getAllByRole('button', { name: COPY.restore });
+  fireEvent.click(first!);
+  fireEvent.click(second!);
+  fireEvent.click(second!);
+  await waitFor(() => expect(finish.a).toBeDefined());
+  expect(restoreDeletedProject.mock.calls).toEqual([['a']]);
+  finish.a!();
+  await waitFor(() => expect(finish.b).toBeDefined());
+  finish.b!();
+  await waitFor(() => expect(status(container)?.textContent).toBe(COPY.restoredNotice('b')));
+  expect(restoreDeletedProject.mock.calls).toEqual([['a'], ['b']]);
+  expect(useLibraryStore.getState().projects).toEqual([]);
+});

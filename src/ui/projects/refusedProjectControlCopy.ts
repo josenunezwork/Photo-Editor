@@ -18,6 +18,9 @@
 /** A project operation is in flight, so its siblings are held until it settles. */
 export const PROJECT_BUSY_REFUSAL = 'Unavailable while another action finishes';
 
+/** Said inside an open confirmation when that work began after it opened: nothing was removed, and the dialog stays. */
+export const PROJECT_CHANGE_STILL_FINISHING = 'Another change to this project is still finishing. Try again in a moment.';
+
 /** The reference points at a file this device cannot open. */
 export const PROJECT_PLACEHOLDER_REFUSAL = 'Unavailable because this file lives on another device';
 

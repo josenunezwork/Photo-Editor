@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PROJECT_AUTOMATION_APPLY_COPY, PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
 
 describe('project page words', () => {
   it('calls holding a version "Pin", never "Keep", which belongs to drafts', () => {
@@ -26,7 +27,7 @@ describe('project page words', () => {
     const lines = [
       PROJECT_DETAIL_COPY.addDocumentFailed, PROJECT_DETAIL_COPY.exportFailed, PROJECT_DETAIL_COPY.removeDocumentFailed,
       PROJECT_DETAIL_COPY.openDocumentFailed, PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, PROJECT_DOCUMENT_SELECTION_COPY.sourceChanged,
-      PROJECT_DOCUMENT_SELECTION_COPY.busy,
+      PROJECT_CHANGE_STILL_FINISHING,
     ];
     for (const line of lines) expect(line).not.toMatch(/document/i);
     expect(PROJECT_DETAIL_COPY.removeDocumentFailed).toBe('Couldn’t remove the photo. Check the project and try again.');

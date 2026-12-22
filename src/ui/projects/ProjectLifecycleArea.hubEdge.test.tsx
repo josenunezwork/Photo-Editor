@@ -79,11 +79,10 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     const restoreCampaign = campaignRow.querySelector<HTMLButtonElement>('button')!;
     fireEvent.click(restoreCampaign);
 
-    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
+    // Wait for the async restore handler (including its finally) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)).toBeUndefined();
-      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
-      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
+      expect(document.querySelector(`[data-project-row="${sibling.id}"]`)?.closest('section')?.getAttribute('aria-busy')).toBe('false');
     });
     expect(screen.queryByText(COPY.restoredNotice('Campaign'))).toBeNull();
   });
@@ -105,11 +104,10 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     const unarchiveSpring = springRow.querySelector<HTMLButtonElement>('button')!;
     fireEvent.click(unarchiveSpring);
 
-    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
+    // Wait for the async restore handler (including its finally) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.deletedAt).toEqual(expect.any(Number));
-      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
-      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
+      expect(document.querySelector(`[data-project-row="${sibling.id}"]`)?.closest('section')?.getAttribute('aria-busy')).toBe('false');
     });
     expect(screen.queryByText(COPY.unarchivedNotice('Spring'))).toBeNull();
   });

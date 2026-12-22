@@ -2,13 +2,14 @@
 // Delete project refuses while the panel's document work (Export all, Open,
 // Add current, Save version) is in flight, at the row button and again at the
 // confirmation, so a running export never loses its project underneath it.
+// Remove refuses the same way: the confirmation stays open instead of closing as if done.
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import {
   PROJECT_BUSY_REFUSAL,
+  PROJECT_CHANGE_STILL_FINISHING,
 } from '@/ui/projects/refusedProjectControlCopy';
 import userEvent from '@testing-library/user-event';
-import { useState, type ReactNode } from 'react';
-import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -37,49 +38,11 @@ function TestDialog({
   return open ? <div aria-label={title} role="dialog">{children}</div> : null;
 }
 
-function TestConfirmDialog({
-  body,
-  confirmLabel,
-  onConfirm,
-  onOpenChange,
-  open,
-  title,
-}: {
-  body: string;
-  confirmLabel: string;
-  onConfirm: () => void | Promise<void>;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
-  title: string;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  if (!open) {
-    return null;
-  }
-
-  return (
-    <div aria-label={title} role="alertdialog">
-      <p>{body}</p>
-      {error ? <p role="alert">{error}</p> : null}
-      <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
-      <button
-        onClick={() => {
-          void Promise.resolve(onConfirm()).then(() => onOpenChange(false)).catch((failure: unknown) => {
-            setError(failure instanceof Error ? failure.message : PROJECT_CLEANUP_COPY.deleteFailed);
-          });
-        }}
-        type="button"
-      >
-        {confirmLabel}
-      </button>
-    </div>
-  );
-}
-
 vi.mock('@/ui/primitives', async () => ({
   Dropdown: (await import('@/ui/primitives/Dropdown')).Dropdown,
   IconButton: (await import('@/ui/primitives/IconButton')).IconButton,
-  ConfirmDialog: TestConfirmDialog,
+  // The real one: whether it stays open on a refusal is what these tests are about.
+  ConfirmDialog: (await import('@/ui/primitives/ConfirmDialog')).ConfirmDialog,
   Dialog: TestDialog,
   DialogButtons: ({
     actionLabel,
@@ -136,6 +99,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { ProjectPanel } from './ProjectPanel';
 
 /** The row's secondary actions live in its "…" menu: open it, then choose the item. */
@@ -318,10 +282,58 @@ describe('ProjectPanel Delete project while busy', () => {
     expect(lease).not.toBeNull();
     try {
       await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
-      await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(PROJECT_BUSY_REFUSAL, 'error'));
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_CHANGE_STILL_FINISHING);
+      expect(screen.getByRole('alertdialog', { name: 'Delete Project' })).toBe(dialog);
       expect(deleteProject).not.toHaveBeenCalled();
     } finally {
       if (lease) act(() => releaseProjectVersionWorkLease(lease));
     }
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(deleteProject).toHaveBeenCalledWith('project-1');
+  });
+});
+
+describe('ProjectPanel Remove Document while busy', () => {
+  const openRemove = async (user: ReturnType<typeof userEvent.setup>) => {
+    mocks.actions.current = makeActions();
+    useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] });
+    render(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Remove Document' });
+    return { dialog, confirm: () => user.click(within(dialog).getByRole('button', { name: 'Remove Document' })) };
+  };
+
+  it('stays open and says why when document work starts after the dialog opened, then removes on the next press', async () => {
+    const { dialog, confirm } = await openRemove(userEvent.setup());
+    const lease = claimProjectVersionWorkLease();
+    expect(lease).not.toBeNull();
+    try {
+      await confirm();
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_CHANGE_STILL_FINISHING);
+      expect(screen.getByRole('alertdialog', { name: 'Remove Document' })).toBe(dialog);
+      expect(removeDocumentFromProject).not.toHaveBeenCalled();
+    } finally {
+      if (lease) act(() => releaseProjectVersionWorkLease(lease));
+    }
+    await confirm();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(removeDocumentFromProject).toHaveBeenCalledTimes(1);
+    expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'snapshot-ref');
+  });
+
+  it('stays open and says so when the removal fails', async () => {
+    const { dialog, confirm } = await openRemove(userEvent.setup());
+    removeDocumentFromProject.mockRejectedValueOnce(new Error('disk'));
+    await confirm();
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_DETAIL_COPY.removeDocumentFailed);
+    expect(screen.getByRole('alertdialog', { name: 'Remove Document' })).toBe(dialog);
+  });
+
+  it('hands focus to the project’s menu once the removed row is gone', async () => {
+    const { confirm } = await openRemove(userEvent.setup());
+    removeDocumentFromProject.mockImplementationOnce(async () => { useLibraryStore.setState({ projects: [project()] }); });
+    await confirm();
+    await waitFor(() => expect(window.document.activeElement).toBe(screen.getByRole('button', { name: 'More actions for Campaign' })));
   });
 });

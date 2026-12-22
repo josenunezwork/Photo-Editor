@@ -2,7 +2,7 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import { ProjectPhotoConflictLink } from '@/ui/projects/projectPhotoConflictPlacement';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import { PROJECT_BUSY_REFUSAL, PROJECT_CHANGE_STILL_FINISHING, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, Trash2, X } from 'lucide-react';
 
@@ -27,6 +27,7 @@ import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
 import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -135,6 +136,8 @@ export function ProjectPanel() {
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
+  // The pressed ✕ leaves with its row before the confirmation closes, so focus goes to that project's menu.
+  const removedFromRef = useRef<string | null>(null);
   // Local admission stays on workingRef; the Save Version lease additionally
   // excludes replacement docks until the original native attempt settles.
   const [localWorking, setWorkingState] = useState(false);
@@ -240,22 +243,15 @@ export function ProjectPanel() {
     }
     // Re-checked here: the dialog may have opened before an export, open or
     // version save started, and deleting would pull the project out from under it.
-    if (documentWorkBusy()) {
-      actions?.showToast(PROJECT_BUSY_REFUSAL, 'error');
-      setDeleteTarget(null);
-      return;
-    }
+    if (documentWorkBusy()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     await deleteProject(deleteTarget.id);
     setDeleteTarget(null);
   };
-  const confirmRemoveDocument = () => {
-    if (!removeTarget || documentWorkBusy()) {
-      return;
-    }
-    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch(() => {
-      actions?.showToast(PROJECT_DETAIL_COPY.removeDocumentFailed, 'error');
-    });
-    setRemoveTarget(null);
+  // Returning closes the confirmation, which reads as removed: refuse by throwing, and wait for the write.
+  const confirmRemoveDocument = async () => {
+    if (!removeTarget) return;
+    if (documentWorkBusy()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    await removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id);
   };
 
   // Reconstruct a document ref into a downloadable File. Snapshot-backed refs
@@ -677,7 +673,7 @@ export function ProjectPanel() {
                           className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
                           data-project-document-remove={ref.id}
                           aria-disabled={working || undefined}
-                          onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}
+                          onClick={() => { if (!documentWorkBusy()) { removedFromRef.current = project.id; setRemoveTarget({ project, ref }); } }}
                           type="button"
                         >
                           <X aria-hidden="true" className="h-3.5 w-3.5" />
@@ -769,6 +765,8 @@ export function ProjectPanel() {
         icon={X}
         subtitle={removeTarget ? 'From ' + removeTarget.project.name : undefined}
         tone="danger"
+        failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
+        returnFocusFallback={() => removedFromRef.current === null ? null : overflowTrigger(removedFromRef.current)}
         onConfirm={confirmRemoveDocument}
         onOpenChange={(open) => {
           if (!open) {

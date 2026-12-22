@@ -12,6 +12,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
@@ -542,10 +544,12 @@ export function ProjectCard({
   const confirmDelete = async () => {
     const library = useLibraryStore.getState();
     const current = library.projects.find((candidate) => candidate.id === project.id);
-    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined) {
       setDeleting(false);
       return;
     }
+    // Photos began arriving after the dialog opened; closing here would read as deleted.
+    if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);

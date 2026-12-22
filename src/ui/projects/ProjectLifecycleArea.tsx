@@ -120,7 +120,10 @@ export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLi
 export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<ProjectLifecycleView, 'active'>; searchHitId?: string }) {
   const projects = useLibraryStore(state => state.projects);
   const [target, setTarget] = useState<LibraryProject | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Restores run one after another; pressing another row's Restore meanwhile waits its turn instead of doing nothing.
+  const pending = useRef<ReadonlySet<string>>(new Set());
+  const [pendingIds, setPendingIds] = useState(pending.current);
+  const lastRestore = useRef(Promise.resolve());
   const [error, setError] = useState(false);
   // The one just archived or deleted is the one a person comes here for.
   const shown = projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view));
@@ -145,16 +148,28 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     searchHit.current?.focus({ preventScroll: true });
     searchHit.current?.scrollIntoView?.({ block: 'nearest' });
   }, [searchHitId]);
+  const markPending = (id: string, waiting: boolean) => {
+    const next = new Set(pending.current);
+    if (waiting) next.add(id); else next.delete(id);
+    pending.current = next;
+    setPendingIds(next);
+  };
   const restore = async (id: string) => {
-    if (busy) return;
-    setBusy(true); setError(false); setRestored(null);
+    if (pending.current.has(id)) return;
+    // A failure or notice from the restore this one waits for stays until a fresh start.
+    if (pending.current.size === 0) { setError(false); setRestored(null); }
+    markPending(id, true);
     const epoch = viewEpoch.current;
     const index = shown.findIndex(item => item.id === id);
     const name = shown[index]?.name ?? '';
     const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
+    const before = lastRestore.current;
+    let settle!: () => void;
+    lastRestore.current = new Promise<void>(resolve => { settle = resolve; });
     try {
+      if (pending.current.size > 1) await before;
       const result = view === 'deleted'
         ? await useLibraryStore.getState().restoreDeletedProject(id)
         : await useLibraryStore.getState().archiveProject(id, false);
@@ -163,7 +178,10 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         const done = result === undefined || result.status === 'changed' || (result.status === 'no-op'
           && result.project.deletedAt === undefined && (view === 'deleted' || result.project.archivedAt === undefined));
         if (done) {
-          focusAfter.current = focusInside ? { id: neighbour } : null;
+          const active = document.activeElement;
+          // Not when the person has since moved on, for example to the next row's Restore.
+          const focusStill = active === null || active === document.body || !!row?.contains(active);
+          focusAfter.current = focusInside && focusStill ? { id: neighbour } : null;
           setRestored({ name, view });
         } else {
           setError(true);
@@ -173,7 +191,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       setError(true);
       refocusIfLost(Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id)?.querySelector<HTMLElement>('button'));
     }
-    finally { setBusy(false); }
+    finally { markPending(id, false); settle(); }
   };
   const permanentDeleteFocusFallback = () => {
     const neighbourId = deleteNeighbour.current;
@@ -184,7 +202,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button[aria-current="page"]')
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-busy={pendingIds.size > 0} aria-label={COPY[view]} ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
@@ -212,9 +230,9 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
           </div>
           <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id} title={exactTimeTitle(lifecycleTime(project, view))}>{lifecycleRowMeta(project, view)}</p>
         </div>
-        <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
-          if (busy) return;
+        <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={pendingIds.has(project.id)} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={pendingIds.has(project.id)} className={DANGER_GHOST} onClick={() => {
+          if (pendingIds.has(project.id)) return;
           const index = shown.findIndex(item => item.id === project.id);
           deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
           setTarget(project);
