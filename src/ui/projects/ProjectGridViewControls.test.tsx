@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
-import { ProjectGridViewControls } from './ProjectGridViewControls';
+import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 afterEach(() => {
@@ -62,4 +62,13 @@ it('View popover: the Square crop switch reports Square crop and S, M, L buttons
   expect(sizes.getByRole('button', { name: 'Small' }).classList).toContain('btn-segment');
   await user.click(sizes.getByRole('button', { name: 'Large' }));
   expect(onSizeChange).toHaveBeenCalledExactlyOnceWith(2);
+});
+
+it.each([true, false])('lists G among the shortcuts only in By Product (%s)', async byProduct => {
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectGridShortcutsButton byProduct={byProduct} /></TooltipProvider>);
+  await user.click(screen.getByRole('button', { name: COPY.shortcuts }));
+  const list = (await screen.findByRole('tooltip')).textContent;
+  expect(list).toContain(COPY.keyboard[0]![1]);
+  expect(list?.includes(COPY.keyboardByProduct[0]![1])).toBe(byProduct);
 });

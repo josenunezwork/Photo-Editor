@@ -672,12 +672,13 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
               <p className="text-[12px] text-secondary">{includedBrief !== undefined
                 ? CONTEXT_SELECTION_COPY.briefActualIncluded : CONTEXT_SELECTION_COPY.briefActualExcluded}</p>
               <p className="text-[12px] text-secondary">{consumedBrief ? COPY.consumed : COPY.notConsumed}</p>
-              {([['keep', COPY.briefKeep], ['avoid', COPY.briefAvoid], ['successChecks', COPY.briefChecks]] as const).map(([field, label]) =>
-                state.inventory?.code === 'ready' && state.inventory.brief && state.inventory.brief[field].length > 0
-                  && <div key={field} className="text-[12px] text-secondary"><p className="text-primary">{label}</p>
-                    <ul className="list-disc space-y-1 pl-4">{state.inventory.brief[field].map((line, index) =>
-                      <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}</ul></div>)}
             </>}
+            {/* Always whole: the box below sends every line, and a restored backup's lines may be someone else's words. */}
+            {([['keep', COPY.briefKeep], ['avoid', COPY.briefAvoid], ['successChecks', COPY.briefChecks]] as const).map(([field, label]) =>
+              state.inventory?.code === 'ready' && state.inventory.brief && state.inventory.brief[field].length > 0
+                && <div key={field} className="text-[12px] text-secondary"><p className="text-primary">{label}</p>
+                  <ul className="list-disc space-y-1 pl-4">{state.inventory.brief[field].map((line, index) =>
+                    <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}</ul></div>)}
             <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={selection.active ? CONTEXT_SELECTION_COPY.proposedBrief : COPY.includeBrief}
               disabled={selection.active ? !selection.editable : !available.enabled}
               checked={selection.active ? selection.basis?.briefSelected === true : state.includeBrief && state.includedManifest !== null}

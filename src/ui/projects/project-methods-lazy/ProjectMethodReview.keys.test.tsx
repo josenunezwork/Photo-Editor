@@ -290,3 +290,18 @@ it('opens Review shortcuts on ? when wrapped inside an enclosing dialog, while b
     return sheet;
   })).toBeTruthy();
 });
+
+it('enters a section from its heading with J, where the strip leaves focus', async () => {
+  await setup(['ready', 'ready', 'check']);
+  await keepButton(1);
+  const heading = document.getElementById('method-review-prepared')!;
+  heading.focus();
+  fireEvent.keyDown(heading, { key: 'j', metaKey: true });
+  expect(document.activeElement).toBe(heading);
+  fireEvent.keyDown(heading, { key: 'j' });
+  expect(document.activeElement).toBe(card(0));
+  const checks = document.getElementById('method-review-checks')!;
+  checks.focus();
+  fireEvent.keyDown(checks, { key: 'j' });
+  expect(document.activeElement).toBe(card(2));
+});

@@ -176,9 +176,16 @@ it('matches serial JS output bit-for-bit under parallel workers, wasm PNG, journ
   const programPath = join(dir, 'program.json');
   await writeFile(programPath, JSON.stringify(program));
   const cliOut = join(dir, 'out-cli');
-  const cliResult = await runCatalogue(parseRoleCatalogueArgs([
-    '--program', programPath, '--assets', assets, '--out', cliOut, '--local-only',
-    '--jobs', '2', '--photo', '01-alpha.png', '--photo', '02-beta.png',
-  ]), () => {});
+  const cliArgs = ['--program', programPath, '--assets', assets, '--out', cliOut, '--local-only',
+    '--jobs', '2', '--photo', '01-alpha.png', '--photo', '02-beta.png'];
+  const cliResult = await runCatalogue(parseRoleCatalogueArgs(cliArgs), () => {});
   expect(cliResult?.photos.map(p => p.photoId)).toEqual(['01-alpha.png', '02-beta.png']);
+
+  // The same command keeps finished photos; another program must not overwrite their files without being asked to.
+  const again = await runCatalogue(parseRoleCatalogueArgs(cliArgs), () => {});
+  expect(again?.tally).toMatchObject({ done: 0, alreadyDone: 2 });
+  const finished = await readFile(join(cliOut, '01-alpha-result.png'));
+  await writeFile(programPath, JSON.stringify({ ...program, name: 'Another Catalogue' }));
+  await expect(runCatalogue(parseRoleCatalogueArgs(cliArgs), () => {})).rejects.toThrow('--out holds a run of a different program');
+  expect(await readFile(join(cliOut, '01-alpha-result.png'))).toEqual(finished);
 }, 90_000);

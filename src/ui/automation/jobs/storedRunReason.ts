@@ -5,8 +5,11 @@
  * writer fills in), and text no row names becomes a neutral sentence that keeps the original in `stored`, for Details.
  * `storedRunReason.contract.test.ts` reads the writers and fails when they can store a sentence no row names.
  *
- * Pointer: a sentence about cancelling, sending or cost belongs in `AS_STORED`, which shows it word for word.
+ * Pointer: a sentence about sending or cost belongs in `AS_STORED`, which shows it word for word. A canceled run's plain
+ * words never say photos were left unchanged: a cancel proves only that the run stopped.
  */
+
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 /**
  * What the text was stored against: one skipped photo, a photo the ledger holds as uncertain, the whole run (or one
@@ -56,35 +59,8 @@ const UNKNOWN: Record<StoredRunReasonSubject, string> = {
   note: 'Something was noted about this run.',
 };
 
-/** Shown word for word: cancelling and sending, and sentences already written for the person. */
+/** Shown word for word: sentences already written for the person. */
 export const AS_STORED: readonly string[] = [
-  // Cancelling. Never reworded here.
-  'The automation job could not cancel the batch.',
-  'The automation job could not cancel the uncertain batch.',
-  'The automation job was cancelled.',
-  'Cancelled at the final target boundary.',
-  'Cancelled before the next target.',
-  'Cancelled at a confirmed target boundary.',
-  'Cancelled before automation completion was committed.',
-  'Cancelled at a completed target boundary.',
-  'Cancelled while the worker lease expired; any running effects are not confirmed.',
-  'Cancelled at a completed target boundary while the worker lease expired.',
-  'Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.',
-  'Cancellation was requested while target completion remained uncertain.',
-  'Cancelled by *.',
-  'Cancelled at a method target boundary.',
-  'The project batch cancellation ledger contains corrupt targets.',
-  'The project batch cancellation report could not be built.',
-  'The corrupt project batch cancellation report could not be built.',
-  'The project batch cancellation ledger is unavailable.',
-  'The project batch cancellation time is invalid.',
-  'The project batch cancellation ledger target count does not match the approved plan.',
-  'The project batch cancellation ledger does not match the approved target order.',
-  'The project batch cancellation ledger still has an active target.',
-  'The project batch cancellation totals do not match the durable target ledger.',
-  'The project batch cancellation ledger terminal prefix is not contiguous.',
-  'The project batch cancellation report cannot be retained.',
-  '* was cancelled before it committed.',
   // Already plain: looks.
   'This photo changed after the run started. Its result was not saved. Run the look again on it.',
   'The source photo changed. Run the method again on this photo.',
@@ -129,6 +105,37 @@ export const AS_STORED: readonly string[] = [
 
 /** Internal words, and what they mean for the person. First match wins, so exact text sits above text with a `*`. */
 export const IN_PLAIN_WORDS: readonly PlainReason[] = [
+  // ── Canceled ──────────────────────────────────────────────────────────────
+  // Above "The automation job could not *.", which the first row would also match.
+  { stored: ['The automation job could not cancel the batch.', 'The automation job could not cancel the uncertain batch.'],
+    says: 'Canceling this run could not be saved on this device.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['The automation job was cancelled.', 'Cancelled by *.', 'Cancelled before the next target.', 'Cancelled at a confirmed target boundary.',
+    'Cancelled at a completed target boundary.', 'Cancelled at a completed target boundary while the worker lease expired.',
+    // The last one is also stored when a cancel beats a failure or a pause, so it never says the run was nearly finished.
+    'Cancelled at a method target boundary.', 'Cancelled before automation completion was committed.'],
+    says: 'This run was canceled.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['Cancelled at the final target boundary.'],
+    says: 'This run was canceled just before it was recorded as finished.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['Cancelled while the worker lease expired; any running effects are not confirmed.'],
+    says: 'This run was canceled, but the step it was on could not be confirmed.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.'],
+    says: 'This run was canceled, but the record of which photos are done could not be read.',
+    photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['Cancellation was requested while target completion remained uncertain.'],
+    says: 'The run was canceled while it was working on a photo.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['* was cancelled before it committed.'],
+    says: '* was canceled before it finished.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+  { stored: ['The project batch cancellation ledger contains corrupt targets.', 'The project batch cancellation report could not be built.',
+    'The corrupt project batch cancellation report could not be built.', 'The project batch cancellation ledger is unavailable.',
+    'The project batch cancellation time is invalid.',
+    'The project batch cancellation ledger target count does not match the approved plan.',
+    'The project batch cancellation ledger does not match the approved target order.',
+    'The project batch cancellation ledger still has an active target.',
+    'The project batch cancellation totals do not match the durable target ledger.',
+    'The project batch cancellation ledger terminal prefix is not contiguous.',
+    'The project batch cancellation report cannot be retained.'],
+    says: 'The report on canceling this run could not be made.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
+
   // ── Pauses ────────────────────────────────────────────────────────────────
   { stored: ['Paused by request.'], says: 'This run was paused when asked.', next: null },
   { stored: ['Paused while a step was running.', 'The automation job was paused.'],
@@ -347,11 +354,13 @@ interface CompiledRow {
   readonly row: PlainReason | null;
 }
 
+/** Matches the whole text, with each `*` captured. */
+const wholeText = (text: string): RegExp =>
+  new RegExp(`^${text.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('([\\s\\S]*?)')}$`, 'u');
 const compile = (texts: readonly string[], row: PlainReason | null): CompiledRow => ({
   texts, row,
-  matches: texts.map(text => new RegExp(`^${text.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('([\\s\\S]*?)')}$`, 'u')),
+  matches: texts.map(wholeText),
 });
-// `AS_STORED` first: "could not cancel the batch" must win over "could not *".
 const ROWS: readonly CompiledRow[] = [compile(AS_STORED, null), ...IN_PLAIN_WORDS.map(row => compile(row.stored, row))];
 
 function sentence(row: PlainReason, subject: StoredRunReasonSubject, filled: readonly string[]): string {
@@ -409,11 +418,70 @@ const REPORT_REASONS = /^(Failed|Skipped reasons|Uncertain reasons): (.+)$/u;
 /** Written by projectBatchReport.ts in place of a reason, and already plain. */
 const REPORT_PLACEHOLDERS = new Set(['Reason unavailable', 'Failure reason unavailable', 'Additional reasons omitted.']);
 
-/** A saved report on screen: its reasons in plain words, every other line as saved. Copies and downloads keep the record. */
+/**
+ * Report lines projectBatchReport.ts and the coordinator write, for the screen. Each claims what its stored line does and
+ * no more: a download was requested, not saved; a photo left over may have been started before; an uncertain one stays so.
+ * In `stored`, `#` is a whole number and `*` any text. `says` answers null for a filled-in part it cannot read, and the
+ * line then shows as saved: a later version may have meant something else by it.
+ */
+export const REPORT_LINES: readonly { readonly stored: string; readonly says: (...filled: string[]) => string | null }[] = [
+  // The name may hold brackets of its own; only the last pair is the id.
+  { stored: 'Project: * (*)', says: (name, rest) => `Project: ${`${name!} (${rest!})`.replace(/ \([^()]*\)$/u, '')}` },
+  { stored: 'Cancelled outcome: # processed; # skipped; # remaining; # uncertain; browser download requests initiated: #.',
+    says: (processed, skipped, remaining, uncertain, downloads) => `When this run was canceled: ${[`${processed!} processed`, `${skipped!} skipped`,
+      `${remaining!} left`, ...(uncertain === '0' ? [] : [`${uncertain!} that may or may not be finished`])].join(', ')}. Downloads requested: ${downloads!}.` },
+  { stored: 'Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
+    says: cause => withCause('This run was canceled. Its photo and download counts are not available', cause!) },
+  { stored: 'Skipped and uncertain reasons are unavailable *.',
+    says: cause => withCause('Why photos were skipped or may not be finished is not available', cause!) },
+  { stored: 'Processed: #; skipped: #; browser download requests initiated: #.',
+    says: (processed, skipped, downloads) => `${processed!} processed, ${skipped!} skipped. Downloads requested: ${downloads!}.` },
+  ...['target', 'targets'].map(noun => ({ stored: `Partial outcome: # completed ${noun}; skipped: unknown; browser download requests initiated: #.`,
+    says: (completed?: string, downloads?: string) => `Before this run stopped: ${completed!} processed. How many were skipped is not known. Downloads requested: ${downloads!}.` })),
+  { stored: 'Cancelled: *', says: time => withTime('Canceled', time!) },
+  { stored: 'Completed: *', says: time => withTime('Ended', time!) },
+  { stored: 'Outputs are not retained; this record cannot confirm local filesystem persistence.',
+    says: () => 'Exported files are not kept here, and this report cannot confirm that they were saved on this computer.' },
+  { stored: 'Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.',
+    says: () => 'Exported files are not kept here, and this report cannot confirm that they were saved on this computer. Check what this run did before trying again.' },
+  { stored: 'This record cannot confirm local filesystem persistence.', says: () => 'This report cannot confirm that files were saved on this computer.' },
+];
+/** The two causes projectBatchReport.ts writes. */
+function withCause(says: string, cause: string): string | null {
+  if (cause === 'because the checkpoint ledger is corrupt') return `${says} because its saved record is damaged.`;
+  return cause === 'for this legacy record' ? `${says} because it was saved by an earlier version of the editor.` : null;
+}
+/** Only the ISO time the writers store: `Date.parse` alone also reads a bare number or a day with no zone as a time. */
+function withTime(label: string, stored: string): string | null {
+  const at = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(stored) ? Date.parse(stored) : Number.NaN;
+  return Number.isNaN(at) ? null : `${label}: ${exactTimeText(at)}`;
+}
+
+// Longest first: "Cancelled: *" and the short persistence line would otherwise take lines that say more.
+const REPORT_ROWS = [...REPORT_LINES].sort((a, b) => b.stored.length - a.stored.length)
+  .map(({ stored, says }) => ({ match: new RegExp(wholeText(stored).source.replaceAll('#', '([0-9]+)'), 'u'), says }));
+
+/** What a saved report is called on screen; any other name as stored. */
+export const REPORT_NAMES: Readonly<Record<string, string>> = {
+  'Project Batch Report': 'Run report',
+  'Project Batch Partial Outcome': 'Report of a run that did not finish',
+  'Project Batch Cancellation Report': 'Canceled run report',
+};
+export const storedRunReportName = (name: string): string => Object.hasOwn(REPORT_NAMES, name) ? REPORT_NAMES[name]! : name;
+
+function reportLine(line: string): string {
+  for (const { match, says } of REPORT_ROWS) {
+    const found = match.exec(line);
+    if (found) return says(...found.slice(1)) ?? line;
+  }
+  return line.replace(REPORT_LOGO_ERROR, '$1');
+}
+
+/** A saved report on screen: its lines and reasons in plain words, any other line as saved. Copies and downloads keep the record. */
 export function storedRunReportText(summary: string): string {
   return summary.split('\n').map(line => {
     const found = REPORT_REASONS.exec(line);
-    if (!found) return line.replace(REPORT_LOGO_ERROR, '$1');
+    if (!found) return reportLine(line);
     const subject = found[1] === 'Failed' ? 'run' : found[1] === 'Uncertain reasons' ? 'uncertain-photo' : 'photo';
     const reasons = subject === 'run' ? [found[2]!] : found[2]!.split(' | ');
     const shown = reasons.map(reason => REPORT_PLACEHOLDERS.has(reason) ? reason : shortenedReason(reason, subject));

@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const SOURCE_RECOVERY_COPY = {
   description: 'Review the captured sources before downloading. Recovery stores local Library copies and does not enable Cloud backup. Cloud content is fetched when each file runs; this is not a frozen Cloud revision.',
@@ -11,7 +11,7 @@ export const SOURCE_RECOVERY_COPY = {
   stop: 'Stop After This File',
   stopping: 'Stopping after the admitted file finishes…',
   running: 'Recovering one source at a time…',
-  progress: (name: string, ordinal: number, total: number) => `Recovering “${name}” · ${ordinal} of ${countNoun(total, 'captured source')}…`,
+  progress: (name: string, ordinal: number, total: number) => `Recovering “${name}” · ${countText(ordinal)} of ${countNoun(total, 'captured source')}…`,
   stopped: 'Recovery stopped. Unstarted sources remain available for a fresh review.',
   settled: 'Recovery finished. Review individual outcomes below.',
   reviewReady: 'Only checked Cloud sources will be recovered. Other-device originals cannot be downloaded.',
@@ -26,7 +26,7 @@ export const SOURCE_RECOVERY_COPY = {
   previous: 'Previous Sources',
   next: 'Next Sources',
   selected: (count: number) => `${countNoun(count, 'reviewed Cloud source')} selected`,
-  page: (start: number, end: number, total: number) => `${start}–${end} of ${countNoun(total, 'captured source')}`,
+  page: (start: number, end: number, total: number) => `${start}–${countText(end)} of ${countNoun(total, 'captured source')}`,
   choose: (title: string) => `Recover “${title}”`,
   status: {
     ready: 'Cloud copy available',

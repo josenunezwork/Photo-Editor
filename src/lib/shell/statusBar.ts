@@ -302,11 +302,11 @@ export function statusBarPickerMeta(
     };
   }
 
+  // The position stays out of the label: the live pointer readout beside it has the same shape.
   const hex = lastPickedColor.hex.toUpperCase();
   const label = hex + ' to ' + pickerTargetShortLabel(lastPickedColor.target) +
     ' · ' + pickerSourceShortLabel(lastPickedColor.source) +
-    ' · ' + pickerSampleSizeShortLabel(lastPickedColor.sampleSize) +
-    ' · x ' + lastPickedColor.x.toString() + ', y ' + lastPickedColor.y.toString();
+    ' · ' + pickerSampleSizeShortLabel(lastPickedColor.sampleSize);
 
   return {
     ariaLabel: 'Last picked color ' + hex + ' into the ' + pickerTargetLongLabel(lastPickedColor.target) +

@@ -2,6 +2,7 @@ import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLo
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import type { ReviewStillHeld } from '@/ui/projects/project-methods-lazy/projectMethodReviewResolve';
 import { recordPersonChoices } from './recordChoice';
 
 export type PageChoice = 'keep-size' | 'smaller-result';
@@ -35,6 +36,8 @@ export interface PageResolveOutcome {
   /** Ordinals that now hold a draft made with this choice. */
   readonly promoted: readonly number[];
   readonly stillNeedYou: number;
+  /** Why, one entry for every photo that still needs the person; left out unless the entry answered for all of them. */
+  readonly why?: readonly ReviewStillHeld[];
 }
 
 export interface PageResolvePorts {
@@ -93,10 +96,12 @@ export async function resolveGroupOnPage(input: {
   const refresh = () => p.refresh().catch(() => undefined);
   let before: ItemList;
   try { before = (await p.listItems(jobId)).items; } catch { await refresh(); return nothing; }
+  const held = new Map<number, ReviewStillHeld>();
   const subjectEvidence = watchSubject ? watchSubject(p.subjectEvidence) : p.subjectEvidence;
   try {
     await p.resolve({
       jobId, ordinals, override: choice, project, database: p.database, readSource: p.readSource,
+      onStillHeld: (ordinal, why) => { held.set(ordinal, why); },
       ...(subjectEvidence ? { subjectEvidence } : {}),
       ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
     });
@@ -107,7 +112,11 @@ export async function resolveGroupOnPage(input: {
     promoted = ordinals.filter(ordinal => !holdsResult(before, ordinal) && holdsResult(after, ordinal));
   } catch { promoted = []; }
   await refresh();
-  return { requested, promoted, stillNeedYou: requested - promoted.length };
+  const made = new Set(promoted);
+  const left = ordinals.filter(ordinal => !made.has(ordinal));
+  const why = left.flatMap(ordinal => { const heard = held.get(ordinal); return heard === undefined ? [] : [heard]; });
+  const answered = left.length > 0 && why.length === left.length;
+  return { requested, promoted, stillNeedYou: requested - promoted.length, ...(answered ? { why } : {}) };
 }
 
 /**

@@ -447,6 +447,17 @@ it('routes an edited photo to its stale check until a compatible retry prepares 
   expect(selection.secondaryWaiting).toBeNull();
 });
 
+it.each(['check', 'draft'] as const)('does not ask about an old %s of a photo the person has since fixed by hand', kind => {
+  const originals = [reviewPhoto('fixed', 'before-fix'), reviewPhoto('open', 'before-edit')];
+  const documents = [reviewPhoto('fixed', 'after-fix'), reviewPhoto('open', 'after-edit')];
+  const run = finishedRun('run', 2, originals);
+  const ledgers = new Map([[run.id, kind === 'check' ? reviewItems(originals, 2) : readyItems(originals)]]);
+  const waiting = (fixed: string[]) => selectProjectWaitingReview([run], ledgers, undefined, { documents }, undefined, new Set(fixed)).waiting;
+  expect(waiting([])?.label).toBe(COPY.checks(2));
+  expect(waiting(['fixed'])?.label).toBe(COPY.checks(1));
+  expect(waiting(['fixed', 'open'])).toBeNull();
+});
+
 it('keeps active and stopped recovery ahead of an earlier batch of checks', async () => {
   const documents = [reviewPhoto('older'), reviewPhoto('queued')];
   const older = finishedRun('older', 2, documents.slice(0, 1));

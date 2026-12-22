@@ -28,8 +28,8 @@ it.each([
 
 it('wraps only the content of an open one-line More, so its heading keeps its place in the row', () => {
   const rule = (selector: string) => CSS.slice(CSS.indexOf(`${selector} {`), CSS.indexOf('}', CSS.indexOf(`${selector} {`)));
-  expect(rule('  [data-automation-job-more-inline]')).toContain('display: contents;');
-  const content = rule('[data-automation-job-more-inline][open]::details-content');
+  expect(rule('  [data-details-inline]')).toContain('display: contents;');
+  const content = rule('[data-details-inline][open]::details-content');
   expect(content).toContain('order: 1;');
   expect(content).toContain('flex: 0 0 100%;');
 });

@@ -12,6 +12,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { DOCUMENT_NAVIGATOR_COPY } from '@/ui/layout/documentNavigatorCopy';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { FIRST_RUN_COPY } from './firstRunCopy';
+import { FIRST_RUN_HINT_STORAGE_KEY } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
@@ -64,6 +65,26 @@ describe('Project Hub initial landing', () => {
     expect(mounted).not.toHaveBeenCalled();
     fireEvent.click(projectsRail());
     expect(mounted).toHaveBeenCalled();
+  });
+
+  it('shows a new device Start from the first frame, and Projects to one that had a library', () => {
+    localStorage.removeItem(FIRST_RUN_HINT_STORAGE_KEY);
+    const first = renderHub();
+    expectSection('Start');
+    expect(document.querySelector('[data-hub-nav="start"]')?.getAttribute('aria-current')).toBe('page');
+    expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(true);
+    first.unmount();
+    localStorage.setItem(FIRST_RUN_HINT_STORAGE_KEY, 'done');
+    renderHub();
+    expectSection('Projects');
+  });
+
+  it('shows Projects, where the failure is said, when a new device cannot read its library', () => {
+    localStorage.removeItem(FIRST_RUN_HINT_STORAGE_KEY);
+    useLibraryStore.setState({ hydrationStatus: 'error' });
+    renderHub();
+    expectSection('Projects');
+    useLibraryStore.setState({ hydrationStatus: 'loading' });
   });
 
   it('adapts an empty hydrated library to Start once', async () => {

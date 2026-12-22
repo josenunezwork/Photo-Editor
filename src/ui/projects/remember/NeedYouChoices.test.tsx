@@ -75,10 +75,25 @@ describe('NeedYouChoices', () => {
     expect(COPY.done('smaller-result', 2, 1)).toBe('2 smaller drafts made. 1 still needs you.');
     expect(COPY.done('smaller-result', 1, 2)).toBe('1 smaller draft made. 2 still need you.');
     expect(COPY.done('keep-size', 0, 3)).toBe('No draft could be made. These photos still need you.');
+    expect(COPY.done('keep-size', 0, 1)).toBe('No draft could be made. This photo still needs you.');
+  });
+
+  it('says why nothing was made, and claims no reason when one photo\'s is not known', () => {
+    const small = ['source-enlargement-required'];
+    expect(COPY.done('smaller-result', 0, 2, [small, small]))
+      .toBe('No draft could be made. Product too small even for a smaller result. These photos still need you.');
+    expect(COPY.done('keep-size', 0, 1, [small])).toBe('No draft could be made. Product too small at its own size. This photo still needs you.');
+    expect(COPY.done('smaller-result', 0, 3, [small, ['not-separated'], small]))
+      .toBe('No draft could be made. Product too small even for a smaller result (2), Product unclear (1). These photos still need you.');
+    expect(COPY.done('smaller-result', 0, 1, ['photo-changed'])).toContain(' Edited since the run. ');
+    expect(COPY.done('smaller-result', 0, 1, ['photo-unreadable'])).toContain(' Photo could not be read. ');
+    for (const unknown of ['moved-on', 'not-saved', []] as const) {
+      expect(COPY.done('smaller-result', 0, 2, [small, unknown])).toBe('No draft could be made. These photos still need you.');
+    }
   });
 
   it('every string of the copy passes the word check', () => {
-    const strings = [COPY.keepOwnSize(3), COPY.smallerResult(1), COPY.working, COPY.busyRefusal, COPY.nothingMade,
+    const strings = [COPY.keepOwnSize(3), COPY.smallerResult(1), COPY.working, COPY.busyRefusal,
       ...(['keep-size', 'smaller-result'] as const).flatMap(choice => [0, 1, 2].flatMap(made => [0, 1, 2].map(still => COPY.done(choice, made, still))))];
     for (const text of strings) {
       expect(text).not.toMatch(/\b(held|check|checks|rule|rules|step|steps|tool|tools|per ?cent|percent)\b|%/i);

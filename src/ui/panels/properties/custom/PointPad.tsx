@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface PointPadValue { x: number; y: number }
@@ -237,7 +237,7 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
     'aria-valuemax': r(axis).hi,
     'aria-valuemin': r(axis).lo,
     'aria-valuenow': value[axis],
-    'aria-valuetext': unitScale(axis) === 100 ? tidy(value[axis] * 100) + '%' : formatNumber(value[axis], r(axis).step) + (suffix ? ' ' + suffix : ''),
+    'aria-valuetext': unitScale(axis) === 100 ? tidy(value[axis] * 100) + '%' : withUnit(formatNumber(value[axis], r(axis).step), suffix),
     className: 'pointer-events-none absolute inset-0 rounded-floating focus-ring',
     'data-point-pad-axis': axis,
     onBlur: () => { setFocused(null); finishKeys(); },
@@ -295,13 +295,15 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
       </div>
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted [@media(pointer:coarse)]:min-h-11">
         {(['x', 'y'] as const).map(axis => (
-          <label key={axis} className="flex min-w-0 items-center gap-1" data-point-pad-readout={axis}>
-            <span className="text-muted">{axis === 'x' ? xLabel : yLabel}</span>
-            <EffectNumberInput createGesture={axisGesture(axis)} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
+          <div key={axis} className="flex min-w-0 items-baseline gap-1" data-point-pad-readout={axis}>
+            <EffectParameterLabel accessibleLabel={label + ' ' + (axis === 'x' ? xLabel : yLabel)} createGesture={axisGesture(axis)}
+              defaultValue={tidy(centre()[axis] * unitScale(axis))} label={axis === 'x' ? xLabel : yLabel}
+              scrub={{ min: tidy(r(axis).lo * unitScale(axis)), max: tidy(r(axis).hi * unitScale(axis)), step: tidy(r(axis).step * unitScale(axis)) }}
+              value={tidy(value[axis] * unitScale(axis))} />
+            <EffectNumberInput createGesture={axisGesture(axis)} flush={axis === 'y'} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
               max={tidy(r(axis).hi * unitScale(axis))} min={tidy(r(axis).lo * unitScale(axis))} onSet={n => setAxis(axis, n)}
-              step={tidy(r(axis).step * unitScale(axis))} value={tidy(value[axis] * unitScale(axis))} />
-            {unitSuffix(axis) ? <span aria-hidden="true">{unitSuffix(axis)}</span> : null}
-          </label>
+              step={tidy(r(axis).step * unitScale(axis))} unit={unitSuffix(axis)} value={tidy(value[axis] * unitScale(axis))} />
+          </div>
         ))}
       </div>
     </div>

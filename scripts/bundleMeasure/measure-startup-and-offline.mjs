@@ -128,7 +128,7 @@ const server = spawn(
 try {
   await waitForServer(ORIGIN);
   const distHtml = await (await fetch(ORIGIN)).text();
-  const entryFile = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(distHtml)[1].replace(/^\.\//, '');
+  const entryFile = /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(distHtml)[1].replace(/^\.\//, '');
   const bootPreloads = [...distHtml.matchAll(/<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+\.js)["']/gi)].map(
     (m) => m[1].replace(/^\.\//, ''),
   );

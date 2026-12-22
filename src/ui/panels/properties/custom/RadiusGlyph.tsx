@@ -74,6 +74,16 @@ function Glyph({ variant, scale, t, dragging, still }: { variant: RadiusGlyphVar
   </svg>;
 }
 
+/** The glyph alone, beside a slider row's name: a picture of the value, never a control. */
+export function RadiusMark({ max, min, value, variant }: { max: number; min: number; value: number; variant: RadiusGlyphVariant }) {
+  const still = usePrefersReducedMotion();
+  // The square root spreads the low end, where most radii live, over the picture's size.
+  const t = max > min ? Math.sqrt(clamp((value - min) / (max - min), 0, 1)) : 0;
+  return <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" data-radius-mark={variant}>
+    <Glyph dragging={false} scale={0.18 + 0.82 * t} still={still} t={t} variant={variant} />
+  </span>;
+}
+
 /**
  * A live glyph for a radius, blur or size slider: it grows with the value, and pressing it and dragging toward or away
  * from the middle scrubs the value. The drag is relative to where the press began, so a click never jumps the value.

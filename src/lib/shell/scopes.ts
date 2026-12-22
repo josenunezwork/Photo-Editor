@@ -31,14 +31,14 @@ export interface ScopeImage {
 export type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
 
 export interface WaveformOptions {
-  /** Trace brightness multiplier applied to accumulated density. */
+  /** Straight multiplier on accumulated density. Without it brightness follows the log of density up to the densest point. */
   gain?: number;
   /** Draw the 0/25/50/75/100 IRE graticule lines. */
   graticule?: boolean;
 }
 
 export interface VectorscopeOptions {
-  /** Plotted-point brightness multiplier applied to accumulated density. */
+  /** As in `WaveformOptions`. */
   gain?: number;
   /** Chroma magnitude that reaches the edge of the scope (1 = max saturation). */
   scale?: number;
@@ -58,6 +58,18 @@ const PB_DIVISOR = 2 * (1 - LUMA_B);
 const PR_DIVISOR = 2 * (1 - LUMA_R);
 // The skin-tone ("I") line: 123° counter-clockwise from +B−Y, in the upper-left quadrant.
 const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
+/** The faintest point a trace draws, so one stray sample still shows. */
+const TRACE_FLOOR = 0.16;
+
+/** Density to brightness. The log curve keeps a thin tone visible beside a flat backdrop hundreds of times denser. */
+function traceIntensity(density: Float32Array, gain: number | undefined): (hits: number) => number {
+  if (gain !== undefined) return (hits) => Math.min(1, hits * gain);
+  let peak = 0;
+  for (const hits of density) if (hits > peak) peak = hits;
+  const span = Math.log1p(peak);
+  return (hits) => TRACE_FLOOR + (1 - TRACE_FLOOR) * (Math.log1p(hits) / span);
+}
+
 function createImage(width: number, height: number): ScopeImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
 }
@@ -67,12 +79,13 @@ function emitTrace(
   out: Uint8ClampedArray,
   outWidth: number,
   outHeight: number,
-  gain: number,
+  gain: number | undefined,
   tint: readonly [number, number, number],
   offsetX = 0,
   spanWidth = outWidth,
 ): void {
   // Map accumulated hit density to additive RGB so dense areas glow toward white.
+  const intensityOf = traceIntensity(accumulator, gain);
   for (let x = 0; x < spanWidth; x += 1) {
     const column = offsetX + x;
 
@@ -83,7 +96,7 @@ function emitTrace(
         continue;
       }
 
-      const intensity = Math.min(1, density * gain);
+      const intensity = intensityOf(density);
       const index = (y * outWidth + column) * 4;
       out[index] += intensity * tint[0] * 255;
       out[index + 1] += intensity * tint[1] * 255;
@@ -141,7 +154,6 @@ export function buildLumaWaveform(source: ScopeSource, outWidth: number, outHeig
     return image;
   }
 
-  const gain = options.gain ?? 0.5;
   const accumulator = new Float32Array(outWidth * outHeight);
   const { data, width, height } = source;
   const lastRow = outHeight - 1;
@@ -166,7 +178,7 @@ export function buildLumaWaveform(source: ScopeSource, outWidth: number, outHeig
     drawGraticuleLines(image, [0, 0.25, 0.5, 0.75, 1]);
   }
 
-  emitTrace(accumulator, image.data, outWidth, outHeight, gain, [0.6, 1, 0.7]);
+  emitTrace(accumulator, image.data, outWidth, outHeight, options.gain, [0.6, 1, 0.7]);
   return image;
 }
 
@@ -182,7 +194,6 @@ export function buildRgbParade(source: ScopeSource, outWidth: number, outHeight:
     return image;
   }
 
-  const gain = options.gain ?? 0.5;
   const panelWidth = Math.max(1, Math.floor(outWidth / 3));
   const { data, width, height } = source;
   const lastRow = outHeight - 1;
@@ -215,7 +226,7 @@ export function buildRgbParade(source: ScopeSource, outWidth: number, outHeight:
       }
     }
 
-    emitTrace(accumulator, image.data, outWidth, outHeight, gain, tints[channel], channel * panelWidth, panelWidth);
+    emitTrace(accumulator, image.data, outWidth, outHeight, options.gain, tints[channel], channel * panelWidth, panelWidth);
   }
 
   return image;
@@ -240,7 +251,6 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
     return image;
   }
 
-  const gain = options.gain ?? 0.5;
   const scale = options.scale ?? 1;
   const colorize = options.colorize ?? true;
   const center = (size - 1) / 2;
@@ -287,6 +297,7 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
     drawVectorscopeGraticule(image, center, radius, scale);
   }
 
+  const intensityOf = traceIntensity(density, options.gain);
   for (let i = 0; i < density.length; i += 1) {
     const hits = density[i];
 
@@ -294,7 +305,7 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
       continue;
     }
 
-    const intensity = Math.min(1, hits * gain);
+    const intensity = intensityOf(hits);
     const index = i * 4;
 
     if (colorR && colorG && colorB) {
@@ -319,7 +330,7 @@ function drawGraticuleLines(image: ScopeImage, levels: readonly number[]): void 
 
   for (const level of levels) {
     const y = Math.round((1 - level) * lastRow);
-    const emphasis = level === 0 || level === 1 ? 0.22 : 0.12;
+    const emphasis = level === 0 || level === 1 ? 0.4 : 0.26;
     drawHLine(image, y, [120, 130, 150, emphasis]);
   }
 }

@@ -104,7 +104,7 @@ it('gives a long name its own row, ellipsised in the middle, and fills square fr
     const frame = image.closest('figure')!;
     expect(frame.className).toContain('aspect-square');
     expect(frame.className).not.toMatch(/\bbg-(input|inset)\b/u);
-    expect(image.className).toContain('bg-inset');
+    expect(image.className).toContain('checkerboard');
     // The caption sits inside the frame, over the photo's top-left corner.
     expect(within(frame).getByText(side).className).toContain('absolute');
   }

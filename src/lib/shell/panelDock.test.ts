@@ -239,7 +239,7 @@ describe('adaptive panel dock geometry', () => {
       const color = proPanelDockColorHeight(height);
       const floor = 216 + 37 + color;
       const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
-      expect(color).toBe(height === 612 ? 232 : 264);
+      expect(color).toBe(height === 612 ? 232 : 296);
       expect(stack).toBeGreaterThanOrEqual(floor);
       expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
       expect(stack - color - 37).toBeGreaterThanOrEqual(216);
@@ -718,7 +718,7 @@ describe('panelDockBadgeMeta', () => {
       ariaLabel: 'No document open',
       label: '—',
       tone: 'muted',
-      tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
+      tooltip: 'Open or create a document to read waveform, RGB parade, and vectorscope',
     });
   });
 

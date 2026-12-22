@@ -112,6 +112,17 @@ it('shows the clean-source advisory and calls the paid override only on an expli
   expect(task.keep).not.toHaveBeenCalled();
 });
 
+it('says which part of the request was not done without opening Details', async () => {
+  const goal = 'Straighten it and make the colours more vivid.';
+  const accepted = { ...candidate, status: 'accepted' as const };
+  const task = controller({ ...idle, taskId: 'task', source, phase: 'partial', goal, terminalReason: 'accepted', candidates: [accepted],
+    selectedCandidateId: accepted.id, summary: 'Ready to keep. Not done: straighten.', unmet: ['Not done: straighten.'],
+    goalCoverage: { state: 'accounted', declined: [], notAddressed: ['straighten'], unclear: [] } });
+  await pairTask(task, goal, serviceWorker);
+  await waitFor(() => expect(document.querySelector('[data-general-image-left-out]')?.textContent).toBe('Not done: straighten.'));
+  expect(document.querySelector('[data-general-image-left-out]')!.closest('details, [hidden], [aria-hidden="true"]')).toBeNull();
+});
+
 it('heads the engine view as Image Engine, with the Ask mark and no subtitle', () => {
   render(<GeneralImageTaskPanel initialGoal="" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)}
     captureCurrentPhoto={vi.fn(async () => null)} />);

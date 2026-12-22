@@ -15,7 +15,6 @@ export function lutImportFailedMessage(reason: string | null): string {
   return reason ? `${reason} Your photo is unchanged.` : LUT_IMPORT_FAILED;
 }
 export const ADJUSTMENT_PICKER_ROUTE_LABEL = 'Adjustment layer';
-export const ADJUSTMENT_PICKER_NEW_LAYER_TEXT = 'New layer';
 
 export function adjustmentPickerPrimaryActionLabel(
   opLabel: string,

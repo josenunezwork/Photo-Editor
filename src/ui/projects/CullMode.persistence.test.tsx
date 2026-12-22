@@ -117,6 +117,34 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('third');
   });
 
+  it('begins on the photo that was selected, ahead of the remembered one, without a resume note', () => {
+    useLibraryStore.setState({ projects: [project(['first', 'second', 'third'].map(documentRef))] });
+    const { openCull } = useLibraryStore.getState();
+    openCull('project', 0, ['first', 'second', 'third'], true);
+    const firstView = render(<CullMode />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    firstView.unmount();
+
+    openCull('project', 0, ['first', 'second', 'third'], true, 'third');
+    const selected = render(<CullMode />);
+    expect(currentId()).toBe('third');
+    expect(selected.container.textContent).not.toContain('Picked up at');
+    selected.unmount();
+
+    // A selected photo that a filter hides falls back to the usual start.
+    openCull('project', 0, ['first', 'second'], true, 'third');
+    render(<CullMode />);
+    expect(currentId()).toBe('first');
+  });
+
+  it('shows each compared photo’s own marks, and marks both in the strip', () => {
+    open(vi.fn(async () => changed()), undefined, [{ ...documentRef('first'), rating: 3, flag: 'pick' }, { ...documentRef('second'), flag: 'reject' }, documentRef('third')]);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Cull' }), { key: 'c' });
+    expect(document.querySelector('[data-cull-pane-marks="reference"]')?.textContent).toBe('3★Pick');
+    expect(document.querySelector('[data-cull-pane-marks="challenger"]')?.textContent).toBe('Reject');
+    expect(document.querySelector('[data-cull-film-compared="true"]')?.getAttribute('data-cull-film-item')).toBe('second');
+  });
+
   it('rates and flags the focused comparison side without moving either photo', async () => {
     const rate = vi.fn(async () => changed());
     const flag = vi.fn(async () => changed());

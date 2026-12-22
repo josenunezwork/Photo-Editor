@@ -314,6 +314,9 @@ text rendered under the Add row; 3D LUT has metadata there but no rendered searc
 slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
 random seed so two instances do not look identical.
 
+The ranges below are the stored values. The panel shows a share (0..1 or −1..1) as a percentage, so 0.5 reads 50%, and
+you can type `50` or `50%`.
+
 ### Tone (12)
 
 | Operation | Description | Parameters |
@@ -352,7 +355,7 @@ random seed so two instances do not look identical.
 
 ### Reusing colors in effect parameters
 
-Beside a color setting, **Edit Color…** opens a color dialog while the color picker still works.
+Beside a color setting, **Edit…** opens a color dialog while the color picker still works.
 Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, Last pick
 or a saved pick. These choices copy colors without sampling the image or changing your
 working palette, and they stay fixed while the dialog is open.
@@ -799,11 +802,13 @@ delete them.
 The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
 **raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
 256 bins. The strip can isolate a channel (RGB, R, G, B) and switch between **Lin** and **Log** scale
-(*"Log scale — reveals detail hidden under tall spikes"*). For an adjustment or group layer there is
-no layer histogram and the graph shows *No sample*.
+(*"Log scale — reveals detail hidden under tall spikes"*). Point at the graph to
+read the tone under the pointer and the share of the layer that has it. For an adjustment or group layer
+there is no layer histogram and the graph shows *No sample*.
 
 The Pro-only **Scopes** panel builds its waveform, parade, and vectorscope from the full document
-composite instead.
+composite instead. Waveform and parade carry a 0–100 brightness scale; where more pixels share a tone, the
+trace is brighter.
 
 ### Pixel Provenance Inspector
 

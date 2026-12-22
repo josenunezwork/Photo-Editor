@@ -82,7 +82,7 @@ export function HostedAccountButton() {
         {!paid ? <p className="mt-2 text-[11px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
         <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
           <button
-            className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-primary hover:bg-danger-surface disabled:opacity-60"
+            className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-primary hover:bg-danger-surface disabled:opacity-dim"
             disabled={hosted.deleteBusy || hosted.signOutBusy}
             onClick={() => {
               setOpen(false);

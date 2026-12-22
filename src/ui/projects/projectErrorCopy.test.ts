@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ProjectFromNewerVersionError } from '@/lib/library/libraryDb';
 import { PROJECT_LINKED_COPY, projectLinkedFailureMessage } from './projectLinkedCopy';
 import { projectArchiveExcludedReason, PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
 import { heldReason, COPY as SIZE_COPY } from './image-size-pack-lazy/copy';
@@ -10,6 +11,8 @@ describe('project error copy', () => {
       expect(projectLinkedFailureMessage(new Error(reason))).toBe(reason);
     }
     expect(projectLinkedFailureMessage(new Error('worker 409 /private/file'))).toBe(PROJECT_LINKED_COPY.failed);
+    // Trying again cannot work here, and a reload would drop the edit, so the real refusal must be recognised.
+    expect(projectLinkedFailureMessage(new ProjectFromNewerVersionError())).toBe(PROJECT_LINKED_COPY.unreadableProject);
   });
 
   it('keeps raw delivery and archive errors out of visible receipts', () => {
