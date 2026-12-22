@@ -392,9 +392,19 @@ written and nothing enters History.
 ## Gradient
 
 Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
-*"Drag from where the gradient should start to where it should end; Shift snaps to 45°."* Holding
-**Shift** turns the line to the nearest 45° step at the same length. One drag commits one
-**Gradient fill** step.
+*"Drag from where it should start to where it should end, then adjust its handles; Shift
+snaps to 45°."* The gradient paints as you drag, and a small readout shows the line's length and angle.
+Holding **Shift** turns the line to the nearest 45° step at the same length. Escape during the drag puts
+the pixels back and leaves History as it was.
+
+**Editing it on the canvas.** After the drag the line stays on the canvas. Drag either end to move the
+gradient, or click an end to change its color. With **Custom colors** the stops sit beside the line: drag one
+to slide it, pull it well away from the line to remove it, click it to change its color, or click the line to add
+one. The arrow keys move a focused handle (hold Shift for ten times the step), and Delete removes a focused
+stop. Changing the shape, colors, opacity or any other option redraws the same gradient. All of this stays
+**one** History step, named for its shape (**Linear gradient**, **Radial gradient**, **Conical gradient** or
+**Reflected gradient**), so one Undo removes it. Enter, Escape, a plain click, another edit or another tool
+puts the handles away and keeps the gradient.
 
 - **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the
   drag axis; Radial uses distance from the start point; Conical sweeps the angle around the start
@@ -676,7 +686,7 @@ All of these are suppressed while focus is inside a text field.
 **History.** Every completed gesture is one row in the History panel with a plain label: *Brush
 stroke*, *Pencil stroke*, *Erase stroke*, *Dodge stroke*, *Burn stroke*, *Sponge stroke*, *Blur
 stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stamp*, *Healing brush*, *Bucket fill*,
-*Gradient fill*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
+*Linear gradient*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
 carry composite thumbnails: **hovering a row, or moving keyboard focus to it, scrubs that past state
 onto the canvas without committing anything**, and moving away restores the current state. Clicking
 the row is what actually jumps there.

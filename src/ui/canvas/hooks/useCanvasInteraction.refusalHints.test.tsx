@@ -573,7 +573,7 @@ describe('Gradient gestures', () => {
     expect(Buffer.from(pixels).equals(Buffer.from(expected)), 'The released ramp must match every expected byte').toBe(true);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(
       vi.mocked(bridge.copyLayer).mock.calls[0][1], layer.id,
@@ -599,7 +599,7 @@ describe('Gradient gestures', () => {
     expect(bridge.applyImage).toHaveBeenCalledTimes(accepts ? 0 : 1);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(vi.mocked(bridge.copyLayer).mock.calls[0]![1], layer.id);
   });
