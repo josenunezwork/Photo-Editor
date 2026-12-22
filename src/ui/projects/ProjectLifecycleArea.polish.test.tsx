@@ -46,7 +46,7 @@ it('explains that deleted projects stay until deleted permanently, without imply
   expect(empty.container.textContent).not.toContain('30 days');
 });
 
-it('shows the newest stored thumbnail on an archived row, and no box when no photo has one', () => {
+it('shows the newest stored thumbnail on an archived row, and the folder glyph when no photo has one', () => {
   useLibraryStore.setState({ projects: [
     archived('with', [photo(1, 'data:image/webp;base64,AA=='), photo(2, 'data:image/webp;base64,AQ=='), photo(3, null)]),
     archived('without', [photo(4, null)]),
@@ -56,9 +56,19 @@ it('shows the newest stored thumbnail on an archived row, and no box when no pho
   expect(thumbnail?.getAttribute('aria-hidden')).toBe('true');
   expect(thumbnail?.querySelector('img')?.getAttribute('src')).toBe('data:image/webp;base64,AQ==');
   expect(container.querySelector('[data-project-row-thumbnail="without"]')).toBeNull();
+  expect(container.querySelector('[data-project-row-thumbnail-empty="without"]')?.getAttribute('aria-hidden')).toBe('true');
   expect(container.querySelector('[data-project-row="without"]')?.textContent).toContain('Project without');
   // The thumbnail is not a control: Unarchive stays the row's first button.
   expect(container.querySelector('[data-project-row="with"] button')?.textContent).toBe(COPY.unarchive);
+});
+
+it('lists the most recently archived project first and says No photos for an empty one', () => {
+  useLibraryStore.setState({ projects: [
+    { ...archived('old', []), archivedAt: 10 }, { ...archived('new', []), archivedAt: 30 }, { ...archived('mid', []), archivedAt: 20 },
+  ] });
+  const { container } = render(<ProjectLifecycleList view="archived" />);
+  expect([...container.querySelectorAll('[data-project-row]')].map(row => row.getAttribute('data-project-row'))).toEqual(['new', 'mid', 'old']);
+  expect(container.querySelector('[data-project-row-meta="new"]')?.textContent).toMatch(/^No photos · Archived /);
 });
 
 it('keeps the scoped Cmd+Z on the archive Undo bar with thumbnailed rows on screen', async () => {

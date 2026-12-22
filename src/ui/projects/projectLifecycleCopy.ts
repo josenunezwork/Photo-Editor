@@ -1,4 +1,5 @@
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+const photoCount = (count: number): string => count === 0 ? 'No photos' : countNoun(count, 'photo');
 export const PROJECT_LIFECYCLE_COPY = {
   views: 'Project views', active: 'Active', archived: 'Archived', deleted: 'Recently deleted',
   archive: 'Archive Project', unarchive: 'Unarchive', restore: 'Restore',
@@ -16,8 +17,8 @@ export const PROJECT_LIFECYCLE_COPY = {
   restoredNotice: (name: string) => `“${name}” is restored and back in Projects.`,
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
   failure: 'The project could not be updated. Try again.',
-  photos: (count: number) => countNoun(count, 'photo'),
-  archivedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Archived ${sentenceFragment(when)}`,
-  deletedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Deleted ${sentenceFragment(when)}`,
+  photos: photoCount,
+  archivedMeta: (count: number, when: string) => `${photoCount(count)} · Archived ${sentenceFragment(when)}`,
+  deletedMeta: (count: number, when: string) => `${photoCount(count)} · Deleted ${sentenceFragment(when)}`,
   deleting: 'Deleting…',
 } as const;

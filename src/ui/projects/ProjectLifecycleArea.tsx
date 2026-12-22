@@ -3,7 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, Trash2 } from 'lucide-react';
+import { Archive, FolderKanban, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
@@ -106,7 +106,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [target, setTarget] = useState<LibraryProject | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const shown = projectsInView(projects, view);
+  // The one just archived or deleted is the one a person comes here for.
+  const shown = projectsInView(projects, view).sort((a, b) => lifecycleTime(b, view) - lifecycleTime(a, view));
   const searchHit = useRef<HTMLLIElement>(null);
   const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -215,6 +216,11 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   </section>;
 }
 
+function lifecycleTime(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): number {
+  const at = view === 'deleted' ? project.deletedAt : project.archivedAt;
+  return at !== undefined && Number.isFinite(at) ? at : 0;
+}
+
 function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): string {
   const count = project.documents.length;
   const timestamp = view === 'deleted' ? project.deletedAt : project.archivedAt;
@@ -223,11 +229,15 @@ function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycl
   return view === 'deleted' ? COPY.deletedMeta(count, when) : COPY.archivedMeta(count, when);
 }
 
-/** The newest photo with a stored thumbnail, as on the project's card; nothing when no photo has one. */
+/** The newest photo with a stored thumbnail, else the card's folder glyph, so every name starts at the same place. */
 function LifecycleRowThumbnail({ project }: { project: LibraryProject }) {
   const cover = pickCoverThumbnails(project.documents)[0];
   const source = useLibraryThumbnailSource(cover?.thumbnail);
-  if (!cover) return null;
+  if (!cover) {
+    return <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded bg-inset text-muted" data-project-row-thumbnail-empty={project.id}>
+      <FolderKanban className="h-4 w-4" />
+    </div>;
+  }
   return <div aria-hidden="true" className="h-10 w-10 shrink-0 overflow-hidden rounded bg-inset" data-project-row-thumbnail={project.id}>
     {source ? <img alt="" className="block h-full w-full object-cover" decoding="async" src={source} /> : null}
   </div>;
