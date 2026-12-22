@@ -890,6 +890,13 @@ export interface RegionalRepairWitnessRead {
 }
 
 export interface GeneralImageTaskView {
+  /**
+   * The request parts this task's plan left out: declined lines with their reasons, and parts it never mentioned, in the
+   * person's words. Set by a plan turn and kept through strength steers and follow-ups. `unknown`: the planner gave no
+   * account of the request, so only plainly named edits were checked. `unclear`: skipped words that ask for no edit the host
+   * can name; receipt only.
+   */
+  readonly goalCoverage?: Readonly<{ state: 'accounted' | 'unknown'; declined: readonly string[]; notAddressed: readonly string[]; unclear: readonly string[] }>;
   readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
   readonly regionalRepairTrace?: readonly RegionalRepairTraceEvent[];
   /** Fringe growth applied to removal mattes in this run's grounding (receipt data only). Attempts are on layerProgram.attempts. */
