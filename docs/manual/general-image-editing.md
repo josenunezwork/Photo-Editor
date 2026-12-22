@@ -28,7 +28,7 @@ leaves this computer. Choose one of:
   size, and the names, places and colours of things in it, but no picture; an
   image service that is on still receives the photo.
 
-When the open project has saved Looks, their names and descriptions go to the planner with either
+When Looks from the open project go along, the planner gets their names and descriptions with either
 button, and the card says so.
 
 The card names the image service that may receive the whole photo or crops of it when paid image
