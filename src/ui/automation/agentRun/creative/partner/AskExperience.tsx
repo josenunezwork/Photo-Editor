@@ -540,10 +540,10 @@ export function AskExperience(props: AskExperienceProps) {
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
   // The latest message's own tools stand alone. A tool an earlier message named stays only while this one names none
-  // and made no change of its own: under a finished draft it would read as the way to make that draft.
+  // and has no answer of its own: under a finished draft or a request for an area it would read as the way to do that.
   const latestToolWords = wordingsOfLatest(openToolWords, latestWords);
   const toolWords = latestToolWords.length > 0 ? [...latestToolWords]
-    : needsAnswer || latestMessage?.replyDrafted === true || view.reply?.kind === 'draft' ? [] : openToolWords;
+    : needsAnswer || needsAreaHint || latestMessage?.replyDrafted === true || view.reply?.kind === 'draft' ? [] : openToolWords;
   if (toolWords.length === 0 && (nativeSpotRequest || onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
   const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
