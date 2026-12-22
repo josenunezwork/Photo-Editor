@@ -446,6 +446,24 @@ surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increas
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
 
+## Canvas cursors and marks
+
+One ink system for everything under the pointer or drawn over the photo. It must read on a white backdrop, a black one
+and a busy one, so every line is two lines: the ink, and a casing of the opposite tone on both sides of it.
+
+- **Cursors** are near-black shapes in a white casing, from `src/ui/canvas/cursors/canvasCursors.ts`. Each is drawn in a
+  32 px box with straight lines on half pixels, names its hotspot, and falls back to the nearest system cursor. The
+  hotspot is where the press lands: a nib's or pipette's tip, a crosshair's open center.
+- **A small badge** at the lower right says what a held key changes: + add, − subtract, × intersect, a square for
+  constrain, a circle for "closes the path".
+- **Directions are true.** Resize arrows cross the side they move and turn arrows wrap the corner they are at, in 15° steps.
+- **Marks** use `--canvas-ink` with its casing, through `src/ui/canvas/overlay/markPainters.ts`: 1 px in Dark, 2 px in
+  Light. Solid is there; dashed is not committed yet (or is a boundary that will not print).
+- **Handles** are white in an ink outline. A square resizes, a diamond on a side stretches it, a circle turns or bends.
+  Under the pointer a handle grows by 2 px; held or selected it fills with ink. It never changes hue.
+- **The crop frame** is the one white mark: it is the edge of the picture. Its grips thicken in the same two steps.
+- **Readouts** (size, angle, position) share one plate: dark in both appearances, 11 px type, tabular figures.
+
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
 
