@@ -282,6 +282,63 @@ export function computeWorkerEvaluatedClosures(
   );
 }
 
+/**
+ * First-use loads that already bring a page/UI chunk into a worker, `worker: chunk -> loaded chunk`. The recolour one
+ * (`agent-preparation-shared -> agent-run`) fails when the engine build runs it. An entry ending
+ * in a colon covers a whole worker: thumbnails read layered files with the editor's document code, in chunks Rollup
+ * names. Take entries out; do not add any.
+ */
+export const KNOWN_WORKER_FIRST_USE_UI_LOADS: readonly string[] = Object.freeze([
+  'agent-lazy/askPreparation.worker: agent-lazy/agent-preparation-shared -> agent-lazy/agent-run',
+  'agent-lazy/askPreparation.worker: agent-lazy/agent-preparation-shared -> project-method-lazy/project-method',
+  'agent-lazy/pixelPreparation.worker: agent-lazy/agent-pixel-math -> agent-lazy/agent-image-task',
+  'agent-lazy/pixelPreparation.worker: agent-lazy/agent-pixel-math -> project-method-lazy/project-method-contracts',
+  'worker-lazy/projectThumbnail.worker:',
+]);
+
+/**
+ * Every `import()` a worker can reach whose static closure holds a page/UI chunk, as `worker: chunk -> loaded chunk`.
+ * The worker starts without it and then fails, or evaluates the app, the first time a request needs that module.
+ * The walk stops at such a load: what the UI chunk loads in turn is not the worker's.
+ */
+export function workerFirstUseUiLoads(
+  artifacts: Readonly<Record<string, string>>,
+  forbiddenChunkStems: readonly string[] = FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS,
+): string[] {
+  const forbidden = new Set(forbiddenChunkStems);
+  const targets = (path: string, specifiers: readonly string[]): string[] => {
+    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    return specifiers.filter(specifier => specifier.startsWith('.') || specifier.startsWith('/'))
+      .map(specifier => resolveEmittedReferenceLocal(directory, specifier)).filter(target => target in artifacts);
+  };
+  const closureOf = (entry: string): Set<string> => {
+    const closure = new Set([entry]);
+    for (const path of closure) for (const next of targets(path, parseStaticImportSpecifiersLocal(artifacts[path] ?? ''))) closure.add(next);
+    return closure;
+  };
+  const loads = new Set<string>();
+  for (const worker of Object.keys(artifacts).filter(isEmittedWorkerEntryPath)) {
+    const reached = closureOf(worker);
+    for (const path of reached) {
+      const dynamic = [...artifacts[path]!.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/gu)].map(match => match[1]!);
+      for (const loaded of targets(path, dynamic)) {
+        const closure = closureOf(loaded);
+        if ([...closure].some(member => forbidden.has(logicalStem(member)))) loads.add(`${logicalStem(worker)}: ${logicalStem(path)} -> ${logicalStem(loaded)}`);
+        else for (const member of closure) reached.add(member);
+      }
+    }
+  }
+  return [...loads].sort();
+}
+
+export function evaluateWorkerFirstUseUiLoads(
+  loads: readonly string[],
+  known: readonly string[] = KNOWN_WORKER_FIRST_USE_UI_LOADS,
+): string[] {
+  return loads.filter(load => !known.some(entry => entry.endsWith(':') ? load.startsWith(entry) : load === entry)).map(load =>
+    `Worker loads a page/UI chunk on first use (${load}). The request that needs it can fail in the worker. Pin the imported module to a worker chunk in vite.config.ts.`);
+}
+
 function normalizeSourcemapSource(source: string): string {
   return source.replace(/\\/gu, '/').replace(/^(\.\.\/)+/u, '').replace(/^\0/u, '');
 }

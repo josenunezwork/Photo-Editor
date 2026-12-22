@@ -479,7 +479,7 @@ describe('releasing proven backdrop from a full-size matte in place', () => {
     expect(kept).toEqual(exact);
   });
 
-  it('leaves no pale line of the matte\'s soft rim standing clear of the product, and keeps a faint part of another colour', () => {
+  it('takes back the matte\'s soft rim where it stood clear of this product, and keeps a faint part of another colour', () => {
     const picture = { ...unshadowedMug, seeThrough: undefined, product: body };
     const { size, rgba } = draw(picture);
     // A matte three pixels too wide on the right, ending in a soft pixel; a faint coloured thread leaves the mug's top.

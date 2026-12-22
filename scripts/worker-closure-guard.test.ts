@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
+  evaluateWorkerFirstUseUiLoads,
   FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS,
   FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES,
   formatWorkerEvaluatedClosuresSummary,
   isEmittedWorkerEntryPath,
   WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES,
+  workerFirstUseUiLoads,
   type WorkerClosureBundleReport,
 } from './worker-closure-guard';
 
@@ -239,5 +241,22 @@ describe('worker-closure-guard', () => {
       computeWorkerEvaluatedClosures(report, restoredArtifacts),
     );
     expect(restoredErrors).toEqual([]);
+  });
+
+  it('fails when a chunk the worker loads on first use brings a UI chunk with it', () => {
+    const artifacts: Record<string, string> = {
+      'agent-lazy/askPreparation.worker-AAAA1111.js': 'import "./shared-AAAA1111.js";',
+      'agent-lazy/shared-AAAA1111.js': 'const load = () => import("./agent-set-pixels-AAAA1111.js");',
+      'agent-lazy/agent-set-pixels-AAAA1111.js': 'const release = () => import("./helper-AAAA1111.js");',
+      'agent-lazy/helper-AAAA1111.js': 'import { a } from "./agent-run-AAAA1111.js";',
+      'agent-lazy/agent-run-AAAA1111.js': 'export const a = 1; import("./agent-leaf-AAAA1111.js");',
+      'agent-lazy/agent-leaf-AAAA1111.js': 'export const b = 1;',
+    };
+    const loads = workerFirstUseUiLoads(artifacts);
+    expect(loads).toEqual(['agent-lazy/askPreparation.worker: agent-lazy/agent-set-pixels -> agent-lazy/helper']);
+    expect(evaluateWorkerFirstUseUiLoads(loads)).toHaveLength(1);
+    expect(evaluateWorkerFirstUseUiLoads(loads, loads)).toEqual([]);
+    expect(evaluateWorkerFirstUseUiLoads(loads, ['agent-lazy/askPreparation.worker:'])).toEqual([]);
+    expect(workerFirstUseUiLoads({ ...artifacts, 'agent-lazy/helper-AAAA1111.js': 'export const a = 1;' })).toEqual([]);
   });
 });

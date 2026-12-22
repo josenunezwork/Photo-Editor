@@ -16,7 +16,9 @@ import { offlineDecisionErrors } from './offline-plan';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
+  evaluateWorkerFirstUseUiLoads,
   formatWorkerEvaluatedClosuresSummary,
+  workerFirstUseUiLoads,
   type WorkerEvaluatedClosureMetric,
 } from './worker-closure-guard';
 import { isRecord } from '@/lib/guards';
@@ -4556,9 +4558,10 @@ function run(): void {
   const workerEvaluatedClosures = computeWorkerEvaluatedClosures(report, javaScriptArtifacts, {
     hasInstallPrecache: precacheReport.offlineArtifact,
   });
-  const workerClosureErrors = evaluateWorkerEvaluatedClosures(workerEvaluatedClosures, {
-    allChunkSources: report.allChunkSources,
-  });
+  const workerClosureErrors = [
+    ...evaluateWorkerEvaluatedClosures(workerEvaluatedClosures, { allChunkSources: report.allChunkSources }),
+    ...evaluateWorkerFirstUseUiLoads(workerFirstUseUiLoads(javaScriptArtifacts)),
+  ];
   const companionErrors = evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode);
   const remoteModelErrors = evaluateRemoteModelArtifacts(javaScriptArtifacts);
   const commandPaletteErrors = evaluateCommandPaletteArtifact(dist);
