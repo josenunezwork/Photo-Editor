@@ -705,7 +705,7 @@ Some keys belong to whatever you have focused rather than to the app.
 
 ## Ask and keyboard focus
 
-Open Ask through the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. While focus is in an editable field or an automation surface, editor shortcuts are fenced to avoid changing the document while you type. See [Ask](ask.md).
+Open Ask through the top bar, **Window ▸ Ask…**, or Search Commands. While focus is in an editable field or an automation surface, editor shortcuts are fenced to avoid changing the document while you type. See [Ask](ask.md).
 
 ## What can go wrong
 

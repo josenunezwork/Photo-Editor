@@ -127,6 +127,21 @@ describe('MenuBar workspace jargon', () => {
     expect(titles).toEqual(expect.arrayContaining(['Label: Red', 'Label: None', 'New Curves Adjustment Layer', 'New White Balance Adjustment Layer']));
   });
 
+  it('names Window ▸ Panels rows by the panel alone, with Ask… above them as the menu\'s first row', () => {
+    for (const [mode, expected, title] of [
+      ['essentials', ['Layers', 'Adjust', 'History', 'Color', 'Automation in Pro', 'Scopes in Pro', 'Navigator in Pro', 'Channels in Pro', 'Project in Pro'], 'Open Layers Panel'],
+      ['pro', ['Layers', 'Adjust', 'History', 'Color', 'Automation', 'Scopes', 'Navigator', 'Channels', 'Project'], 'Hide Layers Panel'],
+    ] as const) {
+      renderMenus(mode);
+      const items = captured.filter((menu) => menu.label === 'Window').at(-1)!.items;
+      const titles = registered.map((command) => command.title);
+      cleanup();
+      expect(items[0]?.commandId, mode).toBe('editor.window.agent-run');
+      expect(items.find((item) => item.label === 'Panels')?.children?.map((item) => item.label), mode).toEqual(expected);
+      expect(titles.some((item) => item === title || item === 'Show Layers Panel'), mode).toBe(true);
+    }
+  });
+
   it('shows no parenthesised algorithm name in any menu label, in either workspace', () => {
     for (const mode of ['essentials', 'pro'] as const) {
       const { labels, commands } = renderMenus(mode);
@@ -150,7 +165,7 @@ describe('MenuBar workspace jargon', () => {
         ...(mode === 'pro' ? ['Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes'] : []),
         'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Even Out Lighting…',
       ]));
-      if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Open Scopes in Pro', 'Open Automation in Pro', 'Go to Scopes in Pro']));
+      if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Scopes in Pro', 'Automation in Pro', 'Go to Scopes in Pro']));
       // Registered titles are what saved recipes, Ask and the automation catalog read; they keep the old words.
       expect(titles, mode).toEqual(expect.arrayContaining([
         'Rotate Layer 90° CCW', 'Rotate Layer 90° CW',

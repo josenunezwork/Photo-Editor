@@ -372,7 +372,7 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
   if (!item.standaloneToggle || typeof item.checked !== 'boolean' || !item.commandId) return null;
   const pair = CHECKED_TOGGLE_TITLES[item.commandId];
   if (pair) return item.checked ? pair[0] : pair[1];
-  return PANEL_TOGGLE_ID.test(item.commandId) ? (item.checked ? 'Hide ' : 'Show ') + item.label : null;
+  return PANEL_TOGGLE_ID.test(item.commandId) ? (item.checked ? 'Hide ' : 'Show ') + item.label + ' Panel' : null;
 }
 
 /**
@@ -380,7 +380,7 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
  * disabled reasons, the Hub allowlist and full-photo admission read the same title the palette and catalog use.
  */
 function menuCommandTitle(item: DropdownItem): string {
-  return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
+  return checkedToggleCommandTitle(item) ?? item.commandTitle ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
 }
 
 /** Canonical palette command ID for a menu leaf, resolving plain-label `menuOnly` rows back to their registered ID. */
@@ -470,13 +470,13 @@ const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = Objec
   Object.entries(PLAIN_MENU_LABEL_WORDS).map(([original, label]) => [original, { label }]),
 );
 
-/** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */
-const PRO_PANEL_ROW = /^(Open|Focus|Go to) (.+) Panel in Pro Workspace$/u;
+/** Essentials' "Go to Scopes Panel in Pro Workspace" rows read "Go to Scopes in Pro"; the registered title keeps the long form. */
+const PRO_PANEL_ROW = /^(Go to) (.+) Panel in Pro Workspace$/u;
 
 const ORIGINAL_MENU_LABELS: ReadonlyMap<string, string> = new Map(
   Object.entries(PLAIN_MENU_LABELS).map(([original, plain]) => [plain.label!, original]),
 );
-const PLAIN_PRO_PANEL_ROW = /^(Open|Focus|Go to) (.+) in Pro$/u;
+const PLAIN_PRO_PANEL_ROW = /^(Go to) (.+) in Pro$/u;
 
 /** The original label of a plain-label row, or undefined when `label` is not one. */
 function plainRowOriginalLabel(label: string): string | undefined {
@@ -2736,7 +2736,8 @@ export function MenuBar() {
         return {
           commandAliasTitle: 'Toggle Automation Panel',
           commandId: 'editor.window.toggle-automation-panel',
-          label: 'Open Automation Panel in Pro Workspace',
+          commandTitle: 'Open Automation Panel in Pro Workspace',
+          label: 'Automation in Pro',
           onSelect: () => openAutomationPanel(false),
         };
       }
@@ -2744,7 +2745,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
-        label: 'Automation Panel',
+        label: 'Automation',
         checked: !automationPanelCollapsed,
         standaloneToggle: true,
         onSelect: () => automationPanelCollapsed ? openAutomationPanel(false) : dispatchAutomationPanelCommand('hide'),
@@ -2797,7 +2798,8 @@ export function MenuBar() {
         return {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
-          label: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          label: panelLabels[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
       }
@@ -2812,7 +2814,8 @@ export function MenuBar() {
           disabledReason: showPanels && activeEssentialPanel === panel
             ? label + ' is already open in the Focus Dock'
             : undefined,
-          label: 'Open ' + label + ' Panel',
+          commandTitle: 'Open ' + label + ' Panel',
+          label,
           onSelect: () => focusDockPanel(panel),
         };
       }
@@ -2824,7 +2827,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
-        label: panelLabels[panel] + ' Panel',
+        label: panelLabels[panel],
         checked: visible,
         standaloneToggle: true,
         onSelect: () => {
@@ -4172,6 +4175,7 @@ export function MenuBar() {
       {
         label: 'Window',
         items: [
+          ...(__AGENT_RUNS__ ? [agentRunItem()] : []),
           {
             commandId: 'editor.window.project-hub',
             label: 'Project Hub',
@@ -4194,7 +4198,6 @@ export function MenuBar() {
               panelItem('properties'),
               panelItem('history'),
               panelItem('color'),
-              ...(__AGENT_RUNS__ ? [agentRunItem()] : []),
               automationPanelItem(),
               panelItem('scopes'),
               panelItem('navigator'),

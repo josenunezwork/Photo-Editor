@@ -191,9 +191,9 @@ left behind.
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Adjust and tools** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
+- **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
-- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Open Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
+- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
   Navigator in Pro** (registered in the command palette as **Open Navigator Panel in Pro Workspace**
   and **Go to Navigator Panel in Pro Workspace**). Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.

@@ -1855,7 +1855,7 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     for (const item of panelRows) {
       expect(item.label, item.commandId).not.toMatch(/^(Show|Hide) /);
       expect(typeof item.checked, item.commandId).toBe('boolean');
-      expect(title(item.commandId ?? ''), item.commandId).toBe((item.checked ? 'Hide ' : 'Show ') + item.label);
+      expect(title(item.commandId ?? ''), item.commandId).toBe((item.checked ? 'Hide ' : 'Show ') + item.label + ' Panel');
     }
   });
 });
@@ -2753,10 +2753,10 @@ describe('Reset Workspace is enabled exactly when the layout differs from the de
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
       act(() => persistAutomationPanelCollapsed(false));
       expect(windowRow('Reset Workspace')?.disabled).toBe(false);
-      expect(windowRow('Automation Panel')?.checked).toBe(true);
+      expect(windowRow('Automation')?.checked).toBe(true);
       act(() => useEditorStore.getState().resetWorkspace());
       expect(windowRow('Reset Workspace')?.disabled).toBe(true);
-      expect(windowRow('Automation Panel')?.checked).toBe(false);
+      expect(windowRow('Automation')?.checked).toBe(false);
     } finally {
       restore();
     }
@@ -2796,7 +2796,7 @@ describe('Window ▸ Panels checks a panel only while it is visible', () => {
       showPanels,
     });
     render(<MenuBar />);
-    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History Panel')!;
+    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History')!;
     return { history, restore: () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); } };
   }
 

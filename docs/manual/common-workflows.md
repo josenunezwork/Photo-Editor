@@ -108,7 +108,7 @@ See [The Project Hub](project-hub.md) and
 
 **Outcome:** review a draft on the photo before applying an editable change.
 
-1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands.
+1. Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands.
 2. Enter a request or select a starting point such as **Warmer**.
 3. Inspect the draft and choose **Keep**. Use **Undo** to reverse the kept edit.
 

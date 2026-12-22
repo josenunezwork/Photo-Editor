@@ -2569,6 +2569,12 @@
       {
         "items": [
           {
+            "label": "Ask…",
+            "shortcut": "Ctrl+/",
+            "disabled": false,
+            "commandId": "editor.window.agent-run"
+          },
+          {
             "label": "Project Hub",
             "shortcut": "Ctrl+Shift+P",
             "commandId": "editor.window.project-hub"
@@ -2592,56 +2598,45 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Open Layers Panel",
+                "label": "Layers",
                 "disabled": true,
                 "disabledReason": "Layers is already open in the Focus Dock",
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Open Adjust Panel",
+                "label": "Adjust",
                 "disabled": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Open History Panel",
+                "label": "History",
                 "disabled": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Open Color Panel",
+                "label": "Color",
                 "disabled": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Ask…",
-                "shortcut": "Ctrl+/",
-                "disabled": false,
-                "commandId": "editor.window.agent-run"
+                "label": "Automation in Pro",
+                "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Open Automation in Pro",
-                "commandId": "editor.window.toggle-automation-panel",
-                "menuOnly": true
+                "label": "Scopes in Pro",
+                "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Open Scopes in Pro",
-                "commandId": "editor.window.toggle-scopes-panel",
-                "menuOnly": true
+                "label": "Navigator in Pro",
+                "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Open Navigator in Pro",
-                "commandId": "editor.window.toggle-navigator-panel",
-                "menuOnly": true
+                "label": "Channels in Pro",
+                "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Open Channels in Pro",
-                "commandId": "editor.window.toggle-channels-panel",
-                "menuOnly": true
-              },
-              {
-                "label": "Open Project in Pro",
-                "commandId": "editor.window.toggle-project-panel",
-                "menuOnly": true
+                "label": "Project in Pro",
+                "commandId": "editor.window.toggle-project-panel"
               }
             ]
           },
@@ -5477,6 +5472,12 @@
       {
         "items": [
           {
+            "label": "Ask…",
+            "shortcut": "Ctrl+/",
+            "disabled": false,
+            "commandId": "editor.window.agent-run"
+          },
+          {
             "label": "Project Hub",
             "shortcut": "Ctrl+Shift+P",
             "commandId": "editor.window.project-hub"
@@ -5500,53 +5501,47 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Layers Panel",
+                "label": "Layers",
                 "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Adjust Panel",
+                "label": "Adjust",
                 "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "History Panel",
+                "label": "History",
                 "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Color Panel",
+                "label": "Color",
                 "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Ask…",
-                "shortcut": "Ctrl+/",
-                "disabled": false,
-                "commandId": "editor.window.agent-run"
-              },
-              {
-                "label": "Automation Panel",
+                "label": "Automation",
                 "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Scopes Panel",
+                "label": "Scopes",
                 "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Navigator Panel",
+                "label": "Navigator",
                 "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Channels Panel",
+                "label": "Channels",
                 "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Project Panel",
+                "label": "Project",
                 "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
               }
@@ -8312,6 +8307,12 @@
       {
         "items": [
           {
+            "label": "Ask…",
+            "shortcut": "Ctrl+/",
+            "disabled": false,
+            "commandId": "editor.window.agent-run"
+          },
+          {
             "label": "Project Hub",
             "shortcut": "Ctrl+Shift+P",
             "commandId": "editor.window.project-hub"
@@ -8334,53 +8335,47 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Layers Panel",
+                "label": "Layers",
                 "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Adjust Panel",
+                "label": "Adjust",
                 "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "History Panel",
+                "label": "History",
                 "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Color Panel",
+                "label": "Color",
                 "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Ask…",
-                "shortcut": "Ctrl+/",
-                "disabled": false,
-                "commandId": "editor.window.agent-run"
-              },
-              {
-                "label": "Automation Panel",
+                "label": "Automation",
                 "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Scopes Panel",
+                "label": "Scopes",
                 "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Navigator Panel",
+                "label": "Navigator",
                 "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Channels Panel",
+                "label": "Channels",
                 "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Project Panel",
+                "label": "Project",
                 "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
               }

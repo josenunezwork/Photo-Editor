@@ -464,7 +464,7 @@ left to chance.
 
 ## Ask with assistive technology
 
-Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. Ask labels its controls and reports status as the request progresses. A draft does not change the document; choose **Keep** to apply it and use **Undo** to reverse the kept change. See [Ask](ask.md) for available controls and decisions.
+Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands. Ask labels its controls and reports status as the request progresses. A draft does not change the document; choose **Keep** to apply it and use **Undo** to reverse the kept change. See [Ask](ask.md) for available controls and decisions.
 
 ## Current local workflow additions
 

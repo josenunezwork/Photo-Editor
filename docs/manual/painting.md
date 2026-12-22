@@ -54,7 +54,7 @@ for the current improvement round.
 
 ### Painting into one channel
 
-In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels Panel** makes that channel
+In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
 single-channel greyscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
