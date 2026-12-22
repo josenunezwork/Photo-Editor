@@ -241,8 +241,8 @@ account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*)
 This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
-and Created sort newest first; Name is case-insensitive A→Z. **Stored Size** sorts largest-first
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
+and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
 known sorts after measured projects rather than pretending it is zero bytes.

@@ -181,7 +181,7 @@ export function filterProjectsByStatus(
 
 /**
  * The hub sort Select options (`data-project-sort`). "Needs you first" sits ahead
- * of Updated so typeahead from Updated still jumps forward to Name.
+ * of Last edited so typeahead from Last edited still jumps forward to Name.
  */
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
@@ -1403,8 +1403,9 @@ export function ProjectsSection() {
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
+            <span aria-hidden="true" data-project-sort-label="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
-              className="w-32"
+              className="w-36"
               label="Sort projects"
               onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
               options={PROJECT_SORT_OPTIONS}

@@ -196,6 +196,11 @@ it('orders the Projects header select, ghost New Project…, Import Folder… as
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
   expect(header.textContent).not.toContain('Sort:');
+  // The select reads "Sort" on screen, and its options say what they sort by in sentence case.
+  expect(header.querySelector('[data-project-sort-label]')?.textContent).toBe('Sort');
+  expect([PROJECTS_SECTION_COPY.sortNeedsYou, PROJECTS_SECTION_COPY.sortUpdated, PROJECTS_SECTION_COPY.sortName, PROJECTS_SECTION_COPY.sortCreated, PROJECTS_SECTION_COPY.sortSize])
+    .toEqual(['Needs you first', 'Last edited', 'Name', 'Date created', 'Stored size']);
+  expect(screen.getByRole('combobox', { name: 'Sort projects' }).className).toContain('w-36');
   expect(screen.getByRole('combobox', { name: 'Sort projects' })).toBeTruthy();
   const create = header.querySelector('[data-project-create]')!;
   const folder = header.querySelector('[data-project-import-folder]')!;
