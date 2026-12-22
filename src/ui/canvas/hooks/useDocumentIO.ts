@@ -123,7 +123,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -3211,6 +3211,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let cleanupFailureReported = false;
     let transitionToken: DocumentTransitionToken | null = null;
     let editFenceHeld = false;
+    let statusSaysSaving = false;
     let saveStage: 'admission' | 'prepare' | 'permission' | 'archive' | 'create-writable' | 'write' | 'close' | 'publish' = 'admission';
 
     try {
@@ -3246,6 +3247,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (writableHandle && !(await ensureReadWritePermission(writableHandle))) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
+      }
+      // A write to disk can take seconds, and only the status bar says so. A project photo's status is its project's.
+      if (writableHandle && !getProjectDocumentLink(initialDocument.id)) {
+        statusSaysSaving = true;
+        recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
       }
       // A progressively opened photo still shows its 2048 px preview. Wait for
       // the full pixels (after the permission prompt, which needs the user
@@ -3404,6 +3410,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               : null;
       return refuse(recovery ?? (delivery === 'download-unconfirmed' ? IO_COPY.downloadUnconfirmed : IO_COPY.save), 'error');
     } finally {
+      if (statusSaysSaving) recordLinkedProjectSaveAttempt(initialDocument, null);
       let cleanupFailed = false;
       try {
         if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
