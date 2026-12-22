@@ -126,7 +126,7 @@ visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
 draws six product photos on this device and makes them into a project, so you can try the project
-flow without your own photos.
+flow without your own photos. Once you have it, the same tile opens it again.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
 Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
