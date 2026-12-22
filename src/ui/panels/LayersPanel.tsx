@@ -3039,20 +3039,20 @@ export function LayersPanel() {
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
-            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
+            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip} side="bottom">
               <DropdownMenu.Trigger asChild>
                 <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
                   ref={groupingWorkflow.launcherRef} size="sm">
-                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                  <FolderPlus aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DropdownMenu.Trigger>
-            </Tooltip> : <Tooltip content={addGroupMeta.tooltip}>
+            </Tooltip> : <Tooltip content={addGroupMeta.tooltip} side="bottom">
               <span aria-disabled="true" aria-label={addGroupMeta.ariaLabel}
                 className="focus-ring inline-flex rounded" role="button" tabIndex={0}>
                 <DropdownMenu.Trigger asChild disabled>
                   <IconButton aria-hidden="true" className="pointer-events-none" disabled label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
                     ref={groupingWorkflow.launcherRef} size="sm" tabIndex={-1}>
-                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                    <FolderPlus aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
                 </DropdownMenu.Trigger>
               </span>
@@ -3086,7 +3086,7 @@ export function LayersPanel() {
             }))}
             trigger={(
               <IconButton className="disabled:pointer-events-none" disabled={!canCreateMask} label={addMaskMeta.ariaLabel} size="sm">
-                <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
+                <SquareDashed aria-hidden="true" className="h-4 w-4" />
               </IconButton>
             )}
             triggerDisabled={!canCreateMask}
@@ -3094,37 +3094,38 @@ export function LayersPanel() {
             triggerTooltip={addMaskMeta.tooltip}
           />
           <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} shortcut={tooltipShortcut(SHORTCUTS.duplicateLayer, Boolean(activeLayer))} tooltip={duplicateLayerMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
-        </div>
-        <div className="flex items-center gap-1">
-          {showMoveControls ? <>
-          {/* The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name. */}
-          <Tooltip
-            content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}
-            onOpenChange={(next) => {
-              setMoveLauncherTooltipOpen(next && !moveDialogOpenRef.current && !moveLauncherTooltipQuietRef.current);
-            }}
-            open={!moveDialogOpen && moveLauncherTooltipOpen}
-            side="bottom"
-          >
-            <IconButton
-              aria-disabled={!activeLayer || layerFilterActive}
-              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
-              label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
-              onBlur={() => {
-                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+          {showMoveControls ? (
+            // The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name.
+            <Tooltip
+              content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}
+              onOpenChange={(next) => {
+                setMoveLauncherTooltipOpen(next && !moveDialogOpenRef.current && !moveLauncherTooltipQuietRef.current);
               }}
-              onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
-              onPointerMove={() => {
-                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
-              }}
-              ref={moveLauncherRef}
-              size="sm"
+              open={!moveDialogOpen && moveLauncherTooltipOpen}
+              side="bottom"
             >
-              <MoveVertical aria-hidden="true" className="h-4 w-4" />
-            </IconButton>
-          </Tooltip>
-          </> : null}
+              <IconButton
+                aria-disabled={!activeLayer || layerFilterActive}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+                label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
+                onBlur={() => {
+                  if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+                }}
+                onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
+                onPointerMove={() => {
+                  if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+                }}
+                ref={moveLauncherRef}
+                size="sm"
+              >
+                <MoveVertical aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+        </div>
+        {/* Delete stands alone at the far edge, so a press meant for Duplicate or Move cannot land on it. */}
+        <div className="flex items-center">
+          <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (

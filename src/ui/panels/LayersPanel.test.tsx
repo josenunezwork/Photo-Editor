@@ -742,7 +742,8 @@ describe('LayersPanel document and row presentation', () => {
     // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
     // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
     // Move down and Move up left the foot (shortcuts, drag and the Move dialog remain): the Move Layer
-    // launcher stands alone, 156 + 28 + 4 = 188 in 262 and in 223 at the 240px minimum dock.
+    // launcher joined the first group, and Delete stands alone at the far edge: 188 in 262, and in 223 at the
+    // 240px minimum dock.
     // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
     // trigger nests its stand-in span around its button and would count twice.
     const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
@@ -752,7 +753,10 @@ describe('LayersPanel document and row presentation', () => {
     expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
     expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(6);
     expect(Array.from(groups[1].children)).toHaveLength(1);
-    expect(within(groups[1] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).getByRole('button', { name: /^Delete layer / })).toBeTruthy();
+    expect(within(groups[0] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
+    // One glyph size across the row.
+    for (const icon of (footer as HTMLElement).querySelectorAll('svg')) expect(icon.getAttribute('class')).toContain('h-4 w-4');
 
     // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
     // this panel: a name still ending in "to top" or "to bottom" is the regression.
