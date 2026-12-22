@@ -73,6 +73,7 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getAllByRole('region')).toEqual([
       screen.getByRole('region', { name: 'General' }),
       screen.getByRole('region', { name: 'Ask' }),
+      screen.getByRole('region', { name: 'This device' }),
     ]);
   });
 
@@ -124,31 +125,33 @@ describe('PreferencesDialog groups', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('keeps the pixel grid in a closed Advanced fold after Ask', () => {
+  it('keeps the pixel grid in General, above the reset that also turns it off, with nothing folded away', () => {
     renderPreferences();
-    const fold = screen.getByText('Advanced').closest('details')!;
-    expect(fold.open).toBe(false);
-    expect(fold.previousElementSibling).toBe(screen.getByRole('region', { name: 'Ask' }));
-    fireEvent.click(screen.getByText('Advanced'));
-    expect(fold.open).toBe(true);
-    expect(within(fold).getByRole('switch', { name: 'Show pixel grid' })).toBeTruthy();
+    const general = screen.getByRole('region', { name: 'General' });
+    const grid = within(general).getByRole('switch', { name: 'Show pixel grid' });
+    const reset = within(general).getByRole('button', { name: 'Reset Workspace' });
+    expect(grid.compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('details')).toBeNull();
   });
 
-  it('reads out the storage used in Advanced, and leaves the row out where the browser cannot say', async () => {
-    const estimate = vi.fn().mockResolvedValue({ quota: 60 * 1024 ** 3, usage: 1.5 * 1024 ** 3 });
+  it('holds the storage row while the browser answers, and leaves it out where the browser cannot say', async () => {
+    let answer = (_: { quota: number; usage: number }): void => undefined;
+    const estimate = vi.fn().mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     Object.defineProperty(navigator, 'storage', { configurable: true, value: { estimate } });
     try {
       const view = renderPreferences();
-      const row = (await screen.findByText('Storage used')).parentElement!.parentElement!;
-      expect(row.closest('details')).toBe(screen.getByText('Advanced').closest('details'));
-      expect(row.textContent).toMatch(/1\.5\d* GB of 60(\.0)? GB$/u);
-      expect(within(row).queryByRole('button', { hidden: true })).toBeNull();
+      const device = screen.getByRole('region', { name: 'This device' });
+      expect(device.textContent).not.toMatch(/GB/u);
+      await act(async () => { answer({ quota: 60 * 1024 ** 3, usage: 1.5 * 1024 ** 3 }); });
+      expect(device.textContent).toMatch(/Storage used.*1\.5\d* GB of 60(\.0)? GB$/u);
+      expect(within(device).queryByRole('button')).toBeNull();
       view.unmount();
 
       estimate.mockRejectedValue(new Error('unavailable'));
       renderPreferences();
       await act(async () => {});
       expect(screen.queryByText('Storage used')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'This device' })).toBeNull();
     } finally {
       Reflect.deleteProperty(navigator, 'storage');
     }
@@ -184,7 +187,7 @@ describe('PreferencesDialog groups', () => {
     view.unmount();
     renderPreferences(true);
     expect(screen.queryByText(reason)).toBeNull();
-    const help = screen.getByText('Puts panels, rulers and guides back to their defaults.');
+    const help = screen.getByText('Puts panels, rulers, guides and the pixel grid back to their defaults.');
     expect(screen.getByRole('button', { name: 'Reset Workspace' }).getAttribute('aria-describedby')).toBe(help.id);
   });
 
@@ -286,22 +289,20 @@ describe('PreferencesDialog dialogParts language', () => {
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 
-  it('draws the workspace toggles as aligned switch rows with the switch at the left', () => {
+  it('draws every switch at the right edge of its row, under the other controls, with the name still its label', () => {
     renderPreferences();
 
-    fireEvent.click(screen.getByText('Advanced'));
     const gridInput = screen.getByRole('switch', { name: 'Show pixel grid' });
     const grid = gridInput.closest('label');
     expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
     expect(grid?.firstElementChild?.getAttribute('role')).toBe('switch');
     expect(grid?.className).not.toMatch(/\bbg-input\b/);
-    expect(grid?.parentElement?.className).not.toContain('pl-[38px]');
+    expect(grid?.parentElement?.className).toContain('[&_input]:right-0');
     const descriptionId = gridInput.getAttribute('aria-describedby');
     expect(descriptionId).toBeTruthy();
     const description = document.getElementById(descriptionId!);
     expect(description?.textContent).toBeTruthy();
-    expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
-    expect(description?.className).not.toContain('pl-6');
+    expect(grid?.parentElement?.className).toContain('[&>span]:pl-0');
   });
 
   it('shows what System theme resolves to and describes Show Ask when a photo opens', () => {

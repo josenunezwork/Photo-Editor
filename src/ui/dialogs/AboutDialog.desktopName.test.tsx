@@ -48,6 +48,7 @@ describe('About dialog name', () => {
     expect(dialog).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'About GIMPshop Web' })).toBeTruthy();
     expect(screen.getByText('A photo editor that runs in your browser')).toBeTruthy();
+    expect(screen.getByText('Open source under the MIT License.')).toBeTruthy();
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
     expect(screen.queryByText('GIMPshop Web')).toBeNull();
   });

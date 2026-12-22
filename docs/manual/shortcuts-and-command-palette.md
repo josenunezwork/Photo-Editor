@@ -301,7 +301,8 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 Color Balance), and several words match in any order.
 
 With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
-another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
+another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept.
+Beside matches on this screen, **Show 2 more in Project photos** does the same for keys this screen does not list. Close it with **Close**, **Esc**, or the **×** button.
 
 Chords are labeled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive

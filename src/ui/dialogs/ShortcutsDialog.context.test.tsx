@@ -97,6 +97,27 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it('offers the other screens’ keys beside matches here, counting a shared key once', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    await user.click(screen.getByRole('radio', { name: 'Editor' }));
+    expect(screen.queryByRole('button', { name: /more in/ })).toBeNull();
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'rate');
+    expect(screen.getByText('Desaturate')).toBeTruthy();
+    // Ask lists every editor key too, so it has nothing more to show.
+    expect(screen.queryByRole('button', { name: /more in Ask/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Show \d+ more in Project photos$/ }));
+    expect(screen.getByText('Rate the photo')).toBeTruthy();
+  });
+
+  it('keeps one height for an unpinned sheet, and its own for Quick Look', () => {
+    const view = render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    expect(screen.getByRole('dialog').className).toContain('h-[min(720px,calc(100vh-24px))]');
+    view.unmount();
+    render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
+    expect(screen.getByRole('dialog').className).not.toContain('h-[min(720px');
+  });
+
   it('goes back to the top when the screen or the search changes', async () => {
     const user = userEvent.setup();
     render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
