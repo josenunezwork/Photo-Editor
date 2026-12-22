@@ -23,7 +23,6 @@ function unbumped(document: Document, revision: number): Document {
   return { ...document, revision };
 }
 
-/** Pure canonical resize used by both the legacy command and Agent transaction. */
 /**
  * Whether a look or a group has a mask. That mask is stored at the size of the canvas, and `buildResizedCanvasDocumentV1`
  * changes only the document, so the mask would be drawn stretched. Its callers refuse instead.
@@ -32,6 +31,7 @@ export function hasCanvasSizedMaskV1(document: Document): boolean {
   return document.layers.some(layer => layer.type !== 'raster' && layer.hasMask);
 }
 
+/** Pure canonical resize used by both the legacy command and Agent transaction. */
 export function buildResizedCanvasDocumentV1(document: Document, width: number, height: number, anchor: CanvasAnchor): Document {
   if (document.width === width && document.height === height) return document;
   const factors = ANCHOR_FACTORS[anchor];

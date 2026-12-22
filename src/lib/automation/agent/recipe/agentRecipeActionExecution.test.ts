@@ -116,7 +116,7 @@ describe('closed Agent recipe action execution', () => {
       const plain = fixture(), document = { ...plain, layers: [...plain.layers, layer] };
       useEditorStore.getState().setDocument(document);
       const outcome = await executeAgentResizeCanvasV1(binding(document), { width: 100, height: 40, anchor: 'center' }, { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const });
-      expect(outcome).toEqual({ code: 'capability-unavailable', receipt: null });
+      expect(outcome).toEqual({ code: 'capability-unavailable' });
       expect(useEditorStore.getState().document).toBe(document);
     }
   });
