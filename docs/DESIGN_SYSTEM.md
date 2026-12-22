@@ -446,6 +446,29 @@ surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increas
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
 
+## Surfaces and chrome
+
+What everything sits in. Derived from the shared dialog, the menu family and the floating material over the photo.
+
+- **Four levels.** Chrome is flat (`bg-app`, `bg-panel`, no shadow). A label or grip lying on a photo is `shadow-raised`. What opens
+  over the page (menu, popover, tooltip, notice, canvas bar) is `shadow-floating`. What takes the page over (dialog, drawer) is
+  `shadow-dialog`. Tailwind's own `shadow-sm` to `shadow-2xl` resolve to these three, so no fourth depth exists. In Dark the step up is
+  mostly a lighter fill and a dark hairline outside the edge; in Light it is a faint ring and a soft neutral shadow, never grey mud.
+- **Radius follows size and nesting:** 4 px mark (`rounded-sm`: swatch, key cap, small thumbnail), 6 px `rounded-inner` (a row or tooltip:
+  10 px surface less its 4 px padding), 8 px `rounded` (control, tile, card), 10 px `rounded-floating`, 12 px `rounded-panel`, 14 px
+  `rounded-dialog`, and `rounded-full` for pills. A 2 px or 3 px corner belongs only to a drawn glyph.
+- **A hairline is one device pixel.** Dividers and surface edges use `border-hairline` (or `border-border`, `border-strong` on one side),
+  `divide-hairline`, or a 1 px `bg-hairline` rule. `src/index.css` thins them to half a CSS pixel on a 2x screen and deepens the ink to
+  match. Increased contrast keeps the full pixel. A border that says something (danger, warning, selected) stays 1 px or more.
+- **One backdrop:** `bg-scrim` with a 2 px blur behind every dialog and drawer.
+- **Spacing is on the 4 px grid** (2 px inside compact rows). Dialog: 16 px sides, 12 px header and footer, close at the top right, actions
+  right-aligned with the primary last. Menu: 4 px frame, 28 px rows, 8 px row sides, keys and arrows on one right edge.
+- **Type:** 20 px semibold page title or big number, 15 px semibold dialog title, 13 px semibold group title, 12 px body and labels (medium
+  when it names a thing), 11 px help. A section label is 11 px semibold uppercase, muted. Nothing else.
+- **Scrollbars** are a thumb with no track, so they take the colour of whatever they sit on.
+
+`src/theme/surfaces.contract.test.ts` keeps this from drifting.
+
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
 
