@@ -45,9 +45,10 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
     </span>;
   }
   return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
-    {/* The job's own picture fades in over the plain photo, so a row fills in rather than blinking. */}
+    {/* The job's own picture fades in over the plain photo, so a row fills in rather than blinking.
+        A PNG is a see-through result, and the plain photo would show in its holes, so it stands alone. */}
     {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} className="relative z-[1] size-full object-cover animate-fade-in motion-reduce:animate-none" /> : null}
-    {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" /> : null}
+    {plainUrl && !lookUrl?.startsWith('data:image/png') ? <img src={plainUrl} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" /> : null}
   </span>;
 }
 

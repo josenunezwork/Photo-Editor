@@ -78,6 +78,10 @@ describe('AskJobList', () => {
     expect(pictures.map(image => image.getAttribute('src'))).toEqual(['blob:white', 'blob:plain']);
     expect(pictures[0]!.className).toContain('animate-fade-in motion-reduce:animate-none');
     expect(pictures[1]!.className).not.toContain('animate-');
+    cleanup();
+    const seeThrough = { ...thumbnails, looks: { ...thumbnails.looks, 'make the background pure white': 'data:image/png;base64,AA' } };
+    render(<AskJobList text="" open engine="on" thumbnails={seeThrough} onPick={() => {}} onClose={() => {}} />);
+    expect(document.querySelectorAll('[data-ask-job-row="white-background"] img')).toHaveLength(1);
   });
 
   it('picks once on Enter, once on a click, and moves between rows with the arrow keys', () => {
