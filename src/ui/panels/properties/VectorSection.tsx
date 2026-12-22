@@ -262,8 +262,8 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   tabIndex={tabStop ? 0 : -1}
                   type="button"
                 >
-                  <span className={multiShape ? 'min-w-0 flex-1' : undefined}>
-                    {vectorAnchorRowLabel(ref, index, multiShape)}
+                  <span className={multiShape ? 'min-w-0 flex-1' : 'numeric'}>
+                    {multiShape ? null : <span className="sr-only">Anchor </span>}{vectorAnchorRowLabel(ref, index, multiShape)}
                   </span>
                   <span className="numeric shrink-0 text-[11px] text-muted">
                     {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}

@@ -188,11 +188,14 @@ describe('selectionDragOverlay', () => {
       record((context) => drawMagneticLassoDragOverlay(context, {
         type: 'magneticLasso', anchors: points, cursor: null, segments: [points], livePath: [], livePathFallback: false,
       }, { ...shared, ink }));
+      record((context) => drawMagneticLassoDragOverlay(context, {
+        type: 'magneticLasso', anchors: points, cursor: null, segments: [], livePath: points, livePathFallback: false,
+      }, { ...shared, ink }));
       return strokes;
     };
     const dark = ['rgba(14,14,16,0.8)', DEFAULT_CANVAS_INK.ink];
     const light = ['rgba(255,255,255,0.8)', '#1d4ed8'];
-    expect(inks(DEFAULT_CANVAS_INK)).toEqual([dark, dark, dark]);
-    expect(inks({ ink: '#1d4ed8', light: true })).toEqual([light, light, light]);
+    expect(inks(DEFAULT_CANVAS_INK)).toEqual([dark, dark, dark, dark]);
+    expect(inks({ ink: '#1d4ed8', light: true })).toEqual([light, light, light, light]);
   });
 });

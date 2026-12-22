@@ -273,6 +273,11 @@ export function selectionCursorClass(options: {
     return 'cursor-crosshair';
   }
 
+  if (interactionType === 'lasso' && lassoMode === 'polygon') {
+    // Shift straightens the next edge here; the first click already chose the mode.
+    return cursorForCombineMode(lassoGesture?.latchedMode ?? defaultMode);
+  }
+
   if (interactionType === 'lasso' || interactionType === 'magneticLasso') {
     return cursorForCombineMode(effectiveLassoCombineMode(lassoGesture, { shiftKey, altKey }, defaultMode));
   }
