@@ -446,6 +446,24 @@ surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increas
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
 
+## Empty, first-run and result moments
+
+"Nothing here yet", "no results", "drop here" and "all done" share one shape: a spot illustration, one short line, one
+action. Drawings live in `src/ui/primitives/spots-lazy/spotArt.tsx`; `Spot` loads them on demand and holds their space.
+
+- **Show the thing.** A drawing is the subject acting: photos fanning into a set, a photo landing in a folder, a check
+  settling. If it would not explain the line beside it, use no drawing.
+- **One grammar**, taken from the Ask glyphs: the rounded frame with a hill line is a photo; dashed means not there yet;
+  the one tinted shape (`currentColor` at 14%) is what changes. Line art at 1.5 px whatever the size, round caps, no
+  second hue, no gradient, no shadow.
+- **Sizes** are 4:3 by width: 120 px for a page, 96 px for a dialog, 72 px for a dock panel, 64 px beside a result.
+  A dock panel too short for a drawing (Navigator, Scopes, Channels) and a warning keep their 20 to 24 px icon.
+- **Motion** happens once, on appear: parts settle in with `mo-reveal`, a check draws with `mo-tick`. Nothing loops,
+  and under reduced motion the drawing is simply there.
+- **Shared parts:** `HubEmptyState` (page), `DialogEmptyState` (dialog, popover), `DockPanelEmpty` (dock). A call site
+  names a spot; it never draws one. A drawing is decoration, hidden from assistive technology: the line says it.
+- **Error screens** draw one still frame inline (`BrokenFrame`), because the lazy module may be what failed to load.
+
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
 
