@@ -12,6 +12,26 @@
 }
 
 @layer base {
+  /*
+   * One icon weight in screen pixels, whatever size the icon is drawn at (DESIGN_SYSTEM.md, Icons). It covers the
+   * library's icons and `createIcon`'s, and it overrides a `strokeWidth` prop, so no call site can drift.
+   */
+  .lucide {
+    stroke-width: 1.5px;
+  }
+
+  .lucide:is(.h-3, .size-3, .h-2\.5, .h-2, [width='12'], [width='11']) {
+    stroke-width: 1.25px;
+  }
+
+  .lucide:is(.h-6, .size-6, .h-7, .h-8, .h-10, [width='32']) {
+    stroke-width: 1.75px;
+  }
+
+  .lucide > * {
+    vector-effect: non-scaling-stroke;
+  }
+
   * {
     box-sizing: border-box;
   }
@@ -355,7 +375,7 @@
     transform: scale(0);
   }
 
-  /* lucide `Check` at stroke 3; `indeterminate` is a lucide `Minus`. */
+  /* The icon tick at 1.375 px; `indeterminate` is the icon minus. */
   :where(input[type='checkbox'])::before {
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
