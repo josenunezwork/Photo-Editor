@@ -3,11 +3,16 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type Re
 import { clsx } from 'clsx';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
-import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
+import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import {
-  normalizeVectorHexColor, vectorGradientKindOptions, vectorStrokeAlignOptions,
-  vectorStrokeCapOptions, vectorStrokeDashFor, vectorStrokeDashLength, vectorStrokeJoinOptions,
-} from '@/lib/vector/vectorLayer';
+  vectorGradientKindOptions,
+  vectorStrokeAlignOptions,
+  vectorStrokeCapOptions,
+  vectorStrokeDashFor,
+  vectorStrokeDashLength,
+  vectorStrokeJoinOptions,
+} from '@/lib/vector/vectorPanelOptions';
 import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type Layer } from '@/model/Layer';

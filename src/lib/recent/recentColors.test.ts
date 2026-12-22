@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadRecentColors, persistRecentColors, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColors';
+import { loadRecentColors, persistRecentColors } from './recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColorsCopy';
 
 describe('recentColorsCountMeta', () => {
   it('summarizes the recent-color count for the panel header', () => {

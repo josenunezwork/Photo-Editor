@@ -14,7 +14,7 @@ import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
-import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
+import * as brushTipImages from '@/lib/shell/brushTipImages';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHintText';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
 import { activeLayerOf, createGroupLayer, createTextContent, type TextContent } from '@/model/Layer';
@@ -1315,7 +1315,7 @@ describe('paint controls', () => {
     let resolveSecond!: (tip: typeof baseTip) => void;
     const firstDecode = new Promise<typeof baseTip>((resolve) => { resolveFirst = resolve; });
     const secondDecode = new Promise<typeof baseTip>((resolve) => { resolveSecond = resolve; });
-    const decode = vi.spyOn(brushTipLibrary, 'decodeStoredBrushTip').mockImplementation((stored) => (
+    const decode = vi.spyOn(brushTipImages, 'decodeStoredBrushTip').mockImplementation((stored) => (
       stored.id === firstStored.id ? firstDecode : secondDecode
     ));
 

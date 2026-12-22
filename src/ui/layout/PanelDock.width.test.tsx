@@ -13,13 +13,13 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div /> }));
 
 import { PanelDock } from './PanelDock';
 import {
-  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   clampPanelDockWidth,
   isNarrowPanelDockWorkspace,
   panelDockRestoreLabel,
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
 } from '@/lib/shell/panelDock';
+import { PRO_PANEL_DOCK_MIN_SPLIT_PERCENT } from '@/lib/shell/panelDockView';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 

@@ -63,6 +63,7 @@ import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
+import { layerRowMetaText } from '@/lib/layer/layerMeta';
 import {
   layerColorFilterOptionMeta,
   layerFilterCountMeta,
@@ -73,22 +74,17 @@ import {
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
-  layerRowMetaText,
   layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
-} from '@/lib/layer/layerMeta';
+} from '@/lib/layer/layerPanelMeta';
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
 } from '@/lib/shell/propertiesPanelState';
-import {
-  filterLayerTreeTopDown,
-  getLayerAndDescendantIds,
-  type Document,
-  type LayerColorFilter,
-} from '@/model/Document';
+import { type Document, getLayerAndDescendantIds, type LayerColorFilter } from '@/model/Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';

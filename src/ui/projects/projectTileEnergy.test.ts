@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENERGY_MIN_CONTRAST } from '@/ui/primitives/energy';
+import { ENERGY_MIN_CONTRAST } from '@/ui/primitives/energyTints';
 import { projectTileTintsFromPixels } from './projectTileEnergy';
 
 /** 144 pixels of one colour with a small saturated subject. */

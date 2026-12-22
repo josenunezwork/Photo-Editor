@@ -3,18 +3,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 
 import {
-  EDITOR_COMMAND_PARAMETERS_V1,
   EDITOR_COMMAND_REFUSAL_CODES_V1,
-  EditorCommandRefusalError,
   editorCommandAutomationMeta,
-  editorCommandDescriptor,
-  executePreparedEditorCommand,
-  isEditorCommandParameters,
-  parseEditorCommandParameters,
-  prepareEditorCommandExecution,
   type EditorCommandParamSpec,
   type EditorCommandSource,
+  isEditorCommandParameters,
+  parseEditorCommandParameters,
 } from './editorCommands';
+import {
+  EDITOR_COMMAND_PARAMETERS_V1,
+  editorCommandDescriptor,
+  EditorCommandRefusalError,
+  executePreparedEditorCommand,
+  prepareEditorCommandExecution,
+} from './editorCommandExecution';
 
 /**
  * IMP18-E: structured parameters let a dialog command be *completed* by an

@@ -5,7 +5,8 @@ import { coverageToTextureBytes } from '@/tools/paint/brush';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
-import { coverageFromSelection, fillSelectionRegion, selectionValue, type DrawableTarget } from './coverage';
+import { coverageFromSelection, selectionValue, type DrawableTarget } from './coverage';
+import { fillSelectionRegion } from './selectionRegionFill';
 
 /** The previous per-pixel implementation, kept as the reference. */
 function referenceCoverage(

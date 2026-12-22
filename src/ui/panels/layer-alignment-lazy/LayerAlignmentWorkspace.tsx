@@ -10,8 +10,8 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
-  type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, DialogPreviewStrip, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerAlignmentPhase } from '@/ui/panels/useLayerAlignmentWorkflow';

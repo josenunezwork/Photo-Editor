@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_MAX_TRANSFER_BYTES, type DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { mergePreSkippedSummary } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary } from '@/ui/projects/projectImportResult';
 
 // Decoding is mocked (as in bulkIngest.test.ts) so the folder strategy, read order and stored refs
 // are exercised in node with no canvas or IndexedDB.

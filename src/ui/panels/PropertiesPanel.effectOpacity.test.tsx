@@ -10,10 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  persistInspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectOpacityPercent } from '@/lib/effect/effectMeta';
 import { historyIconForCommand } from '@/state/history';

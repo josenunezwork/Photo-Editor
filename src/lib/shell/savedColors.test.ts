@@ -1,20 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  MAX_SAVED_COLORS,
-  generatedPaletteSaveMeta,
   loadSavedColors,
+  MAX_SAVED_COLORS,
   normalizeSavedColors,
-  savedPaletteActionMeta,
-  savedPaletteCapacityMeta,
+  savedColorsMoved,
   savedColorsWith,
   savedColorsWithMany,
   savedColorsWithout,
-  savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
-  savedColorsMoved,
   sortSavedColorsByHue,
 } from './savedColors';
+import { generatedPaletteSaveMeta, savedPaletteActionMeta, savedPaletteCapacityMeta, savedPaletteCssTokensMeta } from './savedPaletteCopy';
 
 describe('saved colors', () => {
   it('builds saved-palette clipboard action copy from the color count', () => {

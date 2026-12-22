@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createDocument,
-  filterLayerTreeTopDown,
-  flattenLayerTreeTopDown,
-  updateLayer,
-} from '@/model/Document';
+import { createDocument, flattenLayerTreeTopDown, updateLayer } from '@/model/Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import {
   createAdjustmentLayer,
   createGroupLayer,

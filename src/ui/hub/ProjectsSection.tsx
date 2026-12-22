@@ -88,7 +88,8 @@ import { ProjectsLoading } from './ProjectsLoading';
 import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
-import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback } from '@/ui/projects/projectImportResult';
 import { Spot } from '@/ui/primitives/Spot';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)

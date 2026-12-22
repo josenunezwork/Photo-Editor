@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import { FAVORITE_LOOKS_STORAGE_KEY, resetFavoriteLooksForTests } from '@/lib/effect/favoriteLooks';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import { activeLayerOf } from '@/model/Layer';

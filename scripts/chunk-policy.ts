@@ -94,6 +94,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/commands.ts',
   'src/lib/automation/recipe/creativeBriefPlan.ts',
   'src/lib/automation/recipe/designerLoopTaskPacks.ts',
+  'src/lib/automation/recipe/editorCommandExecution.ts',
   'src/lib/automation/recipe/historyRecipeDigest.ts',
   'src/lib/automation/recipe/jobSheets.ts',
   'src/lib/automation/recipe/layerProgramCommand.ts',

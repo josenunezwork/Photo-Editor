@@ -2,17 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearRecentFiles,
-  filterRecentFiles,
   loadRecentFiles,
   recentEntryId,
-  recentFileKindLabel,
-  recentFilePickAgainMeta,
-  recentFilesClearSummary,
-  recentFilesEmptyState,
-  recentFilesOverviewMeta,
-  rememberRecentFile,
   type RecentFileEntry,
+  recentFileKindLabel,
+  recentFilesClearSummary,
+  rememberRecentFile,
 } from './recent';
+import { filterRecentFiles, recentFilePickAgainMeta, recentFilesEmptyState, recentFilesOverviewMeta } from './recentFilesCopy';
 
 const mixedEntries: RecentFileEntry[] = [
   { id: recentEntryId('portrait.gimpshop', 'project'), name: 'portrait.gimpshop', kind: 'project', timestamp: 30 },

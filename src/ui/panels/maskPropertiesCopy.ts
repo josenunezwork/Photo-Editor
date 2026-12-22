@@ -1,4 +1,4 @@
-import { primaryKeyName } from '@/lib/layer/layerMeta';
+import { primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName, currentPlatformLabel } from '@/lib/shell/shortcutLabels';
 
 /** What the mask thumbnail does with each modifier, spelled with the platform's key names. */

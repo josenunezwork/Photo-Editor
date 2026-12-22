@@ -4,7 +4,6 @@ import {
   bumpRevision,
   createBlankDocument,
   createDocument,
-  filterLayerTreeTopDown,
   flattenLayerTreeTopDown,
   getLayerAndDescendantIds,
   getLayerChildren,
@@ -15,6 +14,7 @@ import {
   setDocumentSelection,
   updateLayer,
 } from './Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { createGroupLayer, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 

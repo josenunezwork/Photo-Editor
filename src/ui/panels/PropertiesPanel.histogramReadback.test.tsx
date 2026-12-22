@@ -17,10 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
-import {
-  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  persistInspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';

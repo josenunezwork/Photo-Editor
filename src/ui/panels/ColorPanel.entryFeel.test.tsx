@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BRAND_KITS_STORAGE_KEY } from '@/lib/library/brandKitColors';
 import { saveBrandKit } from '@/lib/library/brandKitStore';
-import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
+import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedPaletteCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { ColorSwatch, TooltipProvider } from '@/ui/primitives';

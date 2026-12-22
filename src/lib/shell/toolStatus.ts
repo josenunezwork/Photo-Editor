@@ -9,7 +9,8 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardne
 import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
-import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
 import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';

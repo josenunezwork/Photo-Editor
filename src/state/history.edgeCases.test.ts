@@ -10,16 +10,16 @@ import {
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import {
   clearHistory,
+  type Command,
+  type CommandSpillController,
   createHistoryState,
-  filterHistoryTimelineEntries,
   historyTimelineEntries,
   planPushCommand,
   pushCommand,
   redoCommand,
   undoCommand,
-  type Command,
-  type CommandSpillController,
 } from './history';
+import { filterHistoryTimelineEntries } from '@/lib/history/historyPanelView';
 
 function cmd(label: string, extra: Partial<Command> = {}): Command {
   return { label, do: () => undefined, undo: () => undefined, ...extra };

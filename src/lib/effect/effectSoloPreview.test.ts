@@ -9,13 +9,13 @@ import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/mo
 import {
   createEffectSoloPreview,
   documentForEffectSoloPreview,
-  effectSoloControlMeta,
   effectSoloOwnsEscape,
   effectSoloPreviewMatches,
   effectSoloPreviewSummary,
-  effectSoloTargetAvailable,
   type EffectSoloTarget,
+  effectSoloTargetAvailable,
 } from './effectSoloPreview';
+import { effectSoloControlMeta } from './effectSoloControlMeta';
 
 function effect(id: string, type: 'brightness-contrast' | 'film-grain' | 'vignette', enabled: boolean) {
   return { ...createAdjustmentNode(type), enabled, id };

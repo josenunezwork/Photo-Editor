@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import { vectorLayerKind, vectorLayerKindLabel } from './vectorLayer';
 import {
   vectorContentSummary,
   vectorGradientKindOptions,
-  vectorLayerKind,
-  vectorLayerKindLabel,
   vectorStrokeAlignOptions,
   vectorStrokeCapOptions,
   vectorStrokeDashFor,
   vectorStrokeDashLength,
   vectorStrokeJoinOptions,
-} from './vectorLayer';
+} from './vectorPanelOptions';
 import {
   createVectorFill,
   createVectorStroke,

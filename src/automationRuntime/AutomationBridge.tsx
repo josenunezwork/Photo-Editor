@@ -38,15 +38,14 @@ import {
 } from '@/lib/automation/recipe/creativeBriefPlan';
 import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import {
-  findAutomationEditorCommand,
-  listAutomationEditorCommands,
-  type AutomationEditorCommand,
-  type AutomationEditorCommandCatalog,
-  type AutomationEditorCommandListRequest,
-  type AutomationEditorCommandRequest,
-  type AutomationEditorCommandRunRequest,
+import type {
+  AutomationEditorCommand,
+  AutomationEditorCommandCatalog,
+  AutomationEditorCommandListRequest,
+  AutomationEditorCommandRequest,
+  AutomationEditorCommandRunRequest,
 } from '@/lib/automation/recipe/editorCommands';
+import { findAutomationEditorCommand, listAutomationEditorCommands } from '@/lib/automation/recipe/editorCommandExecution';
 import {
   automationSourceImageFileFromDataUrl,
   requireAutomationImagePublication,

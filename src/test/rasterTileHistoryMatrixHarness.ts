@@ -17,7 +17,8 @@ import { selectByColor } from '@/tools/select/fuzzy';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hooks/useCanvasInteraction';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
-import { coverageFromSelection, fillSelectionRegion, selectionValue } from '@/ui/canvas/pixelOps/coverage';
+import { coverageFromSelection, selectionValue } from '@/ui/canvas/pixelOps/coverage';
+import { fillSelectionRegion } from '@/ui/canvas/pixelOps/selectionRegionFill';
 import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,

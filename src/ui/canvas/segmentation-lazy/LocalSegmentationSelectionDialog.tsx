@@ -9,13 +9,8 @@ import {
   DIALOG_SPLIT_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogChoiceCards,
-  DialogDetails,
-  type DialogChoice,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
   mintLocalSegmentationSelectionAcceptanceToken,

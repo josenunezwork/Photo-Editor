@@ -16,15 +16,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DialogChoiceCards,
-  DialogDetails,
-  DialogEmptyState,
-  DialogIconTile,
-  DialogStatRow,
-  type DialogChoice,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DialogDetails, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { PROJECT_SNAPSHOT_OPEN_COPY as COPY } from '@/ui/projects/projectSnapshotOpenCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import type { SnapshotOpenBodyProps, SnapshotOpenRow } from './snapshotOpenModel';

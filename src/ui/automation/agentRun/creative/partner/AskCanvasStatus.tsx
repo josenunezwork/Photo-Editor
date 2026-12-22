@@ -5,7 +5,7 @@ import type { AskExperienceProps } from './askPresentationTypes';
 import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
 import { AskOutcomeMark, askOutcomeKindForRefusal } from './AskOutcomeMark';
 import { AskStopControl } from './AskStopControl';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { askEnergyForPanelStage } from './askEnergy';
 
 export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;

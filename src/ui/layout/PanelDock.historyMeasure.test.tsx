@@ -16,7 +16,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div>Project</d
 vi.mock('@/ui/panels/ChannelsPanel', () => ({ ChannelsPanel: () => <div>Channels</div> }));
 
 import { PanelDock } from './PanelDock';
-import { proPanelDockHistoryHeight } from '@/lib/shell/panelDock';
+import { proPanelDockHistoryHeight } from '@/lib/shell/panelDockView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';

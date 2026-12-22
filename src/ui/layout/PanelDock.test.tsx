@@ -30,7 +30,8 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 
 import { PanelDock } from './PanelDock';
 import * as dockReveal from './proPanelDockReveal';
-import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed, proPanelDockHistoryHeight } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { persistAutomationPanelCollapsed, proPanelDockHistoryHeight } from '@/lib/shell/panelDockView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';

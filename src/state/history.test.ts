@@ -1,32 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import {
-  type Command,
-  type HistoryIcon,
   clearHistory,
+  type Command,
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
-  filterHistoryTimelineEntries,
-  historyKindFilterCount,
-  historyEntryActionLabel,
+  estimateRetainedMemory,
   historyEntryPhase,
+  type HistoryIcon,
   historyIconForCommand,
-  historyPanelActionMeta,
-  historyPanelEmptyState,
-  historyPanelSearchMeta,
-  historyStepTimeLabel,
-  historyTimelineStats,
   historyTimelineEntries,
+  historyTimelineStats,
   planPushCommand,
   pushCommand,
   redoCommand,
   registerCommandBottomEvictionResources,
   resolveDeviceHistoryMemoryBudgetBytes,
   stampHistoryCommands,
-  estimateRetainedMemory,
   undoCommand,
 } from './history';
+import {
+  filterHistoryTimelineEntries,
+  historyEntryActionLabel,
+  historyKindFilterCount,
+  historyPanelActionMeta,
+  historyPanelEmptyState,
+  historyPanelSearchMeta,
+  historyStepTimeLabel,
+} from '@/lib/history/historyPanelView';
 
 function cmd(label: string, dispose?: () => void, extra: Partial<Command> = {}): Command {
   return { label, do: () => {}, undo: () => {}, dispose, ...extra };

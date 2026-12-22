@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  EDITOR_COMMAND_PARAMETERS_V1,
-  editorCommandDescriptor,
-  type EditorCommandSource,
-} from '@/lib/automation/recipe/editorCommands';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { EDITOR_COMMAND_PARAMETERS_V1, editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {

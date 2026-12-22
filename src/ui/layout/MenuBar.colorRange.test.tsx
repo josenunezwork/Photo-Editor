@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
-import { executePreparedEditorCommand, prepareEditorCommandExecution, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
 
 const registry = vi.hoisted(() => ({ commands: [] as readonly EditorCommandSource[] }));
 

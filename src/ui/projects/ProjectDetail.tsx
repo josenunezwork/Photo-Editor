@@ -304,7 +304,8 @@ import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
-import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
+import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback } from './projectImportResult';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Spot } from '@/ui/primitives/Spot';
 

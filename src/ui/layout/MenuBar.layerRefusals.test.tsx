@@ -38,7 +38,7 @@ vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
 
-import { prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommands';
+import { prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';

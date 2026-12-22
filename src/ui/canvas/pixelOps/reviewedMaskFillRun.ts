@@ -6,7 +6,7 @@ import { type Selection } from '@/model/Selection';
 import { type LayerResourceBridge, type DocumentIsolationToken, type CompletedResourceCommandOptions, type DocumentCommitWitness, useEditorStore } from '@/state/editorStore';
 import { type AutomationTransientDocumentLease, type CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
-import { fillSelectionRegion } from '@/ui/canvas/pixelOps/coverage';
+import { fillSelectionRegion } from './selectionRegionFill';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { spatialContentAwareFillMutationIsAllowed, type SpatialContentAwareFillRequestSnapshot } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
 import { commitSpatialContentAwareFillResourceTransaction, SpatialContentAwareFillIntegrityError } from './spatialContentAwareFillCommit';

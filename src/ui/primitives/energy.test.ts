@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { ENERGY_MIN_CONTRAST, energyContrast, energyIsLit, energyLuminance, energyOutline, energySample, energySampleBase64Rgba, energyTints, energyView } from './energy';
+import { energyIsLit, energyView } from './energy';
+import {
+  ENERGY_MIN_CONTRAST,
+  energyContrast,
+  energyLuminance,
+  energyOutline,
+  energySample,
+  energySampleBase64Rgba,
+  energyTints,
+} from './energyTints';
 import { energyArc, energyEdgeStyle } from './energyEdge';
 
 const fill = (count: number, rgba: readonly [number, number, number, number]) => Uint8Array.from({ length: count * 4 }, (_, i) => rgba[i % 4]!);
