@@ -1,10 +1,20 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 /** Detached native proof/rebuild qualification; mounted Library Keep remains a separate gate. */
+let sharedBrowser = null as Promise<Awaited<ReturnType<typeof startModuleBrowser>>> | null;
+/** One browser and module server for the file; each test gets its own context, so its own page and GL state. */
+async function openModulePage() {
+  sharedBrowser ??= startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const { browser, url } = await sharedBrowser;
+  const context = await browser.newContext();
+  return { browser: context, url, close: () => context.close() };
+}
+afterAll(async () => { const started = sharedBrowser; sharedBrowser = null; if (started) await (await started).close(); });
+
 describe('detached series native parity', () => {
   it.each([false, true])('refuses to call an uncorrected warm source neutral and corrects only the reviewed rectangle (RGBA8=%s)', async fallback => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await openModulePage();
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async fallback => {
@@ -101,7 +111,7 @@ describe('detached series native parity', () => {
   }, 60000);
 
   it.each([false, true])('preserves S0/S2/S3 source resources and rebuilds exact native evidence (RGBA8=%s)', async forceRgba8 => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await openModulePage();
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async fallback => {

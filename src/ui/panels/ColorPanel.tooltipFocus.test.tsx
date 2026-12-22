@@ -11,6 +11,9 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorPanel } from './ColorPanel';
+import { passTime, skippableClock } from '@/test/skippableClock';
+
+beforeEach(skippableClock);
 
 function renderPanel() {
   render(
@@ -99,7 +102,7 @@ it('shows one tooltip at a time when HEX is focused and the pointer is over an a
   expect(visibleTooltips().filter((text) => /#RGB or #RRGGBB/u.test(text))).toHaveLength(1);
 
   await user.hover(screen.getByRole('button', { name: /Pick foreground color from screen/u }));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  await act(async () => { await passTime(400); });
   const shown = visibleTooltips();
   expect(shown).toHaveLength(1);
   expect(shown[0]).toMatch(/Pick foreground color from screen/u);

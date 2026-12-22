@@ -2,7 +2,8 @@
 // The two linked-original reads in useAskSetController (the Keep/draft source and the engine's live-tile witness) moved
 // onto readLinkedFile. This pins the outcome main gave with ensureReadPermission + getFile for every state a linked
 // handle can be in: the visible note, the thrown value reaching the Keep note, and whether the engine visits the photo.
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';

@@ -113,6 +113,7 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -3388,6 +3389,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   });
 
   it('shows one tooltip at a time at the bit-depth control when 16-bit locks the size field', async () => {
+    skippableClock();
     const user = userEvent.setup({ delay: null });
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
       background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
@@ -3395,7 +3397,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     // Export opens with the size field focused.
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await passTime(400);
     const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
     expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
     expect(tooltips.length).toBeLessThanOrEqual(1);

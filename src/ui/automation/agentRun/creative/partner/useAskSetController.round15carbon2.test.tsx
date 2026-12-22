@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Round 15: agy Carbon review 2 of 3460c5eba244 (Appendix A, kept as written).
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';

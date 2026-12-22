@@ -23,6 +23,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: (
 
 import { CullMode } from './CullMode';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -998,6 +999,7 @@ describe('CullMode persistence', () => {
   });
 
   it('keeps the Keyboard shortcuts tooltip quiet after dismissing the popover with ?', async () => {
+    skippableClock();
     open(vi.fn(async () => changed()));
     const user = userEvent.setup();
     const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
@@ -1005,7 +1007,7 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
     await user.keyboard('?');
     expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await passTime(350);
     expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
   });
 

@@ -229,7 +229,11 @@ function isDisplaySink(node: ts.BinaryExpression, sourceFile: ts.SourceFile): bo
   return false;
 }
 
+/** Every spelling of the number 100 holds one of these; a file with none is not worth parsing. */
+const MAY_SPELL_HUNDRED = /100|1_0|10_0|\de[+]?\d|0[xbo]/iu;
+
 export function scanUnroundedPercentInFile(file: string, source: string): DisplayNumberViolation[] {
+  if (!MAY_SPELL_HUNDRED.test(source)) return [];
   const sourceFile = parseSource(file, source);
   const hits: DisplayNumberViolation[] = [];
 
@@ -299,6 +303,7 @@ export function collectUnroundedPercentViolations(
 }
 
 export function scanIrregularCountNounInFile(file: string, source: string): DisplayNumberViolation[] {
+  if (!source.includes('countNoun')) return [];
   const sourceFile = parseSource(file, source);
   const hits: DisplayNumberViolation[] = [];
 

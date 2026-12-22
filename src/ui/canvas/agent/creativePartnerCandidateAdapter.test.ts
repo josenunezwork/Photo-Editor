@@ -13,6 +13,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/l
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
+import { waitForState } from '@/test/waitForState';
 
 async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>>; layers?: Layer[]; alpha?: number; alphas?: readonly number[]; mask?: boolean }> = {}) {
   const created = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
@@ -108,7 +109,7 @@ describe('Creative Partner private native candidate correlation', () => {
       ] } }))!;
       const attempt = { ...r.attempt, origin: route };
       const pending = h.adapter.native.prepare(attempt, draft, r.controller.signal);
-      await vi.waitFor(() => expect(h.waits.size).toBe(n)); h.present();
+      await waitForState(() => expect(h.waits.size).toBe(n)); h.present();
       expect((await pending).code).toBe('draft-ready');
       const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.map(([request]) => request)
         .filter(request => request.kind === 'show').at(-1)!;
@@ -203,7 +204,7 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(await h.adapter.native.prepare(model, r.draft, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });
     expect(h.waits.size).toBe(0);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     expect((await pending).code).toBe('draft-ready');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     h.adapter.dispose();
@@ -211,7 +212,7 @@ describe('Creative Partner private native candidate correlation', () => {
 
   it('captures an exact retained frame for a bounded successor request without transferring Keep authority', async () => {
     const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const successor = { ...r.attempt, attemptId: 'successor', parentBranchId: r.draft.branchId, intentRevision: 2, workEpoch: 2 };
     const capture = await h.adapter.captureProviderImage({ attempt: successor, role: 'derived', frame: result.frame }, new AbortController().signal);
@@ -227,7 +228,7 @@ describe('Creative Partner private native candidate correlation', () => {
   it('waits for display, rejects cloned frame/review and consumes exact Keep once', async () => {
     const h = await harness(); const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    await waitForState(() => expect(h.waits.size).toBe(1));
     expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     h.present(); const result = await pending; expect(result.code).toBe('draft-ready');
     if (result.code !== 'draft-ready') throw new Error(result.reason);
@@ -242,8 +243,8 @@ describe('Creative Partner private native candidate correlation', () => {
   });
   it('late A cannot overwrite B or acquire a new Keep review', async () => {
     const h = await harness(); const a = await h.request(1); const b = await h.request(2);
-    const first = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(1)); const old = h.lease();
-    const second = h.adapter.native.prepare(b.attempt, b.draft, b.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(2));
+    const first = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal); await waitForState(() => expect(h.waits.size).toBe(1)); const old = h.lease();
+    const second = h.adapter.native.prepare(b.attempt, b.draft, b.controller.signal); await waitForState(() => expect(h.waits.size).toBe(2));
     h.present(); const latest = await second; expect(latest.code).toBe('draft-ready');
     h.present(old); expect((await first).code).toBe('refused');
     if (latest.code !== 'draft-ready') throw new Error(latest.reason);
@@ -255,7 +256,7 @@ describe('Creative Partner private native candidate correlation', () => {
     const h = await harness();
     const a = await h.request(1);
     const first = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    await waitForState(() => expect(h.waits.size).toBe(1));
     h.present();
     const shown = await first;
     if (shown.code !== 'draft-ready') throw new Error(shown.reason);
@@ -269,14 +270,14 @@ describe('Creative Partner private native candidate correlation', () => {
       graph: b.draft.graph, parentBranchId: a.draft.branchId,
     }))!;
     const replacement = h.adapter.native.prepare(attempt, draft, b.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(2));
+    await waitForState(() => expect(h.waits.size).toBe(2));
     h.waits.get(h.lease())?.(null);
     expect(await replacement).toEqual({ code: 'refused', reason: 'stale-frame' });
     expect(await h.adapter.keep(oldReview)).toMatchObject({ code: 'refused' });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     const restoring = h.adapter.native.show(a.attempt, a.draft.branchId, b.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(3));
+    await waitForState(() => expect(h.waits.size).toBe(3));
     h.present();
     const restored = await restoring;
     expect(restored).toMatchObject({ code: 'draft-ready', draft: { branchId: a.draft.branchId, graphDigest: shown.draft.graphDigest } });
@@ -290,7 +291,7 @@ describe('Creative Partner private native candidate correlation', () => {
   });
   it('keeps the last checked draft when a replacement fails graph admission', async () => {
     const h = await harness(); const a = await h.request(1); const pending = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const b = await h.request(2);
     expect((await h.adapter.native.prepare(b.attempt, { ...b.draft, graphDigest: 'f'.repeat(64) }, b.controller.signal)).code).toBe('refused');
@@ -299,7 +300,7 @@ describe('Creative Partner private native candidate correlation', () => {
   });
   it('stops a pending display and ignores its late completion', async () => {
     const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); const lease = h.lease(); r.controller.abort(); h.present(lease);
+    await waitForState(() => expect(h.waits.size).toBe(1)); const lease = h.lease(); r.controller.abort(); h.present(lease);
     expect((await pending).code).toBe('refused'); expect(h.adapter.native.isCurrent(r.attempt)).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
   });
@@ -307,14 +308,14 @@ describe('Creative Partner private native candidate correlation', () => {
     const h = await harness(); const r = await h.request(1); const alias: CreativeAssignmentDraftV1 = structuredClone(r.draft);
     const pending = h.adapter.native.prepare(r.attempt, alias, r.controller.signal);
     (alias.graph.operations[0] as { temperaturePermille: number }).temperaturePermille = 900;
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     expect(result.code).toBe('draft-ready');
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(result.draft.graph.operations[0]).toMatchObject({ temperaturePermille: 100 }); h.adapter.dispose();
   });
   it.each(['resources', 'renderer', 'document'] as const)('withholds Keep after changed %s', async kind => {
     const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     if (kind === 'resources') h.loseResources(); else if (kind === 'renderer') h.rotateRenderer();
     else useEditorStore.getState().setDocument(structuredClone(useEditorStore.getState().document!));
@@ -322,10 +323,10 @@ describe('Creative Partner private native candidate correlation', () => {
   });
   it('dismisses display without native Undo and rebuilds a current retained frame', async () => {
     const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const original = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const original = await pending;
     expect(h.adapter.native.dismissPreview()).toBe(true); expect(h.adapter.native.isCurrent(r.attempt)).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    const restored = h.adapter.native.show(r.attempt, r.draft.branchId, r.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    const restored = h.adapter.native.show(r.attempt, r.draft.branchId, r.controller.signal); await waitForState(() => expect(h.waits.size).toBe(2)); h.present();
     const next = await restored; expect(next.code).toBe('draft-ready');
     if (next.code === 'draft-ready' && original.code === 'draft-ready') expect(next.frame.frameId).not.toBe(original.frame.frameId);
     h.adapter.dispose();
@@ -335,15 +336,15 @@ describe('Creative Partner private native candidate correlation', () => {
     const drafts = await Promise.all(['favorite', 'probe-a', 'probe-b', 'overflow'].map(branchId => createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, intentRevision: r.draft.intentRevision, parentBranchId: r.draft.parentBranchId, graph: r.draft.graph, branchId })));
     for (let i = 0; i < 3; i++) {
       const pending = h.adapter.native.prepare(r.attempt, drafts[i]!, r.controller.signal);
-      await vi.waitFor(() => expect(h.waits.size).toBe(i + 1)); h.present(); expect((await pending).code).toBe('draft-ready');
+      await waitForState(() => expect(h.waits.size).toBe(i + 1)); h.present(); expect((await pending).code).toBe('draft-ready');
     }
     expect((await h.adapter.native.prepare(r.attempt, drafts[3]!, r.controller.signal)).code).toBe('refused');
     expect(h.adapter.preparePublicationReview(r.attempt, 'favorite')).toHaveProperty('code', 'refused');
     const selected = h.adapter.native.show(r.attempt, 'favorite', r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(4)); h.present(); expect((await selected).code).toBe('draft-ready');
+    await waitForState(() => expect(h.waits.size).toBe(4)); h.present(); expect((await selected).code).toBe('draft-ready');
     const oldReview = h.adapter.preparePublicationReview(r.attempt, 'favorite'); if ('code' in oldReview) throw new Error(oldReview.reason);
     const redisplayed = h.adapter.native.show(r.attempt, 'favorite', r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(5)); h.present(); expect((await redisplayed).code).toBe('draft-ready');
+    await waitForState(() => expect(h.waits.size).toBe(5)); h.present(); expect((await redisplayed).code).toBe('draft-ready');
     expect((await h.adapter.keep(oldReview)).code).toBe('refused');
     const fresh = h.adapter.preparePublicationReview(r.attempt, 'favorite'); if ('code' in fresh) throw new Error(fresh.reason);
     expect((await h.adapter.keep(fresh)).code).toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -352,13 +353,13 @@ describe('Creative Partner private native candidate correlation', () => {
   it('an aborted show and late same-branch display cannot clear a newer visit', async () => {
     const h = await harness(); const r = await h.request(1);
     const prepared = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await prepared;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await prepared;
     const visitSignal = new AbortController();
     const earlier = h.adapter.native.show(r.attempt, r.draft.branchId, visitSignal.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(2)); const old = h.lease(); visitSignal.abort();
+    await waitForState(() => expect(h.waits.size).toBe(2)); const old = h.lease(); visitSignal.abort();
     expect(h.adapter.native.isCurrent(r.attempt)).toBe(true);
     const latest = h.adapter.native.show(r.attempt, r.draft.branchId, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(3)); h.present(); const result = await latest;
+    await waitForState(() => expect(h.waits.size).toBe(3)); h.present(); const result = await latest;
     h.present(old); expect((await earlier).code).toBe('refused');
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(true); h.adapter.native.release(r.attempt);
@@ -368,7 +369,7 @@ describe('Creative Partner private native candidate correlation', () => {
   it('captures detached source-sized top-left pixels only from an exact current frame within budget', async () => {
     const h = await harness(); const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect((await h.adapter.captureComparison({ ...result.frame }, r.controller.signal, 0)).code).toBe('refused');
     expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 512 * 1024 * 1024)).code).toBe('refused');
@@ -392,7 +393,7 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(reference.part.digest).toBe(original.part.digest); expect(reference.capture.dataUrl).toBe(original.capture.dataUrl);
     expect(reference.part.frameId).not.toBeNull(); expect(original.part.frameId).toBeNull();
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect((await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'derived', frame: { ...result.frame } }, r.controller.signal)).code).toBe('refused');
     const derived = await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'derived', frame: result.frame }, r.controller.signal);
@@ -406,7 +407,7 @@ describe('Creative Partner private native candidate correlation', () => {
     const capture = h.adapter.captureProviderImage({ attempt: r.attempt, role: 'original' }, signal.signal);
     signal.abort(); expect((await capture).code).toBe('refused');
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
     h.rotateRenderer(); h.adapter.native.release(r.attempt);
     expect(h.adapter.recoveryRequired()).toBe(false); expect(h.ports.onRecovery).not.toHaveBeenCalled();
     expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); h.adapter.dispose();
@@ -415,7 +416,7 @@ describe('Creative Partner private native candidate correlation', () => {
   it('captures a kept anchor only by its private publication identity and verifies its native source digest', async () => {
     const h = await harness(); const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
@@ -433,12 +434,12 @@ describe('Creative Partner private native candidate correlation', () => {
   it('retains unique per-branch attempts within one work scope without weakening exact attempt authority', async () => {
     const h = await harness(); const r = await h.request(1);
     const a = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await a;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await a;
     const attempt = { ...r.attempt, attemptId: 'model-revision', parentBranchId: r.draft.branchId };
     const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, intentRevision: r.draft.intentRevision,
       parentBranchId: r.draft.branchId, graph: r.draft.graph, branchId: 'revised-branch' }))!;
     const b = h.adapter.native.prepare(attempt, draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present(); const result = await b;
+    await waitForState(() => expect(h.waits.size).toBe(2)); h.present(); const result = await b;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(h.adapter.native.isCurrent(r.attempt)).toBe(true); expect(h.adapter.native.isCurrent(attempt)).toBe(true);
     expect((await h.adapter.native.show({ ...r.attempt }, r.draft.branchId, r.controller.signal)).code).toBe('refused');
@@ -462,7 +463,7 @@ describe('Creative Partner private native candidate correlation', () => {
 async function keptManualHarness() {
   const h = await harness(); const request = await h.request(1);
   const pending = h.adapter.native.prepare(request.attempt, request.draft, request.controller.signal);
-  await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+  await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
   const review = h.adapter.preparePublicationReview(request.attempt, request.draft.branchId);
   if ('code' in review) throw new Error(review.reason);
   if ((await h.adapter.keep(review)).code !== 'committed') throw new Error('Fixture Keep');
@@ -518,7 +519,7 @@ describe('candidate-held context publication closure', () => {
       async withPublication(action) { order.push('context-active'); const before = useEditorStore.getState().history.undoStack.length;
         await action(); expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 1); order.push('native-committed'); throw new Error('Late context transaction failure'); } }; } });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(result.evidence.every(evidence => evidence.binding.contextManifestDigest === digest)).toBe(true);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
@@ -534,7 +535,7 @@ describe('candidate-held context publication closure', () => {
     const h = await harness({ capturePublicationContext: () => ({ manifestDigest: 'd'.repeat(64), isCurrent: () => true,
       withPublication: () => ({ code: 'committed' }) }) });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
   });
@@ -546,7 +547,7 @@ describe('actual displayed preview before exact proof', () => {
     const h = await harness({ onDisplayedPreview: input => { observed.push(input); expect(h.adapter.isFrameCurrent(input.frame)).toBe(false);
       expect(h.adapter.preparePublicationReview(input.attempt, input.draft.branchId)).toMatchObject({ code: 'refused' }); } });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); expect(observed).toHaveLength(0); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); expect(observed).toHaveLength(0); h.present();
     const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(observed).toHaveLength(1); expect(observed[0]!.frame.quality).toBe('progressive');
     expect(observed[0]!.frame.frameId).not.toBe(result.frame.frameId); expect(result.frame.quality).toBe('exact');
@@ -556,7 +557,7 @@ describe('actual displayed preview before exact proof', () => {
   it('honors a reentrant Stop from the visible-frame observer before granting final proof', async () => {
     const stop = new AbortController(); const h = await harness({ onDisplayedPreview: () => stop.abort() }); const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, stop.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     expect((await pending).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
   });
 });
@@ -573,7 +574,7 @@ describe('streamed native source and whole-photo candidate', () => {
     const h = await harness(); const opened = h.captures.opened;
     const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
     expect(result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel)).toEqual(['native-operations']);
     expect(h.captures.opened).toBe(opened);
@@ -596,7 +597,7 @@ describe('render-only audition', () => {
       operations: [{ instanceId: 'audition-temperature', scope, kind: 'temperature' as const, temperaturePermille, tintPermille: 0 }] });
   const proven = async (h: Awaited<ReturnType<typeof harness>>, n = 1, origin: 'local' | 'model' = 'local') => {
     const original = await h.request(n); const r = { ...original, attempt: { ...original.attempt, origin } }; const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(n)); h.present(); const result = await pending;
+    await waitForState(() => expect(h.waits.size).toBe(n)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     return { r, result, review };
@@ -626,7 +627,7 @@ describe('render-only audition', () => {
     expect(h.adapter.audition(graph(digest, 300, { kind: 'region', regionId: 'region' }))).toEqual({ code: 'refused', reason: 'unsupported' });
     expect(h.adapter.audition({ ...graph(digest), protection: { regionId: 'r', referenceBranchId: 'b', referenceFrameId: 'f', referenceGraphDigest: 'a'.repeat(64) } })).toEqual({ code: 'refused', reason: 'unsupported' });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    await waitForState(() => expect(h.waits.size).toBe(1));
     expect(h.adapter.audition(graph(digest))).toEqual({ code: 'refused', reason: 'busy' });
     h.present(); expect((await pending).code).toBe('draft-ready');
     h.adapter.dispose();
@@ -640,7 +641,7 @@ describe('render-only audition', () => {
     expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     const opened = h.captures.opened;
     const restoring = audition.clear();
-    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(2)); h.present();
     expect(await restoring).toBe('restored');
     // Restoring a local draft revalidates its operations and display without reading a full frame.
     expect(h.captures.opened).toBe(opened);
@@ -665,7 +666,7 @@ describe('render-only audition', () => {
     if (audition.code !== 'auditioning') throw new Error(audition.reason);
     h.raw.data[0] = 51; // the renderer now produces different bytes for the same graph
     const restoring = audition.clear();
-    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(2)); h.present();
     expect(await restoring).toBe('failed');
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
     expect((await h.adapter.keep(review)).code).toBe('refused');
@@ -680,13 +681,13 @@ describe('render-only audition', () => {
     if (first.code !== 'auditioning' || second.code !== 'auditioning') throw new Error('audition');
     expect(first.isShowing()).toBe(false); expect(await first.clear()).toBe('superseded');
     const restoring = second.clear();
-    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(2)); h.present();
     expect(await restoring).toBe('restored'); expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
 
     const third = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
     if (third.code !== 'auditioning') throw new Error(third.reason);
     const next = await h.request(2); const pending = h.adapter.native.prepare(next.attempt, next.draft, next.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(3)); h.present(); expect((await pending).code).toBe('draft-ready');
+    await waitForState(() => expect(h.waits.size).toBe(3)); h.present(); expect((await pending).code).toBe('draft-ready');
     expect(await third.clear()).toBe('superseded');
 
     const fourth = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
@@ -705,7 +706,7 @@ describe('j-askmarquee a kept whole-photo look on a one-layer photo', () => {
     const h = await harness(); const before = useEditorStore.getState().document!;
     expect(before.layers).toHaveLength(1); expect(before.selection).toBeNull();
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     const ready = await pending; if (ready.code !== 'draft-ready') throw new Error(ready.reason);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
@@ -729,7 +730,7 @@ describe('MAGIC1 T a photo with a selection', () => {
     // The selection is context, not photo: the admitted source is the photo's own pixels.
     expect(h.adapter.getSource().sourceDigest).toBe(await sha256Bytes(h.raw.data));
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    await waitForState(() => expect(h.waits.size).toBe(1));
     const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.find(([request]) => request.kind === 'show')![0];
     if (shown.kind !== 'show') throw new Error('show');
     expect(shown.previewDocument.selection).toBe(selection);
@@ -757,7 +758,7 @@ describe('MAGIC1 T a photo with a selection', () => {
   it('a changed selection is a changed photo for an admitted draft', async () => {
     const h = await harness({}, { selection: true });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
     const live = useEditorStore.getState().document!;
     useEditorStore.setState({ document: { ...live, selection: { ...live.selection!, data: live.selection!.data.slice() } } });
@@ -800,7 +801,7 @@ describe('a photo whose own mask hides part of it', () => {
     expect(h.adapter.maskHidesPhoto).toBe(true);
     const before = useEditorStore.getState().document!;
     const r = await draftOf(h); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     expect((await pending).code).toBe('draft-ready');
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
@@ -826,7 +827,7 @@ describe('a photo whose own mask hides part of it', () => {
   it('refuses a draft once the mask has changed', async () => {
     const h = await harness({}, hidden);
     const r = await draftOf(h); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
     const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
     h.mutateMask();
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
@@ -872,7 +873,7 @@ describe('single-layer transparent cutout admission', () => {
     }))!;
     const ac = new AbortController();
     const pending = h.adapter.native.prepare(attempt, draft, ac.signal);
-    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    await waitForState(() => expect(h.waits.size).toBe(1));
     h.present();
     const res = await pending;
     expect(res.code).toBe('draft-ready');
@@ -994,7 +995,7 @@ describe('crop to square after a kept transparent background', () => {
         if (!draft) throw new Error('Draft graph');
         let settled = false;
         const pending = h.adapter.native.prepare(attempt, draft, signal).finally(() => { settled = true; });
-        await vi.waitFor(() => { if (!settled) expect(h.waits.size).toBe(n); });
+        await waitForState(() => { if (!settled) expect(h.waits.size).toBe(n); });
         if (!settled) h.present();
         expect(await pending).toMatchObject({ code: 'draft-ready' });
         const review = h.adapter.preparePublicationReview(attempt, draft.branchId); if ('code' in review) throw new Error(review.reason);

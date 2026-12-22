@@ -15,6 +15,7 @@ import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, getAskAreaRawS
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
@@ -76,11 +77,12 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   });
 
   it('reads the before picture once the person starts asking, so the first draft of a session has one to wipe from', async () => {
+    skippableClock();
     const photo = ports();
     const live = creativeAssignmentViewFixtureV1();
     const rendered = render(<AskExperience {...props(live, { photo })} />);
     // A session that never asks never renders the photo for a picture.
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await act(async () => { await passTime(300); });
     expect(photo.captureBefore).not.toHaveBeenCalled();
     rendered.rerender(<AskExperience {...props(live, { photo, draft: { text: 'warmer', context: null } })} />);
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
@@ -222,13 +224,14 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   });
 
   it('does not wipe under reduced motion', async () => {
+    skippableClock();
     const animate = vi.fn();
     Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
     try {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+      await act(async () => { await passTime(300); });
       rendered.rerender(<AskExperience {...props(checked)} />);
       expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
       expect(animate).not.toHaveBeenCalled();
