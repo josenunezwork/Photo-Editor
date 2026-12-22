@@ -139,7 +139,7 @@ describe('reviseHandBuiltLook', () => {
   it('steps along the greys and says when there is no lighter one', () => {
     expect(change(revise('lighter grey', { ...base, background: '#d9d9d9' })).settings.background).toBe('#e6e6e6');
     expect(change(revise('darker grey', { ...base, background: '#d9d9d9' })).settings.background).toBe('#bfbfbf');
-    expect(revise('lighter grey', { ...base, background: '#f2f2f2' })).toMatchObject({ kind: 'refusal', reply: 'That is already the lightest grey.' });
+    expect(revise('lighter grey', { ...base, background: '#f2f2f2' })).toMatchObject({ kind: 'refusal', reply: 'That is already the lightest gray.' });
     expect(change(revise('lighter background', { ...base, background: '#f2f2f2' })).settings.background).toBe('#ffffff');
     expect(change(revise('darker background', { ...base, background: '#2f6fd6' })).settings.background).toBe('#2353a1');
   });
@@ -149,7 +149,7 @@ describe('reviseHandBuiltLook', () => {
     expect(result.settings.background).toBe('#f2f2f2');
     expect(result.reply).toBe('Background white → light grey. Skipped “make it pop”.');
     expect(change(revise('more room, transparent background')).reply)
-      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid colour such as white.');
+      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid color such as white.');
   });
 
   it('never says "Did not understand" when a change was applied, and names only the words it skipped', () => {

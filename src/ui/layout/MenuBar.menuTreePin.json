@@ -2101,6 +2101,12 @@
             "opensDialog": true
           },
           {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -4994,6 +5000,12 @@
             "opensDialog": true
           },
           {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -7832,6 +7844,12 @@
             "label": "Border…",
             "disabled": true,
             "disabledReason": "Make a selection first (M)",
+            "opensDialog": true
+          },
+          {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Not available right now",
             "opensDialog": true
           },
           {

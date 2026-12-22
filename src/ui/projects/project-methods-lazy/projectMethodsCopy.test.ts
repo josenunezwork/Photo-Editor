@@ -19,10 +19,10 @@ describe('PROJECT_METHODS_COPY percent formatting', () => {
     expect(COPY.handName(COPY.white, 7.5, 1500, 1800)).toBe('White, 7.5% margin, 1500 × 1800 px');
 
     expect(COPY.handSummary(COPY.white, 28.999999999999996, 'keep', false, 1200, 1200)).toContain(
-      'product centred with 29% margin',
+      'product centered with 29% margin',
     );
     expect(COPY.handSummary(COPY.lightGrey, 7.5, 'remove', false, 1200, 1200)).toContain(
-      'product centred with 7.5% margin',
+      'product centered with 7.5% margin',
     );
 
     expect(COPY.logoWidthValue(14.000000000000002)).toBe('14% of photo width');
