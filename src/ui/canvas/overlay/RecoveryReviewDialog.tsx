@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { FileImage, History, Trash2 } from 'lucide-react';
 import { Checkbox, Dialog } from '@/ui/primitives';
-import { DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
@@ -182,7 +182,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               </ul>
             </>
           ) : phase === 'loading' ? <p className="p-6 text-center text-[12px] text-secondary">{copy.loading}</p>
-            : actionable ? <p className="p-6 text-center text-[12px] text-secondary">{copy.empty}</p> : null}
+            : actionable ? <DialogEmptyState icon={History} message={copy.empty} /> : null}
         </div>
         <DialogDetails summary={copy.about}>
           <div className="space-y-2 text-[12px] leading-5">

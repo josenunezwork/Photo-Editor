@@ -72,7 +72,7 @@ export const recoveryDiscardRetryLabel = 'Retry Delete';
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
 /** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
 export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
-export const RECOVERY_REVIEW_EMPTY = 'There are no recovery copies to restore.';
+export const RECOVERY_REVIEW_EMPTY = 'No recovery copies are waiting.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
 export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The recovery copies found belong to open tabs or were already restored in this session.';
