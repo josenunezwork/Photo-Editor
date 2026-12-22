@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
+import { InlineTextInput } from '../overlay/InlineTextInput';
 import type { InlineTextEditState } from './interactionTypes';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './useInlineTextBox';
 
@@ -294,4 +295,25 @@ describe('box resize drags', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers.find(candidate => candidate.text)!.text!.x).toBe(60);
   });
+});
+
+it('turns Bold and Italic on and off from the keyboard, in the draft and in the options for new text', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+  const { bold, italic } = context.editRef.current!.currentText;
+  function Input() {
+    return <InlineTextInput ariaLabel="Edit" inputRef={{ current: null }} onCancel={() => undefined} onCommit={() => undefined}
+      onInputMutation={() => ({ ok: true })} onToggleStyle={context.result.current.toggleStyle} origin={{ x: 0, y: 0 }} value="Sale">{null}</InlineTextInput>;
+  }
+  render(<Input />);
+  const input = screen.getByRole('textbox', { name: 'Edit' });
+  expect(fireEvent.keyDown(input, { key: 'b', metaKey: true })).toBe(false);
+  expect(fireEvent.keyDown(input, { key: 'i', ctrlKey: true })).toBe(false);
+  expect(context.editRef.current!.currentText).toMatchObject({ bold: !bold, fontWeight: bold ? 400 : 700, italic: !italic });
+  expect(useEditorStore.getState().toolOptions).toMatchObject({ textBold: !bold, textItalic: !italic });
+  expect(context.sessionRef.current!.past).toHaveLength(2);
+  expect(fireEvent.keyDown(input, { key: 'b' })).toBe(true);
+  fireEvent.keyDown(input, { key: 'b', metaKey: true });
+  fireEvent.keyDown(input, { key: 'i', metaKey: true });
+  expect(context.editRef.current!.currentText).toMatchObject({ bold, italic });
 });

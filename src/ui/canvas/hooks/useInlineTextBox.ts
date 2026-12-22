@@ -56,6 +56,15 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
   }, [editRef, sessionRef, setEdit]);
 
+  /** The same change the options bar's Bold and Italic buttons make: the draft, and the default for new text. */
+  const toggleStyle = useCallback((style: 'bold' | 'italic') => {
+    const text = sessionRef.current?.current.currentText;
+    if (!text) return;
+    const on = !text[style];
+    changeLayout(style === 'bold' ? { bold: on, fontWeight: on ? 700 : 400 } : { italic: on });
+    useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on });
+  }, [changeLayout, sessionRef]);
+
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     const next = state.toolOptions;
     const prev = previous.toolOptions;
@@ -103,7 +112,7 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, splices: [], newLayer: layer });
   }, [sessionRef, setEdit]);
 
-  return { beginPlacement, changeLayout };
+  return { beginPlacement, changeLayout, toggleStyle };
 }
 
 /**

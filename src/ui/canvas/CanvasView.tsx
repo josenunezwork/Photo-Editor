@@ -11742,6 +11742,7 @@ export function CanvasView() {
               <button
                 className={QUIET_ACTION_CLASS}
                 onClick={cancelInlineTextEdit}
+            onToggleStyle={inlineTextBox.toggleStyle}
                 type="button"
               >
                 {inlineTextStripCopy.cancel}

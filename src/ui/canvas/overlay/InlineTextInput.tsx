@@ -36,9 +36,11 @@ interface Props {
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
   readonly value: string;
 }
+  /** Cmd/Ctrl+B and Cmd/Ctrl+I, as in any text editor. */
+  readonly onToggleStyle?: (style: 'bold' | 'italic') => void;
 
 /** The draft keeps its native input while the projected preview is loading. */
-export function InlineTextInput({ ariaLabel, children, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, value }: Props) {
+export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, value }: Props) {
   const composing = useRef(false);
   const presentation = useRef<InputPresentation | null>(null);
   const context = useMemo(() => ({ composing, inputRef, presentation }), [inputRef]);
@@ -72,6 +74,10 @@ export function InlineTextInput({ ariaLabel, children, inputRef, origin, onCance
     }
   };
 
+    } else if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === 'b' || event.key === 'i')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onToggleStyle(event.key === 'b' ? 'bold' : 'italic');
   return <InlineTextInputContext.Provider value={context}>
     <textarea
       aria-label={ariaLabel}
