@@ -22,8 +22,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --border-strong:         rgba(255, 255, 255, 0.06);
 --border-control:        #96969b;
 --text-primary:          #f5f5f7;
---text-secondary:        #aeaeb2;
---text-muted:            #adadb1;
+--text-secondary:        #c4c4c8;
+--text-muted:            #bfbfc3;
 --text-on-canvas:        #adadb1;
 --accent:                #d1d1d6;                    /* graphite ink: selection, checked, active tool */
 --accent-hover:          #e5e5ea;                    /* also the focus ring */
@@ -88,7 +88,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --button-fill:           rgba(255, 255, 255, 0.1);   /* the quiet button fill, on any surface */
 --button-fill-hover:     rgba(255, 255, 255, 0.15);
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
---button-disabled-text:  #808084;
+--button-disabled-text:  #929296;
 --ruler-ink:             #8b8b90;
 --radius:                8px;
 --radius-panel:          12px;
@@ -124,7 +124,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
 --field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
 --control-fill-hover:    rgba(255, 255, 255, 0.09);
---control-track:         rgba(255, 255, 255, 0.14);  /* slider / switch track, checkbox ring */
+--control-track:         rgba(255, 255, 255, 0.14);  /* slider track */
+--control-edge:          rgba(255, 255, 255, 0.44);  /* unticked box, off switch, colour well: 3:1 on every panel */
 --shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 --thumb-shadow:          0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.25);
 --radius-dialog:         14px;
@@ -152,8 +153,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --border-strong: #adadad;
   --border-control: #707070;
   --text-primary: #1c1c1c;
-  --text-secondary: #505050;
-  --text-muted: #5e5e5e;
+  --text-secondary: #4a4a4a;
+  --text-muted: #555555;
   --text-on-canvas: #f5f5f5;
   --accent: #2c2c2e;
   --accent-hover: #48484a;
@@ -194,7 +195,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --success-border: #3a8a6f;
   --warn: #854d0e;
   --warn-surface: #fbf3dc;
-  --warn-border: #a87f28;
+  --warn-border: #9c7522;
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
@@ -204,7 +205,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
-  --button-disabled-text: #7c7c80;
+  --button-disabled-text: #78787c;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --shadow-raised: rgba(0, 0, 0, 0.08);
@@ -217,8 +218,9 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --field-fill: rgba(0, 0, 0, 0.045);
   --control-fill-hover: rgba(0, 0, 0, 0.07);
   --control-track: rgba(0, 0, 0, 0.12);
+  --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
-  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.46);
 }
 ```
 
@@ -312,7 +314,8 @@ readers, and `tokens.css` is the only thing the app compiles.
 
 **The state colours carry state as a border, an icon, or a fill — never as label text.** Measured on
 `panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33. Put the hue on the frame and keep the
-sentence on primary or secondary text. `--accent` is the graphite ink (9.16 / 7.46 / 7.46 dark, 12.45 / 13.35 /
+sentence on primary or secondary text; words that must be red take `--ai-error-raised`, which clears 4.5:1 on panels and on
+`--danger-surface`. `--accent` is the graphite ink (9.16 / 7.46 / 7.46 dark, 12.45 / 13.35 /
 10.96 light); glyphs on its fill use `--on-accent` (11.18:1 dark, 13.94:1 light), never white. Action labels sit
 on `--action` in `--on-action` (11.18:1, hover 13.55:1 dark; 13.94:1, hover 9.12:1 light) and on
 `--danger-action` in white (5.81:1; hover 5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
@@ -321,9 +324,10 @@ on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 | Text token | Panel | Raised / hover | Active |
 | --- | ---: | ---: | ---: |
 | Primary | 12.80 | 10.42 | 8.38 |
-| Secondary | 6.30 | 5.13 | 4.13 — use primary |
-| Muted | 6.23 | 5.07 | 4.08 — use primary |
+| Secondary | 8.01 | 6.53 | 5.25 |
+| Muted | 7.60 | 6.19 | 4.98 |
 
+`src/theme/tokens.pairs.contrast.test.ts` measures every ink on every surface it is used on, translucent fields included.
 `src/theme/proseAdmission.ts` records both themes' prose admission; `tokens.contrast.test.ts`
 measures it against the shipped CSS. Graphite admits all three text tokens on raised chrome and
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
@@ -399,19 +403,19 @@ product floor of ADR 0112, not 3:1: the label, at 4.5:1 or more, is what identif
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Light quiet fill / surface | 1.31 | 1.31 | 1.31 | 1.32 | 1.30 |
 | Light primary label / quiet fill (hover) | 10.44 (9.26) | 11.61 (10.28) | 12.43 (10.99) | 12.96 (11.46) | 4.5 |
-| Light ghost label / surface | 6.46 | 7.20 | 7.73 | 8.06 | 4.5 |
+| Light ghost label / surface | 7.10 | 7.92 | 8.49 | 8.86 | 4.5 |
 | Light ink fill / surface | 11.17 | 12.45 | 13.35 | 13.94 | 3.0 |
 | Light coral edge (`--ask`) / surface | 5.27 | 5.87 | 6.30 | 6.57 | 3.0 |
 | Light danger fill / surface | 5.18 | 5.78 | 6.20 | 6.47 | 3.0 |
 | Light increased-contrast outline / surface (/ quiet fill) | 3.97 (3.03) | 4.42 (3.37) | 4.74 (3.61) | 4.95 (3.77) | 3.0 |
-| Light disabled words / disabled fill | 2.92 | 3.25 | 3.49 | 3.64 | 2.0, inert |
+| Light disabled words / disabled fill | 3.09 | 3.44 | 3.69 | 3.85 | 3.0, inert |
 | Dark quiet fill / surface | 1.34 | 1.37 | 1.36 | 1.37 | 1.30 |
 | Dark primary label / quiet fill (hover) | 11.63 (9.80) | 9.34 (7.91) | 7.66 (6.57) | 10.16 (8.58) | 4.5 |
-| Dark ghost label / surface | 7.69 | 6.30 | 5.13 | 6.83 | 4.5 |
+| Dark ghost label / surface | 9.79 | 8.01 | 6.53 | 8.69 | 4.5 |
 | Dark ink fill / surface | 11.18 | 9.16 | 7.46 | 9.93 | 3.0 |
 | Dark coral fill / surface | 6.60 | 5.41 | 4.41 | 5.86 | 3.0 |
 | Dark increased-contrast outline / surface | 5.78 | 4.73 | 3.85 | 5.13 | 3.0 |
-| Dark disabled words / disabled fill | 3.77 | 3.04 | 2.48 | 3.31 | 2.0, inert |
+| Dark disabled words / disabled fill | 4.79 | 3.86 | 3.14 | 4.20 | 3.0, inert |
 
 Labels on solid fills: `--on-action` on `--action` 13.94:1 light (hover 9.12) and 11.18:1 dark (hover 13.55);
 `--on-ask-action` on `--ask-action` 6.68:1 (hover 8.09) in both; white on `--danger-action` 6.47:1 light (hover 5.62)
@@ -419,7 +423,7 @@ and 5.81:1 dark (hover 5.50). Three pairs sit under 3:1 and rely on the label, w
 the light coral fill against light surfaces (2.06 to 2.58, hence the `--ask` edge), the dark danger fill against dark
 surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increased-contrast outline against the quiet
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
-(4.38 light app, 3.90 dark panel), so a filled button always carries primary text.
+(4.11 dark raised), so a filled button always carries primary text.
 
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:

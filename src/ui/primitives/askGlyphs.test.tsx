@@ -258,8 +258,8 @@ describe('askGlyphs source', () => {
  */
 describe.runIf(process.env.ASK_GLYPH_SHEET === '1')('askGlyphs specimen sheet', () => {
   const THEMES = [
-    { id: 'dark', panel: '#2c2c2e', ink: '#aeaeb2', label: '#adadb1', ask: '#ff7a50', grid: '#48484a' },
-    { id: 'light', panel: '#f2f2f2', ink: '#505050', label: '#5e5e5e', ask: '#a63811', grid: '#d0d0d0' },
+    { id: 'dark', panel: '#2c2c2e', ink: '#c4c4c8', label: '#bfbfc3', ask: '#ff7a50', grid: '#48484a' },
+    { id: 'light', panel: '#f2f2f2', ink: '#4a4a4a', label: '#555555', ask: '#a63811', grid: '#d0d0d0' },
   ] as const;
   const SHEET_SIZES: readonly AskGlyphSize[] = [12, 14, 16, 24];
   const mark = (name: AskGlyphName, size: AskGlyphSize, tone: 'ask' | 'current') => renderToStaticMarkup(<AskGlyph name={name} size={size} tone={tone} />);

@@ -3,8 +3,7 @@ import { type ResolvedThemeMode } from '@/lib/platform/appearance';
 /*
  * Executable contrast admission for dense prose. tokens.contrast.test.ts measures the shipped
  * CSS against every entry; check-ui-contract.ts uses the same table to reject unsafe pairs.
- * Graphite admits muted prose on raised and hover surfaces (ADR 0112); active rows still
- * require primary text. Light-theme admission remains independent of the dark palette.
+ * Graphite admits muted prose on raised, hover and active surfaces (ADR 0112). Light-theme admission remains independent of the dark palette.
  */
 export const ELEVATED_SURFACES = ['bg-panel-raised', 'bg-hover', 'bg-active'] as const;
 export const TEXT_TOKENS = ['text-primary', 'text-secondary', 'text-muted'] as const;
@@ -16,12 +15,12 @@ export const CARRIES_PROSE: Readonly<
   Record<ResolvedThemeMode, Readonly<Record<ElevatedSurface, Readonly<Record<TextToken, boolean>>>>>
 > = {
   dark: {
-    // 10.42 / 5.13 / 5.07
+    // 10.42 / 6.53 / 6.19
     'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 10.42 / 5.13 / 5.07
+    // 10.42 / 6.53 / 6.19
     'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 8.38 / 4.13 / 4.08
-    'bg-active': { 'text-primary': true, 'text-secondary': false, 'text-muted': false },
+    // 8.38 / 5.25 / 4.98
+    'bg-active': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
   },
   light: {
     'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },

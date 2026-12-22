@@ -336,7 +336,7 @@
     border: 0;
     border-radius: 4px;
     background-color: var(--field-fill);
-    box-shadow: inset 0 0 0 1.5px var(--control-track);
+    box-shadow: inset 0 0 0 1.5px var(--control-edge);
     color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
@@ -409,7 +409,7 @@
     height: 18px;
     padding: 2px;
     border-radius: 9999px;
-    background-color: var(--control-track);
+    background-color: var(--control-edge);
     box-shadow: none;
   }
 
@@ -519,7 +519,7 @@
     border: 0;
     border-radius: var(--radius);
     background-color: var(--field-fill);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-position: right 8px center;
     background-repeat: no-repeat;
     background-size: 14px 14px;
@@ -527,6 +527,10 @@
     font-size: 12px;
     cursor: pointer;
     transition: background-color var(--motion-fast) var(--ease-out);
+  }
+
+  :where(:root[data-theme='light'] select:not([multiple], [size])) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23707074' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   :where(select:not([multiple], [size])):where(:hover:not(:disabled)) {
@@ -543,12 +547,12 @@
     border: 0;
     border-radius: 7px;
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--hairline);
+    box-shadow: inset 0 0 0 1px var(--control-edge);
     cursor: pointer;
   }
 
   :where(input[type='color']):where(:hover:not(:disabled)) {
-    box-shadow: inset 0 0 0 1px var(--control-track);
+    box-shadow: inset 0 0 0 1px var(--border-control);
   }
 
   :where(input[type='color'])::-webkit-color-swatch-wrapper {
@@ -715,14 +719,15 @@
 
 	  /*
 	   * The canvas takes keyboard focus from "Skip to canvas" and from Esc in Ask's empty box. Its own outline sits under
-	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them.
+	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them. It takes the canvas text tone,
+	   * because the light theme's dark ink vanishes on the dark surround; the inner line shows it over a pale photo.
 	   */
 	  #canvas-workspace:focus-visible::after {
 	    position: absolute;
 	    z-index: 40;
 	    inset: 0;
 	    pointer-events: none;
-	    box-shadow: inset 0 0 0 2px var(--accent-hover);
+	    box-shadow: inset 0 0 0 2px var(--text-on-canvas), inset 0 0 0 3px var(--bg-canvas);
 	    content: '';
 	  }
 
@@ -819,10 +824,10 @@
 
 /*
  * With Ask open, Esc (putting a mark tool down, or in Ask's empty box) hands keyboard focus to the photo. Its ring stays
- * an accent ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
+ * a ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
  */
 [data-ask-stage='true'] #canvas-workspace:focus-visible::after {
-  box-shadow: inset 0 0 0 1px var(--accent-hover);
+  box-shadow: inset 0 0 0 1px var(--text-on-canvas), inset 0 0 0 2px var(--bg-canvas);
 }
 
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
