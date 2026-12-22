@@ -620,7 +620,8 @@ export function ProjectCard({
             <ProjectCardSyncBadge project={project} />
           </div>
           {/* "9 photos · Edited 2 hours ago · Exported" is wider than a 184 px card: an exported line wraps rather than clip the word it was added to say. */}
-          <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}>
+          <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}
+            title={PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt)}>
             {meta}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
         </div>

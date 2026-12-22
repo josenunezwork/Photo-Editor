@@ -4,6 +4,8 @@ import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { projectItemCount } from './projectDetailCopy';
 
+const exactTime = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
   /** The card's actions button tooltip; its accessible name adds the project name. */
@@ -24,6 +26,8 @@ export const PROJECT_CARD_COPY = {
   /** The card's one Meta line: "9 photos · Edited just now". */
   cardMeta: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
+  /** The Meta line's tooltip: the exact times behind "3 weeks ago". */
+  cardDates: (editedAt: number, createdAt: number) => `Edited ${exactTime(editedAt)}\nCreated ${exactTime(createdAt)}`,
   /** The same line while the list is sorted by Date created or Stored size: it shows the value the order follows. */
   cardMetaCreated: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Created ${sentenceFragment(time)}`,

@@ -70,6 +70,12 @@ describe('ProjectCard cover', () => {
     expect(line('name')).toBe('No photos yet · Edited just now');
   });
 
+  it('keeps the exact edited and created times one hover away', () => {
+    const { container } = renderCard([]);
+    expect(container.querySelector('[data-project-card-meta]')!.getAttribute('title')).toBe(PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt));
+    expect(PROJECT_CARD_COPY.cardDates(1, 1)).toMatch(/^Edited .*\d.*\nCreated .*\d/);
+  });
+
   it('shows import progress under the name, never over it', () => {
     const { container } = renderCard([], 'preparing');
     const progress = container.querySelector('[data-project-card-ingest]')!;
