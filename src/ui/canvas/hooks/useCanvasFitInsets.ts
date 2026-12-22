@@ -2,6 +2,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 import { canvasDraftRect, canvasDraftSeat, canvasFitInsets, CANVAS_SEAT_GAP, photoSeatRect, sameCanvasInsets, seatsTouch, type CanvasDraftSeat, type CanvasFitInsets, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
 import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 const DRAFT_BAR = '[data-ask-draft-bar]';
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
@@ -19,7 +20,7 @@ const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notificatio
 /** The view bar (zoom). Where the draft bar would be lifted over it, the draft bar takes the bottom row and it yields. */
 const VIEW_BAR = '[data-canvas-bottom-controls="true"]';
 /** The view bar fades out of, and back into, the bottom row this fast. */
-const VIEW_BAR_YIELD_MS = 160;
+const VIEW_BAR_YIELD_MS = MOTION_MS.swap;
 /**
  * The draft seat, lifted again while it would cover a row seat above the bottom row. The selection bar floats one
  * row up, exactly where a bar lifted over the view bar lands; `canvasDraftSeat` only weighs the bottom row.
@@ -84,12 +85,12 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         const { element: previous, animation } = yielded;
         yielded = null;
         animation.cancel();
-        if (previous.isConnected && !reduced) previous.animate([{ opacity: 0 }, { opacity: 1 }], { duration: VIEW_BAR_YIELD_MS, easing: 'ease-out' });
+        if (previous.isConnected && !reduced) previous.animate([{ opacity: 0 }, { opacity: 1 }], { duration: VIEW_BAR_YIELD_MS, easing: MOTION_EASE.out });
       }
       if (!element || typeof element.animate !== 'function') return;
       // Visibility, not display: the bar keeps its box (and the fit it reserves) and leaves the tab order.
       yielded = { element, animation: element.animate([{ opacity: 1, visibility: 'visible' }, { opacity: 0, visibility: 'hidden' }],
-        { duration: reduced ? 0 : VIEW_BAR_YIELD_MS, easing: 'ease-out', fill: 'forwards' }) };
+        { duration: reduced ? 0 : VIEW_BAR_YIELD_MS, easing: MOTION_EASE.out, fill: 'forwards' }) };
     };
     const publish = (insets: CanvasFitInsets) => {
       const state = useEditorStore.getState();

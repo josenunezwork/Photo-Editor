@@ -23,7 +23,7 @@ function AskAgainGlyph({ still }: Readonly<{ still: boolean }>): ReactNode {
     <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
     {/* The spark twinkles when its button is hovered or focused; under reduced motion it stays put. */}
     <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.5}
-      className={still ? undefined : 'origin-center transition-transform duration-[240ms] ease-[var(--ease-out)] [transform-box:fill-box] group-hover/askagain:rotate-45 group-focus-visible/askagain:rotate-45'} />
+      className={still ? undefined : 'origin-center transition-transform duration-[var(--mo-enter)] ease-[var(--ease-out)] [transform-box:fill-box] group-hover/askagain:rotate-45 group-focus-visible/askagain:rotate-45'} />
   </svg>;
 }
 

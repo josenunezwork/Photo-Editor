@@ -9,6 +9,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 export interface FillBarProps {
   label: string;
@@ -87,7 +88,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
     if (reduced || !element || typeof element.animate !== 'function') return;
     element.animate(
       [{ transform: 'translateX(-100%)', opacity: 0 }, { opacity: 0.9, offset: 0.4 }, { transform: 'translateX(100%)', opacity: 0 }],
-      { duration: 600, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      { duration: MOTION_MS.reveal, easing: MOTION_EASE.out },
     );
   };
 

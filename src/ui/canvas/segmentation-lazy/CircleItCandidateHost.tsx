@@ -553,7 +553,7 @@ export function CircleItCandidateHost({
                 return (
                   <label
                     className={
-                      'mt-0.5 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-1.5 transition-[background-color,color] duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent md:min-h-9 [@media(pointer:coarse)]:min-h-11 ' +
+                      'mt-0.5 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-1.5 transition-[background-color,color] duration-150 ease-pro focus-ring-has md:min-h-9 [@media(pointer:coarse)]:min-h-11 ' +
                       (selected
                         ? 'bg-accent-surface text-primary'
                         : 'text-secondary hover:bg-control-fill hover:text-primary')
@@ -600,7 +600,7 @@ export function CircleItCandidateHost({
               return (
                 <label
                   className={
-                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] focus-ring-has ' +
                     (selected
                       ? 'bg-accent-surface'
                       : 'bg-control-fill hover:bg-control-fill-hover')

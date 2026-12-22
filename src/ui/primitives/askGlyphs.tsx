@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { ASK_CORNER_SPARK, ASK_RING_RADIUS, askGlyphStrokeWidth, askSparkPath, type AskGlyphSize } from './askSpark';
-import { playLoop } from './motion';
+import { MOTION_EASE, MOTION_MS, playLoop } from './motion';
 import { usePrefersReducedMotion } from './compareSplit';
 
 /**
@@ -38,14 +38,14 @@ export { ASK_GLYPH_STROKE_PX } from './askSpark';
 
 export { ASK_BARE_CROSS_PATH, ASK_BARE_TICK_PATH } from './askSpark';
 
-const MO = { enter: 240, arrive: 320, swap: 160, stagger: 40, staggerSteps: 5, sparkDelay: 200, halfTempo: 1200 } as const;
+const MO = { enter: MOTION_MS.enter, arrive: MOTION_MS.arrive, swap: MOTION_MS.swap, stagger: MOTION_MS.stagger, staggerSteps: 5, sparkDelay: 200, halfTempo: MOTION_MS.tempo / 2 } as const;
 /** The app's ease-out (`--ease-out`), spelled out because Web Animations cannot read the custom property. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const EASE_OUT = MOTION_EASE.out;
 const TINT = 0.22;
 const SPARK_STROKE = 0.75;
 /** The full-size spark is `AskMark` itself, stroke and all, so swapping one for the other changes no pixel. */
 const FULL_SPARK_STROKE = 1.5;
-const TWINKLE = '[transform-box:fill-box] origin-center transition-transform duration-[240ms] motion-safe:group-hover:rotate-45 motion-safe:group-focus-visible:rotate-45';
+const TWINKLE = '[transform-box:fill-box] origin-center transition-transform duration-[var(--mo-enter)] motion-safe:group-hover:rotate-45 motion-safe:group-focus-visible:rotate-45';
 
 /**
  * `line` strokes; `tint` strokes and fills at 22%; `shade` is the tint with no stroke; `dot` is solid ink;

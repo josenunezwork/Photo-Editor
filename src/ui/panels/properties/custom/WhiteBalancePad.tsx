@@ -231,7 +231,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
   const x = clamp(Number.isFinite(fx) ? fx : 0.5, 0, 1);
   const y = clamp(Number.isFinite(fy) ? fy : 0.5, 0, 1);
   const motion = reduced || dragging ? '' : ' transition-transform duration-150 ease-pro';
-  const haloMotion = reduced ? '' : ' transition-[transform,opacity] duration-200 ease-pro';
+  const haloMotion = reduced ? '' : ' transition-[transform,opacity] duration-[var(--motion-base)] ease-pro';
   const temperatureText = formatNumber(temperature, temperatureRange.step);
   const tintText = formatNumber(tint, tintRange.step);
 
@@ -242,7 +242,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
       aria-valuemax={range.max} aria-valuemin={range.min} aria-valuenow={value}
       aria-valuetext={axis === 'temperature' ? `${temperatureText}, ${value < range.defaultValue ? 'cooler' : value > range.defaultValue ? 'warmer' : 'neutral'}`
         : `${tintText}, ${value < range.defaultValue ? 'greener' : value > range.defaultValue ? 'more magenta' : 'neutral'}`}
-      className="absolute inset-0 z-10 outline-none"
+      className="focus-ring absolute inset-0 z-10 rounded-floating"
       ref={node => { sliderRefs.current[axis] = node; }}
       role="slider" tabIndex={0}
       onBlur={() => { setFocused(false); if (!gesture.current.drag) settle(false); }}

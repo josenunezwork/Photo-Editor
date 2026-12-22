@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import type { AskAreaPoint } from './askAreaSegmentation';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 /** Motion tokens used here (press, swap, exit), in ms. */
-const MO = { press: 90, swap: 160, exit: 120 } as const;
+const MO = { press: MOTION_MS.press, swap: MOTION_MS.swap, exit: MOTION_MS.exit } as const;
 const CASING = 'rgb(18 18 24 / 0.85)';
 const CASING_PX = 3.5;
 const CORE_PX = 1.5;
@@ -124,7 +125,7 @@ export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom, t
       || radiusDocPx <= 0 || typeof ring.animate !== 'function') return;
     ring.animate(
       [{ transform: `scale(${String(before.radius / radiusDocPx)})` }, { transform: 'scale(1)' }],
-      { duration: MO.exit, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      { duration: MO.exit, easing: MOTION_EASE.out },
     );
   }, [mode, radiusDocPx, reduced, scale]);
 

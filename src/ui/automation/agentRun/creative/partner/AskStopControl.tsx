@@ -5,9 +5,9 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { AskTip } from './AskTip';
 import { ASK_CONTROL_CLASS } from './askCopy';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
-// Local copy of the motion tokens until the shared module exists on this base.
-const MO = { swap: 160, ring: 560 } as const;
+const MO = { swap: MOTION_MS.swap, ring: MOTION_MS.handoff } as const;
 
 export type AskStopControlProps = Readonly<{
   onStop: () => void;

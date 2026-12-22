@@ -110,6 +110,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
+--ease-switch:           cubic-bezier(0.34, 1.45, 0.64, 1);  /* a switch knob's overshoot, nothing else */
 --motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
 --motion-ai-reveal:      480ms;
 --motion-ai-region:      420ms;
@@ -255,6 +256,16 @@ the tokens above (`tailwind.config.js` keyframes read them): a quick fade with a
 `--motion-scale` pop on enter (`--motion-base` for dialogs, `--motion-fast` for menus and tooltips, `--motion-slow`
 for notices) and a `--motion-fast` ease-in exit. Animate only opacity and transform, never layout; pointer events and
 focus are live from the first frame. Under reduced motion the tokens collapse to 1 ms, 0 px and scale 1.
+Pick a duration by role, never by number: press `--mo-press` (90 ms), hover `--mo-hover` = `duration-150` (120 ms, the
+same with or without `mo-press`), exit `--mo-exit` (120 ms), swap in place `--mo-swap` (160 ms), panel and progress
+`--motion-base` (180 ms), enter `--mo-enter` (240 ms). Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
+`src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
+stylesheet's reduced-motion rule. `src/theme/motionFocusScan.contract.test.ts` fails on a one-off.
+
+Keyboard focus is one ring: 2 px, `--accent-hover`, drawn just inside the edge. Use `focus-ring` on the control,
+`focus-ring-within` on a field's frame, `focus-ring-has` on a card around a hidden radio or checkbox, `focus-ring-peer` on
+the face beside a hidden `peer` input. A control that names none of them gets the same ring from the base layer. Never
+write `outline-none` on something Tab reaches without one of these.
 
 System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
 Base text is 13px, qualified by the five-viewport UI census without raising a baseline limit.

@@ -64,7 +64,7 @@ function useStill(): boolean {
   return useSyncExternalStore(subscribeStill, prefersStill, () => false);
 }
 
-const EASE = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+const EASE = 'var(--ease-out)';
 const RING_RADIUS = 23;
 const RING_LENGTH = 100;
 const RING_GAP = 1.5;
@@ -178,7 +178,7 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
                   cx="28" cy="28" data-proof-sheet-arc={arc.bucket} fill="none" key={arc.bucket} pathLength={RING_LENGTH} r={RING_RADIUS}
                   stroke={BUCKET_TONE[arc.bucket]} strokeLinecap="butt" strokeOpacity={arc.bucket === 'ready' ? 0.6 : 1} strokeWidth="4"
                   strokeDasharray={`${drawn ? arc.length : 0} ${RING_LENGTH}`} strokeDashoffset={-arc.start}
-                  style={still ? undefined : { transition: `stroke-dasharray 320ms ${EASE} ${String(index * 80)}ms` } as CSSProperties}
+                  style={still ? undefined : { transition: `stroke-dasharray var(--mo-arrive) ${EASE} ${String(index * 80)}ms` } as CSSProperties}
                 />
               ))}
             </g>

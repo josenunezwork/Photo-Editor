@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -173,7 +173,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
     if (still) return;
     try {
       thumb.current?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: `scale(${askStrengthThumbScale(ASK_STRENGTH_DETENT).toString()})` }],
-        { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     } catch { /* Web Animations unavailable: the value and the fill still say it. */ }
   };
   const drag = (clientX: number, final: boolean) => {
@@ -232,7 +232,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
         {sheenRuns ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}
         <line data-ask-dose-detent="true" x1="50%" x2="50%" y1="-5" y2="5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity={0.7} />
         <svg x={`${percent.toString()}%`} overflow="visible" width="1" height="1">
-          <g ref={thumb} data-ask-dose-thumb="true" data-ask-dose-scale={scale} style={{ transform: `scale(${scale.toString()})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>
+          <g ref={thumb} data-ask-dose-thumb="true" data-ask-dose-scale={scale} style={{ transform: `scale(${scale.toString()})`, transition: still || held ? 'none' : 'transform var(--mo-swap) var(--ease-out)' }}>
             <path d={SPARK_PATH} transform="translate(-8 -8)" fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
           </g>
         </svg>

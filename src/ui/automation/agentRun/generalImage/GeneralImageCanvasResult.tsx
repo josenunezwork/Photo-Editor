@@ -38,7 +38,7 @@ import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnerg
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
-import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -309,7 +309,7 @@ function DrawnOutline({ order, reducedMotion }: Readonly<{ order: number; reduce
     const element = group.current;
     if (reducedMotion || !element) return undefined;
     const duration = motionMs('--motion-slow', 240) * 1.5;
-    const easing = motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)');
+    const easing = motionToken('--ease-out', MOTION_EASE.out);
     const animations = [...element.querySelectorAll('rect')].flatMap(rect => typeof rect.animate === 'function'
       ? [rect.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration, delay: order * 60, easing, fill: 'backwards' })] : []);
     return () => { for (const animation of animations) animation.cancel(); };

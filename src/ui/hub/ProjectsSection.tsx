@@ -250,7 +250,7 @@ const DropLandingTileView = memo(function DropLandingTileView({ name, src, state
     <li className="flex min-w-0 flex-col rounded-lg" data-hub-drop-tile={state}>
       <div className="relative w-full overflow-hidden rounded-lg bg-panel p-1" style={{ height: DROP_TILE_SIZE.height }}>
         {src ? (
-          <img alt="" className="h-full w-full object-contain transition-[opacity,filter] duration-300 ease-pro motion-reduce:transition-none"
+          <img alt="" className="h-full w-full object-contain transition-[opacity,filter] duration-[var(--motion-slow)] ease-pro motion-reduce:transition-none"
             decoding="async" draggable={false} loading="lazy" src={src}
             style={{ opacity: lit ? 1 : 0.4, filter: lit ? 'none' : 'saturate(0.5)' }} />
         ) : (

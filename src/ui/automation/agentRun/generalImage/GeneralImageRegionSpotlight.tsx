@@ -118,7 +118,7 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, doc
       </g>
     </svg> : null}
     {badges.map(region => <span key={region.id} data-general-image-region-badge={region.id} data-unseen={numbersOnPhoto ? 'true' : undefined}
-      className={`numeric absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-[120ms] ease-[var(--ease-out)] ${numbersOnPhoto ? 'pointer-events-none opacity-0' : 'pointer-events-auto'} ${linked === region.id ? 'bg-ask' : ''}`}
+      className={`numeric absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-150 ease-[var(--ease-out)] ${numbersOnPhoto ? 'pointer-events-none opacity-0' : 'pointer-events-auto'} ${linked === region.id ? 'bg-ask' : ''}`}
       style={{ left: region.box.left + BADGE_INSET, top: region.box.top + BADGE_INSET, backgroundColor: linked === region.id ? undefined : CASING }}
       onPointerEnter={() => { setLinkedRegion(region.id); }} onPointerLeave={() => { releaseLinkedRegion(region.id); }}
       onPointerDown={numbersOnPhoto ? undefined : hold}>{String(region.number)}</span>)}

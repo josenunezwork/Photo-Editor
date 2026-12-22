@@ -514,7 +514,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
       const isSelected = selectedCandidateDigest === candidate.candidateDigest;
       const radioDisabled = approvedCandidateDigest !== null || generationState === 'approving';
       const radioId = `creative-direction-input-${candidate.candidateDigest}`;
-      return <div className={`focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded-floating transition-[background-color,box-shadow] duration-150 ease-pro ${isSelected ? 'bg-accent-surface' : 'bg-panel hover:bg-hover'}`} key={candidate.candidateDigest}>
+      return <div className={`focus-ring-has overflow-hidden rounded-floating transition-[background-color,box-shadow] duration-150 ease-pro ${isSelected ? 'bg-accent-surface' : 'bg-panel hover:bg-hover'}`} key={candidate.candidateDigest}>
         <label className={radioDisabled ? 'block cursor-default' : 'block cursor-pointer'} htmlFor={radioId}>
           <img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} />
         </label>

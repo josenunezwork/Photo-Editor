@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
 /**
  * More Options' own drawings: a 14 px leading glyph per option row and the 16 px two-slider mark on the disclosure's
@@ -8,7 +9,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
  * Decorative only: the row's words carry the meaning, so every root is `aria-hidden`.
  */
 
-const MO = { swap: 160 } as const;
+const MO = { swap: MOTION_MS.swap } as const;
 const TINT = 0.22;
 /** Screen-px stroke converted to grid units: 1.5 px at 14 and 16 px. */
 const stroke = (size: 14 | 16) => 1.5 * 16 / size;

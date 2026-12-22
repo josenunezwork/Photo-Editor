@@ -286,7 +286,7 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
     };
   };
 
-  const motion = 'transition-transform ease-pro motion-reduce:transition-none ' + (dragging ? 'duration-75' : 'duration-150');
+  const motion = 'transition-transform ease-pro motion-reduce:transition-none ' + (dragging ? 'duration-[var(--mo-press)]' : 'duration-150');
   return (
     <div role="group" aria-label="Wave preview" className={'space-y-1.5 ' + (className ?? '')}>
       <div ref={stripRef} data-wavescope-strip="" data-dragging={dragging ? '' : undefined}
@@ -322,14 +322,14 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
           className="group/handle absolute inset-y-0 right-0 w-6 cursor-ns-resize outline-none [@media(pointer:coarse)]:w-11">
           <div className={'flex size-full items-center justify-center ' + motion}
             style={{ transform: 'translateY(' + (-geometry.crest * (MAX_CREST / VIEW_H) * 100).toFixed(3) + '%)' }}>
-            <span className="size-2.5 rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className="size-2.5 rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
           </div>
         </div>
         <div {...sliderProps('wavelength', 'horizontal')} data-wavescope-handle="wavelength"
           className="group/handle absolute inset-x-0 bottom-0 h-4 cursor-ew-resize outline-none [@media(pointer:coarse)]:h-11">
           <div className={'flex h-full w-full items-end pb-[3px] ' + motion}
             style={{ transform: 'translateX(' + (geometry.wavelengthShare * 100).toFixed(3) + '%)' }}>
-            <span className="-ml-1 h-2.5 w-2 rounded-[2px] bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className="-ml-1 h-2.5 w-2 rounded-[2px] bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
           </div>
         </div>
       </div>

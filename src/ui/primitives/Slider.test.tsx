@@ -213,7 +213,7 @@ describe('Slider', () => {
     const dot = screen.getByRole('slider', { name: 'Hue' }).querySelector('span') as HTMLElement;
     expect(dot.className).toContain('[@media(pointer:fine)]:group-hover:[scale:1.15]');
     expect(dot.className).toContain('[@media(pointer:fine)]:group-active:[scale:1.15]');
-    expect(dot.className).toContain('duration-[120ms]');
+    expect(dot.className).toContain('duration-150');
     expect(dot.className).toContain('motion-reduce:transition-none');
     // A clearer keyboard focus: a ring around the dot itself, not only the 24px box.
     expect(dot.className).toContain('group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover)');

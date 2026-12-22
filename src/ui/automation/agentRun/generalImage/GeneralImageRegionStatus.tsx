@@ -51,7 +51,7 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
         const bounds = COPY.regionBounds(region.bounds.x, region.bounds.y, region.bounds.width, region.bounds.height);
         const leave = (event: FocusEvent<HTMLLIElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) releaseLinkedRegion(region.id); };
         return <li key={region.id} data-general-image-region-row={region.id} data-linked={linked === region.id ? 'true' : undefined}
-          className={`grid gap-1 rounded border p-2 transition-colors duration-[120ms] ease-[var(--ease-out)] ${linked === region.id ? 'border-ask bg-ask-muted' : 'border-border bg-panel-raised'}`}
+          className={`grid gap-1 rounded border p-2 transition-colors duration-150 ease-[var(--ease-out)] ${linked === region.id ? 'border-ask bg-ask-muted' : 'border-border bg-panel-raised'}`}
           onPointerEnter={() => { setLinkedRegion(region.id); }} onPointerLeave={() => { releaseLinkedRegion(region.id); }}
           onFocus={() => { setLinkedRegion(region.id); }} onBlur={leave}>
         <p className="flex items-center gap-2 text-[12px] font-medium text-primary">{sized ? <GeneralImageRegionLocator bounds={region.bounds} source={sized} label={bounds} /> : null}{COPY.regionName(index + 1)}</p>

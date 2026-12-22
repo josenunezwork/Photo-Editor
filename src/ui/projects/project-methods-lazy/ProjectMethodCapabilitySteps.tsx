@@ -100,17 +100,15 @@ function StepConnector({ bridged }: { readonly bridged: boolean }) {
   );
 }
 
-const SWITCH_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
-
-/** 28x16 switch visual; the knob springs 160ms, the track fills with the action hue. */
+/** 28x16 switch visual; the knob springs like the shared Switch, the track fills with the action hue. */
 function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
   const still = prefersReducedMotion();
   const track: CSSProperties = {
-    transition: still ? 'none' : 'background-color 160ms ease-out',
+    transition: still ? 'none' : 'background-color var(--motion-fast) var(--ease-out)',
   };
   const knob: CSSProperties = {
     transform: `translateX(${enabled ? 12 : 0}px)`,
-    transition: still ? 'none' : `transform 160ms ${SWITCH_EASE}`,
+    transition: still ? 'none' : 'transform var(--motion-base) var(--ease-switch)',
   };
   return (
     <span

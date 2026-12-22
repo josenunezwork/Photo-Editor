@@ -5,6 +5,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 import { askReducedMotion, coverAskPhotoForRequest, holdAskCoverPlayer, holdAskDiscardWipePlayer, playAskDiscardWipe } from './askBeforePlayers';
+import { MOTION_EASE } from '@/ui/primitives/motion';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 
@@ -23,7 +24,7 @@ const COVER_MAX_MS = 8000;
 /** Discard refused or slow: the photo is shown again rather than held under a picture. */
 const DISCARD_SETTLE_MS = 1000;
 const WIPE_EASING = 'cubic-bezier(0.65, 0, 0.35, 1)';
-const UNWIPE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+const UNWIPE_EASING = MOTION_EASE.out;
 
 export { askReducedMotion, coverAskPhotoForRequest, playAskDiscardWipe };
 

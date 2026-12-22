@@ -1,6 +1,6 @@
 import { ASK_CROSS_PATH, ASK_RING_RADIUS, ASK_TICK_PATH, askGlyphStrokeWidth, type AskGlyphSize } from './askSpark';
 import { useRef } from 'react';
-import { useSvgLoopsPauseWhenHidden } from './motion';
+import { MOTION_MS, useSvgLoopsPauseWhenHidden } from './motion';
 import { usePrefersReducedMotion } from './compareSplit';
 
 export { ASK_CROSS_PATH, ASK_TICK_PATH } from './askSpark';
@@ -10,8 +10,7 @@ export type AskStatusState = 'open' | 'pending' | 'met' | 'review' | 'look' | 'c
 export type AskStatusSize = AskGlyphSize;
 export type AskStatusMotion = 'orbit' | 'draw';
 
-// Local motion tokens until the shared motion module lands.
-const MO = { tempo: 2400, confirmDraw: 220 } as const;
+const MO = { tempo: MOTION_MS.tempo, confirmDraw: MOTION_MS.tick } as const;
 const SETTLE_SPLINE = '0.16 1 0.3 1';
 
 /** Stroke in screen px: 12 -> 1.25, 14/16/20 -> 1.5, 24 -> 1.75, 32 -> 2; returned in grid units. The family's table. */

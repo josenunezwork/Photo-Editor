@@ -27,7 +27,7 @@ export function BusyMark({ size = 14, progress = null, onFill = false }: Readonl
       <circle {...stroke} data-busy-mark-track="true" stroke="currentColor" opacity={onFill ? 0.35 : 0.22} />
       <g transform={known ? 'rotate(-90 8 8)' : undefined}>
         <circle {...stroke} data-busy-mark-arc="true" stroke="currentColor" strokeDasharray={`${String(arc)} ${String(LENGTH)}`}
-          style={known ? { transition: 'stroke-dasharray 240ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))' } : undefined}
+          style={known ? { transition: 'stroke-dasharray var(--motion-base) var(--ease-out)' } : undefined}
           {...(known ? {} : { transform: 'rotate(-90 8 8)' })} />
         {!known && !still && <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 2000)}s`} repeatCount="indefinite" />}
       </g>

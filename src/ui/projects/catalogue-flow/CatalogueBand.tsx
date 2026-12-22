@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
-import { MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -216,7 +216,7 @@ const SEGMENT_LIMIT = 16;
 const TRACK_WIDTH = 160;
 const TRACK_HEIGHT = 8;
 /** One left-to-right sweep when a batch completes: inside the 120-320ms band. */
-const SWEEP_MS = 320;
+const SWEEP_MS = MOTION_MS.arrive;
 const SETTLE_MS = 480;
 
 /** The batch the band's own words already count ("Adding 3 of 14…"), or null when they name no count. */
@@ -272,7 +272,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
     const element = light.current;
     if (!sweeping || !element || typeof element.animate !== 'function') return;
     element.animate([{ transform: 'translateX(-100%)', opacity: 1 }, { transform: 'translateX(200%)', opacity: 1 }],
-      { duration: SWEEP_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'both' });
+      { duration: SWEEP_MS, easing: MOTION_EASE.out, fill: 'both' });
   }, [sweeping]);
   const { done, total } = batch;
   const failed = new Set(batch.failedAt ?? []);
@@ -294,7 +294,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={3}
             data-segment={state}
             style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--border-control)',
-              opacity: live ? 0.45 : 1, transition: 'fill 160ms var(--ease-out)' }}>
+              opacity: live ? 0.45 : 1, transition: 'fill var(--mo-swap) var(--ease-out)' }}>
             {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </rect>;
         }) : <>
@@ -308,7 +308,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           <g mask={`url(#${mask})`}>
             <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
             <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
-              style={{ width: (done / total) * TRACK_WIDTH, fill: tone, transition: 'width 240ms var(--ease-out)' }} />
+              style={{ width: (done / total) * TRACK_WIDTH, fill: tone, transition: 'width var(--motion-base) var(--ease-out)' }} />
             {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
           </g>
         </>}
@@ -338,7 +338,7 @@ function RunSplitTrack({ split }: Readonly<{ split: CatalogueRunSplit }>) {
     style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
     {SPLIT_PARTS.map(part => <span key={part.key} className={`h-full min-w-0 ${part.className}`} data-split-part={part.key} data-split-count={counts[part.key]}
       style={{ flexGrow: counts[part.key], flexBasis: 0, background: part.key === 'todo' ? 'var(--border-control)' : undefined,
-        transition: still ? 'none' : 'flex-grow 240ms cubic-bezier(0.2, 0, 0, 1)' }} />)}
+        transition: still ? 'none' : 'flex-grow var(--motion-base) var(--ease-out)' }} />)}
   </span>;
 }
 
@@ -528,7 +528,7 @@ export function CatalogueInlineNotice({
     <span
       aria-atomic="true"
       aria-live="polite"
-      className={`min-w-0 max-w-[45%] shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-in)] motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
+      className={`min-w-0 max-w-[45%] shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-in motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
       data-catalogue-band-notice={current}
       title={notice}
     >
