@@ -105,7 +105,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={EFFECT_WORKSPACE_COPY.backToStack} onClick={onBack} side="right" size="sm" tooltip={EFFECT_WORKSPACE_COPY.backToStack}>
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 self-center">
           {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
           <div className="min-w-0 break-words text-[12px] font-semibold leading-4 text-primary" data-effect-title="">
             <span className="mr-1.5 min-w-0 break-words" title={label}>{label}<span className="sr-only">, </span></span>
