@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
@@ -40,6 +40,15 @@ function hasExpandedMenu(trigger: HTMLElement | null): boolean {
   return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
 }
 
+/**
+ * Focus the app moved after a click (a closed panel hands it back to its button) says nothing: that bubble would sit
+ * over the controls beside it until the next blur. Keyboard focus and a pointer at rest still open it.
+ */
+function focusedWithoutKeys(trigger: HTMLElement | null): boolean {
+  if (!trigger || document.activeElement !== trigger) return false;
+  try { return !trigger.matches(':focus-visible') && !trigger.matches(':hover'); } catch { return false; }
+}
+
 export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
@@ -50,6 +59,9 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   const words = written?.text ?? content;
   const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  // Read at open time: a panel focused as it mounts opens before Radix holds this render's callback.
+  const triggerNow = useRef<HTMLElement | null>(null);
+  const attachTrigger = useCallback((node: HTMLElement | null) => { triggerNow.current = node; setTrigger(node); }, []);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
 
@@ -74,7 +86,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       // The bubble lets the pointer through, so Radix's grace area for reaching it would only hold back the next tooltip.
       disableHoverableContent
       onOpenChange={(next) => {
-        const allowed = next && !silent && !hasExpandedMenu(trigger);
+        const allowed = next && !silent && !hasExpandedMenu(trigger) && !focusedWithoutKeys(triggerNow.current);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
         // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
         setInternalOpen(allowed && open !== false);
@@ -82,7 +94,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       }}
       open={!silent && !menuExpanded && (open ?? internalOpen)}
     >
-      <TooltipPrimitive.Trigger asChild ref={setTrigger}>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger asChild ref={attachTrigger}>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
