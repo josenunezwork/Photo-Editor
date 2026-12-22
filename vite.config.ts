@@ -535,6 +535,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
@@ -818,6 +820,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The store's own draft slice, and copy that names the Option/Alt key: both import editor-core modules statically.
   { chunk: 'editor-core', match: 'exact', path: 'src/state/slices/layerPropertyDraftSlice.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
+  // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -1182,6 +1186,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The look model question inside the look dialog, its review and a set's saved look, all in this chunk; unpinned it was
   // install-precached though nothing precached reaches it.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelNeedLine.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelRunLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/objectModelNeed.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoBrandRaster.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoPrepSubject.ts' },

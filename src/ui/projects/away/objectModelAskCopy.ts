@@ -22,6 +22,10 @@ export const OBJECT_MODEL_ASK_COPY = {
   /** After Not Now: what stays undone, with the way back to the question beside it. */
   without: (photos: number) => `${countNoun(photos, 'photo')} can’t get this look without the download.`,
   askAgain: 'Download…',
+  /** After Not Now to the question before a run: the next Apply runs without the model. */
+  applyWithout: 'Apply works without the download. Photos that need it will wait for a check.',
   /** The download the person asked for is in; the try that stopped for it waits for their press. */
   finished: 'The download is finished.',
+  /** The same, under a finished run whose photos were held without the model: nothing applies the look by itself. */
+  finishedApplyAgain: 'Download finished. Apply the look again to do the photos that were waiting.',
 } as const;

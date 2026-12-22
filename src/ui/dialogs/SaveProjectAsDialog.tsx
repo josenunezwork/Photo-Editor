@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { FileDown, TriangleAlert } from 'lucide-react';
 
+import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { projectFileNamePreview } from '@/lib/project/projectFileKinds';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -71,6 +72,7 @@ export function SaveProjectAsDialog({
   // repeated the field.
   const showFileNamePreview = fileNamePreview.downloadName !== fileName.trim();
   const directDownloads = savesGoStraightToDownloads();
+  const choosesFile = supportsSaveFilePicker();
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -132,7 +134,8 @@ export function SaveProjectAsDialog({
         // The save's own notice names the file and where it went; only an uncertain result stays here to be read.
         retiredRef.current = true;
         onOpenChange(false);
-      } else {
+      } else if (refusal !== null || !choosesFile) {
+        // With a Save dialog, a save that gives no reason was cancelled there.
         setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
       }
     } catch {

@@ -30,9 +30,10 @@ export function useGeneralImageReconnect() {
 /**
  * A lost pairing, drawn as the engine door: the door picks the one fix for the engine's state (Copy Start Command when
  * it is off, Reconnect once it is back) and Reconnect stays the caller's own press, which rebinds its form.
+ * `quiet`: the reply beside it already has the view's one filled button.
  */
-export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
+export function GeneralImageReconnect({ phase, reconnecting, disabled, quiet, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; quiet?: boolean; onReconnect: () => void }>) {
   return <div className="grid gap-1" data-general-image-reconnect>
-    <EngineDoorSeat phase={phase} reconnect={{ reconnecting, disabled, onReconnect }} />
+    <EngineDoorSeat phase={phase} quiet={quiet} reconnect={{ reconnecting, disabled, onReconnect }} />
   </div>;
 }

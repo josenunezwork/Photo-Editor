@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -495,4 +495,35 @@ it('stays on the photo when its Keep ran from outside the 100% view (Keep All or
   mounted.rerender(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ status: 'kept' }))} />);
   expect(onInspect).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it('a kept photo hands focus to the next draft, and to its own first control when no draft is left', () => {
+  const keepButton = (ordinal: number) => document.querySelector<HTMLButtonElement>(`[data-ask-set-keep="${ordinal}"]`)!;
+  const focusedTile = () => document.activeElement?.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
+  // A browser drops focus from a button that greys. jsdom keeps it there, and ignores blur() on a disabled button.
+  const dropFocus = () => act(() => {
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    elsewhere.focus();
+    elsewhere.remove();
+  });
+  const kept = (item: AskSetTileView): AskSetTileView => ({ ...item, status: 'kept', canUndo: true });
+  const at = (tiles: readonly AskSetTileView[]) => <AskSetReviewSurface {...props(null, vi.fn(), vi.fn(), tiles, { inline: false })} />;
+  const [one, two, three] = TILES as [AskSetTileView, AskSetTileView, AskSetTileView];
+  const mounted = render(at([one, two, three]));
+  act(() => keepButton(2).focus());
+
+  mounted.rerender(at([one, { ...two, busyAction: 'keeping' }, three]));
+  dropFocus();
+  mounted.rerender(at([one, { ...two, busyAction: 'keeping' }, three]));
+  expect(document.activeElement).toBe(document.body);
+
+  mounted.rerender(at([one, three, kept(two)]));
+  expect(focusedTile()).toBe('3');
+
+  act(() => keepButton(3).focus());
+  mounted.rerender(at([{ ...one, skipped: true }, { ...three, busyAction: 'keeping' }, kept(two)]));
+  dropFocus();
+  mounted.rerender(at([{ ...one, skipped: true }, { ...three, busyAction: 'keeping' }, kept(two)]));
+  mounted.rerender(at([{ ...one, skipped: true }, kept(two), kept(three)]));
+  expect(focusedTile()).toBe('3');
 });

@@ -190,7 +190,7 @@ describe('Project Mission Scope V1', () => {
         refId('0'),
         documents,
       ),
-    ).toThrow(/matched 1400 images.*1000-target Batch Treatment cap/i);
+    ).toThrow(/matched 1,400 images.*1000-target Batch Treatment cap/i);
 
     const bounded = createProjectMissionScopeV1(
       {

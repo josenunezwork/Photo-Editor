@@ -8,6 +8,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   region: 'Send to the engine',
+  /**
+   * On a card Ask opened by itself. It says nothing about sending: with a remembered setup that shares previews, the open
+   * card already gives the photo to the engine on this computer (`GeneralImagePhotoWarmup`).
+   */
+  deviceCannot: 'Ask can’t do this on this device, so it needs the image engine.',
   markArea: 'Mark the area',
   markAreaHint: 'Point at or brush what should change before sending.',
   /** Alt text for the larger preview of the marked area, shown so the person can confirm the target before sending. */

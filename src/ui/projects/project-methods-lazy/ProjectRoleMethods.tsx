@@ -802,7 +802,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           renderItem={row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
             {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
             <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
-            <Tooltip content={COPY.exportCopy} side="top"><button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
+            <Tooltip content={COPY.exportCopy} side="top"><button aria-label={COPY.exportCopy} aria-description={title(row.photoId)} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
               () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><Download {...GLYPH} /></button></Tooltip></span>
           </li>}
         />
@@ -1035,7 +1035,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           renderItem={row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
             {rowThumbPair(row.photoId)}
             <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
-            <Tooltip content={COPY.exportCopy} side="bottom"><button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
+            <Tooltip content={COPY.exportCopy} side="bottom"><button aria-label={COPY.exportCopy} aria-description={title(row.photoId)} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
               () => reproduceApprovedRoleOutput(method, row, read))}><Download {...GLYPH} /></button></Tooltip></span>
           </li>}
         />
