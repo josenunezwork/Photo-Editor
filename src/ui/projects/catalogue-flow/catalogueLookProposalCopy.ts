@@ -41,7 +41,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
     : `${countNoun(count, 'photo')} are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
   /** The page's line above asks before the look model is fetched; the suggestion goes on once it is answered. */
-  waitingForModel: 'Waiting for your answer about the download above.',
+  waitingForModel: 'Press Download above to try this look on your photos.',
   /** The first look on this device fetches its model once; the size is the download's own total, in decimal MB. */
   downloadingModel: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
     `Downloading the look model (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,
