@@ -76,8 +76,8 @@ describe('canvas view bar zoom notice', () => {
     expect(screen.getByRole('status').textContent).toBe('Enter a complete zoom percentage.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(useEditorStore.getState().viewport.zoom).toBe(1.2);
-    expect(input.value).toBe('120');
+    expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
+    expect(input.value).toBe('150');
     expect(screen.queryByRole('status')).toBeNull();
   });
 

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 
 import { isZoomPercentOutOfRange, parseZoomPercentInput, parseZoomPercentRaw } from '@/lib/shell/viewportZoom';
+import { finishViewportGlide } from '@/lib/shell/viewportGlide';
 import type { ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
@@ -175,6 +176,8 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
     let draft = draftRef.current;
     if (draft?.phase === 'settling') return;
     if (!draft) {
+      // Typing right after a step or Fit: the view must be at rest, or its next frame would retire the entry.
+      finishViewportGlide();
       const state = useEditorStore.getState();
       if (!state.document) return;
       draft = {

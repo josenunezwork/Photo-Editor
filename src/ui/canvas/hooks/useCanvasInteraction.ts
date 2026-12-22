@@ -80,6 +80,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { nextZoomPercent, snapZoomStep, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
@@ -6829,8 +6830,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   /** One Zoom tool click: the same stops as the zoom keys, about the clicked point. */
   const zoomStepAt = (direction: ZoomStepDirection, at: LocalPoint) => {
-    zoomAtPoint(at.x, at.y, nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
-    showZoomReadout(useEditorStore.getState().viewport.zoom);
+    glideViewportChange(useEditorStore.getState, () => {
+      zoomAtPoint(at.x, at.y, nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
+      showZoomReadout(useEditorStore.getState().viewport.zoom);
+    });
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {

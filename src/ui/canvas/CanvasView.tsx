@@ -169,6 +169,7 @@ import {
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
@@ -7467,7 +7468,7 @@ export function CanvasView() {
       return;
     }
 
-    setViewport(nextViewport);
+    glideViewportChange(useEditorStore.getState, () => setViewport(nextViewport));
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {

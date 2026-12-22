@@ -11,6 +11,7 @@ import {
 } from '@/lib/shell/canvasHud';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
 import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -180,7 +181,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    stepViewportZoomAtCenter(useEditorStore.getState, direction);
+    glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, direction));
   }, []);
   const zoomDraft = useViewportZoomDraft({
     disabled: !hasDocument,
@@ -191,9 +192,8 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   });
 
   const buttons = useStableHandlers({
-    actualSize: () => {
-      actualSize();
-    },
+    actualSize: () => glideViewportChange(useEditorStore.getState, actualSize),
+    fit: () => glideViewportChange(useEditorStore.getState, fitToWindow),
     compare: () => {
       if (compareEffectsPeek) {
         setCompareEffectsPeek(false);
@@ -293,7 +293,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       </Tooltip>
       <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
+      <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={buttons.fit} tooltip={fitMeta.tooltip} />
       {/*
         Actual size wears the Navigator's treatment — the literal `100%` — and
         not an icon. `Scan` already means "fit the selection in view" both in

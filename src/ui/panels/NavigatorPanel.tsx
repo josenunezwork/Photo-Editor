@@ -27,6 +27,7 @@ import {
   viewportZoomActionTooltip,
   type ZoomStepDirection,
 } from '@/lib/shell/viewportZoom';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
@@ -173,8 +174,6 @@ export function NavigatorPanel() {
   const documentHeight = useEditorStore((state) => state.document?.height ?? 0);
   const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
   const activeLayer = useEditorStore((state) => activeLayerOf(state.document));
-  const fitToWindow = useEditorStore((state) => state.fitToWindow);
-  const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const admittedPointerIdRef = useRef<number | null>(null);
   // Where inside the view rectangle the drag took hold, in minimap pixels from its centre, so the
@@ -418,8 +417,11 @@ export function NavigatorPanel() {
     }
   }, [setCursor]);
 
+  const fitView = useCallback(() => glideViewportChange(useEditorStore.getState, useEditorStore.getState().fitToWindow), []);
+  const showActualSize = useCallback(() => glideViewportChange(useEditorStore.getState, useEditorStore.getState().actualSize), []);
+
   const stepZoom = useCallback((direction: ZoomStepDirection) => {
-    stepViewportZoomAtCenter(useEditorStore.getState, direction);
+    glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, direction));
   }, []);
 
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLCanvasElement>) => {
@@ -462,7 +464,7 @@ export function NavigatorPanel() {
     );
 
     if (nextViewport) {
-      setViewport(nextViewport);
+      glideViewportChange(useEditorStore.getState, () => setViewport(nextViewport));
     }
   }, []);
 
@@ -497,7 +499,7 @@ export function NavigatorPanel() {
             // is exact at any rendered size.
             className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded-floating bg-canvas"
             onKeyDown={handleKeyDown}
-            onDoubleClick={fitToWindow}
+            onDoubleClick={fitView}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
               const admittedPointerId = admittedPointerIdRef.current;
@@ -579,14 +581,14 @@ export function NavigatorPanel() {
             </NavigatorIconButton>
           </div>
           <NavigatorZoomRow onStep={stepZoom} zoom={viewport.zoom}>
-            <NavigatorIconButton label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip}>
+            <NavigatorIconButton label={fitMeta.label} onClick={fitView} tooltip={fitMeta.tooltip}>
               <Scan aria-hidden="true" className="h-4 w-4" />
             </NavigatorIconButton>
             <Tooltip content={actualSizeMeta.tooltip} side="top">
               <button
                 aria-label={actualSizeMeta.label}
                 className={TEXT_BUTTON_CLASS + ' h-8 [@media(pointer:coarse)]:h-11'}
-                onClick={actualSize}
+                onClick={showActualSize}
                 type="button"
               >
                 100%
