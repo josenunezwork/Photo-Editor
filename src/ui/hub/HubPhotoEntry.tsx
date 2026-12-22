@@ -180,7 +180,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-control px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
         <Spot name="photoDrop" size={96} />
         <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
-        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
+        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.doorDetail}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
             <button className={prominent ? BUTTON_PRIMARY_LARGE : BUTTON_SECONDARY_LARGE} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
