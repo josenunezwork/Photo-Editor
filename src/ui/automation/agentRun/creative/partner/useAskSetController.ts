@@ -23,7 +23,7 @@ import {
   type AskSetProjectLookSample,
 } from './askSetToProjectLook';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
-import type { AskSetResolvedScope, AskSetSessionView, AskSetReplanTileData } from './askSetTypes';
+import type { AskSetResolvedScope, AskSetSessionView, AskSetReplanTileData, AskSetTileView } from './askSetTypes';
 import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } from './askSetTilePure';
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
@@ -782,7 +782,10 @@ export function useAskSetController(options: {
   const close = useCallback(() => {
     // Read before the tiles go: drafts nobody kept are discarded here, and their request must stop pointing at them.
     const discarded = tilesRef.current.some(tile => tile.afterUrl !== null && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone');
-    const kept = tilesRef.current.filter(tile => tile.status === 'kept').length;
+    const unsure = (tile: AskSetTileView) => tile.busyAction === 'keeping' || tile.busyAction === 'undoing' || tile.note === COPY.noteKeepUnconfirmed;
+    const unconfirmed = tilesRef.current.filter(unsure).length;
+    const kept = tilesRef.current.filter(tile => tile.status === 'kept' && !unsure(tile)).length;
+    const engineUsed = engineSpendSourceRef.current !== null;
     const answerRequest = setReplyRef.current;
     setReplyRef.current = null;
     beginSetLifecycleEvent('close');
@@ -830,7 +833,7 @@ export function useAskSetController(options: {
     setIntent(null);
     setProjectId(null);
     setInspection(null);
-    if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept), kept > 0);
+    if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept, unconfirmed, engineUsed), kept > 0, undefined, undefined, true);
   }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.

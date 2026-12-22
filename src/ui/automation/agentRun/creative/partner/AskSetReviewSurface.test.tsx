@@ -647,6 +647,23 @@ it('asks which photo to send first, with the control that opens it, when nothing
   expect(start).not.toHaveBeenCalled();
 });
 
+it('never lets another photo stand in for the chosen one, and tells two photos of one name apart', () => {
+  const base = makeView();
+  const tile = (n: number, name: string) => makeTile({ id: `t-${n}`, ordinal: n, name, projectRefId: `ref-${n}`, status: 'needs-engine', afterUrl: null });
+  const view = (tiles: AskSetTileView[]) => makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' }, tiles });
+  const open = vi.fn();
+  const surface = (tiles: AskSetTileView[]) => <AskSetReviewSurface {...surfaceProps(view(tiles))} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => true }} />;
+  const shown = render(surface([tile(1, 'shoe.jpg'), tile(2, 'shoe.jpg'), tile(3, 'hat.jpg')]));
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+  expect(screen.getByRole('combobox', { name: 'Photo to send first' }).textContent).toContain('#1 shoe.jpg');
+  shown.rerender(surface([tile(2, 'shoe.jpg'), tile(3, 'hat.jpg')]));
+  const press = screen.getByRole<HTMLButtonElement>('button', { name: 'Open Photo' });
+  expect(press.disabled).toBe(true);
+  fireEvent.click(press);
+  expect(open).not.toHaveBeenCalled();
+});
+
 it('opens the engine straight away when the opener knows the photo', () => {
   const base = makeView();
   const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
@@ -989,17 +1006,29 @@ it('routes K from the focused tile and Keep All control to their respective acti
   expect(props.onKeepTile).toHaveBeenCalledTimes(1);
 });
 
+const allKeptView = () => { const base = makeView(); return makeView({ tiles: base.tiles.map(tile => ({ ...tile, status: 'kept' as const, checked: false })) }); };
+
 describe('Close Review and Escape guard for live image engine work', () => {
-  it('closes immediately on Escape or Close Review for an ordinary on-device set', () => {
+  it('closes at once on Close Review for an on-device set, and on Escape only with no unkept draft', () => {
     const props = surfaceProps(makeView());
-    render(<AskSetReviewSurface {...props} />);
+    const shown = render(<AskSetReviewSurface {...props} />);
     const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
 
-    fireEvent.keyDown(surface, { key: 'Escape' });
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    // Escape never drops drafts by itself, from the review, the page or Ask's box.
+    for (const from of [surface, document.body]) {
+      act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+      fireEvent.keyDown(from, { key: 'Escape' });
+      fireEvent.keyUp(from, { key: 'Escape' });
+      expect(props.onClose).not.toHaveBeenCalled();
+      const dialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+      expect(dialog.textContent).toMatch(/Closing discards \d+ unkept drafts?\./u);
+      fireEvent.click(within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel }));
+    }
 
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    shown.rerender(<AskSetReviewSurface {...props} view={allKeptView()} />);
+    fireEvent.keyDown(surface, { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -1010,7 +1039,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     document.body.append(box);
     try {
       box.focus();
-      const props = surfaceProps(makeView());
+      const props = surfaceProps(allKeptView());
       const shown = render(<AskSetReviewSurface {...props} />);
       // The box's own Escape (clearing words) is consumed there and is not the review's.
       const cleared = (event: KeyboardEvent) => event.preventDefault();

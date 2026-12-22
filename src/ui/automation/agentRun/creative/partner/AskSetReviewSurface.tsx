@@ -1808,7 +1808,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   // What the open button would send for: the queued photos, or the included ones while none is queued.
   const enginePhotos: readonly AskSetEnginePhoto[] = view.tiles
     .filter(t => !t.skipped && (!engineQueueUsed || t.status === 'needs-engine' && !t.engineDraft && !t.engineTaskOpen))
-    .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name }] : []);
+    .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name, ordinal: t.ordinal }] : []);
   const choosingShown = choosingPhoto && !groupCard && Boolean(engineWords) && !view.engineStarted && !nothingToRun
     && canReviewEngine && !hasRunEngineAbove && !view.preparing && !view.keepingAll && enginePhotos.length > 0;
   const openEngineFor = (words: string, photoId?: string) => { setChoosingPhoto(false); if (photoId === undefined) engineCost?.onOpenEngine(words); else engineCost?.onOpenEngine(words, photoId); };
@@ -1829,6 +1829,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     ignoreHeldKeyUntilRelease();
     if (confirmShown) cancelConfirmEngine();
     else if (choosingShown) cancelChoosingPhoto();
+    // Closing drops the drafts, and Escape is often only a way out of the box: it asks first. Close Review says what it does.
+    else if (counts.drafts > 0) setConfirmClose(true);
     else requestClose();
   };
   escapeRef.current = escapeReview;
@@ -2213,7 +2215,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       open={confirmClose}
       onOpenChange={setConfirmClose}
       title={COPY.closeGuardTitle}
-      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, keptCount: counts.kept })}
+      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, draftCount: counts.drafts, keptCount: counts.kept })}
       initialFocusRef={closeCancelRef}
     >
       <div className="mt-4 flex flex-wrap justify-end gap-2">

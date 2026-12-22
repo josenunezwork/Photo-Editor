@@ -115,14 +115,16 @@ export const ASK_SET_REVIEW_COPY = {
   closeGuardCancel: 'Cancel',
   /** The guard's second button: closing here discards the unkept results, so it says so. The X keeps Close Review. */
   closeGuardConfirm: 'Discard and Close',
-  closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
+  closeGuardBody: ({ sending, unkeptCount, draftCount = 0, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; /** Every unkept draft, this device's included. */ readonly draftCount?: number; readonly keptCount: number }) => {
     const parts: string[] = [];
     if (sending && unkeptCount > 0) {
       parts.push(`Closing stops the running image engine work and discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
     } else if (sending) {
       parts.push('Closing stops the running image engine work and discards any in-progress results.');
-    } else {
+    } else if (unkeptCount > 0) {
       parts.push(`Closing discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
+    } else {
+      parts.push(`Closing discards ${countNoun(draftCount, 'unkept draft')}.`);
     }
     if (keptCount > 0) {
       parts.push(`${countNoun(keptCount, 'already-kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`);
@@ -254,7 +256,12 @@ export const ASK_SET_REVIEW_COPY = {
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
   /** The request's answer once its set closed with drafts nobody kept. */
-  replyDiscardedSet: (kept: number) => kept > 0 ? `Kept ${countNoun(kept, 'photo')}. The other drafts were discarded.` : 'Drafts discarded. No photo changed.',
+  replyDiscardedSet: (kept: number, unconfirmed = 0, engineUsed = false) => [
+    kept > 0 ? `Kept ${countNoun(kept, 'photo')}. The other drafts were discarded.` : unconfirmed > 0 ? 'Drafts discarded.' : 'Drafts discarded. No photo changed.',
+    // A Keep or Undo still being written, or one that never answered, may already be on the photo.
+    ...(unconfirmed > 0 ? [`The last change to ${countNoun(unconfirmed, 'photo')} could not be confirmed. Check ${unconfirmed === 1 ? 'it' : 'them'}.`] : []),
+    ...(engineUsed ? ['Any image engine cost so far still counts.'] : []),
+  ].join(' '),
   replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {
     const parts = [`Prepared ${countNoun(counts.drafts, 'draft')} for ${countNoun(counts.total, 'photo')}.`];
     if (counts.edgeChecks) parts.push(`${countNoun(counts.edgeChecks, 'photo')} needed an edge check.`);

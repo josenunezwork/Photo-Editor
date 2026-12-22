@@ -84,6 +84,7 @@ import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -2217,7 +2218,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     publishDraft(next);
     setAskWorkspaceComposerOccupied(false);
     setFailure(null);
-    return (reply, drafted) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted));
+    return (reply, drafted, _actionId, _savedPhotos, closed) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted, closed));
   };
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
@@ -2703,7 +2704,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (open) setBody('conversation');
   };
   openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? (text, photoId) => {
-    if (photoId !== undefined && projectScopeId && openHubAskPhotoForEngine(projectScopeId, text, photoId)) return;
+    if (photoId !== undefined) {
+      // The hand-off below sends whatever photo is open. With no page left to open the chosen one, it would be another photo.
+      if (!projectScopeId || !openHubAskPhotoForEngine(projectScopeId, text, photoId)) setFailure(ASK_ENTRY_COPY.engineOpenFailed);
+      return;
+    }
     handOffToEngine({ sink: 'review', goal: text }, 'person');
   } : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message

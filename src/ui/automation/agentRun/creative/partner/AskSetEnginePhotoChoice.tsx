@@ -7,6 +7,8 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 export interface AskSetEnginePhoto {
   readonly refId: string;
   readonly name: string;
+  /** The photo's number in the review's grid, said when two photos would read the same here. */
+  readonly ordinal: number;
 }
 
 /**
@@ -18,14 +20,16 @@ export function AskSetEnginePhotoChoice({ photos, onChoose, onCancel }: Readonly
 }>) {
   const root = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(photos[0]?.refId ?? '');
-  // A photo can leave the set while this is open; the first one left then stands in for it.
-  const refId = photos.some(photo => photo.refId === picked) ? picked : photos[0]?.refId ?? '';
+  // A photo can leave the set while this is open. No other photo stands in for it: the person picks again.
+  const refId = photos.some(photo => photo.refId === picked) ? picked : '';
+  const labels = photos.map(photo => shortenName(photo.name));
   useEffect(() => { root.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }); }, []);
   return <div ref={root} role="group" aria-label={COPY.enginePhotoLabel} data-ask-set-engine-photo="true" className="grid w-full gap-2">
     <p className="text-primary">{COPY.enginePhotoFirst}</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Select className="min-w-0 max-w-[280px] flex-1" contentClassName="!z-[60]" label={COPY.enginePhotoLabel} value={refId} onChange={setPicked}
-        options={photos.map(photo => { const label = shortenName(photo.name); return { value: photo.refId, label, ...(label === photo.name ? {} : { title: photo.name }) }; })} />
+        options={photos.map((photo, index) => { const short = labels[index]!; const label = labels.indexOf(short) === labels.lastIndexOf(short) ? short : `#${photo.ordinal} ${short}`;
+          return { value: photo.refId, label, ...(short === photo.name ? {} : { title: photo.name }) }; })} />
       <button type="button" className={ASK_PRIMARY_CLASS} disabled={refId === ''} onClick={() => onChoose(refId)}>{COPY.enginePhotoOpen}</button>
       <button type="button" className={ASK_CONTROL_CLASS} onClick={onCancel}>{COPY.cancelEngine}</button>
     </div>

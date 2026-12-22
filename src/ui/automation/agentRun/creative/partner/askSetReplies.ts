@@ -2,12 +2,13 @@ import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import type { AskMessage } from './askPresentationTypes';
 
-export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[]) => void;
+export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[],
+  /** The set closed: what was drafted is kept or gone, so the request holds no open draft. */ closed?: boolean) => void;
 
 /** Preparation and follow-ups keep the request that started them, even after another request arrives. */
-export function retainAskSetRequestReply(messages: readonly AskMessage[], requestId: string, reply: string, drafted: boolean): readonly AskMessage[] {
+export function retainAskSetRequestReply(messages: readonly AskMessage[], requestId: string, reply: string, drafted: boolean, closed = false): readonly AskMessage[] {
   return messages.map(message => message.id === requestId && message.role === 'user' && !message.discarded
-    ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message);
+    ? { ...message, reply, replyDrafted: drafted, unkept: drafted && !closed } : message);
 }
 
 /** Button actions have their own entry; progress replaces only that action's words. */
