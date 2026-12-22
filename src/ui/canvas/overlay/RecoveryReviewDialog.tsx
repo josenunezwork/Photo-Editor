@@ -147,7 +147,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         </section> : null}
         {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing && selectedCount > 0 ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
           <span className="flex shrink-0 items-center gap-1">
             {choosing ? <button aria-disabled={!actionable} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!actionable) return; onSelectionChange(everyChecked ? [] : rows.map((row) => row.key)); }} type="button">{everyChecked ? copy.clearSelection : copy.selectAll}</button> : null}
             {refreshOnListLine ? refreshButton : null}

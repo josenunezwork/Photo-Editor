@@ -78,7 +78,7 @@ describe('RecoveryReviewDialog', () => {
     const unchecked = renderReview([row('a'), row('b'), row('c')]);
     expect(within(unchecked.dialog).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(unchecked.dialog).getByRole('button', { name: copy.selectAll })).toBeTruthy();
-    expect(within(unchecked.dialog).getByText('3 recovery copies · 0 selected')).toBeTruthy();
+    expect(within(unchecked.dialog).getByText('3 recovery copies')).toBeTruthy();
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: 'Restore All 3' }));
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: deleteCopy.openAll }));
     expect(unchecked.handlers.onRestore).toHaveBeenCalledTimes(1);
