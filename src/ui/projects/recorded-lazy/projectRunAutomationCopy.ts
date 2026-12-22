@@ -3,10 +3,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
 export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
   label: 'Run Automation…',
+  detail: 'You review the results; nothing is saved until you export',
 });
 
 export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
-  ...PROJECT_RUN_AUTOMATION_MENU_COPY,
+  label: PROJECT_RUN_AUTOMATION_MENU_COPY.label,
   title: 'Run Automation',
   description: 'You review the results before anything is kept.',
   empty: 'No recipes yet. Record one from History.',
