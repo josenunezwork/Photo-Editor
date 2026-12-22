@@ -1,5 +1,4 @@
-// Real-catalogue parity, part 4 of 4: D1 Ready counts on the upgraded lockers (the R2 invariant is in
-// methodLocalMarginText.catalogue-designer.r2.test.ts).
+// Real-catalogue parity: D1 Ready counts on the upgraded lockers.
 // The shared corpus and checks are in methodLocalMarginTextCatalogue.ts; the parts are split by fixture so the
 // landing gate runs them side by side.
 import { describe, expect, it } from 'vitest';

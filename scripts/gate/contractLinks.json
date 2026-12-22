@@ -195,12 +195,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/driver/drivingDoc.test.ts",
-      "reason": "Scans scripts/drive/scenarios/*.json so docs/DRIVING.md names every shipped scenario.",
-      "include": ["^scripts/drive/scenarios/.*\\.json$", "^docs/DRIVING\\.md$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/engine/shaders/allShaders.browser.test.ts",
       "reason": "Discovers every shader module under src/engine/shaders/ to compile it in WebGL2.",
       "include": ["^src/engine/shaders/.*\\.ts$"],
@@ -434,10 +428,6 @@
       "reason": "Reads temporary output directories created inside each test."
     },
     {
-      "test": "scripts/bench/sweep/measure.test.ts",
-      "reason": "Reads temporary benchmark output files written under .tmp/ during the test."
-    },
-    {
       "test": "scripts/cameraIntake/appearanceMain.test.ts",
       "reason": "Reads temporary camera-intake output directories created inside each test."
     },
@@ -562,10 +552,6 @@
       "reason": "Reads temporary catalogue checkpoint directories created inside each test."
     },
     {
-      "test": "scripts/engine-eval/labelExport.test.ts",
-      "reason": "Reads temporary label-export output directories created inside each test."
-    },
-    {
       "test": "scripts/engine-eval/paidCarrierCassette.test.ts",
       "reason": "Reads temporary paid-carrier cassette directories created inside each test."
     },
@@ -576,10 +562,6 @@
     {
       "test": "scripts/engine-eval/runInterleavedAb.test.ts",
       "reason": "Reads temporary interleaved A/B output directories created inside each test."
-    },
-    {
-      "test": "scripts/engine-eval/samTextDiskCache.test.ts",
-      "reason": "Reads temporary SAM text cache directories created inside each test."
     },
     {
       "test": "scripts/featureAnnotate/workflow.process.test.ts",
