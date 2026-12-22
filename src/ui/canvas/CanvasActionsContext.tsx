@@ -355,7 +355,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   openOpenRasterFile: (file: File) => Promise<boolean | void>;
   openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
-  createSample: (options?: { awaitFullHydration?: boolean }) => Promise<boolean>;
+  createSample: () => Promise<boolean>;
   /** Opens human selection review only; absent from the automation action interface. */
   openSelectionRefinement: (kind: RefinementKind) => void;
   /**

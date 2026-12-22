@@ -9,7 +9,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_GHOST, BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
-import samplePhotoUrl from './sample-citrus.jpg';
+import { readSamplePhotoFile, SAMPLE_PHOTO } from './samplePhoto';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -43,7 +43,6 @@ export interface HubPhotoEntryProps {
 
 /** The More panel's id; the owner's further options render inside it. */
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
-const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
@@ -108,9 +107,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     warmEditorEntry();
     if (prepared.current) return prepared.current;
     const pending = (async () => {
-      const response = await fetch(samplePhotoUrl);
-      if (!response.ok) throw new Error('Sample unavailable');
-      const file = new File([await response.blob()], SAMPLE_PHOTO_FILE, { type: 'image/jpeg' });
+      const file = await readSamplePhotoFile();
       if (!unmounted.current) {
         const { warmImageOpen } = await import('@/lib/image/open');
         if (!unmounted.current) warmImageOpen(file);
@@ -130,7 +127,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     try {
       const file = await prepareSamplePhoto();
       openedSample.current = true;
-      setHubOpenTransitionFrame({ src: samplePhotoUrl, width: 640, height: 400 });
+      setHubOpenTransitionFrame({ src: SAMPLE_PHOTO.url, width: SAMPLE_PHOTO.width, height: SAMPLE_PHOTO.height });
       const result = await actions.openFileByMode(file, 'open');
       if (result && !result.opened) {
         openedSample.current = false;
@@ -188,7 +185,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
               onClick: (event) => void openSamplePhoto(event.currentTarget),
               onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),
             }}
-            picture={<img alt="" className="h-full w-full object-cover" draggable={false} height={400} src={samplePhotoUrl} width={640} />} />
+            picture={<img alt="" className="h-full w-full object-cover" draggable={false} height={SAMPLE_PHOTO.height} src={SAMPLE_PHOTO.url} width={SAMPLE_PHOTO.width} />} />
           {onSampleProject ? (
             <HubSampleProject beforeRequest={onSampleProject} blocked={busyTile === 'photo'} variant="tile"
               onBusyChange={(busy) => setBusyTile(busy ? 'project' : null)} />
