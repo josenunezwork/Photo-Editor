@@ -53,6 +53,7 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openHubAskEntry, registerHubAskPhotoOpener } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
@@ -562,8 +563,9 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
   return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
-    className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
+    className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
+    <AskMark size={14} live={{ working: set.preparing || keeping }} />
     <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
     <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
     <span className="flex shrink-0 items-center gap-1">
