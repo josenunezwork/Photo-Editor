@@ -980,7 +980,7 @@ export function ProjectHub(props: ProjectHubProps) {
             />
             <input
               aria-activedescendant={
-                orderedResults[activeResultIndex]
+                searchActive && orderedResults[activeResultIndex]
                   ? `${HUB_SEARCH_LIST_ID}-option-${activeResultIndex}`
                   : undefined
               }
@@ -1018,7 +1018,7 @@ export function ProjectHub(props: ProjectHubProps) {
             {query ? (
               <button
                 aria-label={PROJECT_HUB_SEARCH_COPY.clearLabel}
-                className="focus-ring absolute right-1 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                className="focus-ring absolute right-1 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 onMouseDown={(event) => {
                   event.preventDefault();
                 }}
@@ -1126,13 +1126,14 @@ export function ProjectHub(props: ProjectHubProps) {
                   )}
                 </div>
                 {matchTotal > orderedResults.length ? (
-                  <div className="border-t border-border px-3 py-1.5">
-                    <p className="text-[11px] text-secondary" data-hub-search-overflow>
+                  <div className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1">
+                    <p className="numeric min-w-0 truncate text-[11px] text-secondary" data-hub-search-overflow
+                      title={PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}>
                       {PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}
                     </p>
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="btn btn-ghost focus-ring mo-press mt-1 min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 shrink-0 rounded px-2 text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-more
                       onClick={() => {
                         setSearchResultLimit((limit) => limit + HUB_SEARCH_PAGE_SIZE);
@@ -1147,10 +1148,10 @@ export function ProjectHub(props: ProjectHubProps) {
                   </div>
                 ) : null}
                 {kindHidesMatches ? (
-                  <div className="border-t border-border px-3 py-1.5">
+                  <div className="border-t border-border p-1">
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 rounded px-2 text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-show-all
                       onClick={() => {
                         setSearchKind('all');

@@ -179,6 +179,16 @@ describe('hub search result total', () => {
     expect(screen.getAllByRole('option')).toHaveLength(20);
   });
 
+  it('names no active option once a click outside closes the list, and keeps the words typed', () => {
+    renderHub(sunsets(3));
+    const search = typeQuery('sunset') as HTMLInputElement;
+    expect(search.getAttribute('aria-activedescendant')).toBe('hub-search-results-option-0');
+    fireEvent(document.body, new Event('pointerdown', { bubbles: true }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(search.value).toBe('sunset');
+    expect(search.getAttribute('aria-activedescendant')).toBeNull();
+  });
+
   it('states a plain count when nothing was cut', () => {
     renderHub(sunsets(3));
     typeQuery('sunset');
@@ -672,6 +682,6 @@ describe('hub search notes-only projects and kind-only recents', () => {
     typeQuery('export');
     const [option] = screen.getAllByRole('option');
     expect(option!.textContent).toBe('final.webpExport');
-    expect([...option!.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['export']);
+    expect([...option!.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['Export']);
   });
 });
