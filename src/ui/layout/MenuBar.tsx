@@ -780,7 +780,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
           <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
           <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
         </span>
-        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted lg:inline">
+        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-secondary lg:inline">
           {shortcutGlyphLabel(paletteLauncher.shortcut)}
         </kbd>
       </button>

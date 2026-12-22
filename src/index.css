@@ -26,6 +26,30 @@
   :is(.bg-hairline, .bg-border).w-px { width: 0.5px; background-color: var(--hairline-fine); }
 }
 
+/*
+ * The light well is white, so on a white surface it disappears (the mask feather bar did). A white host recesses its
+ * wells instead; a panel nested inside one is grey again and takes the white well back. Outside every @layer, as above:
+ * the copies Tailwind makes for `after:` variants would give every host here an empty box.
+ */
+:root[data-theme='light'] :is(.bg-elevated, .bg-panel-raised) {
+  --bg-inset: var(--bg-inset-on-raised);
+}
+
+:root[data-theme='light'] :is(.bg-panel, .bg-app) {
+  --bg-inset: var(--bg-input);
+}
+
+@media (prefers-contrast: more) {
+  /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
+     Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
+     are matched as attributes: Tailwind copies a rule with a `.bg-elevated` onto `::after` wherever `after:bg-elevated`
+     is used, which put an empty outlined box at the end of every filled control. */
+  :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
+    outline: 1px solid var(--border-control);
+    outline-offset: -1px;
+  }
+}
+
 @tailwind utilities;
 
 /* Radix's positioning wrapper must pass clicks through along with its tooltip content. */
@@ -597,13 +621,13 @@
   :where(input[type='range'])::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 9999px;
-    background: var(--control-track);
+    background: var(--slider-track);
   }
 
   :where(input[type='range'])::-moz-range-track {
     height: 4px;
     border-radius: 9999px;
-    background: var(--control-track);
+    background: var(--slider-track);
   }
 
   :where(input[type='range'])::-moz-range-progress {
@@ -1092,19 +1116,15 @@
   }
 
   @media (prefers-contrast: more) {
+    /* The dark track is quiet by default; with more contrast asked for, a slider shows its whole length in both themes. */
+    :root:root {
+      --slider-track: var(--border-control);
+    }
+
     /* A quiet filled field (bg-control-fill, no border of its own) gets its outline back under increased contrast. The
        inset ring yields to the keyboard ring and to the invalid and warning edges. */
     :root :is(input, textarea, select, .control-field, .focus-ring-within).bg-control-fill:not(:focus-visible, :focus-within, [aria-invalid='true'], .border-danger) {
       box-shadow: inset 0 0 0 1px var(--border-control);
-    }
-
-    /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
-       Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
-       are matched as attributes: Tailwind copies a rule with a `.bg-elevated` onto `::after` wherever `after:bg-elevated`
-       is used, which put an empty outlined box at the end of every filled control. */
-    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
-      outline: 1px solid var(--border-control);
-      outline-offset: -1px;
     }
 
     /* A Select stands beside those fields, so it is outlined with them. */

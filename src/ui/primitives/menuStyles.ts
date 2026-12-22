@@ -22,10 +22,10 @@ export const MENU_ROW_DANGER_CLASS = MENU_ROW_CLASS
   .replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-ai-error-raised');
 
 /** On the label and the chord of a row, which dim when the row is unavailable. */
-export const MENU_ROW_DIM_CLASS = 'group-data-[disabled]:opacity-55';
+export const MENU_ROW_DIM_CLASS = 'group-data-[disabled]:opacity-dim';
 
 /** On the whole row instead, where no reason is written inside it. */
-export const MENU_ROW_DIM_ALL_CLASS = 'data-[disabled]:opacity-55';
+export const MENU_ROW_DIM_ALL_CLASS = 'data-[disabled]:opacity-dim';
 
 /** For a row that leads with an icon: the icon and the label sit together at the start. */
 export const MENU_ROW_ICON_CLASS = '!justify-start !gap-2';

@@ -249,7 +249,7 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
 /** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
-    className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
+    className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track" data-project-method-step-progress="true" role="progressbar">
     <ProgressFill percent={(done / Math.max(1, total)) * 100} />
   </div>;
 }

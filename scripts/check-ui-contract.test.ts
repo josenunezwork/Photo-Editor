@@ -1311,7 +1311,7 @@ describe('Graphite control contrast', () => {
   });
 
   it('rejects the absence of the increased contrast outline', () => {
-    expect(graphiteControlContrasts(tokens, styles.replace('@media (prefers-contrast: more)', '@media (prefers-contrast: less)')).failures)
+    expect(graphiteControlContrasts(tokens, styles.replaceAll('@media (prefers-contrast: more)', '@media (prefers-contrast: less)')).failures)
       .toContain('increased contrast must restore control outlines');
   });
 });

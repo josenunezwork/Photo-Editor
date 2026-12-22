@@ -691,7 +691,7 @@ export function Toolbar() {
           </button>
         </Tooltip>
       ) : null}
-      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
+      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-dim')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
@@ -802,7 +802,7 @@ const ToolRailButton = memo(function ToolRailButton({
         activeMarkOutside
         aria-disabled={!hasDocument}
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
-        className={clsx('relative', compact && '[@media(max-height:760px)]:h-8', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        className={clsx('relative', compact && '[@media(max-height:760px)]:h-8', !hasDocument && 'opacity-dim hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
         label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}

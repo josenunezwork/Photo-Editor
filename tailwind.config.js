@@ -24,6 +24,7 @@ export default {
         'control-fill': 'var(--field-fill)',
         'control-fill-hover': 'var(--control-fill-hover)',
         'control-track': 'var(--control-track)',
+        'slider-track': 'var(--slider-track)',
         'button-fill': 'var(--button-fill)',
         'button-fill-hover': 'var(--button-fill-hover)',
         hover: 'var(--bg-hover)',
@@ -86,6 +87,7 @@ export default {
         'ai-error': 'var(--ai-error)',
         'ai-error-raised': 'var(--ai-error-raised)',
       },
+      opacity: { dim: 'var(--dim-opacity)' },
       // Without `inset`: a ring color of that name turns `ring-inset` into a color too, and it painted over the real one
       // (every refused field drew a black or white edge instead of the danger hue).
       ringColor: { inset: undefined },
