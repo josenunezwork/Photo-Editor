@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
@@ -135,6 +135,7 @@ export function RecentsSection({
     }] as const;
   })), [recentPreview, recentAssets, projects]);
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
+  const descriptionId = useId();
   const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
   const recentButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const rovingRecentId = recentPreview.some((entry) => entry.id === activeRecentId)
@@ -175,10 +176,12 @@ export function RecentsSection({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <h2 className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</h2>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-files">{RECENTS_SECTION_COPY.activityHeading}</h2>
       <div
+        aria-labelledby="recents-files"
         className="mt-3 grid gap-x-6 gap-y-8"
         data-recents-grid="true"
+        role="list"
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
       >
         {recentPreview.map((entry, index) => {
@@ -195,6 +198,7 @@ export function RecentsSection({
               className="group relative flex flex-col overflow-visible rounded"
               data-recent-card-wrap={entry.id}
               key={entry.id}
+              role="listitem"
               onFocusCapture={() => setActiveRecentId(entry.id)}
             >
               <Tooltip
@@ -207,6 +211,7 @@ export function RecentsSection({
                 side="top"
               >
                 <button
+                  aria-describedby={`${descriptionId}-${index.toString()}-when${note ? ` ${descriptionId}-${index.toString()}-note` : ''}`}
                   aria-label={action}
                   className="focus-ring flex w-full flex-col rounded-floating text-left"
                   data-recent-card={entry.id}
@@ -238,11 +243,11 @@ export function RecentsSection({
                     <span className="min-w-0 truncate text-[13px] font-medium text-primary">
                       {entry.name}
                     </span>
-                    <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
+                    <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id} id={`${descriptionId}-${index.toString()}-when`}>
                       {metaLine}
                     </span>
                     {note ? (
-                      <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id}>
+                      <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id} id={`${descriptionId}-${index.toString()}-note`}>
                         {note}
                       </span>
                     ) : null}
