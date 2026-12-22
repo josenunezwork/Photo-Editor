@@ -103,7 +103,7 @@ it.each([
   const offerEngine = true;
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await singleOperationDraftFixture();
-  const description = 'Sharper, +90 %';
+  const description = 'Sharper, +90%';
   const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
   const failedRequest = { id: 'retouch', role: 'user' as const, text, replyDrafted: false };

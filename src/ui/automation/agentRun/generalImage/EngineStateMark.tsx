@@ -3,6 +3,7 @@ import type { GeneralImageEngineProblemKind } from '@/lib/automation/generalImag
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { prefersReducedMotionNow } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { ASK_REFUSED_BAR_PATH, ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 
 /** "Absent or not ready", the dash the engine signal already uses. */
 const ABSENT_DASH = '1.6 2.2';
@@ -43,7 +44,7 @@ export function engineStateMarkAbsent(view: MarkView): boolean {
   return currentProblem(view) === 'key-missing';
 }
 
-const RING = <circle data-draw="" cx="8" cy="8" r="5.75" />;
+const RING = <circle data-draw="" cx="8" cy="8" r={ASK_RING_RADIUS} />;
 /** The engine signal's three arcs (50 degrees either side of up), scaled to radius 2.5, 5 and 7.5 about (8, 12.5) to stay on the grid. */
 const OFFLINE_ARCS = ['M6.08 10.89A2.5 2.5 0 0 1 9.92 10.89', 'M4.17 9.29A5 5 0 0 1 11.83 9.29', 'M2.25 7.68A7.5 7.5 0 0 1 13.75 7.68'];
 
@@ -84,7 +85,7 @@ function glyph(kind: EngineStateMarkKind, absent: boolean, small: boolean): Reac
     // The no-entry sign: a turned-back arrow read as Redo, a real verb in this editor.
     case 'refused': return <>
       {RING}
-      <path data-draw="" d="M5.5 8H10.5" />
+      <path data-draw="" d={ASK_REFUSED_BAR_PATH} />
     </>;
     case 'timed-out': return <>
       <path d="M8 2.25A5.75 5.75 0 1 1 2.25 8" />

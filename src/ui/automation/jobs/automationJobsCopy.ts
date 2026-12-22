@@ -70,9 +70,6 @@ export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 export const AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY =
   'Acknowledged runs may be cleaned up automatically. Pin this run to keep it in Activity.';
 
-export const AUTOMATION_JOBS_PIN_HELP_COPY =
-  'Pin this run to keep it in Activity.';
-
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
   'Can’t tell if this run can resume. Review the project, then start a new run.';
 

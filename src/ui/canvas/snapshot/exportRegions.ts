@@ -9,6 +9,7 @@
  */
 
 import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
+import type { ClipboardCopyScope } from '@/lib/clipboard/clipboardImage';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { documentToSourcePoint, integerSourceToDocumentOffset, layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -149,6 +150,40 @@ function scopedExportPixelsInner(compositor: Compositor, document: EditorDocumen
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
   return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+/**
+ * The visible pixels to put on the clipboard and the document area they came from, so a paste into
+ * the same photo can land in place. `null` when the active layer has nothing visible to copy. A
+ * selection also limits a layer copy.
+ */
+export function clipboardCopyPixels(
+  compositor: Compositor, document: EditorDocument, scope: ClipboardCopyScope,
+): { pixels: ReadbackPixels; region: RectShape } | null {
+  if (scope === 'document') {
+    return {
+      pixels: withExactExport(compositor, () => readPixelOnlyDocumentOutput(
+        'clipboard-copy', document, (target) => compositor.readCompositePixelsSrgb(target),
+      )),
+      region: { x: 0, y: 0, w: document.width, h: document.height },
+    };
+  }
+  const active = activeLayerOf(document);
+  if (scope === 'active-layer' && (!active || active.type === 'adjustment')) return null;
+  const source = scope === 'active-layer'
+    ? { ...isolatedActiveLayerDocument(document).isolated, selection: document.selection }
+    : document;
+  if (document.selection?.bounds) {
+    return {
+      pixels: scopedExportPixels(compositor, source, 'selection'),
+      region: clippedIntegerBounds(document.selection.bounds, document.width, document.height),
+    };
+  }
+  const pixels = withExactExport(compositor, () => readPixelOnlyDocumentOutput(
+    'clipboard-copy', source, (target) => compositor.readCompositePixelsSrgb(target),
+  ));
+  const region = opaquePixelBounds(pixels);
+  return region && { pixels: cropReadbackPixels(pixels, region), region };
 }
 
 /**

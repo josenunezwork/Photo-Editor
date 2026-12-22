@@ -1,3 +1,7 @@
+import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { ProjectPageWait } from '@/ui/projects/ProjectWait';
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
@@ -7,7 +11,7 @@ import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButto
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
+import { Cloud, FolderInput, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -57,7 +61,10 @@ import {
 } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
+import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { isCleanImportResult, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
@@ -79,13 +86,13 @@ import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
-import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
+import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { Spot } from '@/ui/primitives/Spot';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
 //   2. Projects section component — The lazy detail boundary and the Projects browser: grid, ingest, creation and detail.
-//   3. Detail skeleton — Fallback shown while the detail chunk loads.
 // Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
 
 // ── 1. Status, sort and drop helpers ─────────────────────────────────────────
@@ -187,8 +194,10 @@ export function filterProjectsByStatus(
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
   { value: 'updated', label: PROJECTS_SECTION_COPY.sortUpdated },
+  { value: 'opened', label: PROJECTS_SECTION_COPY.sortOpened },
   { value: 'name', label: PROJECTS_SECTION_COPY.sortName },
   { value: 'created', label: PROJECTS_SECTION_COPY.sortCreated },
+  { value: 'count', label: PROJECTS_SECTION_COPY.sortCount },
   { value: 'size', label: PROJECTS_SECTION_COPY.sortSize },
 ];
 
@@ -255,8 +264,9 @@ const DropLandingTileView = memo(function DropLandingTileView({ name, src, state
             decoding="async" draggable={false} loading="lazy" src={src}
             style={{ opacity: lit ? 1 : 0.4, filter: lit ? 'none' : 'saturate(0.5)' }} />
         ) : (
-          <div aria-hidden="true" className={'h-full w-full rounded bg-panel-raised' + (state === 'waiting' ? ' animate-pulse motion-reduce:animate-none' : '')}
-            data-hub-drop-tile-skeleton="true" />
+          <div aria-hidden="true" className="relative h-full w-full overflow-hidden rounded bg-panel-raised" data-hub-drop-tile-skeleton="true">
+            {state === 'waiting' ? <SkeletonSheen /> : null}
+          </div>
         )}
       </div>
       <div className="mt-2 flex h-7 min-w-0 flex-col px-1.5">
@@ -311,8 +321,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
       <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
-          style={{ width: `${(fraction * 100).toFixed(2)}%` }} />
+        <ProgressFill percent={fraction * 100} />
       </span>
       <span className="numeric shrink-0 text-secondary">{START_SECTION_COPY.dropProjectCount(done, total)}</span>
     </span>
@@ -463,6 +472,8 @@ export function ProjectsSection() {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [ingestState, setIngestState] = useState<Record<string, CardIngestState>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
+  /** Photos the open project's page is asked to lead to once; the page takes the request when it lands. */
+  const [showPhotos, setShowPhotos] = useState<ProjectShowPhotosRequest | null>(null);
   const ingestOwnersRef = useRef<Map<string, CardIngestRequest>>(new Map());
   const [dropLanding, setDropLanding] = useState<DropLanding | null>(null);
   const queuedDrops = useSyncExternalStore(subscribeDropProjectRequest, getPendingDropProjectCount);
@@ -649,6 +660,13 @@ export function ProjectsSection() {
     const handledFileIndices = new Set<number>();
     const written: { id: string; fileName?: string }[] = [];
     const unreadableFiles: UnreadableDirectoryFile[] = [];
+    // Said with the one summary at the end; toasts of their own only when no result can show.
+    const folderNotes: string[] = [];
+    const publish = (settlement: ProjectImportSettlement): boolean => {
+      const published = publishImportResult(request.resultTicket, { ...settlement, folderNotes });
+      if (!published) for (const note of folderNotes) projectImportFeedback(() => actions?.showToast(note, 'info'));
+      return published;
+    };
     const skippedImages: PreSkippedImportFile[] = [];
     let scanned = 0;
     let skippedDirectoriesAtMaxDepth = 0;
@@ -723,7 +741,7 @@ export function ProjectsSection() {
             }).catch(() => null);
             if (abortIfStale()) return;
             if (scan === null) {
-              const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+              const published = publish({ kind: 'incomplete', resolvedTotal: null, stopped: false,
                 reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
               if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
               return;
@@ -736,7 +754,7 @@ export function ProjectsSection() {
             // the ingest summary cannot report those files even as skipped.
             if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
               request.scanLimitReached = true;
-              projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+              folderNotes.push(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES));
             }
             scanned += entries.length;
             for (const entry of entries) {
@@ -760,10 +778,10 @@ export function ProjectsSection() {
 
       if (abortIfStale()) return;
       if (skippedDirectoriesAtMaxDepth > 0) {
-        projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+        folderNotes.push(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH));
       }
       if (unreadableDirectories > 0) {
-        projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+        folderNotes.push(folderScanUnreadableSubfoldersNotice(unreadableDirectories));
       }
       const unreadablePreSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
         ? await (async () => {
@@ -774,7 +792,7 @@ export function ProjectsSection() {
       const preSkipped: PreSkippedImportFile[] = [...unreadablePreSkipped, ...skippedImages];
       if (abortIfStale()) return;
       if (sources.length === 0 && preSkipped.length === 0) {
-        const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+        const published = publish({ kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: request.scanLimitReached });
         if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error'));
         return;
@@ -816,7 +834,7 @@ export function ProjectsSection() {
       if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(request.projectId);
 
       if (isCurrentIngest(request)) {
-        const published = publishImportResult(request.resultTicket, {
+        const published = publish({
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: request.scanLimitReached,
@@ -833,7 +851,7 @@ export function ProjectsSection() {
       }
     } catch {
       if (isCurrentIngest(request)) {
-        const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: resolvingSources ? null : sources.length,
+        const published = publish({ kind: 'incomplete', resolvedTotal: resolvingSources ? null : sources.length,
           stopped: request.controller.signal.aborted, reason: resolvingSources ? PROJECT_IMPORT_RESULT_COPY.preparationFailed : PROJECT_IMPORT_RESULT_COPY.importFailed,
           scanLimitReached: request.scanLimitReached });
         if (!request.controller.signal.aborted && !published) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
@@ -1022,7 +1040,10 @@ export function ProjectsSection() {
       projectImportFeedback(() => actions?.showToast(message, partial ? 'info' : 'success', toastAction));
       return;
     }
-    if (partial) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary, undefined, reviewable), 'info', toastAction));
+    // The project page opens with the summary standing on it (with Open in Tabs), so a toast would say it twice.
+    if (partial && !reviewable) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary), 'info', toastAction));
+    else if (!partial) projectImportFeedback(() => actions?.showToast(savedNotice, 'success', toastAction));
+    setShowPhotos({ projectId: project.id, ids: staged.map(ref => ref.id) });
     navigation.selectHubProject(project.id);
     setDropLanding((current) => (current?.id === landingId
       ? { ...current, projectId: project.id, name: project.name, added, phase: 'returned' }
@@ -1419,14 +1440,14 @@ export function ProjectsSection() {
           </div>
           <button
             aria-busy={creation.pending}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
+            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             disabled={creation.busy}
             onClick={event => creation.begin(event.currentTarget)}
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+            <SteadyLabel busy={creation.pending} rest={PROJECTS_SECTION_COPY.newProject} working={PROJECT_CREATE_COPY.creating} />
           </button>
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
@@ -1438,7 +1459,7 @@ export function ProjectsSection() {
             <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
               <button
                 aria-label={LIBRARY_STORAGE_COPY.keepLabel}
-                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                className={BUTTON_ICON}
                 data-project-keep-on-device="true"
                 onClick={keepOnDevice}
                 type="button"
@@ -1480,9 +1501,13 @@ export function ProjectsSection() {
       data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
   ) : null;
 
+  const showImportedPhotos = (projectId: string, ids: readonly string[]) => {
+    setShowPhotos({ projectId, ids });
+    if (hubProjectId !== projectId) selectHubProject(projectId);
+  };
   const importNotices = (
     <>
-      <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }}
+      <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }} onShowPhotos={showImportedPhotos}
         extraAction={landingWithReport ? openDroppedInTabs : undefined} />
       {landingInView && !landingWithReport ? (
         <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={landingInView.phase}
@@ -1572,7 +1597,7 @@ export function ProjectsSection() {
       ) : !selectedProject && lifecycleView !== 'active' ? (
         <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
-        <Suspense fallback={<ProjectDetailSkeleton />}>
+        <Suspense fallback={<ProjectPageWait />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
             focusAfterCreation={creationFocusProject.current === selectedProject.id}
@@ -1582,6 +1607,8 @@ export function ProjectsSection() {
               landing: landingInView && !landingWithReport && landingInView.phase !== 'returned' && landingInView.phase !== 'landed'
                 ? dropLandingStatus(landingInView) : null,
             } : null}
+            showPhotos={showPhotos}
+            onShowPhotosTaken={() => setShowPhotos(null)}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
             initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
             onBack={() => { setCullEntry(null); selectHubProject(null); }}
@@ -1593,7 +1620,7 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-activity-clearance="true" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
           {!hasNothing && !landingInFlight && projects.length <= 3 ? (
@@ -1619,10 +1646,10 @@ export function ProjectsSection() {
                       <button
                         aria-pressed={active}
                         className={
-                          'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-10 transition-colors duration-150 ease-pro ' +
                           (active
-                            ? 'bg-accent-surface text-primary'
-                            : 'bg-transparent text-secondary hover:bg-hover hover:text-primary')
+                            ? 'bg-accent-surface-strong text-primary'
+                            : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary')
                         }
                         data-project-status-chip={kind}
                         key={kind}
@@ -1694,7 +1721,7 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
-                icon={FolderKanban}
+                spot="projectFolder"
                 primary={hasDirectoryPicker
                   ? {
                       'aria-busy': importingFolder || undefined,
@@ -1721,6 +1748,7 @@ export function ProjectsSection() {
                   role="list"
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
+                  <ListMotion of={projectGridRef} order={visibleProjects.map((project) => project.id)} />
                   {visibleProjects.map((project) => (
                     <ProjectCard
                       duplicateBusy={duplicate.busy}
@@ -1752,7 +1780,8 @@ export function ProjectsSection() {
                 </div>
               ) : projects.length > 0 ? (
                 <div className="flex flex-col items-center p-6 text-center text-[12px] text-secondary" data-project-filter-empty="true">
-                  <p>{colorFilterActive || statusFilterActive
+                  <Spot name="searchMiss" />
+                  <p className="mt-3">{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
                       HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),
@@ -1832,26 +1861,6 @@ export function ProjectsSection() {
       {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}
 
       {creation.view ? <ProjectCreateDialog nameId="project-create-name" workflow={creation} /> : null}
-    </div>
-  );
-}
-
-// ── 3. Detail skeleton ───────────────────────────────────────────────────────
-/** Lightweight fallback while the lazy detail chunk loads on card-open. */
-function ProjectDetailSkeleton() {
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail-skeleton="true">
-      <div className="h-7 w-40 animate-pulse rounded bg-panel-raised" />
-      <div className="mt-3 h-5 w-32 animate-pulse rounded bg-panel-raised" />
-      <div className="mt-4 h-[72px] w-full animate-pulse rounded bg-panel-raised" />
-      <div
-        className="mt-5 grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
-      >
-        {[0, 1, 2].map((index) => (
-          <div className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
-        ))}
-      </div>
     </div>
   );
 }

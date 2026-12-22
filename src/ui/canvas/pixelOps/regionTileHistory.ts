@@ -26,7 +26,7 @@ import {
   rawTextureTilesEqual,
   tileRectsForDirtyRect,
   type RawTextureTileSnapshot,
-} from '@/engine/gl/rawTextureTileSnapshot';
+} from '@/engine/gl/rasterTileRects';
 import type { CommandSpillController } from '@/state/history';
 
 import { loadRegionTileCodec, regionTileCodecIfLoaded, type RegionTileCodec } from './regionTileCodec';

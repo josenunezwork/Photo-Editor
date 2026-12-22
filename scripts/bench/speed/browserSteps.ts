@@ -271,7 +271,7 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
 
     // 4. Open the first input: thumbnail double-click → first settled canvas frame.
     const photoTitle = options.inputs[0]!.stagedName.replace(/\.[^.]+$/u, '');
-    const opener = page.getByRole('button', { name: `Select photo: ${photoTitle}`, exact: true });
+    const opener = page.locator('[data-project-photo-target]').and(page.getByRole('button', { name: photoTitle })).first();
     await opener.waitFor({ timeout: STEP_TIMEOUT_MS });
     await arm(page, 'open', 'dblclick');
     if (profiling('open-photo')) await startProfiler(cdp);

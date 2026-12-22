@@ -82,7 +82,7 @@ describe('one bar for every result', () => {
     rendered.rerender(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph })} />);
     expect(name()).toBe('Warmer +23%');
     // A slider that scales an earlier look is not this name's amount.
-    rendered.rerender(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph, strength: slider, strengthLook: 'Brighter, +20 %.' })} />);
+    rendered.rerender(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph, strength: slider, strengthLook: 'Brighter, +20%.' })} />);
     expect(name()).toBe('Warmer +23%');
     expect(workspace.querySelector('[data-ask-dose-label]')).toBeNull();
   });

@@ -96,6 +96,8 @@ export interface TextLayerOptions {
   boxWidth?: number;
   boxHeight?: number;
   overflow?: TextContent['overflow'];
+  /** Styles of single letters and words; read only together with `content`, whose offsets they use. */
+  runs?: TextContent['runs'];
   name?: string;
   position?: Point;
 }
