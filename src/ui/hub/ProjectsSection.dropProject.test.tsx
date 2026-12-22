@@ -20,8 +20,8 @@ vi.mock('@/ui/projects/SyncControls', () => ({
 }));
 
 vi.mock('@/ui/projects/ProjectDetail', () => ({
-  ProjectDetail: ({ project, importNotice }: { project: LibraryProject; importNotice?: ReactNode }) =>
-    <div data-testid="detail">{project.name}{importNotice}</div>,
+  ProjectDetail: ({ project, importNotice, showPhotos }: { project: LibraryProject; importNotice?: ReactNode; showPhotos?: { ids: readonly string[] } | null }) =>
+    <div data-show-photos={showPhotos?.ids.join(' ')} data-testid="detail">{project.name}{importNotice}</div>,
 }));
 
 vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
@@ -452,6 +452,8 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[0]!.id));
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
     expect(projectPhotoSelection(created[0]!.id)).toEqual([]);
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual([[START_SECTION_COPY.dropProjectAdded(3, 'Studio'), 'success']]);
+    expect(screen.getByTestId('detail').dataset.showPhotos).toBe('doc-a doc-b doc-c');
   });
 
   it('shows read progress and stops at the next file boundary, keeping the photos it read', async () => {
@@ -611,6 +613,9 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(document.querySelector('[data-project-import-results]')).not.toBeNull());
     expect(document.querySelector('[data-hub-drop-project="landed"]')).toBeNull();
     expect(screen.getByTestId('detail').querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
+    // The summary on the opened page names the file and why; a toast would say it twice.
+    expect(document.querySelector('[data-project-import-why]')?.textContent).toBe('photo-2.jpg: unreadable');
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('discards the pixels already saved for photos read before the person chose tabs', async () => {

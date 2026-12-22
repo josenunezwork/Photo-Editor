@@ -10,6 +10,7 @@ import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
 import { folderScanDepthNotice, folderScanUnreadableSubfoldersNotice, projectIngestScanning } from '@/ui/projects/folderScanCopy';
@@ -18,6 +19,8 @@ vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
   RemoteProjectActions: () => null,
   ProjectCardSyncBadge: () => null,
+  CloudBackupSection: () => null,
+  PlaceholderDownloadButton: () => null,
 }));
 
 vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
@@ -84,7 +87,7 @@ function renderProjects(actions?: CanvasActions): void {
   render(
     <CanvasActionsProvider>
       {actions ? <InstallActions actions={actions} /> : null}
-      <TooltipProvider><ProjectsSection /></TooltipProvider>
+      <HostedAccessGate><TooltipProvider><ProjectsSection /></TooltipProvider></HostedAccessGate>
     </CanvasActionsProvider>,
   );
 }
@@ -131,8 +134,9 @@ describe('Project card import ownership', () => {
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[0]).toEqual([{ file, handle }]);
     expect(readSkipped).not.toHaveBeenCalled();
-    expect(showToast.mock.calls.filter(([message]) => message === folderScanDepthNotice(1, 6)))
-      .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
+    await waitFor(() => expect(document.querySelectorAll('[data-project-import-why] li')).toHaveLength(1));
+    expect(document.querySelector('[data-project-import-why]')?.textContent).toBe(folderScanDepthNotice(1, 6));
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('re-reads the project after an import that found photos already in it, so a record set upright shows', async () => {
@@ -462,12 +466,35 @@ describe('Project card import ownership', () => {
       { file: first, handle: firstHandle },
       { file: second, handle: secondHandle },
     ]);
-    expect(showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info');
     await waitFor(() => {
       const notice = document.querySelector('[data-project-import-results]');
       expect(notice?.textContent).toContain('1 skipped');
+      // One summary: what the scan could not open is in the result, not a toast of its own.
+      expect(notice?.textContent).toContain(folderScanUnreadableSubfoldersNotice(1));
     });
+    expect(showToast).not.toHaveBeenCalled();
   });
+
+  it('leads from the summary on the projects list to the photos the drop added', async () => {
+    getHandle.mockResolvedValue(null);
+    ingest.mockImplementationOnce(async (_sources, projectId, _deps, options) => {
+      const added = { id: 'new-photo', title: 'new', width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 5,
+        source: { kind: 'snapshot' as const, tileDocumentId: 'tiles' } };
+      useLibraryStore.setState(state => ({ projects: state.projects.map(entry => (
+        entry.id === projectId ? { ...entry, documents: [added] } : entry)) }));
+      options?.onWritten?.([{ ref: added, fileName: 'new.png' }]);
+      return summary();
+    });
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'new.png', false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show New Photos' }));
+
+    expect(useLibraryStore.getState().hubProjectId).toBe('first');
+    await waitFor(() => expect((document.activeElement as HTMLElement | null)?.dataset.projectPhotoTarget).toBe('new-photo'), { timeout: 20_000 });
+  }, 30_000);
 
   it('reports skipped camera RAW files in a dropped folder, ignores .DS_Store, and forwards no-handle unsupported files', async () => {
     const first = new File(['pixels'], 'first.jpg');
