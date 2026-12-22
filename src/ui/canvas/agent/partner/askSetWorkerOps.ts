@@ -470,7 +470,8 @@ export async function analyzeSetTileInWorker(
     toneSample,
     beforePng,
     plainBackdrop,
-    ...(input.measureGeometry ? { geometry: await measureTileGeometry(rgba, width, height) } : {}),
+    // Every set of adjustments is measured, for a crop asked for later: a photo that cannot be is still drafted, its crop centered.
+    ...(input.measureGeometry ? { geometry: await measureTileGeometry(rgba, width, height).catch(() => ({ subject: null, straighten: { confident: false } as const })) } : {}),
   };
 }
 

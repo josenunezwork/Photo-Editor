@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setCropPlacement, setGeometryAsOnePhoto } from './setPhotoGeometry';
+import { setCropPlacement, setGeometryAsOnePhoto, withoutIdleSetGeometry } from './setPhotoGeometry';
 import { appendSetPhotoFollowUpWords, compileMeasuredDirectWordsForPhoto, compileSetPhotoOperations, setWordsReshapePhotos } from './setPhotoOperations';
 import { readAskSetRequest } from './setRequestCompiler';
 
@@ -52,6 +52,30 @@ describe('crop and straighten said of a set', () => {
     expect(placed(50, 1400)).toBe('product-cut');
     expect(setCropPlacement(draft('crop them all square'), SIZE, null)).toBe('center');
     expect(setCropPlacement([], SIZE, null)).toBeNull();
+  });
+
+  it('says a turned crop cuts the product when its real frame does', () => {
+    const subject = { x: 260, y: 10, width: 980, height: 980 };
+    const operations = draft('crop them all square', SIZE, { subjectBounds: subject, straighten: null });
+    expect(setCropPlacement(operations, SIZE, subject)).toBe('product');
+    expect(setCropPlacement(operations, SIZE, subject, { x: 340, y: 90, width: 820, height: 820, angle: 0.2 })).toBe('product-cut');
+  });
+
+  it('counts a crop of nothing and a turn of zero as no change', () => {
+    const crop = { kind: 'crop' as const, leftPixels: 0, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 };
+    const warm = { kind: 'exposure' as const, exposureMilliEv: 300 };
+    expect(withoutIdleSetGeometry([crop, { kind: 'straighten', angleMillidegrees: 0 }, warm], SIZE)).toEqual([warm]);
+    const real = [{ ...crop, leftPixels: 1 }, { ...crop, outputSquarePixels: 800 }, { kind: 'straighten' as const, angleMillidegrees: 250 }];
+    expect(withoutIdleSetGeometry(real, SIZE)).toBe(real);
+  });
+
+  it('drafts words that ask for neither the same whatever the photo measures', () => {
+    const evidence = { subjectBounds: { x: 700, y: 300, width: 300, height: 400 }, straighten: { confident: true as const, angleMillidegrees: 1250 } };
+    for (const words of ['make them all warmer', 'brighten all of these', 'sharpen them all', 'more contrast on all of them', 'make them all black and white']) {
+      const working = draft(words, { width: 768, height: 512 });
+      expect(working.length, words).toBeGreaterThan(0);
+      expect(draft(words, { width: 4500, height: 3000 }, evidence), words).toEqual(working);
+    }
   });
 
   it('steps the crop the draft has, and keeps it through an adjustment', () => {

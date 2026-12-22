@@ -162,6 +162,61 @@ describe('a set draft’s crop, from the tile to the stored photo', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  const refuses = async (document: Document, renderer: Compositor, request: { operations: readonly Operation[]; geometrySize?: { width: number; height: number } }) => {
+    useEditorStore.getState().setDocument(document);
+    const before = useEditorStore.getState().document;
+    await expect(applyAskSetFullSizeToActiveDocument(renderer, { label: 'Crop', ...request })).rejects.toThrow(ASK_SET_REVIEW_COPY.noteCropRefused);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  };
+
+  it('refuses a photo whose own vignette or speckle the smaller frame would lay out again, but not one with a plain tone look', async () => {
+    const { document, renderer } = open();
+    const look = (type: string) => createAdjustmentLayer({ name: type, width: 120, height: 80, effects: [{ id: type, type, enabled: true, params: {} } as never] });
+    const operations = [crop(20, 0, 20, 0)];
+    await refuses({ ...document, layers: [...document.layers, look('vignette')] }, renderer, { operations });
+    await refuses({ ...document, layers: [{ ...document.layers[0]!, blendMode: 'dissolve' }] }, renderer, { operations });
+    const toned = { ...document, layers: [...document.layers, look('exposure'), { ...look('vignette'), visible: false }] };
+    useEditorStore.getState().setDocument(toned);
+    const after = (await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Crop', operations }))!;
+    expect(after.layers.map(layer => [layer.size.w, layer.size.h])).toEqual([[120, 80], [80, 80], [80, 80]]);
+  });
+
+  it('refuses a photo that opens in another shape than its draft was read in, and a size this device cannot draw', async () => {
+    const { document, renderer } = open();
+    await refuses(document, renderer, { operations: [crop(0, 20, 0, 20)], geometrySize: { width: 80, height: 120 } });
+    await refuses(document, { ...renderer, caps: { maxTextureSize: 4096 } } as unknown as Compositor,
+      { operations: [{ ...crop(20, 0, 20, 0), outputSquarePixels: 8000 } as Operation] });
+  });
+
+  it('cuts a smaller version of an odd-sized photo where the full photo was reviewed', async () => {
+    const { renderer } = open(101, 67);
+    const after = (await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Crop', operations: [crop(100, 0, 236, 0)], geometrySize: { width: 1005, height: 669 } }))!;
+    expect([after.width, after.height]).toEqual([67, 67]);
+    expect(after.layers[0]!.offset).toEqual({ x: -10, y: 0 });
+  });
+
+  it('moves every layer with the frame, hidden and off-canvas ones too, and keeps the pixels of each', async () => {
+    const { document, renderer, uploads } = open();
+    const logo = { ...createRasterLayer({ name: 'Logo', width: 30, height: 10 }), offset: { x: -12, y: 75 }, hasMask: true };
+    const hidden = { ...createRasterLayer({ name: 'Hidden', width: 200, height: 160 }), offset: { x: 5, y: -40 }, visible: false };
+    const layered = { ...document, layers: [...document.layers, logo, hidden] };
+    useEditorStore.getState().setDocument(layered);
+    const before = useEditorStore.getState().document!;
+    const after = (await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Crop', operations: [crop(23, 1, 18, 0)] }))!;
+    expect([after.width, after.height]).toEqual([79, 79]);
+    expect(after.layers.map(layer => layer.offset)).toEqual([{ x: -23, y: -1 }, { x: -35, y: 74 }, { x: -18, y: -41 }]);
+    expect(after.layers.map(layer => layer.sourceSize)).toEqual(layered.layers.map(layer => layer.sourceSize));
+    expect(uploads).not.toHaveBeenCalled();
+    // A second request on top is a step of its own: each Undo takes back one.
+    await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Warm', operations: [{ kind: 'exposure', exposureMilliEv: 300 }] });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(3);
+    expect(useEditorStore.getState().document!.width).toBe(79);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
   it('still refuses a crop together with a new background', async () => {
     const { document, renderer } = open();
     await expect(applyAskSetFullSizeToActiveDocument(renderer, { label: 'Both', operations: [crop(20, 0, 20, 0)],

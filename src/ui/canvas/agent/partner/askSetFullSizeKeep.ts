@@ -28,6 +28,7 @@ import {
   renderAskToneRegions,
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
+import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
 import { askSetFrame } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
@@ -60,14 +61,23 @@ export interface AskSetFullSizeApplyRequest {
 /**
  * The document a set draft's crop and straighten leave, or null when they leave it whole. A crop here only moves the
  * photo's layers under a smaller frame; no pixel is rewritten. A mask would have to be redrawn, with its own History
- * bytes, so such a photo is refused rather than kept with its mask out of place.
+ * bytes, so such a photo is refused rather than kept with its mask out of place. The draft is cut from the photo as it
+ * looks now, so a photo is refused too when the smaller frame would lay a vignette, grain or speckle already on it out
+ * again, or when it is not the shape the draft was read in (a file whose orientation only opening it applies).
  */
-function frameAskSetDocument(document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>): Document | null {
+function frameAskSetDocument(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>): Document | null {
+  const reviewed = request.geometrySize ?? document;
+  // A smaller version rounds each side by itself, up to half a pixel.
+  if (hasSetGeometry(request.operations)
+    && Math.abs(document.width * reviewed.height - document.height * reviewed.width) > (reviewed.width + reviewed.height) / 2) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   const frame = askSetFrame(document, request.operations, request.geometrySize);
   if (!frame) return null;
   const plan = planDocumentGeometry(document, frame);
   if (plan.kind === 'no-op') return null;
-  if (plan.kind === 'refused' || planDocumentGeometryResources(plan).beforePlan.length > 0) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
+  const laidOutAgain = document.layers.some(layer => layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve'
+    || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type))));
+  if (plan.kind === 'refused' || laidOutAgain || planDocumentGeometryResources(plan).beforePlan.length > 0
+    || Math.max(plan.outputSize.w, plan.outputSize.h) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   return plan.after;
 }
 
@@ -281,7 +291,7 @@ export async function applyAskSetFullSizeToActiveDocument(
   const label = request.label.trim() || 'Set edit';
   if (hasSetGeometry(request.operations)) {
     if (request.backgroundFill || request.toneAdjustment?.regional) throw new Error('Unsupported adjustment in set draft.');
-    const framed = frameAskSetDocument(before, request) ?? before;
+    const framed = frameAskSetDocument(renderer, before, request) ?? before;
     const adjustmentLayer = buildAdjustmentLayerForDocument(framed, label, withoutSetGeometry(request.operations));
     if (framed === before && !adjustmentLayer) return before;
     const after = adjustmentLayer ? { ...framed, activeLayerId: adjustmentLayer.id, layers: [...framed.layers, adjustmentLayer] } : framed;
@@ -424,7 +434,7 @@ export async function renderAskSetInspectionPair(
       beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
-  const framed = frameAskSetDocument(document, request);
+  const framed = frameAskSetDocument(renderer, document, request);
   if (framed) {
     // The very document Keep commits, read back at full size, with the draft's adjustments over it.
     const cut = renderer.readCompositePixelsSrgb(framed);

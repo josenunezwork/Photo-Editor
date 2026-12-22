@@ -2,7 +2,7 @@ import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
-import { hasSetGeometry, setCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { hasSetGeometry, setCropPlacement, withoutIdleSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
@@ -13,6 +13,7 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import { TONE_KEPT_NO_PEERS } from '@/lib/marketplace/toneMatch';
 import type { ImageToneAdjustment, ProductToneSample, ToneTarget } from '@/lib/marketplace/toneMatch';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { askSetFrame } from '@/ui/canvas/agent/partner/askSetFrame';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -238,8 +239,10 @@ function askSetGeometryEvidence(internal: Pick<InternalTileData, 'sourceSize' | 
 }
 
 /** Where a tile's crop sits in its photo; null for a draft with no crop. */
-export const askSetCropPlacement = (internal: AskSetReplanTileData) =>
-  setCropPlacement(internal.operations, askSetGeometrySize(internal), askSetGeometryEvidence(internal).subjectBounds);
+export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
+  const size = askSetGeometrySize(internal);
+  return setCropPlacement(internal.operations, size, askSetGeometryEvidence(internal).subjectBounds, askSetFrame(size, internal.operations));
+};
 
 /**
  * Whether a set can carry a crop or straighten: one of adjustments alone. A new background, a tone match and the image
@@ -281,7 +284,7 @@ export function compileTileOperations(
     effective.push(words);
     operations = steered;
   }
-  internal.operations = operations;
+  internal.operations = withoutIdleSetGeometry(operations, size);
   internal.undoDraftStack = undoDraftStack;
   return effective;
 }

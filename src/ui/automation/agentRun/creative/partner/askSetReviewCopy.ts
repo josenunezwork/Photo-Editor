@@ -276,7 +276,7 @@ export const ASK_SET_REVIEW_COPY = {
   /** A crop's place, after the draft's note. */
   noteCropPlacement: { product: 'Centered on the product', 'product-cut': 'The product is larger than this shape, so part of it is cut off', center: 'Centered; no product found for certain' },
   /** A photo whose crop cannot be kept: thrown by Keep and shown on its tile. */
-  noteCropRefused: 'This photo has a masked adjustment that a set can’t crop. Open the photo to crop it.',
+  noteCropRefused: 'A set can’t crop this photo exactly as its draft shows. Open the photo to crop it.',
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
     ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
