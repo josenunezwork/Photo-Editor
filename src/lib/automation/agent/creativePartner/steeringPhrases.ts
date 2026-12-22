@@ -85,7 +85,7 @@ export function readSteeringFollowUpPhraseV1(
 type SteeringDirection = -1 | 1;
 
 export type ComparativeSteeringV1 =
-  | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection; small: boolean }>
+  | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection; small: boolean; large?: true }>
   | Readonly<{ axis: 'intensity' }>
   | Readonly<{ axis: 'reverse'; small: boolean }>;
 
@@ -97,15 +97,33 @@ export interface SteeringIntervalV1 {
 
 export function readComparativeSteeringV1(wording: string): ComparativeSteeringV1 | null {
   const unqualified = stripConversationalEdgesV1(repairAskSpellingV1(wording).text).replace(/^make it /u, '');
-  const text = unqualified.replace(/^(?:a (?:bit|little|touch|tad)|slightly) /u, '');
-  const small = text !== unqualified;
-  if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1, small };
-  if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1, small };
-  if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1, small };
+  const scaled = unqualified.replace(/^(?:much|a lot|way|far) /u, '');
+  const text = scaled.replace(/^(?:a (?:little |tiny )?(?:bit|little|touch|tad)|slightly) /u, '');
+  const small = text !== scaled;
+  const strength = scaled !== unqualified && !small ? { small, large: true as const } : { small };
+  if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1, ...strength };
+  if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1, ...strength };
+  if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1, ...strength };
   if (text === 'less intense') return { axis: 'intensity' };
   const reverse = /^too far[, ]+back off( slightly| a (?:bit|little))?$/u.exec(text);
   if (reverse) return { axis: 'reverse', small: small || reverse[1] !== undefined };
   return null;
+}
+
+/**
+ * A comparison with nothing on that side to compare against: no draft the person turned down lies there, only the
+ * end of the control. It moves one ordinary step, never halfway to that end ("brighter" is not +4 stops).
+ * `photo` is the photo's own value when it lies that way. The first turn back towards it lands between the two,
+ * as "darker" after "brighten it" asks for less brightening; asked again, the steps carry on past the photo.
+ */
+export function stepSteeringValueV1(
+  current: number, direction: SteeringDirection, steps: Readonly<{ normal: number; small: number }>,
+  amount: Readonly<{ small: boolean; large?: boolean }>, photo: number | null, turnedBackAlready: boolean,
+): number {
+  const next = current + direction * (amount.small ? steps.small : amount.large ? steps.normal * 2 : steps.normal);
+  if (photo === null || amount.large || (photo - current) * direction <= 0 || (next - photo) * direction < 0) return next;
+  if (amount.small) return photo;
+  return turnedBackAlready ? next : Math.round(current + (photo - current) / 2);
 }
 
 /** A comparison discards the half the person has ruled out. An endpoint is an unchanged draft. */
