@@ -37,6 +37,9 @@ const initialTargets: TargetDraft[] = [{ name: 'Square', width: '600', height: '
 export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfaceProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [targets, setTargets] = useState<TargetDraft[]>(initialTargets);
+  // A blank field is not a mistake until Prepare is tried; a typed one is checked as it is typed.
+  const [tried, setTried] = useState(false);
+  const focusAfterSizes = useRef<string | null>(null);
   const [srgb, setSrgb] = useState(false);
   const [state, setState] = useState<PackState>({ generation: '', running: false, outcomes: [] });
   const [notice, setNotice] = useState('');
@@ -99,6 +102,12 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     // Only an explicit inspection mounts this stage; preparation never moves focus or scroll.
     previewStage.current?.scrollIntoView?.({ block: 'nearest' });
   }, [inspection, preview, previewHeight, mode]);
+  useLayoutEffect(() => {
+    if (focusAfterSizes.current) document.getElementById(focusAfterSizes.current)?.focus();
+    focusAfterSizes.current = null;
+  }, [targets.length]);
+  const addSize = () => { if (targets.length >= LIMITS.targets) return; revoke(); setTried(false); focusAfterSizes.current = `size-${targets.length}-name`; setTargets(list => [...list, { name: '', width: '', height: '' }]); };
+  const removeSize = (index: number) => { revoke(); focusAfterSizes.current = 'size-pack-add'; setTargets(list => list.filter((_, i) => i !== index)); };
   const requestClose = () => {
     revoke();
     if (delivery.current) { setNotice(COPY.closedDelivery); return; }
@@ -118,6 +127,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const settled = state.outcomes.length > 0 && !state.running;
   const directorySupported = typeof window.showDirectoryPicker === 'function';
   const errors = targetErrors(targets);
+  const shownError = (index: number, field: TargetField) => tried || targets[index]![field] ? errors[index]![field] : undefined;
   const selectedBytes = selectedRows.reduce((n, r) => n + (r.bytes?.length ?? 0), 0);
   const reviewKey = (row: Outcome) => `${state.generation}:${row.id}:${row.hash}`;
   const canSelect = () => !delivery.current && !session.current?.state.running && resultBinding(state) !== null && resultBinding(session.current!.state) === resultBinding(state);
@@ -134,7 +144,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     const invalidIndex = errors.findIndex(error => Object.keys(error).length > 0);
     revoke(); setReceipt(null);
     if (invalidIndex !== -1) {
-      setNotice(COPY.invalidTargets);
+      setTried(true); setNotice(COPY.invalidTargets);
       const field = (['name', 'width', 'height'] as const).find(field => errors[invalidIndex]![field]);
       document.getElementById(`size-${invalidIndex}-${field}`)?.focus();
       return;
@@ -217,16 +227,16 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
               <AspectBox width={Number(target.width)} height={Number(target.height)} />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-                {(['name', 'width', 'height'] as TargetField[]).map(field => <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
+                {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
                   <input id={`size-${index}-${field}`} className={`${input} ${field === 'name' ? '' : 'text-right tabular-nums'}`} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
-                    aria-invalid={!!errors[index]![field]} aria-describedby={errors[index]![field] ? `error-${index}-${field}` : undefined}
+                    aria-invalid={!!error} aria-describedby={error ? `error-${index}-${field}` : undefined}
                     onChange={e => editTarget(index, { [field]: e.target.value })} />
-                  {errors[index]![field] ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[errors[index]![field]!]}</span> : null}
-                </label>)}
+                  {error ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[error]}</span> : null}
+                </label>; })}
               </div>
-              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => removeSize(index)}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
             </fieldset>)}
-            <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
+            <button id="size-pack-add" type="button" className={`${secondary} inline-flex items-center gap-1.5`} {...busyRefusal(targets.length >= LIMITS.targets, addSize, targets.length >= LIMITS.targets ? COPY.sizeLimit : undefined)}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
           </div>
           <DialogDetails summary={COPY.formatDetails}><p className="text-[11px] leading-5 text-muted">{COPY.scope}</p></DialogDetails>
         </fieldset>

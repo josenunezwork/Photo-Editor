@@ -297,3 +297,26 @@ it('holds both delivery buttons with their reason until an output is selected', 
     expect(button.hasAttribute('title')).toBe(false);
   }
 });
+it('leaves a new size unmarked until it is typed in or Prepare is tried, and keeps focus while sizes change', () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
+  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  const name = screen.getByLabelText(`${COPY.name} 2`), width = screen.getByLabelText(`${COPY.width} 2`);
+  expect(document.activeElement).toBe(name);
+  expect(document.querySelectorAll('[aria-invalid=true]')).toHaveLength(0);
+  fireEvent.change(width, { target: { value: '9999' } });
+  expect([...document.querySelectorAll('[aria-invalid=true]')]).toEqual([width]);
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare(2) }));
+  expect(document.querySelectorAll('[aria-invalid=true]')).toHaveLength(3);
+  expect(document.activeElement).toBe(name);
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeSize(1) }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.add }));
+  for (let i = 0; i < 7; i++) fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  const add = screen.getByRole('button', { name: COPY.add });
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  expect(add.title).toBe(COPY.sizeLimit);
+  fireEvent.click(add);
+  expect(screen.queryByLabelText(`${COPY.name} 9`)).toBeNull();
+});

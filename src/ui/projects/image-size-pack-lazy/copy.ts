@@ -1,8 +1,9 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { LIMITS } from '@/lib/export/pngSizePack/contract';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
   scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is held and left unchanged.',
-  choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', remove: 'Remove',
+  choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
   name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These files have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
   dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`,
   prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: 'Native', preview: 'Output preview',
