@@ -1,3 +1,5 @@
+import { countText } from '@/lib/shell/copyFormat';
+
 export const CLOUD_BACKUP_UNAVAILABLE = 'Cloud backup unavailable';
 export const CLOUD_BACKUP_CHECKING = 'Checking Cloud backup…';
 export const CLOUD_BACKUP_CHECK_FAILED = 'Cloud backup could not be checked.';
@@ -43,5 +45,5 @@ export const cloudTurnOffBody = (name: string): string =>
 export const cloudLinkedFilesNote = (count: number): string =>
   count === 1
     ? '1 photo is a linked file on this device and isn’t backed up. Save it in the project to include it.'
-    : count.toString() +
+    : countText(count) +
       ' photos are linked files on this device and aren’t backed up. Save them in the project to include them.';

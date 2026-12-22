@@ -616,6 +616,12 @@ export interface GeneralImageTaskInput {
   /** Local recipe scope chosen when the task starts. It is never sent in a model request. */
   readonly programMemoryProjectId?: string;
   readonly skipProgramMemory?: boolean;
+  /**
+   * Parts of the request an earlier turn left out of the result this task builds on, shown until a plan does them.
+   * `keptDirections`: the source is a kept photo, so the goal and that many directions are already in it and only later
+   * ones are checked. Browser-local; never sent in a model request.
+   */
+  readonly earlierRequest?: Readonly<{ declined: readonly string[]; notAddressed: readonly string[]; keptDirections?: number }>;
   readonly nativeSourceSize?: Readonly<{ width: number; height: number }>; readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly assignmentModelAllowanceMicros?: number; readonly assignmentTotalAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';
 export type GeneralImageSpendLedgerHealth = 'ready' | 'unreadable' | 'locked';
@@ -890,6 +896,13 @@ export interface RegionalRepairWitnessRead {
 }
 
 export interface GeneralImageTaskView {
+  /**
+   * The request parts this task's plan left out: declined lines with their reasons, and parts it never mentioned, in the
+   * person's words. Set by a plan turn and kept through strength steers and follow-ups. `unknown`: the planner gave no
+   * account of the request, so only plainly named edits were checked. `unclear`: skipped words that ask for no edit the host
+   * can name; receipt only.
+   */
+  readonly goalCoverage?: Readonly<{ state: 'accounted' | 'unknown'; declined: readonly string[]; notAddressed: readonly string[]; unclear: readonly string[] }>;
   readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
   readonly regionalRepairTrace?: readonly RegionalRepairTraceEvent[];
   /** Fringe growth applied to removal mattes in this run's grounding (receipt data only). Attempts are on layerProgram.attempts. */

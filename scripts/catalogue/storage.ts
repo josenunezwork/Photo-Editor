@@ -7,7 +7,7 @@ export const json = (value: unknown): string => JSON.stringify(value, null, 2) +
 export const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 export const inside = (root: string, path: string): boolean => path === root || (!relative(root, path).startsWith('..' + sep) && relative(root, path) !== '..' && !isAbsolute(relative(root, path)));
 export function environmentError(error: unknown): boolean {
-  return error instanceof CatalogueUsageError || error instanceof Error && 'code' in error && ['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'EIO'].includes(String(error.code));
+  return error instanceof CatalogueUsageError || (error as Error | null)?.name === 'BatchStoppedError' || error instanceof Error && 'code' in error && ['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'EIO'].includes(String(error.code));
 }
 export async function assetPath(root: string, path: string): Promise<string> {
   const actual = await realpath(resolve(root, path));

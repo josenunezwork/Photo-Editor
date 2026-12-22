@@ -33,8 +33,6 @@ export interface LazySurfaceBoundaryProps {
   /** Mounted beside a kept defect's notice, for work the broken surface did that has to go on without it. */
   whileBroken?: ReactNode;
   visible?: boolean;
-  /** A new number asks a failed load to try again, as Try Again does; it changes nothing otherwise. */
-  loadRequest?: number;
   checkpoint?: () => Promise<RecoveryCheckpointResult>;
   reload?: () => void;
 }
@@ -86,7 +84,6 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     // would show the old failure forever. Cleared once per close, so a surface that also throws while
     // closed cannot loop.
     const { error } = this.state;
-    if (error && isModulePreloadError(error) && previous.loadRequest !== this.props.loadRequest) this.retry();
     if (error && this.keepsDefect(error) && previous.visible !== false && this.props.visible === false) {
       this.setState({ error: null, failedOffline: false });
     }
@@ -148,7 +145,7 @@ function SurfaceSeat({ children }: { children?: ReactNode }) {
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   if (presentation === 'dialog') return <Dialog open title={name} onOpenChange={(open) => { if (!open) onClose?.(); }}>{children}</Dialog>;
-  const section = (className: string) => <section aria-label={name} className={className} data-surface-notice="true" onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{children}</section>;
+  const section = (className: string) => <section aria-label={name} className={className} onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{children}</section>;
   switch (presentation) {
     case 'seat-below': return <SurfaceSeat>{section('absolute left-2 top-1 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
     case 'seat-above': return <SurfaceSeat>{section('absolute bottom-1 left-2 z-cover ' + FLOATING_NOTICE_CLASS)}</SurfaceSeat>;
@@ -248,7 +245,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>{body}</SurfaceFrame>;
 }
 
-interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void; loadRequest?: number }
+interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
 /**
  * Latched surfaces stay mounted on close; only the active seat displays a failed load.
@@ -262,7 +259,7 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
   { catches, group }: Pick<LazySurfaceBoundaryProps, 'catches' | 'group'> = {}) {
   const Surface = retryableLazy(load);
   function RetryableSurface(props: Props & SurfaceControls) {
-    const { loadOpen, onLoadClose, loadRequest, ...surfaceProps } = props;
+    const { loadOpen, onLoadClose, ...surfaceProps } = props;
     const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; request?: unknown; title?: string };
     const closed = loadOpen === false || controls.open === false || controls.active === false;
     const title = controls.title ?? name;
@@ -270,7 +267,7 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
     const surface = createElement(Surface, surfaceProps as Props);
     // A surface latched on `request` is closed while it is null.
     const waiting = wait !== false && !closed && controls.request !== null;
-    return <LazySurfaceBoundary visible={!closed} name={title} loadRequest={loadRequest} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} onClose={close}>
+    return <LazySurfaceBoundary visible={!closed} name={title} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} onClose={close}>
       {presentation === 'dialog' && wait !== false
         ? <Suspense fallback={waiting ? <DialogWait name={title} shape={wait} onClose={close} /> : null}>{surface}</Suspense>
         : surface}

@@ -19,7 +19,7 @@
  * ratio. A helper that rounded on their behalf would quietly overrule all three, so this one only
  * ever spells the separator.
  *
- * The two sides are `number | string` because one pair is already formatted: `imageScaleSummary`
+ * The two sides are `number | string` because one pair is already formatted: `scaleText`
  * renders `'50% × 50%'` from two percent strings. Letting it through here keeps every dimension
  * pair on one function instead of leaving that one to spell the glyph inline.
  */
@@ -49,8 +49,15 @@ export function arrowText(before: string, after: string): string {
  * proof rots the first time someone changes the filter upstream.
  */
 export function countNoun(count: number, singular: string, plural: string = singular + 's'): string {
-  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-  return safeCount.toLocaleString('en-US') + ' ' + (safeCount === 1 ? singular : plural);
+  const text = countText(count);
+  return text + ' ' + (text === '1' ? singular : plural);
+}
+
+/** `'12,000'`: a count that stands without its noun ("300 of 12,000"), grouped and clamped as `countNoun` does. */
+export function countText(count: number): string {
+  const whole = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  // Locale formatting is slow, and a grid names a small count on every tile.
+  return whole < 1000 ? whole.toString() : whole.toLocaleString('en-US');
 }
 
 /**

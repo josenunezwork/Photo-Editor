@@ -151,6 +151,14 @@ describe('CullMode end band', () => {
     expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Cull' }));
   });
 
+  it('keeps the last photo’s Pick lit under the end band, whose buttons are disabled', async () => {
+    await cullToTheEnd([documentRef('a', 'reject'), documentRef('b')]);
+    const pick = document.querySelector('[data-cull-flag-pick]')!;
+    expect([pick.getAttribute('aria-pressed'), pick.getAttribute('aria-disabled')]).toEqual(['true', 'true']);
+    // `!` outranks the disabled button's own fill.
+    expect(pick.classList).toContain('!bg-accent-surface-strong');
+  });
+
   it('shows the result one step past the last photo too, without putting Space on Done', async () => {
     await cullToTheEnd([documentRef('a', 'reject'), documentRef('b')]);
     fireEvent.keyDown(window, { key: 'ArrowLeft' });

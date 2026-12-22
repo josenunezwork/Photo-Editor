@@ -1,7 +1,8 @@
 /**
  * Project exports running in this tab, so Activity can show and stop them while the project page that started
  * them keeps running the export. Memory only: nothing here is stored, synced or sent anywhere; an export's
- * lasting record is its receipt in `projectExportActivity.ts`, written by the export when it settles.
+ * lasting record is its receipt in `projectExportActivity.ts`, written when it settles or, if its tab closed first, by the
+ * next page to read Activity.
  *
  * The export workflow publishes an entry when an attempt starts, updates its counts as progress arrives and
  * clears it when the attempt settles or stops presenting. `stop` is the workflow's own Stop Export, so Activity

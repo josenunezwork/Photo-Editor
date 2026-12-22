@@ -5,6 +5,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodePixelsToBlob } from '@/lib/export/encode';
+import { toSyncableProject } from '@/lib/hosted/syncEngine';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 
 import { ingestFilesToProject } from './bulkIngest';
@@ -502,12 +503,15 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     expect('replacedSource' in reloaded!.documents[0]!).toBe(false);
   });
 
-  it('excludes local product metadata from Cloud sync and portable .gimpshoproj archives', async () => {
+  it('keeps product data out of Cloud sync and portable archives, and carries it only in a Back Up Project file', async () => {
     const start = SYNC_ENGINE_SOURCE.indexOf('function toSyncableProject(');
     const end = SYNC_ENGINE_SOURCE.indexOf('\n}\n', start);
     expect(SYNC_ENGINE_SOURCE.slice(start, end)).not.toMatch(/\bproduct\b/u);
 
     const project = makeProject({
+      brief: { objective: 'BRIEF-LOCAL', keep: [], avoid: [], successChecks: [], updatedAt: 1 },
+      decisions: [{ id: 'decision-1', at: 1, verdict: 'kept', note: 'DECISION-LOCAL' }],
+      productSheet: { version: 1, products: [{ id: 'p1', name: 'SHEET-LOCAL' }], shots: [{ id: 's1', label: 'SHOT-LOCAL' }] },
       documents: [
         {
           ...makeProject().documents[0]!,
@@ -519,18 +523,28 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
             title: 'Standard Metal Locker',
             imagePosition: 1,
           },
+          productFamily: { kind: 'family', id: 'manual:doc', label: 'FAMILY-LOCAL' },
+          shot: 'shot-local',
         },
       ],
     });
-    const built = await buildProjectArchiveWithManifest(project, {
+    const privateTexts = ['SKU-LOCAL-999', 'standard-metal-locker', 'Standard Metal Locker', 'FAMILY-LOCAL', 'shot-local',
+      'SHEET-LOCAL', 'SHOT-LOCAL', 'BRIEF-LOCAL', 'DECISION-LOCAL'];
+    const deps = {
       loadSnapshot: async () => null,
       resolveHandleFile: async () => new File([new Uint8Array([1, 2, 3])], 'IMG_0001.jpg', { type: 'image/jpeg' }),
-    });
-    const serialized = JSON.stringify(built.manifest);
-    expect(serialized).not.toContain('SKU-LOCAL-999');
-    expect(serialized).not.toContain('standard-metal-locker');
-    expect(serialized).not.toContain('Standard Metal Locker');
-    expect(built.manifest.documents[0]).not.toHaveProperty('product');
+    };
+
+    const synced = JSON.stringify(toSyncableProject(project));
+    for (const text of privateTexts) expect(synced).not.toContain(text);
+
+    const portable = await buildProjectArchiveWithManifest(project, deps);
+    const shared = JSON.stringify(portable.manifest);
+    for (const text of privateTexts) expect(shared).not.toContain(text);
+    expect(portable.manifest.documents[0]).not.toHaveProperty('product');
+
+    const backup = JSON.stringify((await buildProjectArchiveWithManifest(project, deps, { fullBackup: {} })).manifest);
+    for (const text of privateTexts) expect(backup).toContain(text);
   });
 
   it('validates optional sourceByteHash on write and tolerates malformed values on load without dropping photos', async () => {

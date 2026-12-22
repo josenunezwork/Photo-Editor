@@ -5,6 +5,7 @@ import { NumberInput } from '@/ui/primitives/NumberInput';
 /** One number of the crop box. Its own file: the drag geometry is start-up code, and number fields load with the first panel. */
 export function CropGeometryInput({
   accessibleLabel,
+  disabled = false,
   invalidReasonId,
   label,
   max,
@@ -15,6 +16,7 @@ export function CropGeometryInput({
   value,
 }: {
   accessibleLabel: string;
+  disabled?: boolean;
   /** Set while the typed number is refused: the id of the line that says why. */
   invalidReasonId?: string;
   label: string;
@@ -49,6 +51,7 @@ export function CropGeometryInput({
         aria-invalid={invalidReasonId ? true : undefined}
         aria-label={accessibleLabel}
         className="!w-14 !px-1.5"
+        disabled={disabled}
         label={label}
         max={max}
         min={min}

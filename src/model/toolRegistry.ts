@@ -17,13 +17,13 @@
 
 /**
  * Behavioural memberships that consumers previously each re-declared. They overlap but are **not**
- * interchangeable — `brush-cursor` is `paint-dab` plus Liquify, and `basic-paint` is the three
+ * interchangeable — `brush-cursor` is `paint-dab` plus Liquify and Quick Selection, and `basic-paint` is the three
  * plain pixel brushes without the effect brushes — so collapsing any pair would change behaviour.
  */
 export type ToolFamily =
   /** Applies GIMP dab coverage; drives the paint status chip. */
   | 'paint-dab'
-  /** Draws the on-canvas brush ring. `paint-dab` plus Liquify, which has its own size. */
+  /** Draws the on-canvas brush ring. `paint-dab` plus Liquify and Quick Selection, which have their own sizes. */
   | 'brush-cursor'
   /** The three plain pixel brushes, for hint copy that talks about painting pixels. */
   | 'basic-paint'
@@ -153,6 +153,15 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'w' },
     toolbarGroup: 'more',
     families: ['selection'],
+  },
+  {
+    id: 'quickSelect',
+    label: 'Quick Selection',
+    shortcutHelpLabel: 'Quick selection',
+    // Shift+Q is Quick Mask.
+    shortcut: { kind: 'key', key: 'q', exactShift: true },
+    toolbarGroup: 'more',
+    families: ['selection', 'brush-cursor'],
   },
   {
     id: 'crop',
@@ -313,7 +322,7 @@ export type ToolId = (typeof TOOL_DEFINITIONS)[number]['id'];
 
 /**
  * `TOOL_DEFINITIONS` is `as const` so `ToolId` can be derived from it, which makes its element type
- * a union of 26 narrow literal shapes where an omitted optional field does not exist at all. Every
+ * a union of narrow literal shapes where an omitted optional field does not exist at all. Every
  * read of an optional field goes through this widened view instead.
  */
 type RegisteredTool = ToolDefinition & { readonly id: ToolId };
@@ -366,7 +375,7 @@ export function toolDefinition(id: ToolId): ToolDefinition {
 
 /*
  * The two labels below have one consumer each, so they are accessors rather than materialised
- * tables: this module is boot-critical (the global keymap needs it at startup) and a 26-entry record
+ * tables: this module is boot-critical (the global keymap needs it at startup) and a record of every tool
  * costs boot bytes for every surface that never reads it.
  */
 

@@ -11,7 +11,7 @@ on:
         description: Which job to run (all, or one job id)
         type: choice
         default: all
-        options: [all, unit-coverage, artifacts]
+        options: [all, unit-coverage, artifacts, agentic-artifact]
 
 permissions:
   contents: read
@@ -23,53 +23,36 @@ concurrency:
   group: nightly-${{ github.ref }}-${{ inputs.suite || 'all' }}
   cancel-in-progress: true
 
-# Runner size: ubuntu-latest, like ci.yml. The same commented alternative applies
-# (`ubuntu-latest-4-cores`); the coverage corpus is the long pole here at 41–68
-# recorded minutes, and it is single-worker by design (`--no-file-parallelism`),
-# so a larger runner shortens it only through faster cores.
-#
-#   runs-on: ubuntu-latest
-#   # runs-on: ubuntu-latest-4-cores
-
 jobs:
-  # The unit corpus WITH coverage, through the gate that enforces the thresholds
-  # in vitest.config.ts. This is the only place those thresholds are checked
-  # since CI10; the per-push shards run the same files without instrumentation.
+  # The unit corpus WITH coverage, through the gate that enforces the thresholds in vitest.config.ts. This is the only
+  # place those thresholds are checked: they are aggregates over the whole corpus, so ci.yml's shards cannot hold them.
+  # One process keeps the measured numbers exactly what the thresholds were set against. Run one file at a time it took
+  # 5.5 h (run 50783148663) and then met GitHub's 6 h limit (run 51033035528), so here files run in parallel workers,
+  # as plain `npm test` does.
   unit-coverage:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'unit-coverage'
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
+      # Full history, blobs on demand: tests resolve recorded commits and read retired files with git.
       - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: npm
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Install dependencies
-        run: npm ci
-
-      # Module-browser Vitest files need bundled Chromium; channel: 'chromium' needs the full build
-      # that `playwright install chromium` provides alongside the headless shell.
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
+      - name: Set up the project
+        uses: ./.github/actions/setup
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          engine-python: 'true'
+          chromium: 'true'
 
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      # Full unit discovery includes editor, engine-worker and offline-pipeline groups.
+      # Full unit discovery includes editor, engine-worker and offline-pipeline groups. Coverage instruments every
+      # module, so time limits are three times the usual ones, the same scale the lander uses; a real hang still fails.
       - name: Full unit corpus + coverage
-        run: npm run test:coverage:ci
+        env:
+          GATE_TEST_TIMEOUT_SCALE: '3'
+          TEST_CPU_BUDGET_SCALE: '3'
+        run: npm run test:coverage:ci -- --parallel --testTimeout=90000
 
       - name: Upload unit gate evidence
         if: always()
@@ -83,59 +66,84 @@ jobs:
             .artifacts/vitest-run.log
             .artifacts/coverage/coverage-summary.json
 
+  # Each artifact has its own job, and each check runs whenever its build succeeded. In one job the first red check hid
+  # the rest: from 2026-12-06 to 2026-12-22 the privacy inspection stopped
+  # every nightly, while an import cycle kept Ask from loading in the agentic artifact.
   artifacts:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'artifacts'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
+      - name: Set up the project
+        uses: ./.github/actions/setup
 
-      - name: Install dependencies
-        run: npm ci
-
-      # The counts themselves are gated by `npm run docs:check` in ci.yml's static
-      # job, which derives them from OP_DEFINITIONS/BLEND_MODES and fails on any
-      # doc drift. This step prints the live table into the build log for humans.
+      # The counts themselves are gated by `npm run docs:check` in static-checks.yml, which derives them from
+      # OP_DEFINITIONS/BLEND_MODES and fails on any doc drift. This step prints the live table into the build log.
       - name: Feature stats
         run: npm run stats
 
+      # Empty means off, and wins over any env file; vite.config.ts folds the empty hosted flag away.
       - name: Build the standalone artifact
+        id: build
         env:
           VITE_HOSTED_ACCESS_ENABLED: ''
           VITE_AGENTIC_BUILD: ''
         run: npm run build
 
       - name: Inspect standalone client privacy boundary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run privacy:inspect:dist
 
       - name: Bundle-size budget
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npx vite-node scripts/check-bundle-budget.ts
 
+  agentic-artifact:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'agentic-artifact'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up the project
+        uses: ./.github/actions/setup
+        with:
+          chromium: 'true'
+
       - name: Build the agentic artifact
+        id: build
         env:
           VITE_HOSTED_ACCESS_ENABLED: ''
           VITE_AGENTIC_BUILD: 'true'
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npm run build
 
-      - name: Install Chromium for chunk evaluation
-        run: npx playwright install --with-deps chromium
-
-      - name: Check the agentic segmentation and chunk boundaries
+      - name: Evaluate every agentic chunk in the manifest
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           VITE_AGENTIC_BUILD: 'true'
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
-        run: |
-          npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
-          npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
-          npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
+        run: npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
+
+      - name: Evaluate the agentic entry chunks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          VITE_AGENTIC_BUILD: 'true'
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
+
+      - name: Check the agentic segmentation boundary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          VITE_AGENTIC_BUILD: 'true'
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
 
       # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
       # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook
@@ -147,12 +155,14 @@ jobs:
       # fails the standalone policy on `_headers` alone. Pointing the out dir at the agentic
       # directory keeps that stray write inside the artifact it describes.
       - name: Inspect agentic client privacy boundary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           GIMPSHOP_PRIVACY_DIST: dist-agentic
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npm run agentic:inspect:dist
 
       - name: Agentic bundle guard
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npx vite-node scripts/check-bundle-budget.ts dist-agentic

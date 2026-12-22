@@ -251,9 +251,13 @@ describe('zoomed-out ants stop at real selection edges, not the viewport frame',
     const originalDocument = globalThis.document;
     const puts: ImageData[] = [];
     globalThis.document = stubCanvas(puts);
+    // The outline is scanned in time slices, and these cases read it after one slice. With the clock held still one
+    // slice is the whole outline; on a slow machine a real one ends early and the outline is not complete yet.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     try {
       return run(puts);
     } finally {
+      clock.mockRestore();
       globalThis.document = originalDocument;
     }
   };

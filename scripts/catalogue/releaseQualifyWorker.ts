@@ -6,7 +6,6 @@ import type { SlotWorkerJob } from './releaseQualifyWorkerPool';
 import { message } from './storage';
 
 process.on('message', async (request: { operation: string; work: SlotWorkerJob | null }) => {
-  if (process.connected) process.send?.({ received: true });
   try {
     const work = request.work;
     const result = work === null ? null : 'clean' in work ? await cleanSourceInWorker(work.clean) : qualifyOutputOutcome(work);

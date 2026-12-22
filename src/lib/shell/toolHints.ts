@@ -43,6 +43,10 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /** Free Transform holds a group or several selected layers; `pressRefusal` answers when none of them can move. */
+  transformsSet?: boolean;
+  /** Select > Transform Selection has the canvas, whatever the tool. */
+  transformingSelection?: boolean;
   /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
   transformRotating?: boolean;
   /**
@@ -246,6 +250,13 @@ function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt:
     return context.hasSelection ? 'Click to select similar pixels; ' + combine : WAND_TOOL_HINT;
   }
 
+  if (tool === 'quickSelect') {
+    const sizes = SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    return context.hasSelection
+      ? 'Paint to add up to the edges, ' + alt + ' subtracts; ' + sizes + selectionClearHint(context)
+      : 'Paint over something to select it up to its edges, Esc cancels; ' + sizes;
+  }
+
   if (tool === 'magneticLasso') {
     return context.hasSelection
       ? 'Click along an edge, Enter closes; ' + startWith
@@ -296,6 +307,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   // outranks quick mask and every per-tool branch below.
   if (context.askAreaToolMode !== undefined && context.askAreaToolMode !== 'idle') {
     return askAreaHintText(context.askAreaToolMode, { finder: context.askAreaFinder, hasMark: context.askAreaHasMark });
+  }
+
+  if (context.transformingSelection) {
+    return 'Drag inside to move the outline, a handle to scale, outside to turn; Enter applies, Esc cancels.';
   }
 
   // Quick mask changes what a stroke means, so it outranks every per-tool
@@ -383,11 +398,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'transform') {
-    if (!canEditRasterLayer(context)) {
+    if (!context.transformsSet && !canEditRasterLayer(context)) {
       return 'Select an unlocked pixel layer to transform.';
     }
 
-    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformMode, platform);
+    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformsSet ? 'scale' : context.transformMode, platform);
   }
 
   if (isSelectionTool(activeTool)) {

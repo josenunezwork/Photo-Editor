@@ -268,11 +268,11 @@ describe('ProjectDetail: the full-size pass on the band', () => {
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a draft still being measured as working, with no ready label', async () => {
+  it('shows a draft still being measured as measuring, with no ready label', async () => {
     await mountRun(10, new Set([0, 1, 2, 3, 4, 5]));
     await waitFor(() => expect(tile('r7')).not.toBeNull());
     const pending = card('r7');
-    await waitFor(() => expect(pending.querySelector('[data-project-run-state]')?.textContent).toBe(PROJECT_GRID_COPY.runStates.working));
+    await waitFor(() => expect(pending.querySelector('[data-project-run-state]')?.textContent).toBe(PROJECT_GRID_COPY.runStates.measuring));
     expect(pending.querySelector('[data-project-look-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-run-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);

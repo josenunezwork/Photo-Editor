@@ -24,18 +24,39 @@ npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue
 
 By default `catalogue:consistency` scans PNG and JPEG files (ignoring dotfiles). Pass
 `--include-webp` to include WebP files alongside PNG and JPEG, or `--formats all` to include PNG,
-JPEG, WebP, HEIC/HEIF and DNG originals; the selected format mode is recorded in `report.json` so
+JPEG, WebP, HEIC/HEIF and camera RAW (DNG, NEF, ARW) originals; the selected format mode is recorded in `report.json` so
 `catalogue:fix --report` reads the same files. Pass `--dry-run` to `catalogue:consistency` or
 `catalogue:fix --report` to check inputs, symlinks and paths and print matched and skipped file
 counts as JSON without decoding images or creating `--out`. `--hero` also decodes PNG, JPEG, WebP,
-HEIC/HEIF, DNG and profiled CMYK originals.
+HEIC/HEIF, camera RAW and profiled CMYK originals.
 
 `catalogue:tone` reads PNG and JPEG files and checks input paths, `--assume-srgb` and unsupported
 photo extensions before starting Chromium; WebP, HEIC and other listed formats still fail per file. Pass `--dry-run` to list supported files,
 unsupported image formats and skipped entries as JSON without launching Chromium or creating `--out`.
 
-Each output directory must be new and outside the original input tree. Re-running into an
-existing destination fails without changing it; run again into a fresh directory. Fixed PNGs
+Each output directory must be outside the original input tree. To continue an interrupted run, or to
+retry failed photos, run the same command again with the same `--out`; no flag is needed:
+
+- A photo is kept when its original, its settings and its output files are all unchanged. Photos that were
+  in progress, failed, changed, missing or damaged are made again.
+- `--concurrency`, `--on-error`, `--formats` and `--include-webp` may change between runs; the report covers the photos
+  of the latest run. If another setting differs from the one recorded
+  in `--out`, the command stops and names it. Add `--resume` to continue with the new settings (photos they
+  change are made again), `--fresh` to make every photo again, or use another folder. For `catalogue:fix`
+  the settings are those of the report; a report measured again after you added photos continues.
+- `--fresh` deletes nothing. A finished file is replaced when its new one is ready, and files the new
+  settings no longer use stay. Use it after updating GIMPshop if you want every photo made by the new version.
+- A folder made before settings were recorded continues too. Each photo is checked by itself, and the run
+  says how many it kept and how many it made again.
+- A folder with other files in it, or with a run of another command or another photo folder, is refused.
+  So is a folder that another run is writing to.
+
+Each run ends with a count on stderr of photos done, retried and done, failed with the reason, and already
+done, and says how many of them still need your review. The result JSON on stdout and the exit codes are
+unchanged: a refused folder exits 1. `marketplace:batch` continues in the same way; there the messages are on
+stdout (stderr with `--json`) and a refused folder exits 2.
+
+Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
 policy and installed implementation. Runtime measurements live in a separate file and vary.
 Neither command changes an editor document, approves an output or publishes to a shop.
@@ -137,7 +158,7 @@ report. When a source with a content-bound approval has changed since measuremen
 withholds that row and recalculates the cohort for the sources it can still verify. Other
 changed or missing sources stop the fix. Both commands refuse input symlinks and escaping
 paths. The fix also refuses duplicate sources and invalid policies. Output directories must
-be separate from the input directory. Files are written exclusively into new paths.
+be separate from the input directory. Each file is written under a temporary name and then renamed.
 
 For a usable source alpha or single-component plain-background cutout, the fix:
 

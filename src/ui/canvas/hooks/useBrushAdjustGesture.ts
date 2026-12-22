@@ -4,7 +4,7 @@ import {
   brushAdjustAxis, brushAdjustPatch, startsBrushAdjust, type BrushAdjustAxis, type BrushAdjustOptions,
 } from '@/lib/shell/brushAdjustDrag';
 import { healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
-import { brushHasHardness } from '@/lib/shell/toolSizeLimits';
+import { brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -24,7 +24,8 @@ export interface BrushAdjustGesture {
 
 function readout(tool: ToolId, options: BrushAdjustOptions, axis: BrushAdjustAxis | null): BrushHud['adjusting'] {
   const automatic = options.healAutomatic === true;
-  const size = tool === 'liquify' ? options.liquifySize : tool === 'heal' ? healEffectiveDiameter(options.brushSize, automatic) : options.brushSize;
+  const own = ownBrushSize(tool);
+  const size = own ? options[own.option] : tool === 'heal' ? healEffectiveDiameter(options.brushSize, automatic) : options.brushSize;
   const hardness = !brushHasHardness(tool, options) ? 100 : tool === 'heal' ? healEffectiveHardness(options.healHardness, automatic) : options.brushHardness;
   return {
     label: axis === 'hardness' ? 'Hardness ' + hardness.toString() + '%' : size.toString() + ' px',
@@ -50,8 +51,8 @@ export function useBrushAdjustGesture(brushHudRef: MutableRefObject<BrushHud | n
     const cancel = () => {
       const drag = dragRef.current;
       if (!drag) return false;
-      const { brushHardness, brushSize, healHardness, liquifySize } = drag.start;
-      useEditorStore.getState().updateToolOptions({ brushHardness, brushSize, healHardness, liquifySize });
+      const { brushHardness, brushSize, healHardness, liquifySize, quickSelectSize } = drag.start;
+      useEditorStore.getState().updateToolOptions({ brushHardness, brushSize, healHardness, liquifySize, quickSelectSize });
       finish();
       return true;
     };

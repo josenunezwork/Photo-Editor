@@ -86,7 +86,7 @@ describe('ProjectMethodInspector walk props', () => {
     expect(document.getElementById('method-inspector-help')?.textContent).toBe(labels.help);
   });
 
-  it('puts Previous and Next as icon-only chevrons by the position counter, and ends the right cell with Keep', async () => {
+  it('puts Previous and Next as icon-only chevrons either side of the position counter, and ends the right cell with Keep', async () => {
     render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} onHold={vi.fn()} onKeep={vi.fn()} position="Spot check 4 of 13" />);
     await screen.findByTestId('viewport');
     const position = document.querySelector('[data-inspector-position]')!;
@@ -98,8 +98,8 @@ describe('ProjectMethodInspector walk props', () => {
       expect(control.textContent).toBe('');
       expect(control.getAttribute('aria-label')).toBe(control === previous ? COPY.previous : COPY.next);
     }
-    expect(position.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(previous.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(previous.compareDocumentPosition(position) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(position.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const right = button(COPY.keep).parentElement!;
     expect(right.contains(previous)).toBe(false);
     expect(right.lastElementChild).toBe(button(COPY.keep));
@@ -153,7 +153,8 @@ describe('ProjectMethodInspector walk props', () => {
     expect(keep.textContent).toBe(COPY.keep);
     const ring = keep.querySelector<HTMLElement>('[data-busy-mark]')!;
     expect(ring.style.width).toBe('12px');
-    expect(ring.style.color).toBe('var(--on-action)');
+    // The ring takes the filled button's own text color.
+    expect(ring.style.color).toBe('inherit');
     expect(keep.className.split(' ')).toContain('relative');
     // Kept, and on to the next photo: the word is back and the ring is gone.
     view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={() => undefined} ordinal={4} />);

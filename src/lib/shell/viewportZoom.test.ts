@@ -166,11 +166,11 @@ describe('viewport zoom control metadata', () => {
   });
 
   it('explains no-document disabled zoom actions without advertising shortcuts', () => {
-    expect(viewportZoomActionLabel('zoom-out', false)).toBe('Open a document to zoom out');
-    expect(viewportZoomActionTooltip('zoom-out', false, 'Cmd+-')).toBe('Open a document to zoom out');
-    expect(viewportZoomActionLabel('zoom-in', false)).toBe('Open a document to zoom in');
-    expect(viewportZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open a document to fit on screen');
-    expect(viewportZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open a document to view actual size');
+    expect(viewportZoomActionLabel('zoom-out', false)).toBe('Open or create a document to zoom out');
+    expect(viewportZoomActionTooltip('zoom-out', false, 'Cmd+-')).toBe('Open or create a document to zoom out');
+    expect(viewportZoomActionLabel('zoom-in', false)).toBe('Open or create a document to zoom in');
+    expect(viewportZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open or create a document to fit on screen');
+    expect(viewportZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open or create a document to view actual size');
   });
 
   it('carries the Actual size button\'s visible 100% into its accessible name', () => {
@@ -178,7 +178,7 @@ describe('viewport zoom control metadata', () => {
     // the name has to contain that string whether or not a document is open.
     expect(viewportActualSizeButtonLabel(true)).toBe('Actual size, 100%');
     expect(viewportActualSizeButtonLabel(true)).toContain('100%');
-    expect(viewportActualSizeButtonLabel(false)).toBe('Open a document to view actual size, 100%');
+    expect(viewportActualSizeButtonLabel(false)).toBe('Open or create a document to view actual size, 100%');
     expect(viewportActualSizeButtonLabel(false)).toContain('100%');
   });
 
@@ -188,8 +188,8 @@ describe('viewport zoom control metadata', () => {
       tooltip: 'Type a zoom percentage, then press Enter',
     });
     expect(viewportZoomInputMeta(false)).toEqual({
-      ariaLabel: 'Open a document to edit canvas zoom',
-      tooltip: 'Open a document to edit zoom',
+      ariaLabel: 'Open or create a document to edit canvas zoom',
+      tooltip: 'Open or create a document to edit zoom',
     });
   });
 });

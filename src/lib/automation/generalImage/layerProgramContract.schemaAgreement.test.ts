@@ -234,15 +234,15 @@ function inlinedSchemaHashes(): Record<string, string> {
   return out;
 }
 
-/** The schema with the plan's `declined` property (and its strict `required` entry) taken out. */
+/** The schema with the plan's `declined` and `coverage` properties (and their strict `required` entries) taken out. */
 function withoutDeclined(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(withoutDeclined);
   if (!isRecord(schema)) return schema;
   const out: Schema = {};
   for (const [key, value] of Object.entries(schema)) out[key] = key === 'enum' || key === 'const' ? value : withoutDeclined(value);
   if (isRecord(out.properties) && 'declined' in out.properties) {
-    out.properties = Object.fromEntries(Object.entries(out.properties).filter(([name]) => name !== 'declined'));
-    if (Array.isArray(out.required)) out.required = out.required.filter(name => name !== 'declined');
+    out.properties = Object.fromEntries(Object.entries(out.properties).filter(([name]) => name !== 'declined' && name !== 'coverage'));
+    if (Array.isArray(out.required)) out.required = out.required.filter(name => name !== 'declined' && name !== 'coverage');
   }
   return out;
 }
@@ -589,8 +589,8 @@ function extendedDisagreements(): ExtendedAgreement {
         for (const value of boundedInstances(sub, defs)) {
           if (value === null) continue;
           const built = replyWith(context, key, value);
-          // ag-partialdecline: a strict plan reply spells the absent `declined` list as null, which parses as absent.
-          const reply = !compact && isRecord(built) && built.kind === 'layer-program-plan' ? { ...built, declined: null } : built;
+          // ag-partialdecline: a strict plan reply spells the absent `declined` and `coverage` lists as null, which parses as absent.
+          const reply = !compact && isRecord(built) && built.kind === 'layer-program-plan' ? { ...built, declined: null, coverage: null } : built;
           const label = `${name}${compact ? '' : ' strict'} ${key} ${JSON.stringify(value)}`;
           if (seen.has(`${key} ${JSON.stringify(value)}`)) continue;
           seen.add(`${key} ${JSON.stringify(value)}`);

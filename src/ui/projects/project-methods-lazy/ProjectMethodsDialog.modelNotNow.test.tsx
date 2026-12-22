@@ -16,6 +16,7 @@ import { closeObjectModelDevice, faintProductOnVignette, objectModelDevice, phot
 import { endObjectModelVisit, objectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
+import { assessProjectSampleSubject } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -55,6 +56,23 @@ it('Not Now, Apply, results: no request for the model until Download; transparen
     id: source.identity, title: source.identity, width: source.width, height: source.height, layerCount: 1,
     thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: source.identity },
   })) };
+  // Before it asks, Apply checks whether every photo is plain, in workers of its own. Only the model worker has a
+  // stand-in, which would leave those others without an answer; here they cannot start, except the one that answers
+  // for a photo.
+  const ModelWorker = globalThis.Worker;
+  class PhotoCheckWorker {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    postMessage({ id }: { id: string }) {
+      const photo = sources.find(source => source.identity === id)!;
+      queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(photo, true) }));
+    }
+    terminate() { /* Nothing runs. */ }
+  }
+  vi.stubGlobal('Worker', function (url: string | URL, options?: WorkerOptions) {
+    if (String(url).includes('projectMethodSampleSubject.worker')) return new PhotoCheckWorker();
+    if (String(url).includes('objectSegmentation.worker')) return new ModelWorker(url, options);
+    throw new Error(`No worker in this test: ${String(url)}`);
+  });
   const readSource = async (_project: unknown, id: string) => {
     const source = sources.find(item => item.identity === id)!;
     return { ...source, rgba: new Uint8Array(source.rgba) };
@@ -78,7 +96,7 @@ it('Not Now, Apply, results: no request for the model until Download; transparen
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.run(4) }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Not Now' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Not Now' }, { timeout: 30_000 }));
   expect(ports.submit).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain('Apply works without the download. Photos that need it will wait for a check.');
 

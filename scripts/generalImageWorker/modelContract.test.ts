@@ -14,7 +14,7 @@ import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_RE
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { PARTIAL_DECLINE_HINT, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { GOAL_COVERAGE_HINT, PARTIAL_DECLINE_HINT, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
 
 const request: GeneralImageModelRequest = {
@@ -51,9 +51,10 @@ describe('provider-neutral admitted model contract', () => {
     // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
     // q4-reframepad: the crop hint pads with the backdrop when the whole subject must stay, instead of refusing by default.
     // ag-partialdecline added PARTIAL_DECLINE_HINT to the plan copy; without it the copy is unchanged.
+    // cx-mb-eng-dropped added GOAL_COVERAGE_HINT right after it, the same way.
     // cx-mb-textoverlay: the local-removal hint names the overlay-strokes query for lettering printed over a product.
     expect(logo.instructions).toContain(PARTIAL_DECLINE_HINT);
-    expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length).replace(PARTIAL_DECLINE_HINT, '')).digest('hex'))
+    expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length).replace(PARTIAL_DECLINE_HINT + GOAL_COVERAGE_HINT, '')).digest('hex'))
       .toBe('60d6e57c35d665c66c3c482ae537b9e6f47c384ad692512884ed3939294fc041');
     // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
     // tl10-offertrim: blend left the patch layer schema.
@@ -61,8 +62,11 @@ describe('provider-neutral admitted model contract', () => {
     // ag-partialdecline: the plan's optional `declined` list is pinned in layerProgramDeclined.test.ts; without it the schema is unchanged.
     const declinedSchema = JSON.stringify({ declined: (match.schema as { properties: { proposal: { anyOf: { properties: Record<string, unknown> }[] } } })
       .properties.proposal.anyOf[0]!.properties.declined });
-    const withoutDeclined = JSON.stringify(match.schema).replace(`,${declinedSchema.slice(1, -1)}`, '');
-    expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length + 1);
+    // cx-mb-eng-dropped: the optional `coverage` list sits beside it, +217 B.
+    const coverageSchema = JSON.stringify({ coverage: (match.schema as { properties: { proposal: { anyOf: { properties: Record<string, unknown> }[] } } })
+      .properties.proposal.anyOf[0]!.properties.coverage });
+    const withoutDeclined = JSON.stringify(match.schema).replace(`,${declinedSchema.slice(1, -1)}`, '').replace(`,${coverageSchema.slice(1, -1)}`, '');
+    expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length - coverageSchema.length + 2);
     // ag-mirrorplan: both frame reframes gained the optional mirror and keepReadable keys, pinned in
     // layerProgramContract.mirrorPlan.test.ts; without them the schema is unchanged.
     // cx-mb-textoverlay: the plan schema gained the overlay-strokes query variant.
@@ -84,7 +88,7 @@ describe('provider-neutral admitted model contract', () => {
     // ag-partialdecline (2026-12-11): the plan's optional declined list, +332 B.
     // ag-mirrorplan (2026-12-11): mirror and keepReadable on the two frame reframes, +392 B each.
     // cx-mb-textoverlay (2026-12-18): the overlay-strokes query variant, +172 B.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392 + 172);
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392 + 172 + 217);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

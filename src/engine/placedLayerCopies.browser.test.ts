@@ -149,7 +149,9 @@ describe('layers drawn smaller than their pixels', () => {
     expect(result.all).toBeGreaterThan(limit);
     for (const bytes of result.bytes) { expect(bytes).toBeGreaterThan(0); expect(bytes).toBeLessThanOrEqual(limit); }
     expect(result.off).toBe(0);
-  }, 60_000);
+    // Eight 5 MP layers drawn three times. A CI runner has no graphics card, and its software renderer can take more
+    // than a minute over what a Mac draws in seconds. The case is about bytes and pixels, not speed.
+  }, 240_000);
 
   it('draws the same in a new renderer after the graphics context is lost', async () => {
     const result = await run<number>(`

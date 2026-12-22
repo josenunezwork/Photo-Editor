@@ -75,4 +75,25 @@ describe('GeneralImageTaskEntry focus and load failure', () => {
     expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
     expect(screen.queryByText(COPY.panelLoadFailed)).toBeNull();
   });
+
+  it('says a failed open in the thread, and Try Again opens the same request for review without sending it', async () => {
+    vi.doMock('./GeneralImageTaskHost', () => { throw new Error('Failed to fetch dynamically imported module'); });
+    const { container } = render(askShell(<GeneralImageTaskEntry {...base} expressRequest={{ id: 1, goal: 'Remove the sign' }} />));
+    const line = await screen.findByText(COPY.panelLoadFailed);
+    expect(container.querySelector('[data-ask-engine-receipt]')!.contains(line)).toBe(true);
+    expect(screen.getAllByText(COPY.panelLoadFailed)).toHaveLength(1);
+
+    const retry = screen.getByRole('button', { name: COPY.panelLoadRetry });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.panelLoadRetry })));
+
+    const seen = vi.fn();
+    vi.doUnmock('./GeneralImageTaskHost');
+    vi.doMock('./GeneralImageTaskHost', () => ({ GeneralImageTaskHost: (props: GeneralImageTaskHostProps) => { seen(props); return <FakeHost {...props} />; } }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.panelLoadRetry }));
+    await screen.findByTestId('task-host');
+    expect(seen).toHaveBeenCalledWith(expect.objectContaining({ initialGoal: 'Remove the sign', express: false }));
+    expect(screen.queryByText(COPY.panelLoadFailed)).toBeNull();
+  });
 });
