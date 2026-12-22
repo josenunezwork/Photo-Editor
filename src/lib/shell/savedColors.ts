@@ -11,6 +11,11 @@ export const SAVED_PALETTE_UNDO_COPY = {
 } as const;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';
 
+export const SAVED_PALETTE_MOVE_COPY = {
+  hint: 'Drag to reorder, or press Shift with an arrow key',
+  moved: (color: string, position: number, count: number) => `${color.toUpperCase()} moved to ${position} of ${count}`,
+} as const;
+
 export const SAVED_PALETTE_EMPTY = 'No saved colors yet';
 
 export type SavedPaletteAction = 'clear' | 'copy' | 'paste' | 'save' | 'sort';
@@ -266,6 +271,14 @@ export function savedColorsWithout(colors: readonly string[], color: string): st
   }
 
   return colors.filter((entry) => entry !== normalized);
+}
+
+/** Moves one saved color to `index`; the others keep their order around it. */
+export function savedColorsMoved(colors: readonly string[], color: string, index: number): string[] {
+  if (!colors.includes(color)) return [...colors];
+  const next = colors.filter((entry) => entry !== color);
+  next.splice(Math.min(next.length, Math.max(0, index)), 0, color);
+  return next;
 }
 
 export function sortSavedColorsByHue(colors: readonly string[]): string[] {

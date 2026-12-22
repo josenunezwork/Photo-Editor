@@ -1,3 +1,5 @@
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -22,6 +24,7 @@ import { exportPlan, resultCards, ruleReasons, setNotes } from './marketplaceBat
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
@@ -29,9 +32,9 @@ type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?:
 const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__'; while (ids.includes(value)) value += '_'; return value; };
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = BUTTON_SECONDARY_LARGE;
-const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro focus-ring-has ' +
-  (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
+const quietIcon = 'btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left ' +
+  (unavailable && !selected ? 'focus-ring-has cursor-default bg-control-fill text-muted' : choiceCardLabel(selected));
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
 const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
 const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;
@@ -233,10 +236,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (files.length) void add(files.map(file => fileItem(file, 'file')));
   };
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
-    <div className="min-w-0 flex-1 space-y-1.5"><p className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${Math.min(100, (doneCount / Math.max(1, items.length)) * 100)}%` }} /></div>}</div>
+    <div className="min-w-0 flex-1 space-y-1.5"><p id="marketplace-run-status" className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={(doneCount / Math.max(1, items.length)) * 100} /></div>}</div>
     {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <>
-      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
+      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
       {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
     </>}
   </>}>
@@ -279,7 +282,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
           <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span><span className={'text-[11px] tabular-nums ' + (on ? 'text-secondary' : 'text-muted')}>{outputHint(id)}</span>{on && <CheckBadge />}</label>; })}</div>
         {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
-        {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
+        {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-28'} value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
       </fieldset>
       <fieldset disabled={locked} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shadow}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off, true)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />

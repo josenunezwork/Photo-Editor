@@ -25,8 +25,15 @@ export const ASK_AREA_COPY = Object.freeze({
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
-  /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
-  selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
+  /** The one question before the object finder's download; the size is the pinned files' own. */
+  finderAsk: (megabytes: number) => `To outline the object you mark, Ask needs a one-time ${megabytes} MB download. It runs on this device.`,
+  /** Beside that question when Send was pressed while a clicked object waits on it; the next press sends. */
+  finderSendHeld: 'Your mark is not included until you answer this question; press Send again to send without it.',
+  /** After Not Now or Cancel: what is missing, with the way back to the question beside it. */
+  finderWithout: 'Without the download, Ask outlines objects less exactly. You can still brush over the part to change.',
+  finderAskAgain: 'Download…',
+  /** That download running; the canvas draws the same percentage round the click. */
+  selectorDownload: (percent: number) => `Downloading the object finder · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Brush's sentence, said on the marking surface while it has keyboard focus, and as its accessible name. */

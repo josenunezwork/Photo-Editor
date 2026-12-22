@@ -44,7 +44,7 @@ function useHarness() {
 function hubTile(): HTMLButtonElement {
   const tile = document.createElement('button');
   tile.type = 'button';
-  tile.setAttribute('aria-label', 'Select photo: 015e24ee.jpg');
+  tile.setAttribute('aria-label', '015e24ee, ready, not kept');
   document.body.append(tile);
   return tile;
 }

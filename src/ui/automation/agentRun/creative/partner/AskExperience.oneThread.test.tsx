@@ -18,8 +18,8 @@ import type { AskDraft, AskMessage } from './askPresentationTypes';
 import { resetAskAreaState } from './area/askAreaState';
 
 const earlier: readonly AskMessage[] = [
-  { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +20 %.', requestOrdinal: 1 },
-  { id: 'm2', role: 'user', text: 'Brighten it', reply: 'Brighter, +10 %.', requestOrdinal: 2 },
+  { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +20%.', requestOrdinal: 1 },
+  { id: 'm2', role: 'user', text: 'Brighten it', reply: 'Brighter, +10%.', requestOrdinal: 2 },
   { id: 'm3', role: 'user', text: 'Replace the background with a beach', requestOrdinal: 3 },
 ];
 
@@ -34,11 +34,12 @@ function Thread({ engine, onInput, onSendToEngine, onEngineFollowUp }: Readonly<
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
   const [turn, setTurn] = useState<GeneralImageLiveTurn | null>(null);
   const composerHoldsWords = draft.text.trim().length > 0;
-  const seat = useMemo(() => ({ onLiveTurn: setTurn, composerHoldsWords }), [composerHoldsWords]);
+  const [startShown, setStartShown] = useState(false);
+  const seat = useMemo(() => ({ onLiveTurn: setTurn, onStartShown: setStartShown, composerHoldsWords }), [composerHoldsWords]);
   const queue = onEngineFollowUp ?? (turn ? (text: string) => turn.queue(text) : undefined);
   // As the host does: the live turn's row takes the reply's seat and its Stop is the send seat's.
   return <AskExperience {...props({ draft, onDraftChange: setDraft, onInput, onSendToEngine, messages: earlier, taskWorkspaceActive: true,
-    onEngineFollowUp: queue, engineTurn: turn ? { live: turn.live ?? null, onStop: turn.stop } : null, slots: { workspaceSwitch: <GeneralImageThreadContext.Provider value={seat}>{engine}</GeneralImageThreadContext.Provider> } })} />;
+    onEngineFollowUp: queue, engineStartShown: startShown, engineTurn: turn ? { live: turn.live ?? null, onStop: turn.stop } : null, slots: { workspaceSwitch: <GeneralImageThreadContext.Provider value={seat}>{engine}</GeneralImageThreadContext.Provider> } })} />;
 }
 
 const box = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')!;
@@ -173,6 +174,12 @@ describe('one thread: the engine turn is the Now turn of the same thread, with t
     // Once the run is no longer live the row leaves the reply's seat.
     act(() => { task.setView({ ...task.controller.getSnapshot(), phase: 'stopped', activeRequest: null }); });
     await waitFor(() => expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull());
+    // The card that started it is gone too, so the box no longer points at one; words in it are told where to go.
+    expect(screen.queryByText(ASK_COPY.engineIdleComposer)).toBeNull();
+    expect(screen.getByText('Choose Back to Ask to send this.')).toBeTruthy();
+    fireEvent.change(box(), { target: { value: '' } });
+    expect(screen.queryByText('Choose Back to Ask to send this.')).toBeNull();
+    expect(screen.queryByText(ASK_COPY.engineIdleComposer)).toBeNull();
   });
 });
 

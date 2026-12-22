@@ -1,6 +1,7 @@
-import type { ProjectChange, ProjectChangeField, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
+import { projectChangeName } from '@/lib/library/projectChangeNames';
+import { invertedChange, type ProjectChange, type ProjectChangeField, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, retireProjectChange } from '@/state/projectChangeOrder';
+import { newestProjectChange, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };
@@ -10,6 +11,8 @@ const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; rea
   title: { done: COPY.namesUndone, again: COPY.namesNothingToUndo },
   product: { done: COPY.productDetailsUndone, again: COPY.productDetailsNothingToUndo },
   productFamily: { done: COPY.groupingUndone, again: COPY.groupingNothingToUndo },
+  name: { done: COPY.projectNameUndone, again: COPY.projectNameNothingToUndo },
+  delivery: { done: COPY.deliveryUndone, again: COPY.deliveryNothingToUndo },
 };
 
 export function projectUndoMessage(field: ProjectChangeField, { status, restored, changedSince, missing }: ProjectChangeUndo): string {
@@ -24,11 +27,26 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
 /**
  * Takes the newest change back and returns what to tell the person; the caller holds the project's turn. The change
  * stays in the order, to be undone later, when the write fails (this throws), when the project is in Recently deleted,
- * or when it met the values of a write too slow for its turn, which is the newest change by now.
+ * or when it met the values of a write too slow for its turn, which is the newest change by now. Only a change taken
+ * back whole goes to Redo: after a partial one, Redo could not tell the photos it restored from those it left alone.
  */
 export async function undoProjectGridChange(change: ProjectChange): Promise<string> {
-  const outcome = await useLibraryStore.getState().undoProjectChange(change);
+  const outcome = change.kept ? change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
-  if (outcome.status !== 'deleted') retireProjectChange(change);
+  if (outcome.restored > 0 && outcome.changedSince + outcome.missing === 0) takeBackProjectChange(change);
+  else if (outcome.status !== 'deleted') retireProjectChange(change);
   return projectUndoMessage(change.field, outcome);
+}
+
+/** Makes a taken-back change again, whole or not at all, and returns what to tell the person. The caller holds the project's turn. */
+export async function redoProjectGridChange(change: ProjectChange): Promise<string> {
+  if (change.kept) {
+    const again = change.kept.redo();
+    settleProjectRedo(change, again ?? undefined);
+    return again ? COPY.redone(projectChangeName(change)) : COPY.redoChanged;
+  }
+  const outcome = await useLibraryStore.getState().undoProjectChange(invertedChange(change), true);
+  if (outcome.status === 'deleted') return COPY.undoProjectDeleted;
+  settleProjectRedo(change, outcome.restored > 0 ? change : undefined);
+  return outcome.status === 'gone' ? COPY.undoProjectGone : outcome.restored > 0 ? COPY.redone(projectChangeName(change)) : COPY.redoChanged;
 }

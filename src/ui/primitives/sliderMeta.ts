@@ -40,6 +40,23 @@ export function sliderFineDragValue(current: number, rawDelta: number, fine: boo
   return Math.min(max, Math.max(min, current + rawDelta * (fine ? 0.25 : 1)));
 }
 
+/** A held thumb: where the pointer and the thumb were when it was picked up, or when Shift last changed. */
+export interface SliderGrab {
+  pointer: number;
+  value: number;
+  fine: boolean;
+}
+
+/**
+ * Where a held thumb belongs for a pointer at `pointer` px: the spot it was picked up by stays under the pointer.
+ * `travel` is the px the thumb covers from `min` to `max`, which is less than the track by the thumb's own width.
+ */
+export function sliderGrabValue(grab: SliderGrab, pointer: number, travel: number, min: number, max: number): number {
+  if (!(travel > 0)) return grab.value;
+  const moved = ((pointer - grab.pointer) / travel) * (max - min) * (grab.fine ? 0.25 : 1);
+  return Math.min(max, Math.max(min, grab.value + moved));
+}
+
 /** Track units of an eased slider: fine enough that every pixel of a full-width track is its own position. */
 export const SLIDER_EASED_TRACK = 1000;
 

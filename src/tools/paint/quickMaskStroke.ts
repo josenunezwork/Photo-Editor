@@ -1,4 +1,4 @@
-import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
+import type { StrokeCoverageReader } from '@/engine/gl/rasterTileRects';
 import {
   clamp01,
   createSelectionFromMask,

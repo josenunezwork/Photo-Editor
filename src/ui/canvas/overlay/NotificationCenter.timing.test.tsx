@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { conditionNotificationPolicy, operationNotificationPolicy } from '@/lib/platform/notifications';
+import { ACTION_NOTIFICATION_DELAY_MS, conditionNotificationPolicy, operationNotificationPolicy } from '@/lib/platform/notifications';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useCallback, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,10 +60,10 @@ describe('toast auto-dismiss timing', () => {
   it('holds a toast while the pointer is on it and expires it within its delay after leaving', () => {
     render(<Harness initial={[notice(1)]} />);
     advance(1000);
-    fireEvent.pointerEnter(screen.getByText('Saved copy 1.'));
+    fireEvent.pointerEnter(screen.getByText('Saved copy 1.', { selector: 'span' }));
     advance(SUCCESS_DELAY * 3);
     expect(screen.queryByText('Saved copy 1.')).not.toBeNull();
-    fireEvent.pointerLeave(screen.getByText('Saved copy 1.'));
+    fireEvent.pointerLeave(screen.getByText('Saved copy 1.', { selector: 'span' }));
     // Resumes with the remaining time, not a fresh delay.
     advance(SUCCESS_DELAY - 1000 - 1);
     expect(screen.queryByText('Saved copy 1.')).not.toBeNull();
@@ -78,7 +78,7 @@ describe('toast auto-dismiss timing', () => {
     advance(SUCCESS_DELAY * 3);
     expect(screen.queryByText('Saved copy 1.')).not.toBeNull();
     act(() => { button.blur(); });
-    advance(SUCCESS_DELAY);
+    advance(ACTION_NOTIFICATION_DELAY_MS);
     expect(screen.queryByText('Saved copy 1.')).toBeNull();
   });
 

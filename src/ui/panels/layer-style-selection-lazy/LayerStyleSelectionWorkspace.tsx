@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Paintbrush, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
+import { Brush } from '@/ui/icons/toolIcons';
 
 import { getLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { filterLayerStylePresets, LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
@@ -9,11 +10,13 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, DialogPreviewStrip, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerStyleSelectionPhase } from '@/ui/panels/useLayerStyleSelectionWorkflow';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerStyleSelectionReview } from './layerStyleSelectionReviewModel';
 import { LAYER_STYLE_SELECTION_REVIEW_COPY as COPY } from './layerStyleSelectionReviewCopy';
 
@@ -36,10 +39,8 @@ const TARGET_PAGE_SIZE = 10;
 const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
-const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating bg-control-fill p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] '
-  + 'transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover '
-  + 'has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-has '
-  + 'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
+const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating p-2.5 text-left '
+  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
 
 type SwatchStyle = { readonly type: LayerStylePreset['styles'][number]['type']; readonly params?: Record<string, number | string | boolean> };
 const colorOf = (style: SwatchStyle, key: string, fallback: string) => {
@@ -68,7 +69,7 @@ export function layerStyleSwatchCss(styles: readonly SwatchStyle[]): CSSProperti
 
 function StyleSwatch({ styles }: { styles: readonly SwatchStyle[] }) {
   return <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-inset" data-style-swatch="true">
-    <span className="h-5 w-5 rounded-[5px]" style={layerStyleSwatchCss(styles)} />
+    <span className="h-5 w-5 rounded-sm" style={layerStyleSwatchCss(styles)} />
   </span>;
 }
 
@@ -133,7 +134,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
   const status = message || review.reason || (review.preset ? COPY.appends(review.preset.styles.length, review.memberIds.length) : COPY.chooseFirst);
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true"
         onKeyDownCapture={closeTooltip.wake}
@@ -151,7 +152,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
         onEscapeKeyDown={(event) => { if (composingRef.current || event.isComposing || event.keyCode === 229) event.preventDefault(); }}>
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
-            <DialogIconTile icon={Paintbrush} tone="tool" />
+            <DialogIconTile icon={Brush} tone="tool" />
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.description}</DialogPrimitive.Description>
@@ -177,7 +178,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
             <label className="sr-only" htmlFor={fieldId + '-search'}>{COPY.searchLabel}</label>
             <div className="relative flex items-center gap-2">
               <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted" />
-              <input className="focus-ring h-8 w-full rounded bg-control-fill pl-8 pr-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              <input className={TEXT_FIELD_CLASS.dialog + ' pl-8 pr-3'}
                 id={fieldId + '-search'} onChange={(event) => { setSearch(event.currentTarget.value); setPresetPage(0); }}
                 placeholder={COPY.search} ref={firstChoiceRef} type="search" value={search} />
               {search ? <button className={BUTTON + ' shrink-0'} onClick={() => { if (!composingRef.current) { setSearch(''); setPresetPage(0); firstChoiceRef.current?.focus(); } }} type="button">{COPY.clear}</button> : null}

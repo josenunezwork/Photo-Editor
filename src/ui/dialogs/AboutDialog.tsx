@@ -9,6 +9,7 @@ import {
 } from '@/lib/platform/swUpdate';
 import { isDesktopAccountsHost } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -142,7 +143,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               }}
               type="button"
             >
-              {reloading ? 'Saving…' : 'Reload to Update'}
+              <SteadyLabel busy={reloading} rest="Reload to Update" working="Saving…" />
             </button>
           </div>
         ) : null}
