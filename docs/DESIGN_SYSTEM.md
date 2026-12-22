@@ -111,6 +111,14 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --hairline-fine:         rgba(255, 255, 255, 0.14);  /* divider ink where the line is half a CSS pixel */
 --scroll-thumb:          rgba(255, 255, 255, 0.2);
 --scroll-thumb-hover:    rgba(255, 255, 255, 0.34);
+--z-page:                30;    /* layers, lowest first: see Layers */
+--z-cover:               40;
+--z-notice:              45;
+--z-dialog:              50;
+--z-over-dialog:         60;
+--z-over-studio:         70;
+--z-safety:              100;
+--z-safety-confirm:      110;
 --toolbar-w:             52px;
 --panel-w:               288px;
 --topbar-h:              40px;
@@ -517,6 +525,29 @@ fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary te
 3. **Toast** for what the screen cannot show: a refusal, a failure, a file or copy that left the page, or an Undo or other action worth offering now. One sentence, at most one action.
 4. **Error** tone means something was tried and failed; a refusal, a wait or a hint is **info**. A warning about a lasting condition stays until the condition ends, and Clear leaves it.
 5. **The panel** puts what needs the person first, then newest first, one line per message with repeats counted. Its badge counts only errors not yet seen. It lives in memory; a reload empties it, and conditions that still hold are raised again.
+6. **One seat per place.** In the editor, notices stand top-centre under the tab strip. On the project screens they stand at the foot of
+   the page column, above the floating bar when one is up and above Cull's filmstrip, so they never cover the search box, a page
+   button or Ask. At most two cards show, errors first. A notice never moves the page, and its whole card takes the pointer.
+
+## Layers
+
+What lies over what, app-wide. Use the class; never a number from 30 up. A number under 30 is local to one component.
+
+| Class | Level | What sits there |
+|---|---|---|
+| `z-page` | 30 | the project screens over the editor, canvas-wide readouts |
+| `z-cover` | 40 | what covers a page completely: Cull, a full review, the drop target, the busy cover |
+| `z-notice` | 45 | notices, over a page and its cover |
+| `z-dialog` | 50 | dialogs, menus, popovers, tooltips |
+| `z-over-dialog` | 60 | what opens from a dialog: its menus and tooltips, a second dialog |
+| `z-over-studio` | 70 | what opens over a full-screen studio |
+| `z-safety` | 100 | a safety question, over everything the app draws |
+| `z-safety-confirm` | 110 | the confirmation a safety question opens |
+
+Two surfaces on one level are ordered by where they are in the page, which is how a notice once ended up behind the project page. If
+two can show together, give them two levels. A dialog is raised by adding a later class (`z-over-dialog`) to its own.
+`src/theme/layers.contract.test.ts` holds the list.
+
 ## Surfaces and chrome
 
 What everything sits in. Derived from the shared dialog, the menu family and the floating material over the photo.

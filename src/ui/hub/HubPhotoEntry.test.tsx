@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubPhotoEntry, type HubPhotoEntryProps } from './HubPhotoEntry';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { useLibraryStore } from '@/state/libraryStore';
 
 const { requestDropProject, createSampleProductFiles, openFileByMode, showToast, warmImageOpen, releaseWarmedImageOpen } = vi.hoisted(() => ({
   requestDropProject: vi.fn(), createSampleProductFiles: vi.fn(), openFileByMode: vi.fn(), showToast: vi.fn(),
@@ -68,11 +69,23 @@ describe('Start has one door', () => {
     expect((await screen.findAllByText('Open the photo on your clipboard')).length).toBeGreaterThan(0);
   });
 
-  it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
+  it('says what the app is for above the door until there is a project or a recent file', () => {
+    useLibraryStore.setState({ projects: [] });
+    const first = renderEntry();
+    expect(first.container.querySelector('[data-start-promise]')?.textContent).toBe(FIRST_RUN_COPY.promise);
+    first.unmount();
+    const withRecent = renderEntry({ recent: <p>Recent</p> });
+    expect(withRecent.container.querySelector('[data-start-promise]')).toBeNull();
+    withRecent.unmount();
+    useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shoes', createdAt: 1, updatedAt: 1, documents: [] }] });
+    expect(renderEntry().container.querySelector('[data-start-promise]')).toBeNull();
+    useLibraryStore.setState({ projects: [] });
+  });
+
+  it('has no "or" inside the drop target, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect(container.querySelector('[data-start-summary]')).toBeNull();
-    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.dropDetail}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}`);
+    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.doorDetail}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}`);
     expect(FIRST_RUN_COPY.choose).toBe('Choose Photos…');
     expect(START_SECTION_COPY.importFolderAsProject).toBe('Import Folder…');
     expect(within(target).getAllByRole('button')).toHaveLength(2);
@@ -82,7 +95,7 @@ describe('Start has one door', () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain('Drop photos hereOne photo opens in the editor. Several, or a folder, become a project.Choose Photos…');
+    expect(target.textContent).toContain('Drop photos hereDrop one photo to open it in the editor. Drop several, or a folder of them, to start a project. Chosen photos each open in a tab.Choose Photos…');
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
@@ -239,11 +252,11 @@ describe('a sample tile answers the click at once', () => {
     renderEntry();
     const picture = tile('photo').querySelector('[aria-hidden="true"]')!;
     expect(picture.className).toContain('group-data-[busy=true]:scale-[1.06]');
-    expect(picture.className).toContain('group-data-[busy=true]:border-accent');
+    expect(picture.className).toContain('group-data-[busy=true]:shadow-[0_0_0_2px_var(--accent)]');
     expect(picture.className).toContain('motion-reduce:transform-none');
     expect(picture.className).toContain('motion-reduce:transition-none');
-    // The sample tile transitions transform with its hover brighten and busy border (hubMotion's sample-tile-hover).
-    expect(picture.className).toContain('transition-[filter,transform,border-color]');
+    // The sample tile transitions transform with its hover brighten and busy ring (hubMotion's sample-tile-hover).
+    expect(picture.className).toContain('transition-[filter,transform,box-shadow]');
     expect(picture.className).not.toMatch(/transition-(?:all|colors)|transition\b(?!-)/);
   });
 

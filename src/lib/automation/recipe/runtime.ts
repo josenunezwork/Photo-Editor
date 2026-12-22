@@ -15,6 +15,7 @@ import type { OpPreset } from '@/engine/ops/presets';
 import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
+import { fitBuiltInRecipeText } from './builtInRecipeFit';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT_FIT_COPY, StepDoesNotFitPhotoError } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
@@ -47,6 +48,8 @@ export interface AutomationEditorAdapter {
   applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
   applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   getDocumentName: () => string | null;
+  /** Canvas pixels, for sizing a built-in recipe's text to the photo. */
+  getDocumentSize?: () => { width: number; height: number } | null;
   /** Stable identity plus revision for proving synchronous store mutations. */
   getDocumentWitness?: () => { documentId: string; revision: number } | null;
   hasDocument: () => boolean;
@@ -688,7 +691,7 @@ async function runAutomationRecipeUnlocked(
   mutationAuthority?: AutomationDocumentMutationAuthority,
 ): Promise<AutomationRunResult> {
   const binding = bindAutomationRecipeParameters(recipe, variables);
-  const runnableRecipe = binding.recipe;
+  const runnableRecipe = fitBuiltInRecipeText(binding.recipe, runtime.editor.getDocumentSize?.());
   // Ordinary recipes must remain usable in runtimes without WebCrypto. The
   // digest is provenance for a replayed minted step only, so defer it until a
   // recipe actually contains one.

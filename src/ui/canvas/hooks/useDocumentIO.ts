@@ -64,6 +64,7 @@ import {
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
+import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
@@ -235,12 +236,44 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
 }
 
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
+  if (error instanceof FileOpenRefusal && error.reason) return error.reason;
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
   if (error instanceof TextureLimitError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
   return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
+}
+
+/** Refuses a camera RAW before a decoder can open the thumbnail in it as the photo. */
+async function refuseCameraRaw(file: File): Promise<void> {
+  if (await isUnreadableRawTiff(file)) throw new FileOpenRefusal(openDecodeFailureMessage('raw', file.name), 'raw');
+}
+
+/** `error` as a refusal that says what is wrong with the file, read from its bytes; `error` itself when that cannot load. */
+function explainedFailure(file: File, error: unknown): Promise<unknown> {
+  return import('@/lib/image/openDiagnosis')
+    .then((diagnosis) => diagnosis.diagnoseImageFailure(file, error))
+    .then((problem) => new FileOpenRefusal(problem.message, problem.reason), () => error);
+}
+
+/** Runs one image decode; a failure with no plain reason of its own is explained from the file's bytes. */
+async function decodeOrExplain<T>(file: File, decode: () => Promise<T>): Promise<T> {
+  try {
+    return await decode();
+  } catch (error) {
+    if (error instanceof TextureLimitError || error instanceof FileOpenRefusal || isStalledDecode(error) || openDecodeReason(error, file.name)) throw error;
+    throw await explainedFailure(file, error);
+  }
+}
+
+/** What the browser's own decode left out (later frames, exact CMYK colors), beside the notes the open already has. */
+function readOpenedImageNotes(file: File): Promise<string[]> {
+  return import('@/lib/image/openDiagnosis').then((diagnosis) => diagnosis.openedImageNotes(file), () => []);
+}
+
+function joinNotes(warning: string | null, notes: readonly string[]): string | null {
+  return [warning, ...notes].filter(Boolean).join(' ') || null;
 }
 
 function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
@@ -695,9 +728,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     ) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || isPhotoshopFileCandidate(file) || !isSupportedImageFile(file)) {
+      if (!compositor || isPhotoshopFileCandidate(file)) {
         return;
       }
+      if (!isSupportedImageFile(file)) throw new FileOpenRefusal(unsupportedOpenFileMessage(file), 'unsupported');
+      await refuseCameraRaw(file);
 
       if (mode === 'open') {
         const confirmed = options.confirmDiscard === false ? true : await confirmDiscardIfNeeded();
@@ -716,7 +751,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           warmEditorEntry();
         }
 
-        const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await (await import('@/lib/image/open')).decodeToDocument(
+        const openedNotes = readOpenedImageNotes(file);
+        const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToDocument(
           file,
           compositor.resources,
           (layerId, source) => {
@@ -733,7 +769,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                 }
               : undefined,
           },
-        );
+        ));
+        const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
         let publicationFailed = false;
@@ -804,7 +841,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          const notice = withoutRepeatedDepthNote(warning);
+          const notice = withoutRepeatedDepthNote(joinNotes(warning, extraNotes));
           if (notice) {
             showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
@@ -834,7 +871,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
       // surfaces the message as an error toast.
-      const placedSourceSize = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+      const placedSourceSize = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
       const placeAdmission = admitDocumentByteGrowth({
         beforeDocument: currentDocument,
         afterDocument: {
@@ -852,7 +889,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(placeAdmission.refusal.message);
       }
 
-      const { layer, warning } = await (await import('@/lib/image/open')).decodeToLayer(
+      const openedNotes = readOpenedImageNotes(file);
+      const { layer, warning } = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
         (layerId, source) => {
@@ -865,7 +903,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // The admission probe above already read this File's natural size; hand it
         // back so the decode reuses it instead of loading the header a second time.
         { maxTextureSize: compositor.caps.maxTextureSize, probe: placedSourceSize },
-      );
+      ));
+      const extraNotes = await openedNotes;
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
         throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
@@ -903,8 +942,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
       const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
-      if (warning || scaledPercent !== null) deferredPublication.push(() => {
-        const notice = withoutRepeatedDepthNote(warning);
+      if (warning || extraNotes.length > 0 || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(joinNotes(warning, extraNotes));
         if (notice) showToast(notice, 'info');
         else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
       });
@@ -1865,7 +1904,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         options.onFailure(error);
       } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = fileOpenFailure(error, IO_COPY.openTab, options.origin?.kind === 'opened-file' ? options.origin.name : undefined);
+        const message = fileOpenFailure(
+          error,
+          options.origin?.name ? IO_COPY.openNamed(options.origin.name) : IO_COPY.openTab,
+          options.origin?.kind === 'opened-file' ? options.origin.name : undefined,
+        );
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -3311,7 +3354,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     /**
      * Ordinary save refusals leave by this door. The toast is for the canvas;
      * `onRefusal` is for a modal surface sitting above the toast stack (the
-     * dialog overlay is z-50 and the toasts are z-30), so a caller that owns a
+     * dialog overlay is z-dialog and the toasts are z-notice), so a caller that owns a
      * dialog can show the reason this code already computed instead of a
      * generic "not saved" that is sometimes simply untrue.
      */
@@ -4011,6 +4054,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       };
       try {
+        if (file.size === 0) throw await explainedFailure(file, new Error('The file is empty.'));
+
         // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
         // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
         // it to a Library import instead of a tab. `mode` is irrelevant here: a
@@ -4488,13 +4533,17 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
         })()
         : [];
-      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages];
+      // The project's import result lists every file left out, so the drop needs no second notice.
+      const refusedPreSkipped = unsupported.length > 0
+        ? await import('@/lib/library/bulkIngestSummary').then((summary) => unsupported.map(({ name }) => ({
+          name,
+          reason: summary.skippedFolderImageReason(name) ?? summary.INGEST_SKIP_REASONS.unsupportedFileType,
+        })))
+        : [];
+      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages, ...refusedPreSkipped];
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
-      if (unsupported.length > 0) {
-        showToast(openBatchFailureMessage(unsupported), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-      }
       requestDropProject({
         files: photos,
         handles: photoHandles,
@@ -4850,7 +4899,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
     };
     assertOwner();
-    const nextSource = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+    await refuseCameraRaw(file);
+    const nextSource = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
     assertOwner();
     const provenance = await createRasterSourceProvenance(file, 'place');
     assertOwner();
@@ -4885,7 +4935,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
       throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
     }
-    const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
+    const opened = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place'));
     let beforeSnapshot: LayerResourceSnapshot | null = null;
     let afterSnapshot: LayerResourceSnapshot | null = null;
     try {

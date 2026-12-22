@@ -461,7 +461,7 @@ function InspectionOverlay({
           if (!event.repeat) setBeforeHeld(true);
         }
       }}
-      className="absolute inset-0 z-40 flex flex-col bg-app"
+      className="absolute inset-0 z-cover flex flex-col bg-app"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
         {/* The photo's size lives in the heading's tip, not a chip, so the header keeps room for its controls. */}
@@ -1911,7 +1911,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       onWheel={event => event.stopPropagation()}
       className={
         portalHost
-          ? 'pointer-events-auto absolute inset-0 z-[35] flex min-h-0 flex-col overflow-hidden bg-app text-primary'
+          ? 'pointer-events-auto absolute inset-0 z-cover flex min-h-0 flex-col overflow-hidden bg-app text-primary'
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
@@ -1996,14 +1996,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   aria-label={COPY.reviewOptions}
                   data-automation-workspace-host="true"
                   data-ask-set-options-popover="true"
-                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                  className="z-dialog grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
                 >
                   {showScopeSelect ? (
                     <div className="grid gap-1">
                       <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.targets}</span>
                       <Select
                         className="w-full [@media(pointer:coarse)]:min-h-11"
-                        contentClassName="!z-[60]"
+                        contentClassName="!z-over-dialog"
                         label={ASK_SET_COPY.targets}
                         value={view.scope}
                         disabled={view.preparing || view.keepingAll}
@@ -2022,7 +2022,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                       <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.fidelity}</span>
                       <Select
                         className="w-full [@media(pointer:coarse)]:min-h-11"
-                        contentClassName="!z-[60]"
+                        contentClassName="!z-over-dialog"
                         label={ASK_SET_COPY.fidelity}
                         describedBy={`${headingId}-fidelity`}
                         value={view.fidelity}

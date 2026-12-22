@@ -162,11 +162,13 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
     const nextPage = automationJobTargetResultsPage(snapshot.rows, needsReview, next);
     setPosition({ witness: new WeakRef(snapshot), page: nextPage.page, anchor: nextPage.rows[0]?.ordinal, announcement: null });
   };
+  // Beside the other ways to narrow the list; above the investigation once it is open.
+  const findButton = <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
+    className={`${CONTROL_CLASS}${Workspace ? ' self-start' : ''}`} onClick={() => { void loadWorkspace(); }} type="button">
+    {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
+  </button>;
   return <>
-    <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
-      className={`${CONTROL_CLASS} self-start`} onClick={() => { void loadWorkspace(); }} type="button">
-      {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
-    </button>
+    {Workspace ? findButton : null}
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring flex flex-col rounded has-[table]:min-h-0" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
       <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} initialViewMode={viewMode} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
@@ -201,6 +203,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                   >{filter ? copy.needsReview : copy.all}</button>)}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {findButton}
                   {onSelectMatchingInProject ? (
                     <button
                       className={CONTROL_CLASS}

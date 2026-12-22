@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { DOCUMENT_NAVIGATOR_COPY } from '@/ui/layout/documentNavigatorCopy';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -70,6 +71,21 @@ describe('Project Hub initial landing', () => {
     useLibraryStore.setState({ hydrated: true });
     await waitFor(() => expectSection('Start'));
     expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(false);
+  });
+
+  it('offers neither Ask nor the open-document finder on a new device, whose editor holds only its empty tab', async () => {
+    const tab = { id: 'empty-1', title: 'Untitled', kind: 'empty' as const, dirty: false, memoryBytes: 0 };
+    const hub = (kind: 'empty' | 'document') => <TooltipProvider><ProjectHub {...props()} continueTabs={[{ ...tab, kind }]} /></TooltipProvider>;
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    const view = render(hub('empty'));
+    act(() => useLibraryStore.setState({ hydrated: true }));
+    await waitFor(() => expectSection('Start'));
+    expect(document.querySelector('[data-hub-open-ask]')).toBeNull();
+    expect(screen.queryByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open })).toBeNull();
+    view.rerender(hub('document'));
+    expect(document.querySelector('[data-hub-open-ask]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open })).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 
   it('adapts a populated hydrated library to Projects once', async () => {
