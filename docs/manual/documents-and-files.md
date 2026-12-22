@@ -774,7 +774,7 @@ only after **Delete Reviewed Recovery Copies**. Closing leaves undecided checkpo
 not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped
-because its source tab is open, unconfirmed, or unattempted. **Stop After Current** lets the active
+because it is already open in a tab, unconfirmed, or not started. **Stop After This One** lets the active
 native restore settle, then prevents later checkpoints from starting. An unexpected exception also
 stops later work. Unconfirmed and unattempted choices remain selected in their original review order;
 choose Restore again only when you want another attempt. Scalar results stay visible until

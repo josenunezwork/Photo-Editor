@@ -14,20 +14,20 @@ function recoveryCopies(count: number): string {
 export const recoveryCheckpointUnavailableMessage = 'This recovery copy is unavailable or incomplete.';
 
 export const RECOVERY_RESTORE_BATCH_COPY = {
-  title: 'Recovery Progress and Results',
-  stop: 'Stop After Current',
-  stopping: 'Stopping After Current…',
-  finished: 'Batch Finished',
-  stopHelp: 'The current restore finishes before the batch stops. Later recovery copies stay available to restore explicitly.',
-  stoppingHelp: 'Stop requested. Waiting for the current restore to finish; no later recovery copy will start.',
-  resultsHelp: 'Results stay here until this review is closed or refreshed. Remaining recovery copies can be selected for a fresh restore attempt.',
+  title: 'Restore Progress',
+  stop: 'Stop After This One',
+  stopping: 'Stopping…',
+  finished: 'Finished',
+  stopHelp: 'If you stop, the current restore finishes first. The rest stay here to restore later.',
+  stoppingHelp: 'Waiting for the current restore to finish. No other recovery copy will start.',
+  resultsHelp: 'Results stay here until you close or refresh this review. You can restore any copy still listed below.',
   waiting: 'Waiting',
   restoring: 'Restoring…',
   restored: 'Restored',
-  skipped: 'Skipped — source tab is open',
-  unconfirmed: 'Restoration not confirmed',
-  unattempted: 'Not attempted',
-  unconfirmedHelp: 'Inspect open tabs before trying again. This result does not confirm whether the document changed.',
+  skipped: 'Skipped: already open in a tab',
+  unconfirmed: 'Could not confirm it was restored',
+  unattempted: 'Not started',
+  unconfirmedHelp: 'Check your open tabs before trying again. The document may or may not have changed.',
   current: (summary: string) => 'Restoring “' + summary + '”.',
 } as const;
 

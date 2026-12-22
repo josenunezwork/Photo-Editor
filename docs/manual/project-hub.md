@@ -41,7 +41,7 @@ review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now**
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
-During restore, the review identifies the current checkpoint and each result. **Stop After Current**
+During restore, the review identifies the current checkpoint and each result. **Stop After This One**
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close
 or refresh. Closing the review still allows an authorized batch to continue.

@@ -113,16 +113,6 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           </ul>
           <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
         </div> : <>
-        <DialogDetails summary={copy.about}>
-          <div className="space-y-2 text-[12px] leading-5">
-            <p>{copy.intro}</p>
-            <ul className="list-disc space-y-1 pl-4">
-              {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
-              <li id={dismissalId}>{recoveryDismissalNote}</li>
-            </ul>
-            {refreshOnListLine ? null : <p>{refreshButton}</p>}
-          </div>
-        </DialogDetails>
         {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded-floating bg-control-fill p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[13px] font-semibold text-primary">{batchCopy.title}</h3>
@@ -133,7 +123,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               type="button"
             >{restoreBatch.settled ? batchCopy.finished : restoreBatch.stopRequested ? batchCopy.stopping : batchCopy.stop}</button>
           </div>
-          <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : restoreBatch.stopRequested ? batchCopy.stoppingHelp : batchCopy.stopHelp}</p>
+          {/* While stopping, the status line below says so; this line would repeat it. */}
+          {restoreBatch.stopRequested && !restoreBatch.settled ? null : <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : batchCopy.stopHelp}</p>}
           <ul aria-label={batchCopy.title} className="space-y-1 pb-1">
             {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
               {docTile}
@@ -193,6 +184,16 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           ) : phase === 'loading' ? <p className="p-6 text-center text-[12px] text-secondary">{copy.loading}</p>
             : actionable ? <p className="p-6 text-center text-[12px] text-secondary">{copy.empty}</p> : null}
         </div>
+        <DialogDetails summary={copy.about}>
+          <div className="space-y-2 text-[12px] leading-5">
+            <p>{copy.intro}</p>
+            <ul className="list-disc space-y-1 pl-4">
+              {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
+              <li id={dismissalId}>{recoveryDismissalNote}</li>
+            </ul>
+            {refreshOnListLine ? null : <p>{refreshButton}</p>}
+          </div>
+        </DialogDetails>
         </>}
         <p aria-live="polite" className={status ? 'rounded-floating bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{status}</p>
       </div>
