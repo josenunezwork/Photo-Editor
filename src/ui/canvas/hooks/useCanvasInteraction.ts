@@ -82,6 +82,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { snapZoomStep } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
+import { clampNumber } from '@/lib/mathUtils';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
@@ -180,7 +181,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
+import { cropOutputRect, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop, MAX_STRAIGHTEN } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -8022,8 +8023,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId) {
       const lineLength = Math.hypot(docPoint.x - interaction.horizon.start.x, docPoint.y - interaction.horizon.start.y) * viewport.zoom;
-      const angle = lineLength >= 12 ? horizonCorrection(interaction.horizon.start, docPoint) : interaction.angle;
-      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint }, angle });
+      // The line is traced on the photo as it is turned now, so its correction adds to that angle.
+      const proposed = lineLength >= 12
+        ? clampNumber(interaction.horizon.baseAngle + horizonCorrection(interaction.horizon.start, docPoint), -MAX_STRAIGHTEN, MAX_STRAIGHTEN)
+        : undefined;
+      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint, proposed } });
       event.preventDefault();
       return;
     }
@@ -8718,7 +8722,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     } else if (interaction?.type === 'crop') {
       if (interaction.horizon?.pointerId === event.pointerId) {
-        setInteraction({ ...interaction, horizon: undefined, drawHorizon: false });
+        // Too short to be a line: the mode stays on for another try.
+        const { proposed } = interaction.horizon;
+        setInteraction(proposed === undefined ? { ...interaction, horizon: undefined } : { ...interaction, angle: proposed, horizon: undefined, drawHorizon: false });
       }
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
       const drag = interaction.drag?.pointerId === event.pointerId ? interaction.drag : null;

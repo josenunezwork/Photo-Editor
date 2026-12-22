@@ -326,8 +326,11 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
+  /**
+   * baseAngle is the straighten angle before this line, which Escape puts back. `proposed` is what the release will set:
+   * the photo keeps still until then, or the edge being traced would turn away from the pointer. Unset while too short.
+   */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; proposed?: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

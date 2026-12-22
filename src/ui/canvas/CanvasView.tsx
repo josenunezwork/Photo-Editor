@@ -5187,7 +5187,7 @@ export function CanvasView() {
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            drawHudPill(rotationAngleText(interaction.angle ?? 0), end);
+            drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end);
           }
         }
       } else if (interaction?.type === 'transform') {

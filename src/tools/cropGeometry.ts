@@ -5,6 +5,9 @@ import { rotatePointAround, layerRotationCenter } from '@/lib/layer/layerTransfo
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 
+/** Straighten turns a photo at most this far either way. */
+export const MAX_STRAIGHTEN = Math.PI / 4;
+
 export function horizonCorrection(start: PointShape, end: PointShape): number {
   if (Math.hypot(end.x - start.x, end.y - start.y) < 2) return 0;
   let angle = Math.atan2(end.y - start.y, end.x - start.x);

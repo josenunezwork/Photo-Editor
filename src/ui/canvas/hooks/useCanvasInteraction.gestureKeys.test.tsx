@@ -596,7 +596,8 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
     expect(crop(canvas)?.horizon).toBe(true);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    // The photo keeps still while the line is traced.
+    expect(crop(canvas)?.angle).toBe(0.05);
 
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
     expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
@@ -624,7 +625,7 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    expect(crop(canvas)?.horizon).toBe(true);
     interrupt(canvas);
     expect(crop(canvas)?.angle).toBe(0.05);
     expect(crop(canvas)?.horizon).toBe(false);
@@ -652,6 +653,18 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(small, 'pointermove', [55, 50]);
     fireEvent(small, Object.assign(new MouseEvent('pointercancel', { bubbles: true, cancelable: true, clientX: 55, clientY: 50 }), { pointerId: 1, pointerType: 'mouse' }));
     expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+  });
+
+  it('a traced line corrects the photo as it is turned now, on release; a click leaves Draw Horizon on', () => {
+    const canvas = openCrop({ angle: 0.05, drawHorizon: true });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointerup', [31, 50]);
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: true, horizon: false });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(crop(canvas)?.angle).toBeCloseTo(0.05 - Math.atan2(10, 40));
+    expect(crop(canvas)).toMatchObject({ rect: box, drawHorizon: false, horizon: false });
   });
 
   it('drawing a new box keeps the photo as turned as it was', () => {
