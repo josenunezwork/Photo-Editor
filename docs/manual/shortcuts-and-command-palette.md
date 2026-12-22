@@ -313,6 +313,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
+| Go to the notification on screen, and back | F8 |
 
 In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
 

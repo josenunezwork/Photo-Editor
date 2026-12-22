@@ -38,10 +38,10 @@ describe('live notification cap', () => {
     expect(liveNotificationSlice(queue).hidden).toBe(0);
   });
 
-  it('keeps newest actionable notices ahead of newer routine feedback', () => {
+  it('keeps errors ahead of everything, then notices with a button', () => {
     const action = { label: 'Retry', run: () => undefined };
     const queue = [{ ...notice(1, 'error'), action }, notice(2, 'info'), { ...notice(3, 'info'), action }, notice(4, 'error')];
-    expect(liveNotificationSlice(queue).shown.map((entry) => entry.id)).toEqual([3, 1]);
+    expect(liveNotificationSlice(queue).shown.map((entry) => entry.id)).toEqual([1, 4]);
     expect(liveNotificationSlice(queue).hidden).toBe(2);
   });
 

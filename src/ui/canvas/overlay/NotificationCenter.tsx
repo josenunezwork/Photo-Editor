@@ -10,9 +10,11 @@ import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
-import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
+import { NOTIFICATION_CENTER_COPY, withFullStop } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
+import { NotificationAnnouncer } from './NotificationAnnouncer';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 
 /*
   CR1 — the notification bell owns its own bottom-right corner, separately from
@@ -101,11 +103,6 @@ interface NotificationCenterProps {
   onDismiss: (id: number) => void;
 }
 
-/** Toasts end alike: a message that stops on a letter or digit gets its full stop; other endings stay as written. */
-function withFullStop(message: string): string {
-  return /[\p{L}\p{N}]$/u.test(message) ? message + '.' : message;
-}
-
 function toneIcon(tone: EditorNotification['tone']) {
   if (tone === 'error') {
     return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
@@ -127,7 +124,7 @@ interface ToastTimer {
 /**
  * Timed toasts expire here rather than where they are raised, so the clock starts
  * when the center first sees a toast (after the lazy chunk loads) and pauses while
- * the pointer or keyboard focus is in the toast stack (WCAG 2.2.1). A held toast
+ * the pointer or keyboard focus is in the toast stack (WCAG 2.2.1) or the page is hidden. A held toast
  * resumes with the time it had left. Every timed toast in `active` runs, including
  * ones hidden beyond the live slice; condition-ended toasts never expire. Timers key
  * on id: a merged repeat carries a new id and so gets a fresh delay.
@@ -142,7 +139,7 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
     const now = Date.now();
     const live = new Set<number>();
     for (const notification of active) {
-      const delay = notificationAutoDismissDelay(notification.ending);
+      const delay = notificationAutoDismissDelay(notification);
       if (delay === null) continue;
       live.add(notification.id);
       if (!map.has(notification.id)) map.set(notification.id, { handle: null, remaining: delay, startedAt: now });
@@ -187,10 +184,17 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
-  const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
+  const current = notificationsForDocument(active, activeDocumentId);
+  const live = liveNotificationSlice(current);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
   const [focusInStack, setFocusInStack] = useState(false);
+  const [pageHidden, setPageHidden] = useState(() => document.visibilityState === 'hidden');
+  useEffect(() => {
+    const onVisibility = () => setPageHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const stackShown = live.shown.length > 0;
   useEffect(() => {
     // A toast removed under the pointer or focus fires no leave or blur, so re-check.
@@ -201,13 +205,14 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       setFocusInStack(false);
     }
   }, [active, stackShown]);
-  useToastAutoDismiss(active, pointerInStack || focusInStack, onDismiss);
+  useToastAutoDismiss(active, pointerInStack || focusInStack || pageHidden, onDismiss);
   // The last control focused inside the stack. A toast removed under focus (dismissed,
   // its action run, re-keyed by a merged repeat or pushed out of the slice) drops focus
   // on body, so after that commit focus goes to the first remaining toast's action or
-  // Dismiss button, else the canvas, as dialogs restore focus. Focus that went anywhere
+  // Dismiss button, else back to where F8 left, else the canvas, as dialogs restore focus. Focus that went anywhere
   // else, including wherever an action's own run() put it, is left alone.
   const lastStackFocus = useRef<HTMLElement | null>(null);
+  const jumpOrigin = useRef<HTMLElement | null>(null);
   const shownKey = live.shown.map((notification) => notification.id).join(',');
   useLayoutEffect(() => {
     const last = lastStackFocus.current;
@@ -216,8 +221,35 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     if (document.activeElement && document.activeElement !== document.body) return;
     // The first button in the stack is the first toast's action, or its Dismiss button.
     const nextToast = stackRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
-    (nextToast ?? document.getElementById('canvas-workspace'))?.focus();
+    const origin = jumpOrigin.current?.isConnected ? jumpOrigin.current : null;
+    if (!nextToast) jumpOrigin.current = null;
+    (nextToast ?? origin ?? document.getElementById('canvas-workspace'))?.focus();
   }, [shownKey]);
+  // The stack precedes the workspace in tab order, many stops from the canvas, so F8 goes straight to
+  // it and F8 or Escape returns. A dialog keeps its own focus.
+  useEffect(() => {
+    if (!stackShown) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const stack = stackRef.current;
+      const focused = document.activeElement;
+      const inside = stack !== null && stack.contains(focused);
+      if (inside && (event.key === 'Escape' || event.key === 'F8')) {
+        event.preventDefault();
+        const origin = jumpOrigin.current?.isConnected ? jumpOrigin.current : document.getElementById('canvas-workspace');
+        jumpOrigin.current = null;
+        origin?.focus();
+      } else if (event.key === 'F8' && !hasOpenModalLayer()) {
+        const target = stack?.querySelector<HTMLElement>('button:not(:disabled)');
+        if (!target) return;
+        event.preventDefault();
+        jumpOrigin.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+        target.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stackShown]);
   const closePanel = useCallback((restoreFocus = true) => {
     detailsFocusRef.current = null;
     setOpen(false);
@@ -302,6 +334,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
 
   return (
     <>
+      <EditorNotice><NotificationAnnouncer active={current} /></EditorNotice>
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -324,8 +357,10 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
             ref={stackRef}
           >
             {live.shown.map((notification) => (
-              <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-[min(100%,29rem)]" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
+              // Not a live region: a card remounts when it returns to the slice or repeats, and would be read again.
+              <div aria-labelledby={panelId + '-toast-' + notification.id.toString()} className="min-w-0 max-w-[min(100%,29rem)]" data-notification-tone={notification.tone} key={notification.id} role="group">
                 <NotificationToast
+                  messageId={panelId + '-toast-' + notification.id.toString()}
                   notification={notification}
                   onDismiss={onDismiss}
                   onShowDetails={historyVisible && notification.details?.length && history.some((item) => item.id === notification.id) ? showDetails : undefined}
@@ -444,10 +479,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
 }
 
 function NotificationToast({
+  messageId,
   notification,
   onDismiss,
   onShowDetails,
 }: {
+  messageId: string;
   notification: EditorNotification;
   onDismiss: (id: number) => void;
   onShowDetails?: (id: number) => void;
@@ -456,8 +493,8 @@ function NotificationToast({
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
-      <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{withFullStop(notification.message)}</span>
-      {notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
+      <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
+      {notification.tone !== 'success' && notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {detailCount > 0 && onShowDetails ? (
         <button
           aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
