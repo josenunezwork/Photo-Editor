@@ -626,9 +626,6 @@ export function ToolOptionsBar() {
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
           ) : null}
-          {activeTool === 'eraser' && paintFixedBehavior && !quickMaskReroutesTool ? (
-            <FixedBehaviorPill behavior={paintFixedBehavior} />
-          ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
             <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
           ) : null}
@@ -679,10 +676,7 @@ export function ToolOptionsBar() {
             </>
           ) : null}
           {activeTool === 'smudge' ? (
-            <>
-              <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
-              {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
-            </>
+            <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
             <div className="flex w-[124px] items-center gap-2">

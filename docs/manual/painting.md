@@ -173,8 +173,6 @@ naming the fixed behavior:
 | Pill | Shown for | Tooltip |
 | --- | --- | --- |
 | **Hard edge** | Pencil (replaces Hardness) | Pencil always paints with a hard edge; hardness is locked at 100%. |
-| **Erases alpha** | Eraser | Eraser removes layer alpha instead of applying a paint blend mode. |
-| **Iterative pickup** | Smudge | Smudge uses a persistent pickup buffer; opacity and paint flow do not apply. |
 | **Tip-defined edge** | Brush or Eraser with an image tip selected (replaces Hardness) | Image brush tips define their own edge; hardness applies only to the procedural round tip. |
 | **Set source** | Clone Stamp or Healing Brush | Arms the next canvas press to set the source point; releases itself once that press lands. |
 
@@ -345,8 +343,8 @@ strokes.
 The Eraser (`E`) uses the same Size, Hardness, Opacity, Flow, Spacing, Smoothing, tip, and symmetry
 machinery as the Brush, with two differences:
 
-- It **subtracts alpha** from the drawable instead of applying a paint blend mode, which is why the
-  **Erases alpha** pill appears and the **Mode** selector does not. The foreground color is irrelevant.
+- It **subtracts alpha** from the drawable instead of applying a paint blend mode, so the
+  **Mode** selector does not appear. The foreground color is irrelevant.
 - It has its own tip slot (`eraserTipId`), angle, and rotation setting, independent of the Brush.
 
 A stroke commits as **Erase stroke**. If a stroke turns out to have changed nothing — for example

@@ -215,7 +215,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   eraser: {
-    present: () => screen.getByText('Erases to transparent'),
+    present: () => screen.getByRole('button', { name: brushTipTriggerName() }),
     absent: () => screen.queryByRole('combobox', { name: 'Tool blend mode' }),
   },
   bucket: {

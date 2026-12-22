@@ -720,29 +720,18 @@ describe('paintToolFixedBehavior', () => {
     });
   });
 
-  it('explains why eraser does not expose a paint blend mode', () => {
-    expect(paintToolFixedBehavior('eraser')).toEqual({
-      label: 'Erases to transparent',
-      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
-    });
-  });
-
   it('does not add fixed-behavior copy to ordinary paint controls', () => {
     expect(paintToolFixedBehavior('brush')).toBeNull();
     expect(paintToolFixedBehavior('clone')).toBeNull();
-  });
-
-  it('explains in plain words that smudge drags color', () => {
-    expect(paintToolFixedBehavior('smudge')).toEqual({
-      label: 'Drags color',
-      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
-    });
+    // Their hint says what a drag does; a permanent chip only repeated it.
+    expect(paintToolFixedBehavior('eraser')).toBeNull();
+    expect(paintToolFixedBehavior('smudge')).toBeNull();
   });
 });
 
 describe('paintToolFixedBehavior copy', () => {
-  it('uses no engine terms and no final period in any chip tooltip', () => {
-    for (const tool of ['pencil', 'eraser', 'smudge'] as const) {
+  it('uses no engine terms and no final period in the chip tooltip', () => {
+    for (const tool of ['pencil'] as const) {
       const behavior = paintToolFixedBehavior(tool);
       expect(behavior).not.toBeNull();
       expect(behavior!.label + ' ' + behavior!.tooltip).not.toMatch(/alpha|buffer|pickup|iterative/i);
