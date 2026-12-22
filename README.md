@@ -188,6 +188,7 @@ It then runs local image tools in a container sandbox on your machine. To try it
 
 ```bash
 npm run engine:doctor   # check what the engine needs
+npm run engine:setup-fill  # optional: build the sandbox with the local fill model (downloads about 204 MB)
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
