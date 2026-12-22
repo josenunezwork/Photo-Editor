@@ -11,8 +11,10 @@ carried into the engine view. Its button is named for what the press does: **Sen
 remembered setup starts it at once, **Review and Send…** when it opens the Send card first, and **Open in Image
 Engine** otherwise. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Image Engine…** to
-check status, use **Turn On Image Engine** on desktop (or **Copy Start Command** in a browser to start
-`npm run engine` locally), and choose **Connect Image Engine** when a running engine is found. While
+check status and use **Turn On Image Engine** on desktop. In a browser, choose **Copy Start Command**, run it in
+Terminal, then open the link it shows; the page that link opens is connected. If the panel offers **Connect
+Image Engine**, choose that instead. Until your first connection the panel also says what the engine is and that
+an edit can cost money. If the engine is a different version from the page, restart it. While
 disconnected, the **Image Engine Address** disclosure in Image Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
@@ -52,8 +54,9 @@ After the first request, **Send** or a starting point can reuse the kept choices
 with paid image editing show the named image service and the allowance before you send.
 A changed image service requires a fresh choice.
 **Image Engine…** opens setup again; **Disconnect** forgets the connection. The connection is
-kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops,
-restart it and choose **Reconnect**. Ask keeps your words and opens fresh Send review so you can
+kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops, your photo is
+unchanged: turn the engine on again on desktop, or in a browser start it again and open its new link. If
+**Reconnect** shows, choose it. Ask keeps your words and opens fresh Send review so you can
 choose what to share.
 
 ### While it runs

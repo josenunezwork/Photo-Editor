@@ -98,6 +98,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     desktop: desktopEngine,
     devCheckout: desktopEngine?.setup?.runtime === 'repo',
     accounts,
+    firstTime: state.seen !== true,
     needsReconnect: reconnect !== undefined || state.needsReconnect === true,
     reconnecting: reconnect?.reconnecting ?? defaultReconnecting,
     checkingSentence: methodStatus === 'checking' && !checking && stored.phase === 'connected' ? ENGINE_CONNECTION_COPY.methodChecking : undefined,
@@ -245,13 +246,15 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       </p>
       {dismissButton}
     </div>
+    {view.about ? <p className="break-words text-[12px] leading-5 text-primary" data-engine-door-about="true">{view.about}</p> : null}
     <p className="break-words text-[12px] leading-5 text-primary" data-engine-door-sentence="true">{confirming ? DESKTOP_ENGINE_COPY.restartStopsRun : view.sentence}</p>
     {view.details.map(line => <p key={line}>{line}</p>)}
     {setupLines ? <div className="grid gap-1" data-desktop-engine-setup={setupLines.kind}>{setupLines.lines.map(line => <p key={line}>{line}</p>)}</div> : null}
     {arrived ? <p role="status" data-engine-door-connected="true" className="flex items-center gap-1.5 text-[12px] font-medium text-primary">
       <Check aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className="text-success animate-pop-in motion-reduce:animate-none" />{COPY.connected}
     </p> : primary}
-    {waiting && !arrived ? <p role="status" data-engine-door-waiting="true" className="flex items-center gap-1.5">
+    {/* An engine asking for its link is already up: the next step is the person's, so the door does not say it waits. */}
+    {waiting && !arrived && view.state !== 'proof-required' ? <p role="status" data-engine-door-waiting="true" className="flex items-center gap-1.5">
       <span aria-hidden="true" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><EngineSignal tone="checking" live={false} /></span>{COPY.waiting}
     </p> : null}
     {!view.on && address ? <details data-engine-door-address="true" data-general-image-address="true" open={addressOpen || undefined} className="min-w-0">
