@@ -463,7 +463,7 @@ describe('hub search roving highlight', () => {
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
 
     const search = typeQuery('Sunset 1');
-    expect(screen.getByRole('option').textContent).toBe('Sunset 1');
+    expect(screen.getByRole('option').textContent).toBe('Sunset 1No photos');
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(useLibraryStore.getState().hubProjectId).toBe('p1');
   });
@@ -671,7 +671,7 @@ describe('hub search notes-only projects and kind-only recents', () => {
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     typeQuery('export');
     const [option] = screen.getAllByRole('option');
-    expect(option!.textContent).toContain('recent export');
+    expect(option!.textContent).toBe('final.webpExport');
     expect([...option!.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['export']);
   });
 });

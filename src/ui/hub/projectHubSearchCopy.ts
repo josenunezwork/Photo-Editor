@@ -1,3 +1,4 @@
+import { recentFileKindLabel } from '@/lib/recent/recent';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */
@@ -18,7 +19,8 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   recentsGroup: KIND_WORDS.recent,
   /** Projects found only through their notes, listed after Recent because they rank below every name hit. */
   notesGroup: 'In project notes',
-  recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
+  /** The row already sits under Recent, so it says only what kind of file it is, in the word Recents uses. */
+  recentContext: recentFileKindLabel,
   /** The empty-result row and its announcement, so both render one string. */
   noMatches: (query: string) => `No projects or photos match “${query}”.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. The chip word "Recent" alone reads "No recent match", so that kind says "recent files". */

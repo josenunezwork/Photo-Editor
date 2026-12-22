@@ -244,6 +244,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const allProjects = useLibraryStore((state) => state.projects);
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
+  const photoCounts = useMemo(() => new Map(searchableProjects.map(project => [project.id, project.documents.length])), [searchableProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
   // Arms the one first-run hint on a device that starts with no projects at all.
@@ -569,8 +570,10 @@ export function ProjectHub(props: ProjectHubProps) {
         role="option"
       >
         <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
-        {result.kind === 'project' && result.archived ? (
-          <span className="block text-[11px] text-muted">{PROJECT_LIFECYCLE_COPY.archived}</span>
+        {result.kind === 'project' ? (
+          <span className="numeric block min-w-0 truncate text-[11px] text-muted" data-hub-search-project-context>
+            {PROJECT_LIFECYCLE_COPY.photos(photoCounts.get(result.projectId) ?? 0)}{result.archived ? ` · ${PROJECT_LIFECYCLE_COPY.archived}` : ''}
+          </span>
         ) : null}
         {result.kind === 'document' && result.projectName ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
@@ -579,8 +582,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <span className="block min-w-0 truncate text-[11px] text-muted">
             {result.kindOnly
               ? highlightRanges(PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind), [[
-                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length - result.recentKind.length,
-                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
+                  0, PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
                 ]])
               : PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
           </span>
@@ -1114,7 +1116,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {notesResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.notesGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.notesGroup}
                           </div>
                           {notesResults.map(renderSearchRow)}

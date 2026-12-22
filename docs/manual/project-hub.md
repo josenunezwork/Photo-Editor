@@ -836,8 +836,8 @@ Its accessible label is **Search projects, photos, and recent files**.
 Results appear as you type, grouped under **Projects**, **Photos**, and **Recent** headings and
 ranked in tiers: project-name matches first, then document titles, then notes matches, then recents.
 Ties use the project's update or recent file's timestamp. Matched characters are highlighted; a
-notes match shows a short excerpt around the first hit, and a document row shows
-*"in &lt;project name&gt;"* underneath.
+notes match shows a short excerpt around the first hit. Under its name a project row shows its photo
+count (and *Archived*), a document row shows *"in &lt;project name&gt;"*, and a recent row its kind of file.
 
 All matching kinds are available before the twenty-row presentation cap. Use the **All**,
 **Projects**, **Photos**, or **Recent** filter to reach a matching kind that would otherwise be
