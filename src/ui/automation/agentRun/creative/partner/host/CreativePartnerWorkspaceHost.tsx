@@ -90,7 +90,7 @@ import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/li
 import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
+import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -1852,7 +1852,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const undoTop = undoHistory.undoStack.at(-1) ?? null, redoTop = undoHistory.redoStack.at(-1) ?? null;
   const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
-    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && commandPublishedForDocument(currentDocumentRevision) === undoTop;
+    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && newestCommandForDocument(currentDocumentRevision) === undoTop;
   // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
   const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
   // The Keep Ask's own Keep again put back stays "redone" while it is the top of History and no request followed.

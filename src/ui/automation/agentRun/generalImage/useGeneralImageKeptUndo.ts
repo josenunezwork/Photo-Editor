@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
-import { commandPublishedForDocument, flushPendingRasterCommit, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
+import { commandPublishedForDocument, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, newestCommandForDocument, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
@@ -31,12 +31,12 @@ export type GeneralImageKeptUndoOutcome<TPayload = undefined> =
   | GeneralImageKeptUndoSettled<TPayload>
   | Readonly<{ code: 'hydrating'; settled: Promise<GeneralImageKeptUndoSettled<TPayload>> }>;
 
-/** The offer stands only while the Keep's own command is the newest thing in History for the same open photo. */
+/** The offer stands only while the Keep's own command is the newest thing in History for the same open photo; showing or hiding a layer adds none. */
 function offerAvailable<TPayload>(offer: KeptUndoOffer<TPayload>, state: EditorState): boolean {
   const command = offer.command.deref();
   return command !== undefined && state.document?.id === offer.documentId
     && state.history.undoStack[state.history.undoStack.length - 1] === command
-    && (commandPublishedForDocument(state.document) === command || offer.redone?.deref() === state.document)
+    && (newestCommandForDocument(state.document) === command || documentMatchesHistoryCheckpoint(state.document, offer.redone?.deref() ?? null))
     && Boolean(findLayerById(state.document.layers, offer.layerId))
     && !state.automationDocumentIsolationActive && !state.automationIsolationQuarantine;
 }
@@ -118,7 +118,7 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
       return Object.freeze({ code: 'refused', reason: 'not-top' });
     }
     const payload = current.payload;
-    if (current.redone && commandPublishedForDocument(state.document) !== command) {
+    if (current.redone && newestCommandForDocument(state.document) !== command) {
       // The editor's own Undo of that top command, as Edit > Undo takes it: the expected-command Undo proves a command
       // by the photo it first published, which the photo its Redo published never is. A stroke still pending lands on
       // History first, and then the Keep is no longer the top: refused, as the expected-command Undo refuses.

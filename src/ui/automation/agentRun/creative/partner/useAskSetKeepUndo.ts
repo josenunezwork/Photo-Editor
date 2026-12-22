@@ -25,6 +25,7 @@ import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   commandPublishedForDocument,
+  newestCommandForDocument,
   documentCommandHasUndoPreimage,
   hasPendingRasterCommit,
   liveRasterGestureSettled,
@@ -601,7 +602,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const command = tabUndo.command;
         const state = useEditorStore.getState();
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
-          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || newestCommandForDocument(state.document) !== command || hasPendingRasterCommit()
           || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           // Load the exact replay before the project transaction, whose callback must run synchronously.

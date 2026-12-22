@@ -25,5 +25,12 @@ look, so Undo spent its presses on looking. Photoshop does not record layer visi
 ## Consequences
 
 A hidden layer cannot be brought back with Undo; its eye does that. Hiding a layer can no longer be saved as an automation
-step from History; one an agent recorded still can. A change that only shows or hides layers retires Ask's Undo offer for
-the edit before it, as it did when it was a step; the History step itself can still be undone.
+step from History; one an agent recorded still can.
+
+A change that only shows or hides layers is no later edit, so it does not retire Undo of the edit before it: not Ask's own
+Undo, and not Undo of a project or set Keep. That Undo brings back the photo from before the Keep, with the layers that
+are still there shown or hidden as the person last left them. The restored photo then differs from the saved version by
+those eyes, so it is marked unsaved.
+
+Redo keeps its steps past an eye press, so the next revision may already belong to one of them. A visibility change always
+takes a revision the document has not used, because saved versions, previews and Ask compare revision numbers.
