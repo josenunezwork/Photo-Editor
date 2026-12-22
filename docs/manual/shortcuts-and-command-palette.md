@@ -713,7 +713,7 @@ Some keys belong to whatever you have focused rather than to the app.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
   nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
-  moving a layer to bypass guide snapping.*
+  moving a layer or a guide to turn off snapping.*
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
   double-clicking recentres it at 50%.

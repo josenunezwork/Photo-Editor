@@ -20,12 +20,13 @@ import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
+import { GUIDE_SNAP_FADE_STEPS, guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
 import type { RulerTick } from '@/lib/shell/rulers';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkAlpha, inkCasing, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 
 import { RulerPointerMark } from './RulerPointerMark';
@@ -255,7 +256,7 @@ export function drawVectorEditAnchors(
   }
 }
 
-export function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
+export function guidesWithDraft(guides: readonly Guide[], draft: Pick<GuideDragSession, 'guideId' | 'orientation' | 'position'> | null): Guide[] {
   const displayed = guides.map((guide) => (
     draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
   ));
@@ -285,6 +286,57 @@ export interface GuideStroke {
  */
 export function guideStrokeStyle(active: boolean, { ink }: CanvasInk): GuideStroke {
   return { lineWidth: active ? 2 : 1, strokeStyle: ink };
+}
+
+const SNAP_MARK_MIN_PX = 16;
+
+/**
+ * Lights the stretch of a guide where something just snapped, then fades it. The
+ * mark is thicker than any guide and cased, so it reads on a light or dark photo.
+ */
+export function drawGuideSnapMarks(
+  context: CanvasRenderingContext2D,
+  view: { readonly panX: number; readonly panY: number; readonly zoom: number },
+  canvas: { readonly width: number; readonly height: number },
+  marks: readonly GuideSnapMark[],
+  { now, reducedMotion }: { readonly now: number; readonly reducedMotion: boolean },
+  canvasInk: CanvasInk,
+): void {
+  context.save();
+  context.beginPath();
+  context.rect(view.panX, view.panY, canvas.width * view.zoom, canvas.height * view.zoom);
+  context.clip();
+  context.setLineDash([]);
+  for (const mark of marks) {
+    const alpha = 1 - guideSnapFadeStep(mark.since, now, reducedMotion) / GUIDE_SNAP_FADE_STEPS;
+    if (alpha <= 0) continue;
+    const vertical = mark.orientation === 'vertical';
+    const line = Math.round((vertical ? view.panX : view.panY) + mark.position * view.zoom) + 0.5;
+    const crossPan = vertical ? view.panY : view.panX;
+    const middle = crossPan + ((mark.from + mark.to) / 2) * view.zoom;
+    const half = Math.max(SNAP_MARK_MIN_PX, (mark.to - mark.from) * view.zoom) / 2;
+    context.beginPath();
+    if (vertical) {
+      context.moveTo(line, middle - half);
+      context.lineTo(line, middle + half);
+    } else {
+      context.moveTo(middle - half, line);
+      context.lineTo(middle + half, line);
+    }
+    context.lineWidth = 6;
+    context.strokeStyle = inkCasing(canvasInk, 0.6 * alpha);
+    context.stroke();
+    context.lineWidth = 4;
+    context.strokeStyle = inkAlpha(canvasInk.ink, alpha);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/** What a mouse can do with a guide. The keys are in its accessible name. */
+export function guideTooltip(guide: Guide): string {
+  return (guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal') + ' guide at ' + Math.round(guide.position).toString()
+    + ' px · drag to move, double-click to type a position, Delete removes';
 }
 
 export function guideAccessibleLabel(guide: Guide): string {
@@ -378,9 +430,10 @@ export function RulerOverlay({
         context.clearRect(0, 0, cssWidth, RULER_TOP_HEIGHT);
         context.fillStyle = palette.inkColor;
         context.globalAlpha = RULER_TICK_ALPHA;
+        // Whole pixels, the same rounding as the guide lines, so a tick is crisp and meets its guide.
         for (const tick of horizontalTicks) {
           const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
-          context.fillRect(tick.position, RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
+          context.fillRect(Math.round(tick.position), RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
         context.globalAlpha = 1;
         context.font = RULER_FONT;
@@ -413,7 +466,7 @@ export function RulerOverlay({
         context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
           const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
-          context.fillRect(RULER_LEFT_WIDTH - tickWidth, tick.position - RULER_TOP_HEIGHT, tickWidth, 1);
+          context.fillRect(RULER_LEFT_WIDTH - tickWidth, Math.round(tick.position) - RULER_TOP_HEIGHT, tickWidth, 1);
         }
         context.globalAlpha = 1;
         context.font = RULER_FONT;

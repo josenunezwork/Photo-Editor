@@ -14,6 +14,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import type { GuideSnapMark } from '@/lib/shell/guideSnap';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { CursorPosition } from '@/model/EditorValueTypes';
 import type { Selection } from '@/model/Selection';
@@ -37,6 +38,7 @@ import type {
   PinchGesture,
   SelectionMoveSession,
   SmudgeSession,
+  RulerHover,
   StrokeSession,
 } from './interactionTypes';
 
@@ -45,6 +47,8 @@ export interface CanvasInteractionState {
   readonly setInteraction: Dispatch<SetStateAction<CanvasInteraction>>;
   readonly guideDraft: GuideDragSession | null;
   readonly setGuideDraft: Dispatch<SetStateAction<GuideDragSession | null>>;
+  readonly rulerHover: RulerHover | null;
+  readonly setRulerHover: Dispatch<SetStateAction<RulerHover | null>>;
   readonly selectedGuideId: string | null;
   readonly setSelectedGuideId: Dispatch<SetStateAction<string | null>>;
   readonly isPanning: boolean;
@@ -82,6 +86,8 @@ export interface CanvasInteractionState {
   /** Read each overlay frame: the marching ants draw shifted by its delta while it is live. */
   readonly selectionMoveRef: MutableRefObject<SelectionMoveSession | null>;
   readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
+  /** Read each overlay frame while a layer or guide drag is live; replaced, never mutated. */
+  readonly guideSnapMarksRef: MutableRefObject<readonly GuideSnapMark[] | null>;
   readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
   readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
   /** True while a press with the active tool would be refused; the overlay then draws no brush ring. */
@@ -112,6 +118,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const selectionMoveRef = useRef<SelectionMoveSession | null>(null);
   const dragPreviewDocumentRef = useRef<Readonly<{ before: EditorDocument; preview: EditorDocument }> | null>(null);
   const guideDragRef = useRef<GuideDragSession | null>(null);
+  const guideSnapMarksRef = useRef<readonly GuideSnapMark[] | null>(null);
   const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const pressBlockedRef = useRef(false);
@@ -120,6 +127,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const spacePressedRef = useRef(false);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
   const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
+  const [rulerHover, setRulerHover] = useState<RulerHover | null>(null);
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
@@ -141,6 +149,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     cropHoverTarget,
     guideDraft,
     guideDragRef,
+    guideSnapMarksRef,
     interaction,
     interactionRef,
     isPanning,
@@ -153,7 +162,9 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     panRef,
     pinchRef,
     quickMaskStrokeRef,
+    rulerHover,
     selectedGuideId,
+    setRulerHover,
     setCropHoverTarget,
     transformHoverCursor,
     setTransformHoverCursor,

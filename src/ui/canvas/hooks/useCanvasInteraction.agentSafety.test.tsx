@@ -236,17 +236,18 @@ describe('Clone and guide gesture safety', () => {
   it('moves an existing guide on release and cancellation preserves its position', () => {
     let guideId: string | null = null;
     act(() => { guideId = useEditorStore.getState().addGuide('vertical', 20); });
+    // 44 is clear of the 64 px canvas's center and edges, which a dragged guide snaps to.
     const { result, unmount } = renderHook(() => useHarness({ tool: 'move', guides: true }));
     const historySize = useEditorStore.getState().history.undoStack.length;
     act(() => result.current.onPointerDown(pointer('pointerdown', 37, 20, 20)));
-    act(() => result.current.onPointerMove(pointer('pointermove', 37, 30, 20)));
-    act(() => result.current.endPointer(pointer('pointerup', 37, 30, 20)));
-    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(30);
+    act(() => result.current.onPointerMove(pointer('pointermove', 37, 44, 20)));
+    act(() => result.current.endPointer(pointer('pointerup', 37, 44, 20)));
+    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(44);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historySize + 1);
-    act(() => result.current.onPointerDown(pointer('pointerdown', 38, 30, 20)));
-    act(() => result.current.onPointerMove(pointer('pointermove', 38, 40, 20)));
-    act(() => result.current.endPointer(pointer('pointercancel', 38, 40, 20)));
-    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(30);
+    act(() => result.current.onPointerDown(pointer('pointerdown', 38, 44, 20)));
+    act(() => result.current.onPointerMove(pointer('pointermove', 38, 54, 20)));
+    act(() => result.current.endPointer(pointer('pointercancel', 38, 54, 20)));
+    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(44);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historySize + 1);
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(20);

@@ -2,12 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
+import { requestGuideEdit } from './guideEditRequest';
 import { GUIDE_WORKFLOW_LAUNCHER_COPY as COPY } from './guideWorkflowLauncherCopy';
 
 afterEach(cleanup);
@@ -56,4 +58,23 @@ describe('CanvasGuideWorkflowLauncher refusal note', () => {
     expect(COPY.cancelLoading).toBe('Cancel');
     expect(COPY.cancelLoadingLabel).toBe('Cancel Opening Guides');
   });
+});
+
+describe('a double-clicked guide', () => {
+  afterEach(() => { useEditorStore.getState().setDocument(null); });
+
+  it('opens Guides on that guide, and nothing answers once the launcher is gone', async () => {
+    useEditorStore.getState().newDocument(400, 300, 'white');
+    useEditorStore.setState({ hubOpen: false });
+    useEditorStore.getState().addGuide('vertical', 40);
+    const id = useEditorStore.getState().addGuide('vertical', 120)!;
+    const { unmount } = render(
+      <TooltipProvider><section id="canvas-workspace" /><CanvasGuideWorkflowLauncher hasDocument editIsActive={() => false} /></TooltipProvider>,
+    );
+    act(() => { expect(requestGuideEdit(id)).toBe(true); });
+    const field = await screen.findByRole<HTMLInputElement>('textbox', undefined, { timeout: 20_000 });
+    expect(field.value).toBe('120');
+    unmount();
+    expect(requestGuideEdit(id)).toBe(false);
+  }, 30_000);
 });

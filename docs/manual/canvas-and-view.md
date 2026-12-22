@@ -248,6 +248,9 @@ ruler. Rulers are off until you turn them on.
   the value is a whole number, or is 100 or above; any other value is shown to at most two decimals
   (`0.25`), with trailing zeros trimmed.
 - A hairline on each ruler follows the pointer while it is over the photo.
+- Ticks use the label ink, softened, in the dark and light themes, and sit on whole screen pixels.
+- Over a ruler the pointer becomes the resize arrow of the guide it gives. While the photo has no guides, a
+  note says *Drag down to add a guide* or *Drag right to add a guide*.
 - Rulers draw only while a document is open. **Cmd/Ctrl+R** still toggles the preference with no
   document.
 
@@ -265,7 +268,7 @@ change to them is an undoable history entry.
 
 | Route | How |
 | --- | --- |
-| Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. This requires both rulers *and* guides to be visible. |
+| Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. Rulers must be visible; if guides are hidden, the pull shows them again. |
 | **View ▸ Guides ▸ New Guide…** | A dialog with an **Orientation** select and an **X position** / **Y position** number field, plus a live *Canvas guide* summary line reading e.g. `Vertical at x = 800 px`. Confirm with **Add Guide**. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
@@ -274,14 +277,18 @@ The **New Guide** dialog stays open and explains a rejection rather than closing
 - *A guide already exists at that position.*
 - *The guide could not be added.*
 
-A successful add reports *Added vertical guide.* or *Added horizontal guide.*
+A successful add reports *Added vertical guide.* or *Added horizontal guide.* If guides were hidden, they are
+shown again so the new one can be seen.
 
 ### Moving, nudging, and deleting
 
 - With the **Move** tool active, drag a guide to reposition it. Guides are only grabbable with the
   Move tool; every other tool passes the pointer straight through to the canvas.
 - The grab zone is 6 screen pixels either side of the line.
-- Dragging a guide **outside the document bounds** deletes it.
+- A guide moves from where you caught it, and lands on a whole pixel. A click alone never moves it.
+- **Double-click** a guide with the Move tool to open **Guides** on its position, ready to type a new one.
+- A label beside the pointer shows the position, or what letting go would do. Dragging a guide **outside the
+  document bounds**, or back onto its ruler, reads *Release to delete* and deletes it.
 - Focus a guide (Tab, or click it with the Move tool) and use the arrow keys: **←/→** for a vertical
   guide, **↑/↓** for a horizontal one. Plain arrows move 1 px; **Shift+arrow** moves 10 px. A nudge
   that would leave the canvas is ignored.
@@ -318,18 +325,23 @@ available if the optional guide workspace cannot load.
 
 **View ▸ Guides ▸ Snap to Guides** controls snapping; it is on by default.
 
-- Snapping applies while **moving a raster layer**. The layer's **left/top edge, centre, and
+- A **dragged guide** snaps to the canvas edges and center, and to the edges and center of every visible raster
+  layer. The label names what it caught, such as *x 800 px · Canvas center*.
+- Snapping also applies while **moving a raster layer**. The layer's **left/top edge, centre, and
   right/bottom edge** are all snap targets, and the nearest guide within **6 screen pixels** wins.
 - For a rotated layer the *displayed* axis-aligned bounds are snapped, while the translation is
   applied in the layer's own unrotated space.
-- Hold **Alt** during the drag to bypass snapping for that drag.
+- A snap shows itself: the guide thickens, and the stretch beside the layer lights up and fades. With reduced
+  motion the mark holds still while the snap lasts, without fading.
+- A snapped layer stays on whole pixels, so an odd-sized layer's center can sit half a pixel from the guide.
+- Hold **Alt** during the drag to turn off snapping.
 - Snapping requires guides to be visible: hiding guides also disables their pull.
 - **Shift** during a move locks the drag to the dominant axis; the locked axis is not snapped.
 
 ### Visibility and persistence
 
 **View ▸ Guides ▸ Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
-anything, and also disables snapping and ruler-drag creation while hidden.
+anything, and also stops layers snapping to them while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
 scale, content-aware scale, crop, canvas resize, flip, and 90° rotation all transform guide
@@ -342,7 +354,7 @@ positions, and guides that fall outside the new bounds are dropped.
 **View ▸ Pixel Grid** (**Cmd/Ctrl+'**) draws a one-pixel lattice over the
 document. It is **off** by default.
 
-The important detail is in the button's own tooltip: *Show pixel grid (Cmd+') - appears at 800%+.*
+Turning it on from further out says *Pixel grid is on. Zoom to 800% or closer to see it.*
 The grid is enabled by the toggle but only *drawn* at **800% zoom or higher**, and it becomes more
 prominent at 1600% and above. Turning it on at 100% is not a bug — there is simply nothing to draw
 at that zoom.
@@ -544,10 +556,10 @@ line with the current percentage.
 ## What can go wrong
 
 **"I turned on the pixel grid and nothing happened."** The grid only draws at **800%** zoom or
-higher. The button tooltip says so: *…- appears at 800%+*.
+higher, and a note says so when you turn it on from further out.
 
-**"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Guides ▸ Guides** is off, the ruler drag does nothing.
+**"I can't drag a guide out of the ruler."** Start on a ruler strip, not the *px* corner, and let go over
+the photo. Letting go on the ruler adds nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.

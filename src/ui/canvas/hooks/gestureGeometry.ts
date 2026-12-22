@@ -20,6 +20,7 @@ import {
   layerMoveCarriesLock,
   nearestLayerGroup,
 } from '@/lib/layer/layerTransform';
+import { guideSnapTargets, type GuideSnapTarget } from '@/lib/shell/guideSnap';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { textToSelection } from '@/lib/text/textSelection';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
@@ -241,6 +242,11 @@ export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number |
   if (aspectRatio === '3:2') return 3 / 2;
   if (aspectRatio === '16:9') return 16 / 9;
   return null;
+}
+/** Everything a dragged guide can land on: the canvas and each visible layer, by edges and centre. */
+export function documentGuideSnapTargets(document: EditorDocument, orientation: GuideOrientation): GuideSnapTarget[] {
+  const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible);
+  return guideSnapTargets(orientation, document, layers.map(layerDocumentBounds));
 }
 export function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
   return orientation === 'vertical' ? point.x : point.y;

@@ -50,7 +50,7 @@ export const DEFAULT_GUIDE_SNAP_THRESHOLD_PX = 6;
  * per-guide sibling, in `overlay/overlayPainters.tsx`.
  */
 export const CANVAS_GUIDE_INSTRUCTIONS =
-  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.';
+  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer or a guide to turn off snapping.';
 
 const GUIDE_EPSILON = 1e-6;
 
@@ -220,21 +220,28 @@ function nearestLayerGuideSnap(
   return best;
 }
 
+export interface RectGuideSnap {
+  dx: number;
+  dy: number;
+  horizontal: LayerGuideSnapMatch | null;
+  vertical: LayerGuideSnapMatch | null;
+}
+
 /**
  * Snaps a box the person sees (a group's union, a free-transformed layer's
  * quad bounds) to the guides: the shift that puts its nearest edge or centre
- * on a guide, per axis, or 0 when no guide is within the threshold.
+ * on a guide, per axis, or 0 when no guide is within the threshold. The matches
+ * say which guide caught it, so the canvas can mark the spot.
  */
 export function snapRectToGuides(
   rect: GuideRect,
   guides: readonly Guide[],
   zoom: number,
   thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-): { dx: number; dy: number } {
-  return {
-    dx: nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx)?.delta ?? 0,
-    dy: nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx)?.delta ?? 0,
-  };
+): RectGuideSnap {
+  const vertical = nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx);
+  const horizontal = nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx);
+  return { dx: vertical?.delta ?? 0, dy: horizontal?.delta ?? 0, horizontal, vertical };
 }
 
 export function snapLayerOffsetToGuides(

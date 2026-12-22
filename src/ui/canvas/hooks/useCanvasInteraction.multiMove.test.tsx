@@ -174,6 +174,15 @@ describe('Move tool guide snapping by the visible box', () => {
     expect(offsetOf('a')).toEqual({ x: 55, y: 0 });
   });
 
+  it('keeps an odd-sized layer on whole pixels when its centre snaps', () => {
+    const { canvas } = open([raster('a', 0, 0, { size: { w: 41, h: 41 } })], ['a'], 'a', { guides: vertical(100) });
+
+    // Centre 20.5 + 78 = 98.5, 1.5 px from the guide; landing exactly would put the layer at 79.5.
+    drag(canvas, { x: 20, y: 20 }, { x: 98, y: 20 });
+
+    expect(offsetOf('a')).toEqual({ x: 80, y: 0 });
+  });
+
   it('still snaps a plain layer by its own box', () => {
     const { canvas } = open([raster('a', 0, 0)], ['a'], 'a', { guides: vertical(50) });
 

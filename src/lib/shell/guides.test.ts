@@ -176,7 +176,7 @@ describe('guide transformations', () => {
 describe('CANVAS_GUIDE_INSTRUCTIONS', () => {
   it('states every gesture the canvas workspace offers, in one sentence per gesture', () => {
     expect(CANVAS_GUIDE_INSTRUCTIONS).toBe(
-      'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.',
+      'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer or a guide to turn off snapping.',
     );
   });
 
@@ -201,7 +201,9 @@ describe('snapRectToGuides', () => {
   });
 
   it('snaps each axis on its own and leaves a far box alone', () => {
-    expect(snapRectToGuides(rect, [vertical(97), horizontal(91)], 1)).toEqual({ dx: -1, dy: 1 });
-    expect(snapRectToGuides(rect, [vertical(300)], 1)).toEqual({ dx: 0, dy: 0 });
+    expect(snapRectToGuides(rect, [vertical(97), horizontal(91)], 1)).toMatchObject({
+      dx: -1, dy: 1, vertical: { edge: 'start', position: 97 }, horizontal: { edge: 'end', position: 91 },
+    });
+    expect(snapRectToGuides(rect, [vertical(300)], 1)).toEqual({ dx: 0, dy: 0, horizontal: null, vertical: null });
   });
 });
