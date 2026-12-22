@@ -1091,8 +1091,8 @@ silently flattening it. Snapshot headers are checked before any large raster all
 a damaged record fails safely.
 
 **"This editable snapshot is too large for this device. Choose Save Flattened to continue."** The app offers
-**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get *"This snapshot exceeds this device’s available Library storage
-budget."* Free some space or make the document smaller. If the browser has no storage available:
+**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get a message that says how much more room
+is needed, or *"This photo is too large to save as a version on this device. Use Save Project As to keep it as a file."* If the browser has no storage available:
 *"Library snapshot storage is unavailable in this browser."*
 
 **"The photo changed before you confirmed, so nothing was added. Review it and try again."** A flattened

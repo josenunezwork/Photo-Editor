@@ -4329,7 +4329,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } = await loadProjectDocuments();
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
     }
 
     // The capacity gate deliberately comes before *any* readback. In particular,
@@ -4343,21 +4343,21 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (capacity.decision === 'storage-unavailable') {
         throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
       }
-      throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
+      throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'There isn’t room on this device to save this version. Free space on this device, or use Save Project As to keep it as a file.');
     }
 
     const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
       isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
     }
 
     // Fence every GPU readback and the durable write entry point. The storage
     // helper reads synchronously through these callbacks before its first await.
     const assertCaptureStillMatches = (): void => {
       if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-        throw new Error('The document changed while the Library snapshot was being captured. Save it again to capture the latest revision.');
+        throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
       }
     };
 
