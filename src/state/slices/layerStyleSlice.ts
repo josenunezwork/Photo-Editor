@@ -170,12 +170,12 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
     },
     setLayerStylesEnabled: (layerId, enabled) => {
       commitDocumentChange(
-        enabled ? 'Enable layer effects' : 'Bypass layer effects',
+        enabled ? 'Show layer styles' : 'Hide layer styles',
         (document) => setLayerStylesEnabledValue(document, layerId, enabled),
       );
     },
     reorderLayerStyle: (layerId, styleId, targetStyleId, position) => {
-      commitDocumentChange('Reorder layer effect', (document) =>
+      commitDocumentChange('Reorder layer styles', (document) =>
         reorderLayerStyle(document, layerId, styleId, targetStyleId, position),
       );
     },

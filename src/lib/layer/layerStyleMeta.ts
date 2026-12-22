@@ -205,7 +205,7 @@ export function layerStyleMetaText(style: LayerStyle): string {
   }
 
   if (!style.enabled) {
-    parts.push('Disabled');
+    parts.push('Hidden');
   }
 
   return parts.join(' · ');
@@ -255,13 +255,13 @@ export function layerStyleSearchEmptyState(query: string): LayerStyleSearchEmpty
 
   return {
     actionLabel: 'Clear Search',
-    body: 'No layer effects match “' + trimmed + '”. Clear Search to show every style effect.',
-    title: 'No matching effects',
+    body: 'No layer styles match “' + trimmed + '”. Clear Search to show them all.',
+    title: 'No matching layer styles',
   };
 }
 
 function layerStyleCountLabel(count: number): string {
-  return count.toString() + ' layer ' + (count === 1 ? 'effect' : 'effects');
+  return count.toString() + ' layer ' + (count === 1 ? 'style' : 'styles');
 }
 
 export function layerStylePresetSaveMeta(styleCount: number): LayerStylePresetSaveMeta {
@@ -269,18 +269,18 @@ export function layerStylePresetSaveMeta(styleCount: number): LayerStylePresetSa
 
   if (total === 0) {
     return {
-      ariaLabel: 'Add a layer effect before saving an FX preset',
+      ariaLabel: 'Add a layer style before saving a style preset',
       disabled: true,
-      tooltip: 'Add a layer effect before saving a reusable FX preset',
+      tooltip: 'Add a layer style before saving a style preset',
     };
   }
 
   const count = layerStyleCountLabel(total);
 
   return {
-    ariaLabel: 'Save ' + count + ' as an FX preset',
+    ariaLabel: 'Save ' + count + ' as a style preset',
     disabled: false,
-    tooltip: 'Save ' + count + ' from this layer as a reusable FX preset',
+    tooltip: 'Save ' + count + ' as a style preset',
   };
 }
 
@@ -306,8 +306,8 @@ export function layerStylePresetSearchEmptyState(query: string): LayerStylePrese
 
   return {
     actionLabel: 'Clear Search',
-    body: 'No layer effects presets match “' + trimmed + '”. Clear Search to show every FX preset.',
-    title: 'No matching FX presets',
+    body: 'No style presets match “' + trimmed + '”. Clear Search to show them all.',
+    title: 'No matching style presets',
   };
 }
 
@@ -319,9 +319,9 @@ export function layerStyleStackToggleMeta(layerName: string, styleCount: number,
   if (total === 0) {
     return {
       active: false,
-      ariaLabel: 'No layer effects to bypass on ' + layerName,
+      ariaLabel: 'No layer styles to hide on ' + layerName,
       nextEnabled: true,
-      tooltip: 'No layer effects to bypass on ' + layerName,
+      tooltip: 'No layer styles to hide on ' + layerName,
     };
   }
 
@@ -330,9 +330,9 @@ export function layerStyleStackToggleMeta(layerName: string, styleCount: number,
 
     return {
       active: false,
-      ariaLabel: 'Bypass ' + count + ' on ' + layerName,
+      ariaLabel: 'Hide ' + count + ' on ' + layerName,
       nextEnabled: false,
-      tooltip: 'Bypass all ' + count + ' on ' + layerName,
+      tooltip: 'Hide ' + (total === 1 ? '' : 'all ') + count + ' on ' + layerName,
     };
   }
 
@@ -341,9 +341,9 @@ export function layerStyleStackToggleMeta(layerName: string, styleCount: number,
 
     return {
       active: true,
-      ariaLabel: 'Enable ' + count + ' on ' + layerName,
+      ariaLabel: 'Show ' + count + ' on ' + layerName,
       nextEnabled: true,
-      tooltip: 'Enable all ' + count + ' on ' + layerName,
+      tooltip: 'Show ' + (total === 1 ? '' : 'all ') + count + ' on ' + layerName,
     };
   }
 
@@ -351,9 +351,9 @@ export function layerStyleStackToggleMeta(layerName: string, styleCount: number,
 
   return {
     active: true,
-    ariaLabel: 'Enable ' + count + ' on ' + layerName,
+    ariaLabel: 'Show ' + count + ' on ' + layerName,
     nextEnabled: true,
-    tooltip: 'Enable ' + count + ' on ' + layerName,
+    tooltip: 'Show ' + count + ' on ' + layerName,
   };
 }
 

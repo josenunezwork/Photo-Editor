@@ -392,7 +392,8 @@ describe('history command icons', () => {
       ['Change blend mode', 'layer'],
       ['Group layer', 'layer'],
       ['Change effect opacity', 'adjustment'],
-      ['Reorder layer effect', 'adjustment'],
+      ['Reorder layer styles', 'adjustment'],
+      ['Hide layer styles', 'adjustment'],
       ['Apply Neon Glow', 'adjustment'],
       // Tool entries that used to be misfiled by an earlier family's term.
       ['Blur stroke', 'brush'],
