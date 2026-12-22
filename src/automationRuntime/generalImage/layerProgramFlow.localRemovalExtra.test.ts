@@ -394,11 +394,25 @@ describe('a run that can send a paid image call', () => {
   const count = (mask: Uint8Array | null | undefined) => mask?.filter(Boolean).length ?? 0;
 
   it('sends the same area and picture as before for a shadow the search box cut', async () => {
-    const box: Box = { x: 36, y: 34, w: 24, h: 24 }, near = { left: 3600, top: 3400, right: 6400, bottom: 6200 };
-    const data = picture((x, y) => inside(box, x, y) ? [240, 240, 238] : table(x, y).map(v => v * shadowOf(box, x, y)) as unknown as Rgb);
+    const box: Box = { x: 34, y: 20, w: 16, h: 12 }, foot = box.y + box.h, near = { left: 3400, top: 1950, right: 5420, bottom: 3540 };
+    // A slanting shadow, so that taking it widens the area a repair would send.
+    const data = picture((x, y) => {
+      if (inside(box, x, y)) return [240, 240, 238];
+      const k = y - foot, along = x - 10 * k / 14;
+      const light = along >= box.x && along < box.x + box.w && k >= 0 && k < 18 ? 0.5 + 0.4 * k / 18 : 1;
+      return table(x, y).map(v => v * light) as unknown as Rgb;
+    });
     const { model } = await grounded(data, [rect(box.x, box.y, box.w, box.h)], { ...find, near } as PartQuery);
     expect(count(model.getLocalRemovalExtra!({ part: 's1' }))).toBeGreaterThan(count(model.getAttachedShadow!('s1')) + 100);
     const before = await sentFor(data, picture(table), withoutExtra(model), { part: 's1' });
     expect(await sentFor(data, picture(table), model, { part: 's1' })).toEqual(before);
+  });
+
+  it('sends nothing for a picked object it sent nothing for before', async () => {
+    const { model, result } = await grounded(twoBoxes, [tight(LEFT), tight(RIGHT)]);
+    const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates[1]!;
+    const where = { pick: model.getPickForPart(chosen.name)! };
+    expect((await remove(twoBoxes, picture(table), withoutExtra(model), where, { paid: true })).sent).toHaveLength(0);
+    expect((await remove(twoBoxes, picture(table), model, where, { paid: true })).sent).toHaveLength(0);
   });
 });
