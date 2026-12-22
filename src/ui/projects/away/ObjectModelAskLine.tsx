@@ -1,7 +1,7 @@
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { BAND_LINE, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { useObjectModelAsk, type ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
@@ -53,7 +53,7 @@ function ObjectModelAskLine({ model, waiting }: { readonly model: ObjectModelAsk
       <ProgressStatus className="min-w-0 tabular-nums" phase={model.state === 'downloading' ? 'downloading' : null} text={view.text}
         done={model.progress?.loaded} total={model.progress?.total} />
     </div>
-    {view.action ? <button className={model.state === 'ask' ? PRIMARY : SECONDARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
+    {view.action ? <button className={PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
       onClick={() => model.download()} type="button">{view.action}</button> : null}
   </div>;
 }

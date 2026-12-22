@@ -312,12 +312,15 @@ it('speaks the preview words from the copy module', () => {
   expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(PREVIEW_COPY.valueText(0));
 });
 
-it('says it waits for the answer about the model, not that it is choosing samples, while the page asks first', () => {
+it('leaves the next step to the page’s Download while the model is not here: no second button, no second sentence', () => {
   setup();
   mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' }, chips: { ...(mocks.proposal.chips as object), adjusted: false },
     authoring: { ...(mocks.proposal.authoring as object), samples: [], version: null } };
   const { unmount } = renderPanel({ modelReady: false });
-  expect(document.body.textContent).toContain(COPY.waitingForModel);
+  // The page's line above says why and holds the filled button, whether it asks or failed.
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Download/);
   expect(document.body.textContent).not.toContain(COPY.choosingSamples);
   // Nothing is being made while it waits, so the empty frames stay still (re-look low 6).
   expect(document.querySelector('[data-skeleton-sheen]')).toBeNull();
@@ -326,7 +329,7 @@ it('says it waits for the answer about the model, not that it is choosing sample
   renderPanel({ modelReady: true });
   expect(document.body.textContent).toContain(COPY.choosingSamples);
   expect(document.querySelector('[data-skeleton-sheen]')).not.toBeNull();
-  expect(document.body.textContent).not.toContain(COPY.waitingForModel);
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
 });
 
 it('shows a sample refused for enlarging its product as waiting while the automatic sizing fix is still to come', () => {

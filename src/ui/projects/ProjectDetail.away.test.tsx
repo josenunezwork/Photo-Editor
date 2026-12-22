@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   watched: null as null | { grantId: string; name: string; output: string; state: 'watching' | 'paused'; waiting: number; asking: number; willSave: ReadonlySet<string> },
   model: 'on-device' as string,
   awayStamp: null as null | { since: number; back: number },
+  modelFailures: 0,
   modelReadyProps: [] as (boolean | undefined)[],
 }));
 vi.mock('./away/watchRuntime', async (original) => ({
@@ -63,7 +64,7 @@ vi.mock('./away/unattended', async (original) => ({
 }));
 vi.mock('./away/objectModelAsk', async (original) => ({
   ...(await original<typeof import('./away/objectModelAsk')>()),
-  useObjectModelAsk: () => ({ state: mocks.model, offline: false, megabytes: 176, progress: null,
+  useObjectModelAsk: () => ({ state: mocks.model, offline: false, megabytes: 176, progress: null, failures: mocks.modelFailures,
     ready: mocks.model === 'on-device' || mocks.model === 'allowed' || mocks.model === 'downloading', download: () => undefined }),
 }));
 vi.mock('./away/since', async (original) => ({
@@ -257,6 +258,7 @@ beforeEach(() => {
   mocks.model = 'on-device';
   mocks.awayStamp = null;
   mocks.modelReadyProps = [];
+  mocks.modelFailures = 0;
   localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
@@ -325,8 +327,19 @@ describe('ProjectDetail: the model question beside the suggested look', () => {
   it('asks before any download and tells the suggestion it may not fetch the model', async () => {
     mocks.model = 'ask';
     await mount(projectOf(ids(6)));
-    await waitFor(() => expect(document.body.textContent).toContain('To find the product in each photo, this look needs a one-time 176 MB download.'));
+    await waitFor(() => expect(document.body.textContent).toContain('To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.'));
     expect(mocks.modelReadyProps.at(-1)).toBe(false);
+  });
+
+  it('starts the suggestion afresh after a failed download, so tries that failed with it do not stay', async () => {
+    mocks.model = 'failed';
+    await mount(projectOf(ids(6)));
+    await waitFor(() => expect(strip()).toBeTruthy());
+    const before = strip();
+    mocks.modelFailures = 1;
+    act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: project.updatedAt + 1 }] }));
+    await waitFor(() => expect(strip()).toBeTruthy());
+    expect(strip()).not.toBe(before);
   });
 
   it('says nothing once the model is on the device', async () => {

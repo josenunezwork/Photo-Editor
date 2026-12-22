@@ -228,3 +228,38 @@ it('reports a pre-first-byte HTTP 500 failure immediately without waiting 30 s, 
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(result.current.state).toBe('downloading');
 });
+
+it('says a download started on an earlier yes failed, instead of leaving the look to blame the photos', async () => {
+  localStorage.setItem(KEY, '1');
+  const { result } = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(result.current.state).toBe('allowed'));
+  act(() => reportObjectModelDownload(null, 'failed'));
+  await waitFor(() => expect(result.current.state).toBe('failed'));
+  expect(result.current.ready).toBe(false);
+  expect(result.current.failures).toBe(1);
+  act(() => result.current.download());
+  expect(result.current.state).toBe('downloading');
+  act(() => reportObjectModelDownload({ loaded: 10, total: 100 }));
+  act(() => reportObjectModelDownload(null, 'failed'));
+  await waitFor(() => expect(result.current.failures).toBe(2));
+  expect(result.current.state).toBe('failed');
+});
+
+it('keeps asking when a download nobody allowed here fails elsewhere', async () => {
+  const { result } = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(result.current.state).toBe('ask'));
+  act(() => reportObjectModelDownload(null, 'failed'));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(result.current.state).toBe('ask');
+  expect(result.current.failures).toBe(0);
+});
+
+it('goes on when the model loaded but could not be stored, instead of asking for the download for ever', async () => {
+  const { result } = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(result.current.state).toBe('ask'));
+  act(() => result.current.download());
+  act(() => reportObjectModelDownload({ loaded: 100, total: 100 }));
+  act(() => reportObjectModelDownload(null, 'ready'));
+  await waitFor(() => expect(result.current.state).toBe('allowed'));
+  expect(result.current.ready).toBe(true);
+});
