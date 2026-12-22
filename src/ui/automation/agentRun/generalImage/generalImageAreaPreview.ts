@@ -7,8 +7,9 @@ import {
   type AreaEditCropPlan,
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
-import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePhotoScale';
+import type { GeneralImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
@@ -293,6 +294,26 @@ export function useGeneralImageKeepProgress(enabled: boolean): number | null {
     return subscribeGeneralImageKeepProgress(setProgress);
   }, [enabled]);
   return progress;
+}
+
+/** The capture the shown result is measured against. TODAY: always the one this panel sent first. */
+export function generalImageLiveCapture(
+  followups: GeneralImageFollowups | null,
+  source: GeneralImageAsset | null,
+  sent: GeneralImageCapture,
+): GeneralImageCapture {
+  void followups; void source;
+  return sent;
+}
+
+/** What the photo shows for a finished result. */
+export function generalImageShownPixels(
+  candidate: Pick<GeneralImageCandidate, 'pixels' | 'upscale' | 'frame'>,
+  followups: GeneralImageFollowups | null,
+  sent: GeneralImageCapture,
+): GeneralImagePixels {
+  if (candidate.upscale || candidate.frame) return candidate.pixels;
+  return (sent.areaEdit || sent.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? candidate.pixels;
 }
 
 /** At actual size, only the visible native pixels need a detailed draft; the rest stays a bounded preview. */

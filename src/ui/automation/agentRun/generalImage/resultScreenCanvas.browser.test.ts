@@ -31,6 +31,8 @@ type Spec = Omit<ResultOverlayInput, 'original' | 'result' | 'edit'> & {
   /** 'small': 1203x803 with fine lines and a ring; 'photo': a picture that is not symmetrical either way, any size. */
   readonly picture: 'small' | Readonly<{ width: number; height: number }>;
   readonly variants?: number;
+  /** Keep the first result and send another request before looking. Session only. */
+  readonly again?: boolean;
   /** False: no policy, as the development server serves the page. */
   readonly policy?: boolean;
 };
@@ -110,7 +112,7 @@ async function open(dpr: number, spec: Spec): Promise<Stage> {
         }
       }
     };
-    const { picture, variants = 1, policy: _policy, ...rest } = spec;
+    const { picture, variants = 1, policy: _policy, again: _again, ...rest } = spec;
     const stage = await fixture.mountResultOverlay(picture === 'small'
       ? { ...rest, original: small(false), result: small(true) }
       : { ...rest, original: photo(picture.width, picture.height), edit: edit(90) });
@@ -165,6 +167,10 @@ async function compare(dpr: number, spec: Spec): Promise<Seen> {
   const stage = await open(dpr, spec);
   try {
     await settle(stage.page);
+    if (spec.again) {
+      await stage.page.evaluate(() => (window as unknown as { __stage: { keepAndAskAgain: () => Promise<void> } }).__stage.keepAndAskAgain());
+      await settle(stage.page);
+    }
     const clip = insidePhoto(stage, spec.workspace);
     // Only the picture is compared: the action bar over it goes with Keep.
     await stage.page.addStyleTag({ content: '[data-general-image-canvas-result-bar]{visibility:hidden!important}' });
@@ -239,6 +245,15 @@ describe('AI result over the photo, under the site policy', () => {
 
   it.each([[1, 1, -600, -400], [0.5, 2, 0, 0]])('a marked area at %sx, screen scale %s looks as the kept photo will', async (zoom, dpr, panX, panY) => {
     exact(await compare(dpr, { picture: PHOTO_4MP, route: 'area', workspace: WORKSPACE, zoom, ...(panX || panY ? { pan: { x: panX, y: panY } } : {}) }));
+  }, 300_000);
+
+  // The pixels and capture shown are chosen by the panel's own rule from Ask's real follow-up session.
+  it.each([[0.4, 1], [1, 1], [1, 2]])('4 MP from an Ask session at %sx, screen scale %s: every pixel Keep writes is shown', async (zoom, dpr) => {
+    exact(await compare(dpr, { picture: PHOTO_4MP, workspace: WORKSPACE, zoom, session: true, ...(zoom >= 1 ? { pan: { x: -300, y: -200 } } : {}) }));
+  }, 300_000);
+
+  it.each([[1, 1], [1, 2]])('12 MP, a second request after Keep at %sx, screen scale %s: the full-size part is shown again', async (zoom, dpr) => {
+    exact(await compare(dpr, { picture: PHOTO_12MP, route: 'scaled', workspace: WORKSPACE, zoom, pan: { x: -600, y: -400 }, session: true, again: true }));
   }, 300_000);
 
   it.each([[0.5, 1], [1, 2]])('the third variant at %sx, screen scale %s looks as it will once kept', async (zoom, dpr) => {
