@@ -311,6 +311,8 @@ export function useLayerDragWorkflow(
     if (!hasLayerPayload(event.dataTransfer)) { clearHover(); return; }
     const owner = currentOwner();
     if (!owner || !rowBelongsToList(event.currentTarget, layer.id, listRef.current)) return;
+    // A drag starts over its own row; that is not a refused destination, so it says nothing.
+    if (owner.selectedLayerIds.includes(layer.id)) { event.dataTransfer.dropEffect = 'none'; clearHover(); return; }
     const invalid = owner.movingIds.has(layer.id);
     event.dataTransfer.dropEffect = invalid ? 'none' : 'move';
     if (!invalid) event.preventDefault();

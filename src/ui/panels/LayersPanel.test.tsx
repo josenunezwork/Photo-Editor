@@ -2034,6 +2034,24 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id)).toBeTruthy();
   });
 
+  it('says where a drag will land in one short line, and nothing over the row being dragged', async () => {
+    installStandardDocument();
+    renderPanel();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+
+    firePositionedDragEvent(row('Hero Glow'), 'dragover', transfer, 20, 0);
+    expect(transfer.dropEffect).toBe('none');
+    expect(dropGuide('Hero Glow')).toBeNull();
+    expect(screen.queryByText(/Move |itself/u)).toBeNull();
+
+    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
+    expect(await screen.findByText(/^Move (above|below) “Background Plate”/u)).toBeTruthy();
+
+    firePositionedDragEvent(row('Background Plate'), 'drop', transfer, 20, 10);
+    expect(await screen.findByText(/^(Moved\. You can undo it\.|Already in that position\. Nothing moved\.)/u)).toBeTruthy();
+  });
+
   it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {
     const { group } = installStandardDocument({ collapsed: true });
     useEditorStore.getState().setActiveLayer(group.id);

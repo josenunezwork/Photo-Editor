@@ -415,6 +415,7 @@ describe('layerRowMetaText', () => {
     const plain = createRasterLayer({ height: 10, name: 'Background', width: 10 });
 
     expect(layerRowMetaText(plain, undefined, { omitDefaults: true })).toBe('Normal');
+    expect(layerRowMetaText(plain, undefined, { allowEmpty: true, omitDefaults: true })).toBe('');
   });
 
   it('leaves adjustment scope, clipping, masks and group rows intact while omitting defaults', () => {
