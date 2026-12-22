@@ -509,7 +509,7 @@ describe('automatic linked-photo previews', () => {
     const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
     expect(legend).not.toBeNull();
     expect(legend?.closest('header')).toBeNull();
-    expect(legend?.textContent).toContain('Compare photos side by side');
+    expect(legend?.textContent).toContain('Compare two photos');
     expect(legend?.textContent).toContain('Keep 100% between photos');
   });
 

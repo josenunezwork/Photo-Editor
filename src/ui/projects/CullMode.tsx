@@ -1427,7 +1427,7 @@ export function CullMode() {
 
   return (
     <div
-      aria-label="Cull mode"
+      aria-label="Cull"
       aria-modal="true"
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
@@ -1670,7 +1670,7 @@ export function CullMode() {
             aria-disabled={persistenceFailure !== null}
             className="hover:bg-control-fill-hover max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             data-cull-close="true"
-            label="Close cull mode"
+            label="Close Cull"
             onClick={onClose}
             size="sm"
           >

@@ -190,7 +190,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
-    title: 'Cull Mode',
+    title: 'Cull',
     // Sourced from `CULL_SHORTCUT_HINTS` (src/lib/shell/cullKeys.ts) so the cheat-sheet
     // and the overlay's own key model share one source of truth.
     rows: CULL_SHORTCUT_HINTS.map((hint) => ({ ...hint })),
@@ -329,7 +329,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
   return section ? [section] : [];
 };
 
-const SCREEN_ONLY_TITLES = new Set(['Cull Mode', 'Ask']);
+const SCREEN_ONLY_TITLES = new Set(['Cull', 'Ask']);
 const EVERYWHERE_TITLES = ['General', 'Search Commands'];
 
 /**
@@ -367,7 +367,7 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
       ];
     }
     case 'project':
-      return [...sectionTitled('Project photos'), ...sectionTitled('Cull Mode'), ...sectionTitled('Project Hub'),
+      return [...sectionTitled('Project photos'), ...sectionTitled('Cull'), ...sectionTitled('Project Hub'),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');

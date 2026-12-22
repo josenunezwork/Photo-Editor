@@ -1,4 +1,4 @@
-/** Copy for Cull Mode's durable rating and flag writes. */
+/** Copy for Cull's durable rating and flag writes. */
 
 export type CullPersistenceAction = 'rating' | 'flag';
 

@@ -66,7 +66,7 @@ async function cullToTheEnd(documents: LibraryDocumentRef[]) {
     setDocumentRating: vi.fn(async () => ({ status: 'changed', project: project(documents) }) satisfies ProjectMutationResult),
   });
   render(<CullMode />);
-  const root = screen.getByRole('dialog', { name: 'Cull mode' });
+  const root = screen.getByRole('dialog', { name: 'Cull' });
   root.focus();
   await act(async () => { fireEvent.keyDown(root, { key: 'p' }); });
   expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', last.id, 'pick');

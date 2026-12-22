@@ -136,7 +136,7 @@ describe('CULL_SHORTCUT_HINTS and cullShortcutRows', () => {
   it('includes ? before Esc and derives compare rows including Space from CULL_SHORTCUT_HINTS', () => {
     const shortcuts = CULL_SHORTCUT_HINTS.map((hint) => hint.shortcut);
     expect(shortcuts.indexOf('?')).toBe(shortcuts.indexOf('Esc') - 1);
-    expect(CULL_SHORTCUT_HINTS.find((hint) => hint.shortcut === '?')?.action).toBe('Keyboard shortcuts');
+    expect(CULL_SHORTCUT_HINTS.find((hint) => hint.shortcut === '?')?.action).toBe('Show these keys');
 
     const compareRows = cullShortcutRows(true);
     expect(compareRows.map((row) => row.shortcut)).toEqual(shortcuts);

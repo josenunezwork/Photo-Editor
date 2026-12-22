@@ -311,7 +311,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | --- | --- |
 | Open Ask | Cmd/Ctrl+/ |
 | Preferences | Cmd/Ctrl+, |
-| Keyboard shortcuts | ? |
+| Show these keys | ? |
 | Keyboard shortcuts (alternate) | F1 |
 
 In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
@@ -386,29 +386,29 @@ result, while the bare keys stay with the text caret; Esc closes the palette.
 | Jump to first or last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
 | Close Search Commands | Esc |
 
-### Cull Mode
+### Cull
 
-Cull Mode is the keyboard-first review overlay, opened from a project's **Cull** button in the Project
+Cull is the keyboard-first review overlay, opened from a project's **Cull** button in the Project
 Hub. Its keys are its own; the editor keymap does not apply.
 
 | Action | Shortcut |
 | --- | --- |
 | Previous or next photo | ← → |
-| Keep going to next photo | Space |
-| Set star rating and go to next photo in single view | 1–5 |
+| Next photo | Space |
+| Rate, then next photo | 1–5 |
 | Clear rating | 0 |
-| Flag as pick and go to next photo in single view | P |
-| Flag as reject and go to next photo in single view | X |
+| Pick, then next photo | P |
+| Reject, then next photo | X |
 | Clear flag | U |
 | Undo last mark | Cmd/Ctrl+Z |
 | Zoom to 100% | Z |
-| Compare photos side by side | C |
 | Keep 100% between photos | L |
-| Keyboard shortcuts | ? |
-| Close cull mode | Esc |
+| Compare two photos | C |
+| Show these keys | ? |
+| Close Cull | Esc |
 
 Setting a rating or a flag **advances** to the next photo in single view; clearing one does not, so you can re-judge
-in place. The digits **6–9** are deliberately swallowed inside Cull Mode so they cannot set a
+in place. The digits **6–9** are deliberately swallowed inside Cull so they cannot set a
 background layer's opacity behind the overlay.
 
 ### Ask
@@ -738,7 +738,7 @@ because a pin could not be saved. **Clear Recent** also removes recents delibera
 
 **I pressed a digit and the layer went semi-transparent.**
 Bare digits set the active layer's opacity. Use **Cmd/Ctrl+0** and **Cmd/Ctrl+1** for fit and actual
-size. Inside Cull Mode the digits mean ratings, and 6–9 are swallowed so they cannot reach the layer.
+size. Inside Cull the digits mean ratings, and 6–9 are swallowed so they cannot reach the layer.
 
 **An editor shortcut did nothing.** Check whether focus is inside a text field, dialog, menu, or automation surface.
 

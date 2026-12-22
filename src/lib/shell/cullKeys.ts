@@ -123,25 +123,25 @@ export function cullActionAdvances(action: CullAction, comparing = false): boole
 
 /**
  * Human-readable legend for the cull key model above, the single source of truth
- * for the keyboard-shortcuts cheat-sheet's "Cull Mode" section (see
+ * for the keyboard-shortcuts cheat-sheet's "Cull" section (see
  * `KEYBOARD_SHORTCUT_SECTIONS` in `keymap.ts`) and the wave-2 in-overlay legend.
  * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
  * the overlay actually honors can never drift.
  */
 export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
   { action: 'Previous or next photo', shortcut: '← →' },
-  { action: 'Keep going to next photo', shortcut: 'Space' },
-  { action: 'Set star rating and go to next photo in single view', shortcut: '1–5' },
+  { action: 'Next photo', shortcut: 'Space' },
+  { action: 'Rate, then next photo', shortcut: '1–5' },
   { action: 'Clear rating', shortcut: '0' },
-  { action: 'Flag as pick and go to next photo in single view', shortcut: 'P' },
-  { action: 'Flag as reject and go to next photo in single view', shortcut: 'X' },
+  { action: 'Pick, then next photo', shortcut: 'P' },
+  { action: 'Reject, then next photo', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
   { action: 'Zoom to 100%', shortcut: 'Z' },
-  { action: 'Compare photos side by side', shortcut: 'C' },
   { action: 'Keep 100% between photos', shortcut: 'L' },
-  { action: 'Keyboard shortcuts', shortcut: '?' },
-  { action: 'Close cull mode', shortcut: 'Esc' },
+  { action: 'Compare two photos', shortcut: 'C' },
+  { action: 'Show these keys', shortcut: '?' },
+  { action: 'Close Cull', shortcut: 'Esc' },
 ];
 
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
@@ -156,7 +156,7 @@ const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
 const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
 
 /**
- * Shortcut legend rows for Cull Mode's in-overlay `?` popover, derived from
+ * Shortcut legend rows for Cull's in-overlay `?` popover, derived from
  * {@link CULL_SHORTCUT_HINTS} so both legends stay in sync.
  */
 export function cullShortcutRows(

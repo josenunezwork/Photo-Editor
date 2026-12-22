@@ -668,15 +668,15 @@ Filtering preserves selected documents, including hidden members. To prepare a n
 the results, use **Clear Selection**, then **Select Shown**. **Clear Filters** and **Reveal Hidden**
 reset the source criteria as well. **Recover Sources** continues to review the whole project.
 
-## Cull mode
+## Cull
 
 The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
 a translucent overlay you can see the editor through. It is laid out in three rows.
 
 Cull walks the documents the grid is showing, in the order it is showing them, and opens on the
 first tile rather than the oldest photo in the project. Narrow to Picks, Rejects or a star rating
-first and Cull reviews only those — the tooltip counts them, reading *Cull the 12 documents
-shown, keyboard-first* instead of *Cull this project keyboard-first*. A document removed
+first and Cull reviews only those — the tooltip counts them, reading *Go through
+the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
@@ -719,7 +719,7 @@ Keys:
 | **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
 | **L** | Keep 100% between photos |
-| **Esc** | Close cull mode |
+| **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
 reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
@@ -1048,7 +1048,7 @@ can be live at once. Close a tab and try again. A bulk open reports the remainde
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh
 read-permission grant from the browser each session. Approve the prompt, or use **Load full
-preview** in cull mode to re-request it. Denying it means that document is skipped from a
+preview** in Cull to re-request it. Denying it means that document is skipped from a
 portable export rather than failing the whole archive.
 
 **"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add
