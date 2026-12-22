@@ -4,7 +4,6 @@ import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { useEditorStore } from '@/state/editorStore';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
-import { renderGeneralImageInspectionPair } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GENERAL_IMAGE_INSPECTOR_COPY as COPY } from './generalImageInspectorCopy';
 
 /** Both scrollports address one native rectangle; only that visible region is decoded, never the whole photo. */
@@ -40,7 +39,7 @@ export function GeneralImageNativeInspection({ capture, candidate }: Readonly<{ 
     setUnavailable(false);
     setLoaded(null);
     const timer = setTimeout(() => {
-      void renderGeneralImageInspectionPair(capture, candidate, rect).then(pair => {
+      void import('@/ui/canvas/agent/generalImage/generalImageCanvasHost').then(host => host.renderGeneralImageInspectionPair(capture, candidate, rect)).then(pair => {
         if (!current) return;
         if (!pair) { setUnavailable(true); return; }
         for (const png of [pair.before, pair.after]) urls.push(URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' })));

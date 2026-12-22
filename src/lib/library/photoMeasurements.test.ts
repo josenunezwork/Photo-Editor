@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { hashDistance, measurePhoto, PHOTO_FACE_EVIDENCE_VERSION, type MeasurementPixels } from './photoMeasurements';
+import { measurePhoto, PHOTO_FACE_EVIDENCE_VERSION, type MeasurementPixels } from './photoMeasurements';
+import { hashDistance } from './photoHashDistance';
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest, type PhotoSubjectAnalyzer } from './photoMeasurementWorker';
 
 function image(pixel: (x: number, y: number) => readonly number[], width = 96, height = 64): MeasurementPixels {

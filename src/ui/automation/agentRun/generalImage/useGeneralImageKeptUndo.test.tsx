@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -36,6 +37,20 @@ describe('useGeneralImageKeptUndo (MAGIC1 E4)', () => {
     expect(useEditorStore.getState().document!.layers.length).toBe(layersBefore + 1);
   });
 
+  it('waits, still offered, while text is being edited on the photo', () => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    const before = result.current.before(), layerId = keep(), refuseDocumentUndo = vi.fn();
+    act(() => { result.current.admit(before, layerId); });
+    const document = useEditorStore.getState().document;
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step: vi.fn(), refuseDocumentUndo } });
+    act(() => { expect(result.current.undo()).toBe(false); });
+    expect(refuseDocumentUndo).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().document).toBe(document);
+    useCanvasDraftHistoryStore.setState({ draft: null });
+    expect(result.current.available).toBe(true);
+    act(() => { expect(result.current.undo()).toBe(true); });
+  });
+
   it('retires once the person edits further, so it can never undo their later work', () => {
     const { result } = renderHook(() => useGeneralImageKeptUndo());
     const before = result.current.before();
@@ -46,6 +61,24 @@ describe('useGeneralImageKeptUndo (MAGIC1 E4)', () => {
     expect(result.current.available).toBe(false);
     act(() => { expect(result.current.undo()).toBe(false); });
     expect(useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)?.name).toBe('Renamed');
+  });
+
+  it.each([false, true])('stays while the person only shows or hides layers, and keeps them as left (after Redo: %s)', redone => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    const other = useEditorStore.getState().document!.activeLayerId!;
+    const before = result.current.before();
+    const layerId = keep();
+    act(() => { result.current.admit(before, layerId); });
+    if (redone) {
+      const command = useEditorStore.getState().history.undoStack.at(-1)!;
+      act(() => { result.current.undo(); });
+      act(() => useEditorStore.getState().redo());
+      act(() => { expect(result.current.admitCommand(command, layerId, undefined, true)).toBe(true); });
+    }
+    act(() => useEditorStore.getState().setLayerVisibility(other, false, false));
+    expect(result.current.available).toBe(true);
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(useEditorStore.getState().document!.layers.map(layer => [layer.id, layer.visible])).toEqual([[other, false]]);
   });
 
   it('retires when History is undone from elsewhere', () => {

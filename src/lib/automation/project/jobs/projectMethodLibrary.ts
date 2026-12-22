@@ -15,7 +15,7 @@ import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryV
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedLinkedProjectDocumentSnapshots, savePreparedProjectDocumentSnapshot,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
-import { hasPendingRasterCommit, liveRasterGestureSettled, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import { documentMatchesHistoryCheckpoint, documentStandsAtCommandResult, hasPendingRasterCommit, liveRasterGestureSettled, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { PreparedProjectMethodKeep, ProjectMethodKeepRefusal, ProjectMethodPreparedPublication, ProjectMethodPublicationAuthority, ProjectMethodPublicationRequest, ProjectMethodStagedSnapshot, ProjectMethodUndoRefusal, ProjectMethodUndoRequest, StartPreparedProjectMethodKeep } from './projectMethodKeep';
@@ -234,8 +234,10 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
     if (!live || open.document.id !== live.before.id) return 'close-editor';
     if (state.automationDocumentIsolationActive && !isolation
       || open.document === state.document && (state.opacityDraft || state.effectDraft || hasPendingRasterCommit())) return 'editor-busy';
-    if (open.document === live.before && open.history.redoStack.at(-1) === live.command) return 'editor-check';
-    if (open.document.revision !== request.receipt.documentRevision || open.history.undoStack.at(-1) !== live.command) return 'edited';
+    // Layers shown or hidden since Keep are no later step, so nothing in History could be undone to let this Undo through.
+    if (documentMatchesHistoryCheckpoint(open.document, live.before) && open.history.redoStack.at(-1) === live.command) return 'editor-check';
+    if (open.history.undoStack.at(-1) !== live.command
+      || open.document.revision !== request.receipt.documentRevision && !documentStandsAtCommandResult(open.document, live.command)) return 'edited';
     return live.command.spill?.needsHydration() ? 'unavailable' : null;
   };
   return {

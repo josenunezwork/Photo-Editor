@@ -470,7 +470,7 @@
     {
       "file": "src/lib/library/projectDocuments.ts",
       "row": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1",
-      "accepted": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1"
+      "accepted": "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",
@@ -675,7 +675,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "6cfe0bc3877b38bb114f2d8e13541eccf929429fdbd6873698a62bf41917f7ea",
-      "accepted": "6cfe0bc3877b38bb114f2d8e13541eccf929429fdbd6873698a62bf41917f7ea"
+      "accepted": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -980,7 +980,7 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578",
-      "accepted": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578"
+      "accepted": "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924"
     },
     {
       "file": "src/engine/ops/presets.ts",

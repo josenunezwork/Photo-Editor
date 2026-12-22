@@ -5,7 +5,7 @@
  */
 import { isRecord } from '@/lib/guards';
 import { imageCollectionIdFromKey, imageCollectionProjectIdFromKey, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { SHARED_IMAGE_QUOTA_ID, sharedImageQuotaUsage } from '@/lib/library/sharedImageQuota';
 import { digestGeneralImageCollectionManifest } from './collectionProtocol';
 import { generalImageCollectionStore } from './collectionStore';

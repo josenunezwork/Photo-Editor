@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
-import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -86,11 +86,9 @@ export function useCanvasDraftSteps({ interaction, interactionRef, settle, end }
   const stepLabel = draft ? draft.type === 'pen' ? 'Pen anchor' : 'Lasso point' : null;
   const canRedo = redoEntry(draft) !== null;
   useLayoutEffect(() => {
-    useCanvasDraftHistoryStore.setState({
-      draft: stepLabel ? { stepLabel, canRedo, step: (intent) => step(intent) } : null,
-    });
+    if (!stepLabel) return undefined;
+    return publishCanvasDraftHistory({ stepLabel, canUndo: true, canRedo, step: (intent) => step(intent) });
   }, [canRedo, step, stepLabel]);
-  useEffect(() => () => useCanvasDraftHistoryStore.setState({ draft: null }), []);
 
   useEffect(() => {
     // A held Undo that takes the last point must not run on into the document's History.

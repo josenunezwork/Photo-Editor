@@ -93,7 +93,7 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
-import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommands';
+import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';

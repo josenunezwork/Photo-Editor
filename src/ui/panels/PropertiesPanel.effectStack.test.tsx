@@ -7,10 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  persistInspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import { ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { Layer } from '@/model/Layer';
@@ -202,8 +199,8 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectIds()).toEqual([fixture.brightnessId, fixture.vibranceId]);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
-      'Reorder effect',
-      'Reorder effect',
+      'Reorder adjustments',
+      'Reorder adjustments',
     ]);
   });
 
@@ -223,8 +220,8 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectById(fixture.vibranceId).enabled).toBe(true);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
-      'Toggle effect',
-      'Toggle effect',
+      'Hide Vibrance',
+      'Show Vibrance',
     ]);
   });
 
@@ -273,7 +270,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(disabled('Move Brightness-Contrast up')).toBe(true);
     expect(disabled('Move Brightness-Contrast down')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Hide Vibrance adjustment' })).toBeNull();
-    expect(lastHistoryLabel()).toBe('Delete effect');
+    expect(lastHistoryLabel()).toBe('Delete Vibrance');
   });
 });
 

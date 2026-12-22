@@ -353,7 +353,7 @@ export function useLayerClippingWorkflow(panelRef: RefObject<HTMLDivElement>) {
     try { before.assertDocumentTransitionIdle(); before.assertDocumentMutationAuthority(); } catch { finish(visit, 'refused', COPY.refused); return; }
     visit.drain();
     if (visit.departed || !current(owner, useEditorStore.getState())) { retire(visit); return; }
-    const label = review.choice === 'clip' ? 'Create clipping mask' : review.choice === 'release' ? 'Release clipping mask' : 'Set adjustment scope';
+    const label = review.choice === 'clip' ? 'Create clipping mask' : review.choice === 'release' ? 'Release clipping mask' : 'Change adjustment scope';
     const trace: { step: number; last: Context; published: Document | null } = { step: 0, last: before, published: null };
     // The draft is consumed before dispatch. Only the two native publication edges may advance its witness.
     visit.phase = 'uncertain';

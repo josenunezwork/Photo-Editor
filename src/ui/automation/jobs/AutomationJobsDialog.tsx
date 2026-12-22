@@ -47,7 +47,7 @@ import {
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
 import { saveTextFile } from '@/lib/export/encode';
-import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { loadProjectsStrict, loadProjectStrict, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -65,6 +65,10 @@ import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
+  ACTIVITY_COPY,
+  activityRunSummary,
+} from './automationJobsCopy';
+import {
   AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
@@ -72,12 +76,9 @@ import {
   AUTOMATION_JOBS_LOADING_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
-  AUTOMATION_JOBS_RESUME_SAVED_COPY,
-  ACTIVITY_COPY,
-  activityRunSummary,
-  automationJobsEmptyPresentation,
-  automationJobsArtifactPageSummary,
-} from './automationJobsCopy';
+  AUTOMATION_JOBS_RESUME_SAVED_COPY, automationJobsEmptyPresentation,
+  automationJobsArtifactPageSummary
+} from './automationJobsDialogCopy';
 import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
@@ -99,40 +100,42 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
-  AUTOMATION_JOB_REVIEW_FIRST_COPY,
-  automationJobInterruptedMessage,
-  automationJobLateCancelNotice,
-  automationJobLiveStatus,
-  automationJobUncertaintyMessage,
-  automationJobActiveElapsedMs,
   automationJobBatchProgress,
-  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobEndedAt,
-  automationJobExportSource,
-  automationJobModelActivity,
-  automationJobModelActivityHandoffText,
-  automationJobMissionScopePresentation,
-  automationJobOutcomeSummary,
-  automationJobTechnicalCorrelation,
-  automationJobPlannerLine,
-  automationJobReportSummary,
-  automationJobPlannerTechnicalDetails,
-  automationJobProjectIdentity,
-  automationJobProgress,
-  automationJobRequiresReview,
-  automationJobRowTime,
-  automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
   automationJobStatCounts,
-  automationJobThroughput,
-  canResumeAutomationJob,
-  formatAutomationJobDuration,
-  formatAutomationJobRate,
-  interactiveAgentRunJobPresentation,
   type AutomationJobStatCounts,
 } from './automationJobsViewModel';
+import {
+  interactiveAgentRunJobPresentation,
+  automationJobInterruptedMessage,
+  automationJobUncertaintyMessage,
+  automationJobMissionScopePresentation,
+  automationJobTechnicalCorrelation,
+  automationJobProgress,
+  automationJobActiveElapsedMs,
+  automationJobBatchProgressLabel,
+  automationJobThroughput,
+  formatAutomationJobDuration,
+  formatAutomationJobRate,
+  automationJobPlannerLine,
+  automationJobReportSummary,
+  automationJobPlannerTechnicalDetails,
+  automationJobLiveStatus,
+  automationJobExportSource,
+  automationJobModelActivity,
+  automationJobModelActivityHandoffText,
+  automationJobOutcomeSummary,
+  automationJobProjectIdentity,
+  automationJobRequiresReview,
+  AUTOMATION_JOB_REVIEW_FIRST_COPY,
+  automationJobResumeMessage,
+  canResumeAutomationJob,
+  automationJobLateCancelNotice,
+  automationJobRowTime,
+} from './automationJobsDialogModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
@@ -149,11 +152,13 @@ import { useAutomationJobStartReview } from './useAutomationJobStartReview';
 import { JOB_START_REVIEW_COPY } from './jobStartReviewCopy';
 import {
   automationJobsHealth,
-  automationJobsHealthBody,
-  automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
+import {
+  automationJobsHealthBody,
+  automationJobsRunnerUnavailableBody
+} from './automationJobsHealthCopy';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -193,14 +198,13 @@ const ProjectSeriesContinuationPanel = retryableSurface(async () => {
 }, 'Series Continuation', 'inline');
 
 async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
-  const [library, tabs, links, editor] = await Promise.all([
-    import('@/lib/library/libraryDb'),
+  const [tabs, links, editor] = await Promise.all([
     import('@/state/documentTabsStore'),
     import('@/ui/projects/projectDocumentLinkage'),
     import('@/state/editorStore'),
   ]);
   return {
-    database: automationJobsDatabase, readProject: library.loadProjectStrict,
+    database: automationJobsDatabase, readProject: loadProjectStrict,
     isOpen: (projectId, documentRefId) => {
       const active = editor.useEditorStore.getState().document;
       const activeLink = active ? links.getProjectDocumentLink(active.id) : undefined;
@@ -211,7 +215,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
       return link?.projectId === projectId && link.refId === documentRefId;
       });
     },
-    restore: library.restoreProjectDocumentVersion,
+    restore: restoreProjectDocumentVersion,
     createOperationId: () => `series-restore:${crypto.randomUUID()}`, now: () => Date.now(),
   };
 }
@@ -473,7 +477,7 @@ function openEnclosingDisclosures(element: HTMLElement): void {
   }
 }
 
-export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
+export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsDialogCopy';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
 export function automationJobsDialogHealthPresentation(

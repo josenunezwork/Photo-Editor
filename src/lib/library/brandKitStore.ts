@@ -19,15 +19,12 @@
  *   newer or damaged entry is not lost by an older tab saving over it.
  */
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
-import {
-  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
-  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
-} from '@/lib/automation/generalImage/methodJsonBudgets';
 import { isRecord } from '@/lib/guards';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { sanitizeCssFontFamily } from '@/model/Layer';
 
 import { BRAND_KITS_STORAGE_KEY, notifyBrandKitsChanged } from './brandKitColors';
+import { MAX_LOOK_TEXT_BYTES, validLookText } from './lookText';
 
 export { BRAND_KITS_STORAGE_KEY };
 export const BRAND_KIT_SCHEMA = 'gimpshop-brand-kit-v1';
@@ -37,7 +34,7 @@ export const BRAND_KIT_LIMITS = Object.freeze({
   maxKits: 24,
   maxNameChars: 60,
   maxSwatches: 8,
-  maxLookBytes: GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+  maxLookBytes: MAX_LOOK_TEXT_BYTES,
   maxStoreBytes: 1_500_000,
   /** After import: longest edge and PNG bytes of one stored logo. */
   maxLogoDimension: 2_048,
@@ -174,22 +171,6 @@ export function normalizeBrandKitSwatches(values: readonly string[]): string[] |
   return out.length <= BRAND_KIT_LIMITS.maxSwatches ? out : null;
 }
 
-/**
- * True when the text has the shape of a portable v6 look within the look-file budget. Shape only:
- * `parseStoredGeneralImageMethodDefinition` stays out of this module (see the header).
- */
-export function validBrandKitLookText(text: unknown): text is string {
-  if (typeof text !== 'string' || utf8Bytes(text) > BRAND_KIT_LIMITS.maxLookBytes) return false;
-  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) return false;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return false;
-  }
-  return isRecord(raw) && raw.schema === 'general-image-method-v6';
-}
-
 /** Strict validator: exact fields, bounded values, a readable v6 Look. Refuses rather than repairs. */
 export function validateBrandKit(value: unknown): BrandKitV1 | null {
   if (!isRecord(value)) return null;
@@ -208,7 +189,7 @@ export function validateBrandKit(value: unknown): BrandKitV1 | null {
   if (!Array.isArray(swatches) || swatches.length > BRAND_KIT_LIMITS.maxSwatches) return null;
   if (!swatches.every(swatch => typeof swatch === 'string' && SWATCH_PATTERN.test(swatch))) return null;
   if (new Set(swatches).size !== swatches.length) return null;
-  if (!validBrandKitLookText(value.lookText)) return null;
+  if (!validLookText(value.lookText)) return null;
   return {
     schema: BRAND_KIT_SCHEMA,
     id: value.id,
@@ -377,6 +358,6 @@ export function parseBrandKitFile(text: string): BrandKitInput | null {
   if (!validName(raw.name) || !validName(raw.lookName) || !Array.isArray(raw.swatches)) return null;
   if (!raw.swatches.every(swatch => typeof swatch === 'string')) return null;
   const swatches = normalizeBrandKitSwatches(raw.swatches as string[]);
-  if (!swatches || !validBrandKitLookText(raw.lookText)) return null;
+  if (!swatches || !validLookText(raw.lookText)) return null;
   return { name: raw.name, swatches, lookName: raw.lookName, lookText: raw.lookText, ...(fonts ? { fonts } : {}) };
 }

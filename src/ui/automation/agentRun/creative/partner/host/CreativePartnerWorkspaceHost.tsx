@@ -1,3 +1,4 @@
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
@@ -13,7 +14,8 @@ import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
-import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
+import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
@@ -89,10 +91,11 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectCon
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { hubAskEnginePhotoUnchosen } from '@/lib/shell/askEngineEntry';
+import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEngineEntry';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
+import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -1733,6 +1736,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
   ): void => {
+    // Before the pending draft is taken off the photo below; typed words get their reply from the refusal instead.
+    if (fromButton && !submitted && openTextEditRefusesUndo()) return;
     const live = sessionRef.current;
     // A replay that fails once started has already been held for recovery by History; Ask says the action did
     // not finish and brings nothing back as a draft, whether the Keep was in memory or loaded from disk.
@@ -1772,6 +1777,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * brought back is taken off first, so the photo carries the Keep once. It writes nothing new to History.
    */
   const redoKeep = (): boolean => {
+    if (openTextEditRefusesUndo()) return false;
     const target = redoableKeep.current, live = sessionRef.current, state = useEditorStore.getState();
     const refuse = () => { redoableKeep.current = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
     if (!target || state.document?.id !== target.documentId || state.history.redoStack.at(-1) !== target.command
@@ -1849,7 +1855,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const undoTop = undoHistory.undoStack.at(-1) ?? null, redoTop = undoHistory.redoStack.at(-1) ?? null;
   const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
-    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && commandPublishedForDocument(currentDocumentRevision) === undoTop;
+    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && newestCommandForDocument(currentDocumentRevision) === undoTop;
   // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
   const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
   // The Keep Ask's own Keep again put back stays "redone" while it is the top of History and no request followed.

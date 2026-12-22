@@ -28,16 +28,18 @@ const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
 import {
-  discardProjectBriefDraft,
-  markProjectBriefDraft,
-  readProjectBriefDraft,
   readProjectBriefDraftStatus,
-  readProjectDecisionNote,
-  retainProjectBriefDraft,
-  retainProjectDecisionNote,
   subscribeProjectBriefDrafts,
   type ProjectBriefDraft as ProjectBriefDraftV1,
 } from '@/ui/projects/projectBriefDrafts';
+import {
+  readProjectBriefDraft,
+  discardProjectBriefDraft,
+  markProjectBriefDraft,
+  readProjectDecisionNote,
+  retainProjectBriefDraft,
+  retainProjectDecisionNote,
+} from '@/ui/projects/projectBriefDraftWrites';
 import { projectBriefProtection } from './projectBriefProtection';
 
 type EditorNotice = Readonly<{

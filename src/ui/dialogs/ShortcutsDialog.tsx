@@ -160,18 +160,6 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   const totalShortcutCount = countShortcutRows(SHORTCUT_SHEET_SECTIONS);
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
 
-  // Nothing here, but the key may belong to another screen: "rate" is a project-photo key however hard the editor is searched.
-  const elsewhere = useMemo(() => {
-    if (pinned || filteredSections.length > 0) return null;
-    for (const item of BROWSE_CONTEXT_ITEMS) {
-      const other = item.value as ShortcutContext;
-      if (other === context) continue;
-      const count = countShortcutRows(filterShortcutSections(sheetSections(other), shortcutSearch));
-      if (count > 0) return { context: other, count };
-    }
-    return null;
-  }, [context, filteredSections, pinned, shortcutSearch]);
-
   const contextSwitcherItems = useMemo<ToggleGroupItem[]>(() => {
     if (BROWSE_CONTEXT_ITEMS.some((item) => item.value === detectedContext)) {
       return [...BROWSE_CONTEXT_ITEMS];
@@ -181,6 +169,22 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       ...BROWSE_CONTEXT_ITEMS,
     ];
   }, [detectedContext]);
+
+  // The key may belong to another screen: in the editor "rate" finds Desaturate, and the rating keys are Project photos'.
+  // A key more than one screen lists counts once, for the first of them.
+  const elsewhere = useMemo(() => {
+    if (pinned || !shortcutSearch.trim()) return [];
+    const listed = new Set(SHORTCUT_SHEET_SECTIONS.flatMap((section) => section.rows.map((row) => row.action)));
+    return contextSwitcherItems.flatMap((item) => {
+      const other = item.value as ShortcutContext;
+      if (other === context) return [];
+      const fresh = filterShortcutSections(sheetSections(other), shortcutSearch)
+        .flatMap((section) => section.rows)
+        .filter((row) => !listed.has(row.action));
+      for (const row of fresh) listed.add(row.action);
+      return fresh.length > 0 ? [{ context: other, count: fresh.length }] : [];
+    });
+  }, [SHORTCUT_SHEET_SECTIONS, context, contextSwitcherItems, pinned, shortcutSearch]);
 
   useEffect(() => {
     if (!open) {
@@ -255,6 +259,17 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
     </section>
   );
 
+  const elsewhereButtons = (label: (count: number, screen: string) => string) => elsewhere.map((other) => (
+    <button
+      className={EMPTY_STATE_BUTTON_CLASS}
+      key={other.context}
+      onClick={() => showElsewhere(other.context)}
+      type="button"
+    >
+      {label(other.count, SHORTCUT_CONTEXT_LABELS[other.context])}
+    </button>
+  ));
+
   const footer = (
     <button
       className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -273,6 +288,9 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`Keys for ${SHORTCUT_CONTEXT_LABELS[context]}`}
+      // One height whatever is listed, so typing a search or changing screens never moves the field under the pointer.
+      // Quick Look's handful of rows keep their own height.
+      surfaceClassName={pinned ? undefined : 'h-[min(720px,calc(100vh-24px))] [&>.overflow-y-auto]:flex-1'}
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
       title="Keyboard Shortcuts"
       tone="tool"
@@ -312,15 +330,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           <DialogEmptyState
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {elsewhere ? (
-                  <button
-                    className={EMPTY_STATE_BUTTON_CLASS}
-                    onClick={() => showElsewhere(elsewhere.context)}
-                    type="button"
-                  >
-                    {SHORTCUT_SHEET_COPY.showElsewhere(elsewhere.count, SHORTCUT_CONTEXT_LABELS[elsewhere.context])}
-                  </button>
-                ) : null}
+                {elsewhereButtons(SHORTCUT_SHEET_COPY.showElsewhere)}
                 <button
                   className={EMPTY_STATE_BUTTON_CLASS}
                   onClick={clearShortcutSearch}
@@ -331,7 +341,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
               </div>
             }
             spot="searchMiss"
-            message={elsewhere ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
+            message={elsewhere.length > 0 ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
           />
         ) : (
           <div className="cq-grid-pair grid items-start gap-x-6 gap-y-5 pb-2 pr-1">
@@ -341,6 +351,11 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
             {rightSections.length > 0 ? (
               <div className="space-y-5">
                 {rightSections.map(renderSection)}
+              </div>
+            ) : null}
+            {elsewhere.length > 0 ? (
+              <div className="col-span-full flex flex-wrap gap-2">
+                {elsewhereButtons(SHORTCUT_SHEET_COPY.showMoreElsewhere)}
               </div>
             ) : null}
           </div>
