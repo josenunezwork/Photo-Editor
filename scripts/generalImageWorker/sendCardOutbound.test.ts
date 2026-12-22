@@ -187,7 +187,7 @@ function plannerRequest(shareEvidence: boolean, layerProgram: GeneralImageLayerP
     assets: [{ id: 'source', role: 'source', name: source.name, ...size }, { id: 'logo', role: 'reference', name: approvedReference.asset.name, width: 64, height: 64 }],
     previews: [
       renderGeneralImagePreviewFromBytes(100, 80, new Uint8Array(100 * 80 * 4).fill(200), 'source', 'source', 100),
-      { ...renderGeneralImagePreviewFromBytes(40, 40, new Uint8Array(40 * 40 * 4).fill(90), 'source', 'source', 40), crop: { x: 0, y: 0, width: 40, height: 40 } },
+      { ...renderGeneralImagePreviewFromBytes(40, 40, new Uint8Array(40 * 40 * 4).fill(90), 'source', 'source', 40), crop: { x: 0, y: 0, width: 40, height: 40, sourceWidth: size.width, sourceHeight: size.height } },
     ],
     layerProgram,
   };
