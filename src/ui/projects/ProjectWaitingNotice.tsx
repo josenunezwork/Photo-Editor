@@ -1,6 +1,7 @@
 import { useId, useRef, type ReactElement } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import type { ProjectWaiting, ProjectWaitingDestination, ProjectWaitingReviewBatch } from './projectWaitingModel';
 import { TINTED } from './projectButtonStyles';
@@ -101,9 +102,9 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
       {waiting.leftToProcess ? <span className="numeric shrink-0 text-[11px] text-secondary">{COPY.leftToProcess(waiting.leftToProcess)}</span> : null}
       <span className="ml-auto flex shrink-0 items-center gap-1">
         <WaitingAction waiting={waiting} labelId={labelId} distinguishReview={distinguishReview} onOpen={onOpen} />
-        {primary.isNew ? <button aria-label={isArrival ? COPY.dismissNewPhotos : COPY.dismissPhotosToTry}
+        {primary.isNew ? <Tooltip content={isArrival ? COPY.dismissNewPhotos : COPY.dismissPhotosToTry} side="bottom"><button aria-label={isArrival ? COPY.dismissNewPhotos : COPY.dismissPhotosToTry}
           className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
-          onClick={onDismissNewPhotos} type="button"><X aria-hidden="true" className="size-3.5" /></button> : null}
+          onClick={onDismissNewPhotos} type="button"><X aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}
       </span>
     </span>
     {secondaryWaiting && secondary ? <>

@@ -15,7 +15,7 @@ import {
 } from '@/lib/platform/perfStats';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { TooltipIconButton } from '@/ui/primitives';
+import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 function StatRow({ label, value }: { label: string; value: string }) {
   return (
@@ -155,14 +155,16 @@ export function PerfHud() {
     <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[12px] font-medium text-primary">Performance</span>
-        <button
-          aria-label="Hide performance HUD"
-          className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={togglePerfHud}
-          type="button"
-        >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip content="Hide performance" side="bottom">
+          <button
+            aria-label="Hide performance HUD"
+            className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={togglePerfHud}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       </div>
       <div className="flex flex-col gap-1">
         <StatRow label="Frame" value={hasStats ? formatMs(stats.lastMs) + ' ms' : '—'} />

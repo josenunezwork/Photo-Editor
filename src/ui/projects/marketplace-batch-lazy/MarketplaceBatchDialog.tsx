@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
@@ -230,7 +231,9 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
             : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
             : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
           <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-warn' : 'text-muted')}>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></div>
-          <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          <Tooltip content={COPY.removeImage(entry.item.name)} side="left">
+            <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          </Tooltip>
           {entry.failed && <div className="basis-full space-y-2 pl-[60px]">
             <div className="flex flex-wrap gap-2"><button className={secondary} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
             <button className={secondary} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
