@@ -189,7 +189,7 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   newerCopies: 'Some have edits made after your last save.',
   olderCopy: olderRecoveryCopy,
   olderCopies: 'Some copies may be missing your latest edits.',
-  missing: (count: number) => `No recovery copy was found for ${countNoun(count, 'document')} with unsaved work when you left.`,
+  missing: (count: number) => `${countNoun(count, 'document')} had unsaved work when you left, but no recovery copy was found.`,
   restoring: (name: string) => 'Restoring “' + (name.trim() || 'Untitled') + '”…',
   unconfirmed: 'Recovery copies from an earlier session could not be read. Unsaved work may still be on this device.',
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
