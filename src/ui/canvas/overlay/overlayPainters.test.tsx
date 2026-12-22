@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
@@ -19,8 +21,10 @@ import {
 
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawBrushCursorRing,
   drawLiquifyRingMarks,
   drawPenAnchors,
+  drawPixelGridLines,
   drawVectorEditAnchors,
   guideAccessibleLabel,
   guidePositionAnnouncement,
@@ -31,6 +35,7 @@ import {
   pickerTargetShortLabel,
   RulerOverlay,
   strokeDocumentPolylines,
+  useRulerTicks,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
   type VectorEditAnchor,
@@ -57,6 +62,7 @@ function recordingContext(): {
     beginPath: () => record('beginPath'),
     closePath: () => record('closePath'),
     drawImage: (...values: unknown[]) => record('drawImage', ...values),
+    ellipse: (...values: unknown[]) => record('ellipse', ...values),
     fill: () => record('fill'),
     fillRect: (...values: unknown[]) => record('fillRect', ...values),
     lineTo: (...values: unknown[]) => record('lineTo', ...values),
@@ -908,5 +914,78 @@ describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {
     drawPenAnchors(context, quarter, [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }], { x: 24, y: 0 }, INK);
 
     expect(calls.slice(0, 1)).toEqual([['fillStyle', INK.ink]]);
+  });
+});
+
+describe('pixel grid', () => {
+  const luminance = (style: string, under: number) => {
+    const [r, , , alpha] = (/\(([^)]+)\)/u.exec(style)![1]!).split(',').map(Number) as [number, number, number, number];
+    return under + (r - under) * alpha;
+  };
+
+  it.each([8, 16])('shows on black, mid-grey and white pixels alike at %ix', (zoom) => {
+    const { calls, context } = recordingContext();
+    drawPixelGridLines(context, { width: 4, height: 3 }, { panX: 0, panY: 0, zoom }, { width: 400, height: 300, dpr: 1 });
+    const inks = calls.filter(([name]) => name === 'strokeStyle').map(([, style]) => String(style));
+    for (const pixel of [0, 64, 128, 192, 255]) {
+      const contrast = Math.max(...inks.map((ink) => Math.abs(luminance(ink, pixel) - pixel)));
+      expect(contrast, `${zoom.toString()}x over ${pixel.toString()}`).toBeGreaterThan(18);
+    }
+  });
+
+  it('draws one line per pixel edge on screen and none outside the photo', () => {
+    const { calls, context } = recordingContext();
+    drawPixelGridLines(context, { width: 4, height: 3 }, { panX: 10, panY: 20, zoom: 8 }, { width: 400, height: 300, dpr: 1 });
+    // 5 vertical and 4 horizontal edges; the light line beside the far edge would fall outside the photo.
+    expect(calls.filter(([name]) => name === 'moveTo')).toHaveLength(9 + 7);
+    const offscreen = recordingContext();
+    drawPixelGridLines(offscreen.context, { width: 4, height: 3 }, { panX: 900, panY: 20, zoom: 8 }, { width: 400, height: 300, dpr: 1 });
+    expect(offscreen.calls).toEqual([]);
+  });
+});
+
+describe('brush cursor ring', () => {
+  it('draws a circle, or the tip outline when the metrics carry one', () => {
+    const round = recordingContext();
+    drawBrushCursorRing(round.context, { x: 50, y: 60 }, { innerRadius: null, outerRadius: 20 }, 1);
+    expect(round.calls).toEqual([['beginPath'], ['arc', 50, 60, 21, 0, Math.PI * 2], ['stroke']]);
+    const nib = recordingContext();
+    drawBrushCursorRing(nib.context, { x: 50, y: 60 }, { innerRadius: null, outerRadius: 20, ellipse: { radiusX: 20, radiusY: 5, angle: 1 } }, 0);
+    expect(nib.calls).toEqual([['beginPath'], ['ellipse', 50, 60, 20, 5, 1, 0, Math.PI * 2], ['stroke']]);
+  });
+});
+
+describe('ruler repaint', () => {
+  it('repaints for a pan, not for a render that moved nothing', () => {
+    const clearRect = vi.fn();
+    const context = new Proxy({} as Record<string, unknown>, { get: (target, key: string) => key === 'clearRect' ? clearRect : target[key] ?? (() => undefined), set: () => true });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+    function Stage({ pan }: { pan: number }) {
+      const horizontal = useRulerTicks(true, 400, 300, pan, 1);
+      const vertical = useRulerTicks(true, 300, 200, 0, 1);
+      return <RulerOverlay canvasHeight={200} canvasWidth={300} dpr={1} horizontalTicks={horizontal} verticalTicks={vertical} />;
+    }
+    const { rerender } = render(<Stage pan={0} />);
+    const painted = clearRect.mock.calls.length;
+    expect(painted).toBeGreaterThan(0);
+    rerender(<Stage pan={0} />);
+    rerender(<Stage pan={0} />);
+    expect(clearRect).toHaveBeenCalledTimes(painted);
+    rerender(<Stage pan={5} />);
+    expect(clearRect.mock.calls.length).toBeGreaterThan(painted);
+  });
+
+  it('gives hidden rulers one stable empty list', () => {
+    const { result, rerender } = renderHook(({ pan }) => useRulerTicks(false, 400, 300, pan, 1), { initialProps: { pan: 0 } });
+    const first = result.current;
+    expect(first).toEqual([]);
+    rerender({ pan: 9 });
+    expect(result.current).toBe(first);
+  });
+
+  it('feeds the canvas rulers', () => {
+    const source = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
+    expect(source).toContain('const horizontalRulerTicks = useRulerTicks(');
+    expect(source).toContain('const verticalRulerTicks = useRulerTicks(');
   });
 });

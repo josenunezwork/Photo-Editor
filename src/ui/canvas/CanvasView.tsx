@@ -243,7 +243,6 @@ import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
-import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -504,6 +503,7 @@ import {
   RULER_TOP_HEIGHT,
   RulerOverlay,
   strokeDocumentPolylines,
+  useRulerTicks,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
@@ -11132,22 +11132,9 @@ export function CanvasView() {
       renderNowRef.current?.(performance.now());
     }
   }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
-  const horizontalRulerTicks = document && showRulers
-    ? buildRulerTicks({
-        documentLength: document.width,
-        viewportLength: canvasSize.width,
-        viewportStart: viewport.panX,
-        zoom: viewport.zoom,
-      })
-    : [];
-  const verticalRulerTicks = document && showRulers
-    ? buildRulerTicks({
-        documentLength: document.height,
-        viewportLength: canvasSize.height,
-        viewportStart: viewport.panY,
-        zoom: viewport.zoom,
-      })
-    : [];
+  const rulersShown = Boolean(document) && showRulers;
+  const horizontalRulerTicks = useRulerTicks(rulersShown, document?.width ?? 0, canvasSize.width, viewport.panX, viewport.zoom);
+  const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
   const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
