@@ -279,7 +279,7 @@ searchable entries.
 
 - **Image** menu, below the four Auto corrections: the **Tone** and **Color** submenus.
 - **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel** (inline as **Pixelize**), **Stylize**, and **Distort**, with a
-  separator between each category group. (In **Filter ▸ Stylize**, **Scanlines (CRT)** reads **CRT Scanlines**; Search Commands keeps both names.)
+  separator between each category group. (**CRT Scanlines** is also found as Scanlines (CRT) in Search Commands.)
 
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
@@ -414,19 +414,19 @@ trying again.
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−1..1, default −0.5); Midpoint (0..1, default 0.5); Roundness (0..1, default 0.5); Feather (0.01..1, default 0.4) |
-| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (0..360°, default 135); Elevation (0..90°, default 45); Depth (1..10, default 2) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Light angle (0..360°, default 135); Light height (0..90°, default 45); Depth (1..10, default 2) |
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (0.1..6, default 1.5) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (1..50, default 8); Strength (0..2, default 0.7); Threshold (0..1, default 0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (2..30 px, default 8); Angle (0..180°, default 45) |
 | Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..6, default 4) |
-| Scanlines (CRT) | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
+| CRT Scanlines | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
 | Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (2..8, default 4); Edge (0..4, default 2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (0.2..5, default 2) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (2..8, default 3) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (default 0.7); Position Y (default 0.3); Intensity (0..2, default 1); Size (0.2..2.5, default 1); Color (#fff0cc) |
 | Light Leak | Wash the frame with an angled analog color leak. | Angle (0..360°, default 45); Intensity (0..2, default 1); Coverage (0.1..1, default 0.5); Color (#ff7a3c) |
-| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low Color (#10131c); High Color (#e8eefc); hidden seed |
-| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block Size (2..80, default 24); RGB Shift (0..40, default 8); hidden seed |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low color (#10131c); High color (#e8eefc); hidden seed |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block size (2..80, default 24); RGB shift (0..40, default 8); hidden seed |
 
 ### Distort (9)
 
@@ -437,7 +437,7 @@ trying again.
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
 | Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (0..30 px, default 6); Mode (Radial / Linear); Angle (−180..180°, default 0) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (3..24, default 6); Angle (−180..180°, default 0) |
