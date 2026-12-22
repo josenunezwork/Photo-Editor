@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
@@ -311,7 +312,7 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
         form={formId}
         type="submit"
       >
-        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+        <SteadyLabel busy={saving} rest={PROJECT_RENAME_COPY.rename} working={PROJECT_RENAME_COPY.pending} />
       </button>
     </>
   );

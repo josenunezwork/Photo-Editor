@@ -22,6 +22,7 @@ import { Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
@@ -446,7 +447,7 @@ export function ProjectProductListDialog({
             onClick={() => void handleConfirm()}
             type="button"
           >
-            {saving ? COPY.saving : COPY.confirmSave(confirmedAssignments.length)}
+            <SteadyLabel busy={saving} rest={COPY.confirmSave(confirmedAssignments.length)} working={COPY.saving} />
           </button>
         </>
       }

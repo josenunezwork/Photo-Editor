@@ -518,7 +518,7 @@ export function DocumentTabStrip() {
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
-            className={`btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-button-fill hover:text-primary'}`}
+            className={`btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
             onClick={() => {
               if (newTabUnavailable) return;
               recovery.dismiss();

@@ -7,6 +7,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
@@ -165,7 +166,7 @@ function CheckAgain({ className, arrived, label }: Readonly<{ className: string;
   return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-problem-checking={busy ? 'true' : undefined}
     aria-busy={busy || undefined} className={`${className} w-fit gap-1.5`} onClick={() => void check()}>
     <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AskGlyph name="retry" size={14} />}</span>
-    {busy ? COPY.checking : label}
+    <SteadyLabel busy={busy} rest={label} working={COPY.checking} />
   </button>;
 }
 

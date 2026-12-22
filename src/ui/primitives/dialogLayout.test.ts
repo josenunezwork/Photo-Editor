@@ -283,7 +283,7 @@ describe('dialog layout classes', () => {
     const cancel = DIALOG_CANCEL_BUTTON_CLASS.split(' ');
     expect(cancel).not.toContain('border');
     expect(cancel).not.toContain('bg-input');
-    expect(cancel).toContain('hover:bg-control-fill-hover');
+    expect(cancel).toContain('hover:bg-button-fill');
 
     const submit = DIALOG_SUBMIT_BUTTON_CLASS.split(' ');
     expect(submit).toContain(DIALOG_PRIMARY_LIFT_CLASS);

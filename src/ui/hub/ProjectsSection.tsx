@@ -59,6 +59,7 @@ import {
 } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
@@ -1442,7 +1443,7 @@ export function ProjectsSection() {
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+            <SteadyLabel busy={creation.pending} rest={PROJECTS_SECTION_COPY.newProject} working={PROJECT_CREATE_COPY.creating} />
           </button>
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />

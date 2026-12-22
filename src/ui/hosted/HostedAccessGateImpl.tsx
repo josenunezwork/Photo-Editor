@@ -74,6 +74,7 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentCo
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 type GateState =
   | { phase: 'booting' | 'checking' | 'signed-out' }
@@ -1140,7 +1141,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           type="submit"
         >
           {submitting ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Mail aria-hidden="true" className="h-4 w-4" />}
-          {submitting ? 'Sending secure link…' : captchaToken ? 'Continue with email' : 'Complete the security check'}
+          <SteadyLabel busy={submitting} rest={captchaToken ? 'Continue with email' : 'Complete the security check'} working="Sending secure link…" />
         </button>
       </form>
       <p className="mt-3 text-center text-[11px] leading-4 text-muted">
@@ -1240,7 +1241,7 @@ function HostedCapacityScreen({
         type="button"
       >
         {billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
-        {billingBusy ? 'Opening secure checkout…' : 'Get guaranteed access'}
+        <SteadyLabel busy={billingBusy} rest="Get guaranteed access" working="Opening secure checkout…" />
       </button>
       <p className="mt-2.5 text-center text-[11px] leading-4 text-muted">
         Review the current price, taxes, and renewal terms in secure Stripe Checkout before paying. See the{' '}

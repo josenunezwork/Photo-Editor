@@ -86,6 +86,7 @@ import type { AskBodyView, AskExperienceHostProps, AskInputMeta, AskRequestDraft
 import type { AskStarter } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Lazy Parts — Shared classes, running phases, and the parts loaded on first use.
@@ -1124,7 +1125,7 @@ export function AskExperience(props: AskExperienceProps) {
         while it has keyboard focus. */}
     <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 sr-only focus-visible:not-sr-only`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
       disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
-      {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
+      <SteadyLabel busy={keepControl.pending} rest={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep} working={ASK_COPY.keeping} /></button>
     {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}

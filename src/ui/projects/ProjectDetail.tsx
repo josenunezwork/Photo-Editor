@@ -290,6 +290,7 @@ import { useProjectNewPhotos, type ProjectShowPhotosRequest } from './useProject
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 
@@ -4794,7 +4795,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 }}
                 type="button"
               >
-                {rejectRemovalProgress.stopping ? 'Stopping…' : 'Stop'}
+                <SteadyLabel busy={rejectRemovalProgress.stopping} rest="Stop" working="Stopping…" />
               </button>
             ) : (
               <button
@@ -4815,7 +4816,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               onClick={() => void confirmRemoveRejects()}
               type="button"
             >
-              {rejectRemovalProgress !== null ? 'Removing…' : PROJECT_PHOTO_QUERY_COPY.removeRejects}
+              <SteadyLabel busy={rejectRemovalProgress !== null} rest={PROJECT_PHOTO_QUERY_COPY.removeRejects} working="Removing…" />
             </button>
           </div>
         }

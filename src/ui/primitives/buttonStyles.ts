@@ -71,7 +71,8 @@ export const BUTTON_TOGGLE = `${BUTTON_GHOST} ${ON}`;
 export const BUTTON_ICON_TOGGLE = `${BUTTON_ICON} ${ON}`;
 
 /** 24 px and fully round: a suggestion, a filter or a small action in running content. */
-const CHIP = 'btn focus-ring mo-press inline-flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
+// 9 px and the 1 px edge: a chip row in the Adjust panel fits to the pixel.
+const CHIP = 'btn focus-ring mo-press inline-flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-[9px] text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
 export const BUTTON_CHIP = `${CHIP} ${BUTTON_FILL.secondary}`;
 export const BUTTON_CHIP_GHOST = `${CHIP} ${BUTTON_FILL.ghost}`;
 /** A filter chip: no fill until it is on. */
@@ -97,3 +98,10 @@ export const BUTTON_GHOST_WRAPPING = `${STATE} ${WRAPPING} ${BUTTON_FILL.ghost}`
 
 /** On the `<span>` that holds a button's label, with `data-reserve` set to the other label it can show: the button is as wide as the wider of the two, so a label swap never moves its neighbours. */
 export const RESERVE_LABEL = 'inline-grid justify-items-center after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
+
+/**
+ * For a `relative` button with no icon seat whose words stay the same while it works: the ring sits over the label's place
+ * and the label fades out beneath it. Opacity, not `invisible`, so the button keeps its name.
+ */
+export const BUSY_OVERLAY = 'absolute inset-0 grid place-items-center';
+export const BUSY_UNDER = 'opacity-0';

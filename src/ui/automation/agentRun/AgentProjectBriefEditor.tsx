@@ -20,6 +20,7 @@ import {
   inspectLibraryProjectBriefGoalBlockV1,
   type LibraryProjectBriefGoalFailureV1,
 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
@@ -528,7 +529,7 @@ export function AgentProjectBriefEditor({
           }}
           type="button"
         >
-          {clearBusy ? 'Clearing…' : clearedDraft ? PROJECT_BRIEF_EDITOR_COPY.undoClear : 'Clear Instructions'}
+          <SteadyLabel busy={clearBusy} rest={clearedDraft ? PROJECT_BRIEF_EDITOR_COPY.undoClear : 'Clear Instructions'} working="Clearing…" />
         </button>
       </div> : null}
 
@@ -614,7 +615,7 @@ export function AgentProjectBriefEditor({
             onClick={() => void recordDecision()}
             type="button"
           >
-            {decisionBusy ? 'Recording…' : 'Record Decision'}
+            <SteadyLabel busy={decisionBusy} rest="Record Decision" working="Recording…" />
           </button>
         </div>
       </section>

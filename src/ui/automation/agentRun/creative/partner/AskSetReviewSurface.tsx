@@ -23,6 +23,7 @@ import { Select } from '@/ui/primitives/Select';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
@@ -477,7 +478,7 @@ function InspectionOverlay({
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></AskTip>
           ) : tile && !inspection.loading && (tile.status === 'kept' || tile.skipped) ? (
             <span data-ask-set-inspection-state="true"
@@ -787,7 +788,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         )}
         {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
@@ -1033,7 +1034,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={BUTTON_GHOST_WRAPPING}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         ) : tile.status === 'undone' ? null : !tile.isReferenceSource ? (
           <>
@@ -1059,7 +1060,7 @@ const SetTileCard = memo(function SetTileCard({
               onClick={() => onKeep(tile.id)}
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"

@@ -15,6 +15,7 @@ import {
   ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { BUSY_OVERLAY, BUSY_UNDER } from '@/ui/primitives/buttonStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -30,6 +31,7 @@ import {
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 // Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
 // pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
@@ -291,13 +293,13 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       </div> : saved ? <>
         <Glyph icon={KeyRound} name="key" />
         <ShortStatus full={COPY.saved(hint)} lead={hint ? `${COPY.saved(null)} · ` : ''} shown={hint ? `Ends in ${hint}` : COPY.saved(null)} />
-        <button ref={refs.test as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
+        <button ref={refs.test as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}><SteadyLabel busy={busy === 'test'} rest={COPY.test} working={COPY.testing} /></button>
         <button ref={refs.forget as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={askForget}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
         <label htmlFor={fieldId} className="sr-only">{COPY.keyField(name)}</label>
         <input ref={refs.field as RefObject<HTMLInputElement>} id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
           disabled={!loaded || busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
-        <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
+        <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}><SteadyLabel busy={busy === 'save'} rest={COPY.save} working={COPY.saving} /></button>
       </form>}
     </div>
     {tested !== null ? <p role="status" data-key-test={tested} className={clsx('flex items-center gap-1.5', UNDER_STATUS)}>
@@ -340,10 +342,11 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
-      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
-        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}{COPY.signIn}</button> : null}
+      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'relative')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
+        <span className={signingIn ? BUSY_UNDER : undefined}>{COPY.signIn}</span></button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
-        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+        <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
     </div>
     {!cli.installed ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
     {cli.installed && cli.signedIn === 'unknown' ? <p className="text-muted">{cantTellNextStep(cli.id)}</p> : null}
@@ -404,7 +407,7 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : HELPER_STATE_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}
-          onClick={() => void recheck()}>{rechecking ? COPY.checking : COPY.checkAgain}</button> : null}
+          onClick={() => void recheck()}><SteadyLabel busy={rechecking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">
           <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 py-0.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary">{COPY.sandboxHowToSummary}</summary>
           <p>{COPY.sandboxHowTo}</p>
@@ -460,7 +463,7 @@ function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, 
         className={clsx(BUTTON, 'aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
         onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {reason === 'cant-tell' && canCheck ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
-        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+        <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
       {switchTo !== null ? <button type="button" className={BUTTON} onClick={event => void use(event)}>{COPY.switchPlanner(plannerBaseName(switchTo))}</button> : null}
     </div>
     {note ? <p>{note}</p> : null}

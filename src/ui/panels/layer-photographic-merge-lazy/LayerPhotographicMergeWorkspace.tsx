@@ -14,6 +14,7 @@ import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
   type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerPhotographicMergeReview } from './layerPhotographicMergeReviewModel';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
@@ -171,7 +172,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             ref={primaryRef} type="button">{WORKFLOW.fresh}</button> : null}
           {settled ? null : <button aria-describedby={blocked && status ? statusId : undefined} aria-disabled={blocked}
             className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
-            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button">{phase === 'running' ? COPY.creating : COPY.create}</button>}
+            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button"><SteadyLabel busy={phase === 'running'} rest={COPY.create} working={COPY.creating} /></button>}
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

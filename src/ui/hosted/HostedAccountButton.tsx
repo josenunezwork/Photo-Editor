@@ -14,6 +14,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 export function HostedAccountButton() {
   const hosted = useHostedAccess();
@@ -100,7 +101,7 @@ export function HostedAccountButton() {
           <button className="btn btn-ghost focus-ring mo-press inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] font-medium text-muted hover:bg-button-fill hover:text-primary" disabled={hosted.signOutBusy} onClick={() => {
             setOpen(false);
             void hosted.signOut();
-          }} type="button"><LogOut aria-hidden="true" className="h-3.5 w-3.5" />{hosted.signOutBusy ? 'Signing out…' : 'Sign out'}</button>
+          }} type="button"><LogOut aria-hidden="true" className="h-3.5 w-3.5" /><SteadyLabel busy={hosted.signOutBusy} rest="Sign out" working="Signing out…" /></button>
         </div>
       </Dialog>
       <Dialog
@@ -150,7 +151,7 @@ export function HostedAccountButton() {
           type="button"
         >
           {hosted.deleteBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-          {hosted.deleteBusy ? 'Deleting hosted account…' : 'Permanently delete hosted account'}
+          <SteadyLabel busy={hosted.deleteBusy} rest="Permanently delete hosted account" working="Deleting hosted account…" />
         </button>
       </Dialog>
     </>

@@ -29,6 +29,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
 import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   projectAutomationDefaultVariables,
   projectAutomationInvocationId,
@@ -677,7 +678,7 @@ export function ProjectAutomationWorkspace({
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
-                  {running ? PROJECT_AUTOMATION_LOCAL_COPY.queueing : PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)}
+                  <SteadyLabel busy={running} rest={PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)} working={PROJECT_AUTOMATION_LOCAL_COPY.queueing} />
                 </button>
               ) : (
                 <>

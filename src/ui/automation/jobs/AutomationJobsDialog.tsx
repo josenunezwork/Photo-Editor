@@ -144,6 +144,7 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -1225,7 +1226,7 @@ function JobRow({
           type="button"
         >
           <Square aria-hidden="true" className="h-3.5 w-3.5" />
-          {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
+          <SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
         </button>
       ) : null}
     </CompactJobRowMore>
@@ -1386,9 +1387,7 @@ function JobRow({
             type="button"
           >
             <Square aria-hidden="true" className="h-3.5 w-3.5" />
-            {job.status === 'running' && job.control.kind === 'cancel'
-              ? 'Stopping…'
-              : 'Stop'}
+            <SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
           </button>
         ) : null}
       </div>
@@ -1724,9 +1723,7 @@ function JobRowMoreDetails({
           ) : (
             <Download className="h-3.5 w-3.5" />
           )}
-          {pending === 'target-results'
-            ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
-            : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
+          <SteadyLabel busy={pending === 'target-results'} rest={AUTOMATION_JOB_TARGET_RESULTS_COPY.download} working={AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing} />
         </button>
       ) : null}
       <button
@@ -1750,7 +1747,7 @@ function JobRowMoreDetails({
       >
         {controlPending === 'check' ? <BusyMark />
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
-        {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
+        <SteadyLabel busy={controlPending === 'check'} rest={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check} working={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking} />
       </button>
     </>
   );

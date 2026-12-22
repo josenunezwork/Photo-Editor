@@ -1,5 +1,6 @@
 import { TriangleAlert, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DOCUMENT_TAB_RECOVERY_COPY as COPY } from './documentTabRecoveryCopy';
 import type { DocumentTabRecoveryView } from './useDocumentTabRecovery';
 
@@ -38,7 +39,7 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
               <button aria-disabled={view.pending || view.blocked}
                 className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={(event) => { if (!view.pending && !view.blocked) onRetry(view, event.currentTarget); }} type="button">
-                {view.pending ? COPY.retrying : COPY.retry}
+                <SteadyLabel busy={view.pending} rest={COPY.retry} working={COPY.retrying} />
               </button>
             </div>
           ) : null}

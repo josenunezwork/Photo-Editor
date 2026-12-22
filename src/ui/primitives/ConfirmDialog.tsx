@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react';
 
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Dialog } from './Dialog';
 import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
 import {
@@ -167,7 +168,7 @@ export function ConfirmDialog({
             ref={confirmButtonRef}
             type="button"
           >
-            {confirming ? CONFIRM_DIALOG_BUSY_LABEL : confirmLabel}
+            <SteadyLabel busy={confirming} rest={confirmLabel} working={CONFIRM_DIALOG_BUSY_LABEL} />
           </button>
         </div>
       }
