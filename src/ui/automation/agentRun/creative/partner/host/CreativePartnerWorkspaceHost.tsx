@@ -144,6 +144,7 @@ import type { Command } from '@/state/history';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
+import { openAskSamplePhoto } from './askSamplePhoto';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
@@ -3139,8 +3140,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         enginePaused={heldHandOff ? { id: heldHandOff.id, goal: heldHandOff.handOff.goal, express: reviewedHandOff(heldHandOff.handOff).sink === 'express', available: !engineAutoOpenPaused, ownsReply: heldHandOff.ownsReply, onOpen: () => openHeldHandOff(heldHandOff.id) } : null}
         onReviewDeclinedRemoval={engineOffered ? reviewDeclinedRemoval : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { handOffToEngine({ sink: 'express', goal: text }, 'person', draftRef.current.text.trim() === text.trim() ? 'new' : 'match'); changeDraft({ text: '', context: null }); } : undefined}
-        // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
-        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
+        onTrySample={actions?.openFileByMode ? () => { void openAskSamplePhoto(() => actionsRef.current); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         onReviewSavedPhoto={photo => {
           if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }

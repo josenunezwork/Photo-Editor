@@ -1357,7 +1357,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   const createSample = useCallback(async (
     transitionToken?: DocumentTransitionToken,
-    options?: { awaitFullHydration?: boolean },
   ) => {
     const compositor = compositorRef.current;
 
@@ -1488,7 +1487,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         dirtyRef.current = true;
         onSampleLayersHydrated?.();
       };
-      if (!options?.awaitFullHydration && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
             window.setTimeout(hydrateRemainder, 50);
@@ -2337,9 +2336,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [createNewDocument, runAsNewDocumentTab]);
 
-  const createSampleInTab = useCallback(async (options?: { awaitFullHydration?: boolean }): Promise<boolean> => (
+  const createSampleInTab = useCallback(async (): Promise<boolean> => (
     runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken, options);
+      await createSample(transitionToken);
     })
   ), [createSample, runAsNewDocumentTab]);
 

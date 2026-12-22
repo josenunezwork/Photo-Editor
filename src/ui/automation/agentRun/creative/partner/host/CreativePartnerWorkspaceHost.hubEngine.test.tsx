@@ -34,6 +34,10 @@ import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 type CanvasEngine = NonNullable<CanvasActions['generalImage']>;
 const effects = vi.hoisted(() => ({
   createSession: vi.fn(),
+  openFileByMode: vi.fn(),
+  createSample: vi.fn(async () => true),
+  flattenImage: vi.fn(),
+  showToast: vi.fn(),
   // As the canvas does: no photo in the editor, nothing to capture. With one it would read it; here it never settles,
   // so the test stops at the moment the engine is about to read the photo.
   capture: vi.fn<CanvasEngine['capture']>(),
@@ -60,7 +64,8 @@ vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
   };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
-  const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: effects.capture } };
+  const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: effects.capture },
+    openFileByMode: effects.openFileByMode, createSample: effects.createSample, flattenImage: effects.flattenImage, showToast: effects.showToast };
   return { useCanvasActions: () => actions };
 });
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
@@ -227,4 +232,31 @@ it.each([
   expect(opened).toEqual([]);
   expect(useEditorStore.getState().document).toBeNull();
   expect(useAgentWorkspaceStore.getState().hubAskProjectId).toBe(project.id);
+});
+
+it('Try a Sample opens the plain sample photo with starters beside it: no layered design, no flatten, no toast', async () => {
+  useAgentWorkspaceStore.setState({ hubAskProjectId: null, projectScopeId: null });
+  rememberProjectPhotoSelection(project.id, []);
+  useLibraryStore.setState({ hubProjectId: null });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['sample']) })));
+  const view = creativeAssignmentViewFixtureV1({ brief: null });
+  effects.openFileByMode.mockImplementation(async (file: File) => {
+    const current = session();
+    effects.createSession.mockResolvedValue({ ...current, client: { ...current.client, getView: () => view } });
+    useEditorStore.setState({ document: createBlankDocument(640, 400, file.name), hubOpen: false });
+    return { opened: true };
+  });
+  try {
+    renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.trySample }));
+    await waitFor(() => expect(effects.openFileByMode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Citrus still life.jpg', type: 'image/jpeg' }), 'open'));
+    await waitFor(() => expect(document.querySelectorAll('button[data-ask-job-row]').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: ASK_COPY.trySample })).toBeNull();
+    expect(effects.createSample).not.toHaveBeenCalled();
+    expect(effects.flattenImage).not.toHaveBeenCalled();
+    expect(effects.showToast).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
