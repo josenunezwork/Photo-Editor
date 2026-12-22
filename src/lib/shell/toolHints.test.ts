@@ -141,7 +141,7 @@ describe('toolHintText', () => {
 
   it('says the Eraser erases, not paints', () => {
     expect(toolHintText('eraser', rasterContext)).toBe('Drag to erase to transparent; Shift-click erases a line, Esc resets it; [/] changes size.');
-    expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toContain('Drag to erase the mask;');
+    expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toContain('Drag to hide;');
   });
 
   it('says which color Bucket Fill pours', () => {

@@ -203,5 +203,5 @@ it('lists the files, and tells a screen reader when each was opened and what a c
   const card = within(within(list).getByRole('listitem')).getByRole('button', { name: COPY.pickAgainLabel(entry.name) });
   // The card's name replaces the words drawn inside it, so they have to come back as its description.
   const words = card.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent);
-  expect(words).toEqual(['Image · 6 hours ago', COPY.pickAgainNote]);
+  expect(words).toEqual(['Image · 6 hr ago', COPY.pickAgainNote]);
 });

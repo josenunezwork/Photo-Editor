@@ -104,6 +104,6 @@ describe('ages in the open panel', () => {
     expect(screen.getByText('Just now')).toBeTruthy();
     advance(60_000);
     expect(screen.queryByText('Just now')).toBeNull();
-    expect(screen.getByText('1 minute ago')).toBeTruthy();
+    expect(screen.getByText('1 min ago')).toBeTruthy();
   });
 });

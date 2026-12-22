@@ -133,7 +133,7 @@ it('puts a Look’s few actions straight in More, with how long the run took', (
   const more = row('look').querySelector<HTMLElement>('[data-automation-job-more]')!;
   expect(within(more).getByRole('button', { name: 'Pin' }).closest('details')).toBe(more);
   expect(within(more).queryByText(ACTIVITY_COPY.moreActions)).toBeNull();
-  expect(within(more).getByText(/ · took 1 min 30 sec$/u)).toBeTruthy();
+  expect(within(more).getByText(/ · took 1 min 30 s$/u)).toBeTruthy();
 });
 
 it('offers search only once History is long, and Escape clears the search before it closes Activity', () => {

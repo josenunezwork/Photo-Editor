@@ -89,7 +89,7 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('opens the list of the last export, loaded on the click, and closes it with Done', async () => {
+  it('opens the list of the last export, loaded on the click, and closes it with Close', async () => {
     render(<CatalogueBand model={catalogueStage(delivered)} details={{}} exportFiles={files} handlers={handlers()} />,
       { wrapper: TooltipPrimitive.Provider });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -97,7 +97,7 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     const dialog = await screen.findByRole('dialog', { name: `Last export · ${exactTimeText(new Date(2026, 11, 17, 14, 5).getTime())}` });
     const rows = within(dialog).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
     expect(rows).toEqual([['a.jpg', 'Mug'], ['b.jpg', 'Cup'], ['c.jpg', 'No longer in the project']]);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

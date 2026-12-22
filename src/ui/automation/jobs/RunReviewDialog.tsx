@@ -22,7 +22,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /** Fades rather than scales: the shared dialog animation restates a -50% centring transform an edge-to-edge surface lacks. */
 const FULL_WINDOW_CLASS =
-  'fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
+  'fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 interface RunReviewDialogProps {
   readonly open: boolean;
@@ -76,7 +76,7 @@ export function RunReviewDialog({
         <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
         <Dialog.Content
           {...{ [marker]: 'true' }}
-          className={fullWindow ? FULL_WINDOW_CLASS : dialogSurfaceClass({ widthClass: DIALOG_WIDTH_LG })}
+          className={fullWindow ? `${FULL_WINDOW_CLASS} outline-none` : dialogSurfaceClass({ widthClass: DIALOG_WIDTH_LG })}
           data-automation-workspace-host="true"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {

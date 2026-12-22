@@ -684,7 +684,7 @@ describe('hub search notes-only projects and kind-only recents', () => {
     expect(chips()).toEqual(['All 22', 'Projects 1', 'Notes 21']);
 
     await user.click(screen.getByRole('button', { name: 'Projects 1' }));
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Harbor']);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['HarborNo photos']);
     expect(screen.queryByRole('group', { name: 'In project notes' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Notes 21' }));
