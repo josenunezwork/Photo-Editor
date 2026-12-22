@@ -4218,13 +4218,10 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
     <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
       <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
         scrub={STRENGTH_SCRUB} value={opacityPercent} />
-      <span className="flex min-w-0 items-center gap-0.5">
-        <EffectNumberInput createGesture={percentGesture} inline
-          label="Effect strength percent" max={100} min={0}
-          onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
-          step={1} value={opacityPercent} />
-        <span aria-hidden="true">%</span>
-      </span>
+      <EffectNumberInput createGesture={percentGesture} flush inline
+        label="Effect strength percent" max={100} min={0}
+        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+        step={1} unit="%" value={opacityPercent} />
     </div>
     <EffectDraftSlider
       createGesture={createGesture}
