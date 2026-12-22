@@ -1728,12 +1728,17 @@ describe('menu information architecture', () => {
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'New Group…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
-      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom',
+      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
+    expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 22 rows fit 1280×720 without scrolling.
+    expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
+    expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(22);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
       'Text', 'Smart Object', 'Vector', 'Handoff',
     ]);

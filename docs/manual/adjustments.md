@@ -67,7 +67,7 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
   into pixels."* alongside any masks and layer styles being flattened.
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
-- **Layer > Stamp Visible** — writes the current composite into a new raster layer.
+- **Layer > Arrange > Stamp Visible** — writes the current composite into a new raster layer.
 - **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
   supports it, TIFF, BMP, PDF), and **File ▸ Layered Interchange** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
@@ -203,7 +203,7 @@ An adjustment layer can hold more than one node — select it and keep adding.
 
 ### Choosing the reach of an adjustment layer
 
-**Layer > Clipping & Scope** shows three mutually exclusive options when an adjustment layer is
+**Layer > Adjustment Scope** shows three mutually exclusive options when an adjustment layer is
 active:
 
 | Scope | Effect | Disabled when |
@@ -979,7 +979,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
 | New adjustment layer | **Layer ▸ New Adjustment Layer** (Curves, Levels, Exposure, Hue-Saturation, White Balance) |
 | Direct Tone / Color shortcuts | **Cmd/Ctrl+L** (Levels), **Cmd/Ctrl+M** (Curves), **Cmd/Ctrl+U** (Hue-Saturation), **Cmd/Ctrl+B** (Color Balance), **Cmd/Ctrl+I** (Invert), **Shift+Cmd/Ctrl+U** (Desaturate) |
-| Change an adjustment layer's reach | **Layer ▸ Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
+| Change an adjustment layer's reach | **Layer ▸ Adjustment Scope** → Backdrop / Parent Group / Clipping Base |
 | Fade one node | Node editor → **More settings** → **Strength** |
 | Reset one node | Selected-effect toolbar → **Reset to defaults** (or **Adjustment actions** → **Full reset** for a 3D LUT) |
 | Reset only effect strength | Node editor → **More settings** → double-click **Strength** |

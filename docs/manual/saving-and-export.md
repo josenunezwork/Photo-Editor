@@ -765,7 +765,7 @@ above 512 MB is likewise refused rather than handed over.
 
 "Flatten" appears in four distinct places; they are not interchangeable.
 
-- **Image ▸ Flatten Image** and **Layer ▸ Stamp Visible** flatten *inside* the document, as undoable
+- **Image ▸ Flatten Image** and **Layer ▸ Arrange ▸ Stamp Visible** flatten *inside* the document, as undoable
   history commands. They read the same canonical composite the exporters read.
 - **Export OpenRaster — Flattened** (above) flattens into a file.
 - **Save Flattened Snapshot** is the Library fallback. When you add a document to a Library project

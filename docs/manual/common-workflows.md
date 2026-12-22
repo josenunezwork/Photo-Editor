@@ -42,7 +42,7 @@ See [Documents, tabs, and file formats](documents-and-files.md),
 **Expected result:** the canvas updates immediately, the Adjust panel shows a live node, and native
 Undo remains available.
 
-**Boundary:** **Layer ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
+**Boundary:** **Layer ▸ Arrange ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
 rendered pixels. They are not equivalent when the desired result is an editable adjustment.
 
 See [Non-destructive adjustments](adjustments.md),

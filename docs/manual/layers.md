@@ -224,7 +224,7 @@ From the **Layer** menu, with more options:
 - **Layer ▸ New Layer…** (**Shift+Cmd/Ctrl+N**) opens a dialog with a **Name** field and a **Fill**
   choice of Transparent, White, Foreground, or Background. A summary line previews the result, for
   example `Automatic name · Raster layer · 1600 × 1000 px · Transparent pixels`.
-- **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
+- **Layer ▸ Groups ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
@@ -362,7 +362,7 @@ labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of
 - "Move this layer above a raster or group in the same parent first" — shown when there is nothing
   eligible below, and the button is disabled.
 
-The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask** / **Release Clipping Mask**
+The same toggle is **Layer ▸ Create Clipping Mask** / **Release Clipping Mask**
 (**Cmd/Ctrl+Alt+G**), and **Clip to Layer Below** / **Release Clip** in a row's context menu.
 
 Rules worth knowing:
@@ -406,7 +406,7 @@ What an adjustment layer *reaches* is its **scope**. When an adjustment layer is
 | **Parent group only** | Affects only content inside its parent group; offered only when its parent is a group |
 | **Clipping base** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
 
-The same three are **Layer ▸ Clipping & Scope ▸ Backdrop / Parent Group / Clipping Base**, and
+The same three are **Layer ▸ Adjustment Scope ▸ Backdrop / Parent Group / Clipping Base**, and
 appear as `Scope: Backdrop`, `Scope: Parent Group`, `Scope: Clipping Base` in the row context menu
 with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
 "Move into a group first", "Needs a raster or group below", or "Current scope"; the **Layer** menu
@@ -784,7 +784,7 @@ Merge Down refuses, with a named reason, when:
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
 
-**Stamp Visible** (**Layer ▸ Stamp Visible**, or **Stamp Visible** in the context menu) creates a new
+**Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
 style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
 visible.

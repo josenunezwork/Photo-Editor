@@ -3283,7 +3283,6 @@ export function MenuBar() {
         label: 'Layer',
         items: [
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
-          { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
           { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
@@ -3388,6 +3387,13 @@ export function MenuBar() {
               { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayer(-1) },
               { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayerToBoundary(1) },
               { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: '-' },
+              {
+                label: 'Stamp Visible',
+                disabled: !canStampVisible,
+                disabledReason: stampVisibleMeta.disabledReason,
+                onSelect: () => actions?.stampVisible(),
+              },
             ],
           },
           {
@@ -3398,49 +3404,42 @@ export function MenuBar() {
             disabledReason: mergeDownMeta.disabledReason,
             onSelect: openMergeDownDialog,
           },
-          {
-            label: 'Stamp Visible',
-            disabled: !canStampVisible,
-            disabledReason: stampVisibleMeta.disabledReason,
-            onSelect: () => actions?.stampVisible(),
-          },
           { label: '-' },
-          {
-            label: 'Clipping & Scope',
-            children: activeLayer?.type === 'adjustment'
-              ? [
-                  {
-                    checked: activeLayer.adjustmentScope === 'backdrop',
-                    disabled: activeLayer.adjustmentScope === 'backdrop',
-                    disabledReason: activeLayer.adjustmentScope === 'backdrop' ? 'Current scope' : undefined,
-                    label: 'Backdrop',
-                    onSelect: () => setAdjustmentScope(activeLayer.id, 'backdrop'),
-                  },
-                  {
-                    checked: activeLayer.adjustmentScope === 'group',
-                    disabled: !activeLayerParentIsGroup || activeLayer.adjustmentScope === 'group',
-                    disabledReason: !activeLayerParentIsGroup
-                      ? 'Move the adjustment into a group first'
-                      : activeLayer.adjustmentScope === 'group'
-                        ? 'Current scope'
-                        : undefined,
-                    label: 'Parent Group',
-                    onSelect: () => setAdjustmentScope(activeLayer.id, 'group'),
-                  },
-                  {
-                    checked: activeLayer.adjustmentScope === 'clipping-base',
-                    disabled: !activeLayerCanClip || activeLayer.adjustmentScope === 'clipping-base',
-                    disabledReason: !activeLayerCanClip
-                      ? 'Place the adjustment above a raster layer or group first'
-                      : activeLayer.adjustmentScope === 'clipping-base'
-                        ? 'Current scope'
-                        : undefined,
-                    label: 'Clipping Base',
-                    onSelect: () => setAdjustmentScope(activeLayer.id, 'clipping-base'),
-                  },
-                ]
-              : [toggleClippingMaskItem],
-          },
+          // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
+          activeLayer?.type === 'adjustment' ? {
+            label: 'Adjustment Scope',
+            children: [
+              {
+                checked: activeLayer.adjustmentScope === 'backdrop',
+                disabled: activeLayer.adjustmentScope === 'backdrop',
+                disabledReason: activeLayer.adjustmentScope === 'backdrop' ? 'Current scope' : undefined,
+                label: 'Backdrop',
+                onSelect: () => setAdjustmentScope(activeLayer.id, 'backdrop'),
+              },
+              {
+                checked: activeLayer.adjustmentScope === 'group',
+                disabled: !activeLayerParentIsGroup || activeLayer.adjustmentScope === 'group',
+                disabledReason: !activeLayerParentIsGroup
+                  ? 'Move the adjustment into a group first'
+                  : activeLayer.adjustmentScope === 'group'
+                    ? 'Current scope'
+                    : undefined,
+                label: 'Parent Group',
+                onSelect: () => setAdjustmentScope(activeLayer.id, 'group'),
+              },
+              {
+                checked: activeLayer.adjustmentScope === 'clipping-base',
+                disabled: !activeLayerCanClip || activeLayer.adjustmentScope === 'clipping-base',
+                disabledReason: !activeLayerCanClip
+                  ? 'Place the adjustment above a raster layer or group first'
+                  : activeLayer.adjustmentScope === 'clipping-base'
+                    ? 'Current scope'
+                    : undefined,
+                label: 'Clipping Base',
+                onSelect: () => setAdjustmentScope(activeLayer.id, 'clipping-base'),
+              },
+            ],
+          } : toggleClippingMaskItem,
           {
             label: 'Transform',
             children: [
@@ -3722,6 +3721,7 @@ export function MenuBar() {
           {
             label: 'Groups',
             children: [
+              { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
               { label: 'Group Layer', disabled: !hasActiveLayer, onSelect: () => groupActiveLayer(false) },
               {
                 commandId: 'editor.layer.group-selected-layers',
@@ -3847,7 +3847,7 @@ export function MenuBar() {
           },
         ],
         // Adjustment layers show Backdrop / Parent Group / Clipping Base in the
-        // Clipping & Scope submenu, so keep the pinned clipping-mask toggle
+        // Adjustment Scope submenu, so keep the pinned clipping-mask toggle
         // registered for Command Palette and saved recipes.
         ...(activeLayer?.type === 'adjustment' ? { paletteOnly: [toggleClippingMaskItem] } : {}),
       },

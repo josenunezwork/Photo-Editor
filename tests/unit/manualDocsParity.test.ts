@@ -68,7 +68,8 @@ const DYNAMIC_OR_SHORTHAND_MENU_PATHS = new Set([
   'Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance',
   'Image ▸ Tone / Color',
   'Image ▸ Tone / Color ▸',
-  'Layer ▸ Clipping & Scope ▸ Backdrop / Parent Group / Clipping Base',
+  'Layer ▸ Adjustment Scope',
+  'Layer ▸ Adjustment Scope ▸ Backdrop / Parent Group / Clipping Base',
 ]);
 
 const RETIRED_MANUAL_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
