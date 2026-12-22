@@ -201,6 +201,22 @@ it('a closed group opens under a resting drag without touching the document, and
   } finally { vi.useRealTimers(); }
 });
 
+it('says once that layers show through a mask, over the panel, then keeps the words on an info mark', () => {
+  vi.useFakeTimers();
+  try {
+    openStack([raster('A'), raster('B', { hasMask: true })], 'B');
+    const words = /^Layers below show through the mask/;
+    const status = () => screen.getByTestId('drive-layers-panel').querySelector('p[role="status"]')!;
+    expect(status().textContent).toBe('');
+    act(() => useEditorStore.setState({ activeEditTarget: { kind: 'mask', layerId: 'B' } }));
+    expect(status().textContent).toMatch(words);
+    expect(status().className).toContain('absolute');
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(status().className).toContain('opacity-0');
+    expect(screen.getByRole('button', { name: words })).toBeTruthy();
+  } finally { vi.useRealTimers(); }
+});
+
 it('duplicates or groups layers dropped on those footer buttons, and asks before deleting', async () => {
   openStack([raster('A'), raster('B')], 'A');
   const action = (name: string) => document.querySelector<HTMLElement>(`[data-layer-drop-action="${name}"]`)!;

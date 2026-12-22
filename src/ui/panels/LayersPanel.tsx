@@ -113,6 +113,7 @@ import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRowCell } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
+import { LayerInfoMark } from './LayerInfoMark';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
@@ -1055,6 +1056,7 @@ const CLIP_LINE_REACH_PX = 4;
 const LAYER_MASK_MENU_LABEL = 'Masks';
 /** How long a finished or canceled drag keeps its sentence on screen; it stays readable to a screen reader. */
 const MOVE_NOTICE_MS = 3500;
+const MASK_HINT_MS = 5000;
 /** Where a group's name and gray line start, past the chevron that hangs in the gutter: level with its children's names. */
 const GROUP_META_INSET_PX = 14;
 /** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
@@ -1581,6 +1583,13 @@ export function LayersPanel() {
     () => Boolean(paintingActiveMask && document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
     [activeLayer, document, paintingActiveMask],
   );
+  const [maskHintFaded, setMaskHintFaded] = useState(false);
+  useEffect(() => {
+    setMaskHintFaded(false);
+    if (!showMaskBackdropHint) return;
+    const timer = window.setTimeout(() => setMaskHintFaded(true), MASK_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [showMaskBackdropHint]);
   const opacity = opacityPercent(activeLayer);
   const activeLayerCanClip = Boolean(
     document
@@ -2661,6 +2670,7 @@ export function LayersPanel() {
 
   const hoverText = dragFeedback || clipLine?.text || '';
   const quietNotice = !hoverText && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated);
+  const maskHint = !hoverText && showMaskBackdropHint && (!moveNotice || (quietNotice && moveNoticeFaded));
   const showTopStripAdjustmentScope = activeLayer?.type === 'adjustment' && selectedLayerIds.length === 1;
 
   return (
@@ -3017,10 +3027,8 @@ export function LayersPanel() {
             <div className="flex max-w-full shrink-0 items-center" data-layer-mask-properties-slot="true">
               <MaskProperties layer={activeLayer} documentId={document.id}
                 maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
+              {showMaskBackdropHint ? <LayerInfoMark words={LAYER_MASK_TARGET_COPY.backdrop} /> : null}
             </div>
-          ) : null}
-          {showMaskBackdropHint ? (
-            <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
           ) : null}
         </div>
       ) : null}
@@ -3032,14 +3040,14 @@ export function LayersPanel() {
             'break-words px-1 text-[12px] text-secondary',
             // Over the tools below the list, so a drag never shifts the panel; it never covers the last row, a drop target.
             // A result that needs a look (a refusal, a failure) keeps its place in the flow and stays.
-            (hoverText || quietNotice) && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            (hoverText || quietNotice || maskHint) && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
             hoverText && (dropIndicator || dropAction || !dragFeedback ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
-            quietNotice && 'border-border bg-panel transition-opacity duration-150 ease-pro motion-reduce:transition-none',
-            quietNotice && moveNoticeFaded && 'opacity-0',
+            (quietNotice || maskHint) && 'border-border bg-panel transition-opacity duration-150 ease-pro motion-reduce:transition-none',
+            (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
           )}
           role="status"
         >
-          {hoverText || moveNotice || ''}
+          {hoverText || (maskHint ? LAYER_MASK_TARGET_COPY.backdrop : moveNotice) || ''}
         </p>
       </div>
 
@@ -3681,6 +3689,11 @@ function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; lay
   );
 }
 
+/** A name that shows whole needs no bubble, which would lie over the row's eye and thumbnail. */
+function nameIsCut(name: HTMLElement | null): boolean {
+  return [...name?.querySelectorAll<HTMLElement>('.truncate') ?? []].some((part) => part.scrollWidth > part.clientWidth);
+}
+
 const LayerRow = memo(function LayerRow({
   active,
   batchVisibilityCount,
@@ -3752,6 +3765,8 @@ const LayerRow = memo(function LayerRow({
   const maskMeta = layerMaskActionMeta(layer, maskActive);
   const maskViewed = useMaskViewStore((state) => state.mode !== null && state.layerId === layer.id);
   const [maskMenu, setMaskMenu] = useState(false);
+  const nameRef = useRef<HTMLButtonElement>(null);
+  const [nameTooltip, setNameTooltip] = useState(false);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
     // Only a masked layer has two things to paint on; elsewhere the word would repeat the selection.
     : pixelActive && layer.hasMask && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
@@ -3836,7 +3851,14 @@ const LayerRow = memo(function LayerRow({
               style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
             >
               {dropCopies ? (
-                <span className="absolute right-2 top-1/2 z-20 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full bg-accent text-on-accent" data-layer-drop-copy="">
+                <span
+                  className={clsx(
+                    'absolute right-2 z-20 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent',
+                    // Inside the row: past the last row's edge it would make a list that fits scroll.
+                    dropIndicator === 'inside' ? 'top-1/2 -translate-y-1/2' : dropIndicator === 'above' ? 'top-0' : 'bottom-0',
+                  )}
+                  data-layer-drop-copy=""
+                >
                   <Plus aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
                 </span>
               ) : null}
@@ -3961,8 +3983,9 @@ const LayerRow = memo(function LayerRow({
                   </Tooltip>
                   </span>
                 ) : null}
-                <Tooltip content={layer.name} side="left">
+                <Tooltip content={layer.name} onOpenChange={(open) => setNameTooltip(open && nameIsCut(nameRef.current))} open={nameTooltip} side="left">
                   <button
+                    ref={nameRef}
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
