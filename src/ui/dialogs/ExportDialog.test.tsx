@@ -2698,10 +2698,27 @@ describe('Export for Web in Essentials', () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog();
 
-    await user.click(moreOptions());
+    // The file name comes first; the control sits after Privacy, right above the sections it opens.
+    const column = moreOptions().closest('#export-completion-details')!;
+    const privacy = column.querySelector('[data-export-metadata]')!;
+    expect(screen.getByRole('textbox', { name: 'File name' }).compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(privacy.nextElementSibling!.contains(moreOptions())).toBe(true);
+
+    // The full form pushes the control 150 px down; the column scrolls so it stays under the pointer.
+    const tops = [300, 450];
+    const measured = [
+      vi.spyOn(column, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect),
+      vi.spyOn(column, 'clientHeight', 'get').mockReturnValue(600),
+      vi.spyOn(moreOptions(), 'getBoundingClientRect').mockImplementation(() => ({ top: tops.shift() ?? 0 }) as DOMRect),
+    ];
+    moreOptions().focus();
+    fireEvent.click(moreOptions());
+    expect(column.scrollTop).toBe(150);
+    for (const spy of measured) spy.mockRestore();
     expect(form()).toBe('full');
     expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(moreOptions());
+    expect(moreOptions().closest('div')!.nextElementSibling!.textContent).toContain(EXPORT_WORKSPACE_COPY.sourceOptions);
     // The full form keeps the counts for one file too.
     const fileName = footerSummary()!.split(' · ')[2] ?? null;
     expect(footerSummary()).toBe(exportFooterSummary(false, 1, 1, fileName));

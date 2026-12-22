@@ -219,8 +219,8 @@ The dialog is titled **Export Image**. Nothing you do inside it modifies the doc
 
 In the Essentials workspace it opens in a **simple form**: the preview with its encoded size, the
 **File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
-**Height** for the export size, then **Cancel** and **Export**. One **More export options** control
-switches to the **full form** described in the rest of this section, and back; the choice is
+**Height** for the export size, then **Cancel** and **Export**. One **More export options** control,
+below the privacy line, switches to the **full form** described in the rest of this section, and back; the choice is
 remembered on this device. In Pro the dialog always opens in the full form. In the full form,
 **Format**, **Quality**, and **Scale % / Width / Height** stay prominent above independently
 collapsible **Source and Color**, **Batch and File Limits**, metadata, **Saved Presets**, and

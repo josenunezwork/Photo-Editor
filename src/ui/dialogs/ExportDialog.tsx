@@ -263,6 +263,17 @@ export function ExportDialog({
   const essentials = useEditorStore((state) => state.experienceMode) === 'essentials';
   const [moreOptions, setMoreOptions] = useState(loadExportMoreOptions);
   const simple = essentials && !moreOptions;
+  const moreOptionsAnchorRef = useRef<{ button: HTMLElement; top: number } | null>(null);
+  // The full form also adds rows above this control. Hold the control where it was pressed, and no lower than the middle
+  // of the column when it opens, so the sections it opens come into view.
+  useLayoutEffect(() => {
+    const anchor = moreOptionsAnchorRef.current;
+    moreOptionsAnchorRef.current = null;
+    const column = anchor?.button.closest('#export-completion-details');
+    if (!anchor || !column) return;
+    const middle = column.getBoundingClientRect().top + column.clientHeight / 2;
+    column.scrollTop += anchor.button.getBoundingClientRect().top - (simple ? anchor.top : Math.min(anchor.top, middle));
+  }, [simple]);
   const [queue, setQueue] = useState(() => seedExportQueue());
   const [formatSet, setFormatSet] = useState<ExportFormatSetChoice>(() => ({ primary: exportFormat, companions: [] }));
   const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
@@ -2006,22 +2017,6 @@ export function ExportDialog({
                 {successfulCompletion ? <p className="text-[11px] leading-4 text-secondary">{EXPORT_COMPLETION_COPY.browserLimit}</p> : null}
                 {/* A finished export is only reported: the settings stay mounted, so Export Again… brings them back unchanged. */}
                 <div className="space-y-5" data-export-settings="true" style={successfulCompletion ? { display: 'none' } : undefined}>
-                {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <button
-                    aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
-                    aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
-                    onClick={() => {
-                      saveExportMoreOptions(simple);
-                      setMoreOptions(simple);
-                    }}
-                    type="button"
-                  >
-                    <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
-                    {EXPORT_MORE_OPTIONS_LABEL}
-                  </button>
-                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
-                </div> : null}
                 {exporting ? <div className="rounded-floating bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
@@ -2268,6 +2263,24 @@ export function ExportDialog({
                   </div>
                   </div>}
                 </section>
+                {/* After Privacy, so it heads the sections it opens. */}
+                {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <button
+                    aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
+                    aria-expanded={!simple}
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    onClick={(event) => {
+                      moreOptionsAnchorRef.current = { button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
+                      saveExportMoreOptions(simple);
+                      setMoreOptions(simple);
+                    }}
+                    type="button"
+                  >
+                    <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
+                    {EXPORT_MORE_OPTIONS_LABEL}
+                  </button>
+                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                </div> : null}
                 {simple ? null : <>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
                   {matteHidden ? <section className="space-y-2">
