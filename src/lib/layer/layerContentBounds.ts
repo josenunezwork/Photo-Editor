@@ -157,3 +157,16 @@ export function shapeContainsDocumentPoint(layer: Layer, documentPoint: Point): 
     return inside && shape.fill.enabled;
   });
 }
+
+/**
+ * Whether a press lands on a pixel layer's painted box, the one its outline and handles draw. Paint on an
+ * otherwise clear layer must not cover the photo around it; a layer with no measured box answers by its frame.
+ */
+export function paintContainsDocumentPoint(layer: Layer, documentPoint: Point): boolean {
+  const box = layerContentSourceBox(layer);
+  if (!box) return true;
+  const point = tryDocumentToSourcePoint(layer, documentPoint);
+  if (!point) return false;
+  const grab = SHAPE_GRAB_PX * Math.max(1, layerSourceSize(layer).w / Math.max(1, layer.size.w));
+  return point.x >= box.x - grab && point.y >= box.y - grab && point.x <= box.x + box.w + grab && point.y <= box.y + box.h + grab;
+}
