@@ -5,18 +5,19 @@ import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
-import { Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
+import { Check, Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Switch } from '@/ui/primitives/Switch';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
-const toggleButton = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
@@ -46,6 +47,20 @@ function AspectBox({ width, height }: { width: number; height: number }) {
         : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
     </div>
     <span className="text-center text-[10px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
+  </div>;
+}
+/** What each selected file came to: the summary first, every file name behind a disclosure unless one needs a look. */
+function Receipt({ receipt }: { receipt: DeliveryReceipt }) {
+  const requested = receipt.files.every(file => file.state === 'download-requested');
+  const saved = receipt.files.filter(file => file.state === 'saved').length;
+  const settled = requested || (!receipt.error && saved === receipt.files.length);
+  return <div role="status" data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
+    <p className="flex items-center gap-2 font-medium">{receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null}
+      {requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
+    <p className="break-all text-secondary">{receipt.directory}</p>
+    {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
+    {requested ? <p className="text-[11px] text-muted">{COPY.zipFact}</p> : null}
+    <DialogDetails key={receipt.error ? 'error' : 'files'} defaultOpen={!!receipt.error} summary={COPY.receiptFiles}><ul className="max-h-32 space-y-0.5 overflow-y-auto break-all text-[11px] text-secondary">{receipt.files.map(file => <li key={file.filename}>{file.filename} · {file.state === 'saved' ? COPY.saved : file.state === 'uncertain' ? COPY.uncertain : file.state === 'download-requested' ? COPY.downloaded : COPY.unwritten}</li>)}</ul></DialogDetails>
   </div>;
 }
 const initialTargets: TargetDraft[] = [{ name: 'Square', width: '600', height: '600' }];
@@ -272,10 +287,11 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
           {settled && ready.length ? <>
-            {selectedRows.length ? <button type="button" className={toggleButton} disabled={busy} onClick={() => setSelected(null)}>{COPY.clearSelection}</button> : null}
+            {selectedRows.length ? <button type="button" className={quiet} disabled={busy} onClick={() => setSelected(null)}>{COPY.clearSelection}</button> : null}
             <button type="button" className={secondary} disabled={busy || selectedRows.length === ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
           </> : null}
         </div>
+        {receipt ? <Receipt receipt={receipt} /> : null}
         {state.outcomes.length ? <ul data-size-pack-results="" aria-label={COPY.results} className={`space-y-2 overflow-y-auto pb-2 ${active ? 'max-h-60' : ''}`}>
           {sources.map(rows => { const first = rows[0]!; const duplicateOf = rows.find(row => row.duplicateOf !== undefined)?.duplicateOf; return <li key={first.sourceIndex} className="rounded-floating bg-control-fill px-3 py-2">
             <p className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 break-words text-[13px] font-medium">{first.sourceName}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{COPY.photo(first.sourceIndex)}</span></p>
@@ -295,22 +311,16 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           </li>; })}
         </ul> : null}
         {active && preview && preview.bytes === active.bytes ? <>
-          <div className="flex flex-wrap gap-2">
-            <button className={toggleButton} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
-            <button className={toggleButton} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
+          <div className="flex items-center gap-3">
+            <p className="mr-auto min-w-0 truncate text-secondary" title={active.filename}>{active.filename}</p>
+            <ToggleGroup label={COPY.previewSize} value={mode} items={[{ value: 'fit', label: COPY.fit }, { value: 'native', label: COPY.native }]} onValueChange={next => { setMode(next === 'native' ? 'native' : 'fit'); setInspection(n => n + 1); }} />
           </div>
-          <p className="break-all text-secondary">{active.filename}</p>
           <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
             <img key={`${reviewKey(active)}:${mode}`} src={preview.url} alt={`${COPY.source(active.sourceIndex, active.sourceName)} · ${active.target.name}`} width={active.target.width} height={active.target.height}
               className={mode === 'fit' ? 'max-h-full max-w-full shrink-0 object-contain' : 'max-w-none'}
               style={mode === 'native' ? { width: active.target.width, height: active.target.height } : { width: 'auto', height: 'auto' }} />
           </div>
         </> : null}
-        {receipt ? <div role="status" className="space-y-1 break-all">
-          <p>{receipt.directory}</p>
-          {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
-          <ul>{receipt.files.map(file => <li key={file.filename}>{file.filename} · {file.state === 'saved' ? COPY.saved : file.state === 'uncertain' ? COPY.uncertain : file.state === 'download-requested' ? COPY.downloaded : COPY.unwritten}</li>)}</ul>
-        </div> : null}
       </section>
     </div>
     <footer className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>

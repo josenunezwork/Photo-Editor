@@ -37,7 +37,7 @@ async function ready() {
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('s01-source.png') }));
   fireEvent.load(await screen.findByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).disabled).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
   fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
 }
 it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
@@ -115,7 +115,7 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));
   fireEvent.load(await screen.findByRole('img'));
-  fireEvent.click(screen.getByRole('button', { name: COPY.native }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.native }));
   fireEvent.load(screen.getByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
@@ -177,6 +177,11 @@ it('binds ZIP completion to its intent and ignores valid replies for another int
   expect(click).not.toHaveBeenCalled();
   await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: { id: intent.id, zip: new Uint8Array([1]) } } as MessageEvent));
   expect(click).toHaveBeenCalledOnce(); expect(zip.terminate).toHaveBeenCalled();
+  const receipt = document.querySelector('[data-size-pack-receipt]')!;
+  expect(receipt.textContent).toContain(COPY.zipRequested(1));
+  expect(receipt.textContent).toContain(COPY.zipFact);
+  expect(receipt.textContent).toContain(COPY.downloaded);
+  expect(receipt.textContent).not.toContain(COPY.saved);
 });
 it.each([null, {}, { id: 'current', zip: 'bad' }, { generation: 'wrong-phase', done: true }])('refuses malformed ZIP replies without download: %j', async data => {
   mount(); start(); await ready();
@@ -204,11 +209,13 @@ it('terminates ZIP on Stop and refuses its late completion', async () => {
 });
 it('fits the measured remaining viewport on resize while preserving selection and Native dimensions', async () => {
   let height = 244;
-  let resize!: () => void;
+  // The preview's segmented control observes its own size too, so every observer is told.
+  const observers = new Set<() => void>();
+  const resize = () => observers.forEach(notify => notify());
   const scroll = vi.fn();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height);
   vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { resize = callback; }
+    constructor(callback: () => void) { observers.add(callback); }
     observe() {} disconnect() {}
   });
   Element.prototype.scrollIntoView = scroll;
@@ -221,7 +228,7 @@ it('fits the measured remaining viewport on resize while preserving selection an
   expect(screen.getByRole('img').style.width).toBe('600px');
   expect(screen.getByRole('img').style.height).toBe('600px');
   expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
-  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.fit }));
   expect(screen.getByRole('img').style.width).toBe('auto');
   act(() => { height = 180; resize(); });
   expect(stage.style.height).toBe('180px');
