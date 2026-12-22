@@ -57,6 +57,6 @@ describe('canvas workspace boundary on the Project Hub', () => {
   it('imports the sentence from the guides copy module', () => {
     expect(CANVAS_VIEW).toContain('CANVAS_GUIDE_INSTRUCTIONS,');
     expect(CANVAS_GUIDE_INSTRUCTIONS.startsWith('When rulers and guides are visible')).toBe(true);
-    expect(CANVAS_GUIDE_INSTRUCTIONS.endsWith('Hold Alt while moving a layer to bypass guide snapping.')).toBe(true);
+    expect(CANVAS_GUIDE_INSTRUCTIONS.endsWith('Hold Alt while moving a layer or a guide to turn off snapping.')).toBe(true);
   });
 });

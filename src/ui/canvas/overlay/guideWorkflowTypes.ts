@@ -9,6 +9,8 @@ export type GuideEditorState = ReturnType<typeof useEditorStore.getState>;
 /** Native objects are weak; a departed guide review must not retain a document or its History. */
 export interface GuideVisit {
   readonly token: string;
+  /** The guide a canvas double-click asked for; the dialog opens on its position. */
+  readonly guideId?: string;
   readonly canvas: WeakRef<HTMLElement>;
   readonly opener: WeakRef<HTMLElement>;
   document: WeakRef<Document>;

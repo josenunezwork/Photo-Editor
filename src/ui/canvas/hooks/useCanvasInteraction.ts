@@ -51,6 +51,7 @@ import {
   guidePositionInBounds,
   snapRectToGuides,
 } from '@/lib/shell/guides';
+import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
@@ -254,6 +255,7 @@ import {
   normalizeWheelDeltaPx,
   wheelLooksLikeMouseNotch,
   wheelSidewaysPan,
+  documentGuideSnapTargets,
   guideCoordinate,
   joinMagneticSegments,
   layersAtDocumentPoint,
@@ -273,6 +275,7 @@ import {
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
@@ -318,6 +321,18 @@ import type {
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 const RULER_TOP_HEIGHT = 24;
 const RULER_LEFT_WIDTH = 28;
+/** Screen px a press must travel before a guide follows it. */
+const GUIDE_DRAG_SLOP_PX = 2;
+
+function pointIsOnRulers(point: LocalPoint): boolean {
+  return (point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH);
+}
+
+/** The guide a drag from here would give; the corner box where the rulers meet gives none. */
+function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
+  if (point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH) return 'horizontal';
+  return point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT ? 'vertical' : null;
+}
 /** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
@@ -2403,6 +2418,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cropHoverTarget,
     guideDraft,
     guideDragRef,
+    guideSnapMarksRef,
     interaction,
     interactionRef,
     isPanning,
@@ -2415,7 +2431,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     panRef,
     pinchRef,
     quickMaskStrokeRef,
+    rulerHover,
     selectedGuideId,
+    setRulerHover,
     setCropHoverTarget,
     setTransformHoverCursor,
     transformHoverCursor,
@@ -6461,13 +6479,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     point: LocalPoint,
     guideId: string | null,
   ) => {
+    const origin = guideCoordinate(point, orientation);
+    const position = document?.guides.find((guide) => guide.id === guideId)?.position ?? origin;
     const draft: GuideDragSession = {
       guideId,
       orientation,
       pointerId,
       point,
-      position: guideCoordinate(point, orientation),
+      position,
+      grab: position - origin,
+      origin,
+      moved: false,
+      discard: guideId === null,
+      targets: document && snapToGuides ? documentGuideSnapTargets(document, orientation) : [],
+      snap: null,
     };
+    guideSnapMarksRef.current = null;
+    setRulerHover(null);
     guideDragRef.current = draft;
     setGuideDraft(draft);
     setSelectedGuideId(guideId);
@@ -6716,6 +6744,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
+    // The same guide a Move press here would have caught.
+    const guide = activeTool === 'move' && showGuides && !(showRulers && pointIsOnRulers(point))
+      && docPoint.x >= 0 && docPoint.y >= 0 && docPoint.x <= document.width && docPoint.y <= document.height
+      ? nearestGuideAtPoint(document.guides, docPoint, viewport.zoom)
+      : null;
+    if (guide && requestGuideEdit(guide.id)) {
+      event.preventDefault();
+      return;
+    }
     const layer = textLayerAtDocumentPoint(document, docPoint);
 
     if (layer && beginInlineTextEdit(layer)) {
@@ -6877,13 +6914,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     syncModifierKeys(event.shiftKey, event.altKey);
 
     if (event.button === 0 && !spacePressedRef.current) {
-      const rulerOrientation = showRulers && showGuides
-        ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
-          ? 'horizontal'
-          : point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT
-            ? 'vertical'
-            : null
-        : null;
+      const rulerOrientation = showRulers ? rulerOrientationAt(point) : null;
 
       if (rulerOrientation) {
         // The pull's first point was mapped through the viewport, so drop it
@@ -6900,8 +6931,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // The rulers and their corner box are opaque chrome: a press there that
       // pulls no guide reaches no tool underneath.
-      if (showRulers && !shouldPan
-        && ((point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH))) {
+      if (showRulers && !shouldPan && pointIsOnRulers(point)) {
         event.preventDefault();
         return;
       }
@@ -7410,6 +7440,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         before = useEditorStore.getState().document ?? before;
       }
 
+      guideSnapMarksRef.current = null;
       moveRef.current = {
         pointerId: event.pointerId,
         before,
@@ -7695,11 +7726,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (guideDrag && guideDrag.pointerId === event.pointerId) {
       const docPoint = screenToDocument(point);
-      const nextDraft = {
+      const horizontal = guideDrag.orientation === 'horizontal';
+      const coordinate = guideCoordinate(docPoint, guideDrag.orientation);
+      const moved = guideDrag.moved || Math.abs(coordinate - guideDrag.origin) * viewport.zoom >= GUIDE_DRAG_SLOP_PX;
+      const wanted = coordinate + guideDrag.grab;
+      const onRuler = showRulers && (horizontal ? point.y < RULER_TOP_HEIGHT : point.x < RULER_LEFT_WIDTH);
+      const snap = moved && !onRuler && !event.altKey ? nearestGuideTarget(guideDrag.targets, wanted, viewport.zoom) : null;
+      const position = snap?.position ?? (moved ? Math.round(wanted) : guideDrag.position);
+      const nextDraft: GuideDragSession = {
         ...guideDrag,
         point: docPoint,
-        position: guideCoordinate(docPoint, guideDrag.orientation),
+        position,
+        moved,
+        discard: moved ? onRuler || !document || !guidePositionInBounds(guideDrag.orientation, position, document) : guideDrag.discard,
+        snap,
       };
+      // A guide pulled out while guides are hidden brings them back, so the pull is never invisible.
+      if (moved && !useEditorStore.getState().showGuides) useEditorStore.getState().toggleGuides();
+      guideSnapMarksRef.current = nextGuideSnapMarks(
+        guideSnapMarksRef.current,
+        snap ? [{ orientation: guideDrag.orientation, position: snap.position, from: snap.from, to: snap.to }] : [],
+        performance.now(),
+      );
       guideDragRef.current = nextDraft;
       setGuideDraft(nextDraft);
       event.preventDefault();
@@ -7719,6 +7767,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const docPoint = screenToDocument(point);
     syncModifierKeys(event.shiftKey, event.altKey);
+    const hoveredRuler = showRulers && document && event.buttons === 0 && !spacePressedRef.current ? rulerOrientationAt(point) : null;
+    setRulerHover((current) => (current?.orientation === hoveredRuler ? current : hoveredRuler ? { orientation: hoveredRuler, point } : null));
     if (cancelledSelectionPointerIdRef.current === event.pointerId) {
       updateCursor(point);
       event.preventDefault();
@@ -7894,17 +7944,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const startBounds = showGuides && snapToGuides && !event.altKey ? moveTargetVisibleBounds(move.before, move.offsets) : null;
 
       if (startBounds) {
+        const box = { ...startBounds, x: startBounds.x + rawOffset.x - move.offset.x, y: startBounds.y + rawOffset.y - move.offset.y };
         const snapped = snapRectToGuides(
-          { ...startBounds, x: startBounds.x + rawOffset.x - move.offset.x, y: startBounds.y + rawOffset.y - move.offset.y },
+          box,
           move.before.guides,
           viewport.zoom,
           DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
         );
+        // The snap keeps the whole-pixel promise above: the centre of an odd-sized
+        // layer lands within half a pixel of the guide instead of resampling soft.
         nextOffset = {
-          x: lockHorizontalPosition ? rawOffset.x : rawOffset.x + snapped.dx,
-          y: lockVerticalPosition ? rawOffset.y : rawOffset.y + snapped.dy,
+          x: lockHorizontalPosition ? rawOffset.x : Math.round(rawOffset.x + snapped.dx),
+          y: lockVerticalPosition ? rawOffset.y : Math.round(rawOffset.y + snapped.dy),
         };
-      }
+        guideSnapMarksRef.current = nextGuideSnapMarks(
+          guideSnapMarksRef.current,
+          layerSnapMarks(
+            { vertical: lockHorizontalPosition ? null : snapped.vertical, horizontal: lockVerticalPosition ? null : snapped.horizontal },
+            { ...box, x: box.x + nextOffset.x - rawOffset.x, y: box.y + nextOffset.y - rawOffset.y },
+          ),
+          performance.now(),
+        );
+      } else guideSnapMarksRef.current = null;
 
       schedulePreviewDocument(
         move.before,
@@ -8267,7 +8328,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const cancelled = event.type === 'pointercancel';
       // Only the guide's own axis decides: the pointer may wander over the
       // pasteboard beside the photo without dropping or deleting the guide.
-      const insideDocument = Boolean(
+      const insideDocument = !guideDrag.discard && Boolean(
         currentDocument &&
         guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
       );
@@ -9273,8 +9334,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const selectionMoveShowsCursor = selectionMoveHover && !interaction && Boolean(document?.selection?.bounds)
     && (activeTool === 'marquee' || activeTool === 'lasso') && toolOptions.selectionMode === 'replace'
     && !modifierKeys.shiftKey && !modifierKeys.altKey;
-  const cursorClass = guideDraft
-    ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
+  // An idle ruler shows the same cursor as the guide it is about to give.
+  const guideAxis = guideDraft?.orientation ?? (isPanning || spacePanning || interaction ? null : rulerHover?.orientation);
+  const cursorClass = guideAxis
+    ? guideAxis === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
       ? 'cursor-grabbing'
       : interaction?.type === 'marquee' && activeSelectionCursorClass
@@ -9294,6 +9357,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef.current = null;
     lastCursorRef.current = null;
     setCropHoverTarget(null);
+    setRulerHover(null);
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
     setVectorEditHover(false);
@@ -9301,7 +9365,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hideWandPreview();
     placePressBlockReadout(null);
     hidePickerLoupe();
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setRulerHover, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;

@@ -155,7 +155,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
-import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
+import { guideDragText, hudPanelWidth, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT, RULER_HINT_TEXT, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -235,6 +235,7 @@ import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
+import { guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
@@ -484,10 +485,14 @@ import {
   CANVAS_GUIDE_DRAFT_ID,
   drawPenAnchors,
   drawVectorEditAnchors,
+  drawGuideSnapMarks,
   guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
+  guideTooltip,
   guidesWithDraft,
+  RULER_LEFT_WIDTH,
+  RULER_TOP_HEIGHT,
   RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
@@ -1108,6 +1113,10 @@ export interface OverlayLiveSignature {
   readonly quickMaskRevision: number;
   /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
   readonly selectionCarry: unknown;
+  /** `guideSnapMarksRef.current` while a layer or guide drag is live; replaced (never mutated) per move. */
+  readonly snapMarks: unknown;
+  /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
+  readonly snapFadeStep: number;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1196,6 +1205,8 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
+    && painted.snapMarks === live.snapMarks
+    && painted.snapFadeStep === live.snapFadeStep
     && painted.pressBlocked === live.pressBlocked;
 }
 
@@ -1817,6 +1828,8 @@ export function CanvasView() {
     commitCropRef,
     guideDraft,
     guideDragRef,
+    guideSnapMarksRef,
+    rulerHover,
     interaction,
     interactionRef,
     layerPicker,
@@ -4496,7 +4509,7 @@ export function CanvasView() {
     };
 
     const drawPixelGrid = () => {
-      if (!document || !showPixelGrid || viewport.zoom < 8) {
+      if (!document || !showPixelGrid || viewport.zoom < PIXEL_GRID_MIN_ZOOM) {
         return;
       }
 
@@ -4537,6 +4550,7 @@ export function CanvasView() {
       context.stroke();
     };
 
+    let snapMarks: readonly GuideSnapMark[] | null = null;
     const drawGuides = () => {
       if (!document || !showGuides) {
         return;
@@ -4564,7 +4578,8 @@ export function CanvasView() {
       context.lineWidth = 1;
 
       for (const guide of guidesWithDraft(document.guides, guideDraft)) {
-        const active = guide.id === selectedGuideId || guide.id === CANVAS_GUIDE_DRAFT_ID || guide.id === guideDraft?.guideId;
+        const active = guide.id === selectedGuideId || guide.id === CANVAS_GUIDE_DRAFT_ID || guide.id === guideDraft?.guideId
+          || Boolean(snapMarks?.some((mark) => mark.orientation === guide.orientation && mark.position === guide.position));
         const position = Math.round(
           (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
         ) + 0.5;
@@ -4923,6 +4938,8 @@ export function CanvasView() {
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
       const frameNow = performance.now();
+      // A mark outlives its drag in the ref; only a live drag shows it.
+      snapMarks = moveRef.current !== null || guideDragRef.current !== null ? guideSnapMarksRef.current : null;
       const liveSignature: OverlayLiveSignature = {
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -4937,6 +4954,8 @@ export function CanvasView() {
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
+        snapMarks,
+        snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         pressBlocked: pressBlockedRef.current,
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
@@ -4978,6 +4997,7 @@ export function CanvasView() {
 
       drawPixelGrid();
       drawGuides();
+      if (snapMarks && document) drawGuideSnapMarks(context, viewport, document, snapMarks, { now: frameNow, reducedMotion: liveSignature.reducedMotion }, canvasInk);
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
@@ -5177,7 +5197,11 @@ export function CanvasView() {
       drawPickedColorHud();
 
       if (guideDraft && document) {
-        drawHudPill(guidePositionText(guideDraft.orientation, guideDraft.position), toScreen(guideDraft.point));
+        drawHudPill(guideDragText(guideDraft), toScreen(guideDraft.point));
+      } else if (rulerHover && document?.guides.length === 0 && !interaction) {
+        // Until the first guide exists, a ruler says what it is for.
+        const top = rulerHover.orientation === 'horizontal';
+        drawHudPill(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
@@ -5374,7 +5398,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -5538,6 +5562,13 @@ export function CanvasView() {
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
     // Timed toasts expire inside NotificationCenter, which pauses them under the pointer or focus.
   }, [document?.id]);
+  // The grid only draws close up, so turning it on from further out would look broken.
+  const pixelGridWasShownRef = useRef(showPixelGrid);
+  useEffect(() => {
+    const turnedOn = showPixelGrid && !pixelGridWasShownRef.current;
+    pixelGridWasShownRef.current = showPixelGrid;
+    if (turnedOn && document && viewportRef.current.zoom < PIXEL_GRID_MIN_ZOOM) showToast(PIXEL_GRID_ZOOM_HINT, 'info');
+  }, [document, showPixelGrid, showToast]);
   contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
@@ -11718,7 +11749,7 @@ export function CanvasView() {
             style={vertical
               ? { height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
               : { height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
-            title={guideAccessibleLabel({ ...guide, position })}
+            title={guideTooltip({ ...guide, position })}
             type="button"
           />
         );

@@ -5,6 +5,7 @@
  */
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { GuideOrientation } from '@/model/Guide';
+import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 
 export function pickedColorTargetText(target: PickedColorReadout['target']): string {
   return target === 'foreground' ? 'Foreground' : 'Background';
@@ -47,6 +48,22 @@ export function guidePositionText(orientation: GuideOrientation, position: numbe
 
   return axis + ' ' + (Object.is(rounded, -0) ? 0 : rounded).toString() + ' px';
 }
+
+/** The pill beside a guide drag: what letting go would do, else where the guide is and what it caught. */
+export function guideDragText(drag: Pick<GuideDragSession, 'discard' | 'guideId' | 'orientation' | 'position' | 'snap'>): string {
+  if (drag.discard) return drag.guideId === null ? 'Drag onto the photo' : 'Release to delete';
+  return guidePositionText(drag.orientation, drag.position) + (drag.snap ? ' · ' + drag.snap.label : '');
+}
+
+/** Shown over an idle ruler while the photo has no guides, keyed by the guide that ruler gives. */
+export const RULER_HINT_TEXT: Readonly<Record<GuideOrientation, string>> = {
+  horizontal: 'Drag down to add a guide',
+  vertical: 'Drag right to add a guide',
+};
+
+/** The pixel grid draws from this zoom up; below it the lines would cover the photo. */
+export const PIXEL_GRID_MIN_ZOOM = 8;
+export const PIXEL_GRID_ZOOM_HINT = 'Pixel grid is on. Zoom to 800% or closer to see it.';
 
 /**
  * Width of a HUD panel that fits its widest line plus padding, never narrower

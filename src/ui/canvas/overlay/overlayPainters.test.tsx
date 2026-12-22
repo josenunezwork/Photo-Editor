@@ -19,6 +19,7 @@ import {
 
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawGuideSnapMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   guideAccessibleLabel,
@@ -452,8 +453,6 @@ describe('guide overlays', () => {
     const displayed = guidesWithDraft(guides, {
       guideId: 'vertical-guide',
       orientation: 'vertical',
-      pointerId: 7,
-      point: { x: 42, y: 0 },
       position: 42,
     });
 
@@ -470,8 +469,6 @@ describe('guide overlays', () => {
     const displayed = guidesWithDraft(guides, {
       guideId: null,
       orientation: 'horizontal',
-      pointerId: 8,
-      point: { x: 0, y: 36 },
       position: 36,
     });
 
@@ -506,6 +503,29 @@ describe('guide overlays', () => {
 
     const widths = calls.filter(([name]) => name === 'lineWidth').map(([, value]) => value);
     expect(widths).toEqual([1, 2]);
+  });
+
+  it('draws a snap mark along the snapped side in the canvas ink, and nothing once it has faded', () => {
+    const strokes: { style: string; width: number }[] = [];
+    const lines: number[][] = [];
+    const context = {
+      save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), setLineDash: vi.fn(),
+      lineWidth: 1, strokeStyle: '',
+      moveTo: (x: number, y: number) => { lines.push([x, y]); }, lineTo: (x: number, y: number) => { lines.push([x, y]); },
+      stroke() { strokes.push({ style: this.strokeStyle, width: this.lineWidth }); },
+    };
+    const paint = (now: number, reducedMotion: boolean) => {
+      strokes.length = 0;
+      drawGuideSnapMarks(context as unknown as CanvasRenderingContext2D, { panX: 10, panY: 20, zoom: 2 }, { width: 200, height: 100 },
+        [{ orientation: 'vertical', position: 50, from: 10, to: 40, since: 1000 }], { now, reducedMotion }, INK);
+      return strokes.length;
+    };
+
+    expect(paint(1000, false)).toBe(2);
+    expect(lines).toEqual([[110.5, 40], [110.5, 100]]);
+    expect(strokes[1]).toEqual({ style: INK.ink + 'ff', width: 4 });
+    expect(paint(5000, false)).toBe(0);
+    expect(paint(5000, true)).toBe(2);
   });
 
   it('announces rounded position, orientation, and compact key hints in px', () => {
@@ -554,6 +574,29 @@ describe('RulerOverlay', () => {
     expect(corner?.getAttribute('aria-hidden')).toBe('true');
     expect(corner?.className).toContain('text-ruler-ink');
     expect(corner?.className).toContain('text-[10px]');
+  });
+
+  it('paints ticks in the label ink on whole pixels, clear of the labels', () => {
+    const fills: { style: string; rect: number[] }[] = [];
+    const context = {
+      clearRect: vi.fn(), fillText: vi.fn(), restore: vi.fn(), rotate: vi.fn(), save: vi.fn(), setTransform: vi.fn(), translate: vi.fn(),
+      fillStyle: '', font: '', textAlign: '', textBaseline: '',
+      fillRect(...rect: number[]) { fills.push({ style: this.fillStyle, rect }); },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
+      getPropertyValue: (name: string) => (name === '--ruler-ink' ? '#8b8b90' : 'rgba(255, 255, 255, 0.06)'),
+    } as unknown as CSSStyleDeclaration);
+
+    render(<RulerOverlay canvasHeight={200} canvasWidth={300}
+      horizontalTicks={[{ label: '0', major: true, position: 40.4, value: 0 }, { major: false, position: 58.7, value: 25 }]}
+      verticalTicks={[{ label: '0', major: true, position: 60.6, value: 0 }]} />);
+
+    expect(fills).toEqual([
+      { style: '#8b8b90', rect: [40, 16, 1, 8] },
+      { style: '#8b8b90', rect: [59, 20, 1, 4] },
+      { style: '#8b8b90', rect: [20, 37, 8, 1] },
+    ]);
   });
 
   it('repaints ticks and labels with the new ink when the system appearance flips', () => {

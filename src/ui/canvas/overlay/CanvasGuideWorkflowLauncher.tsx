@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { VIEW_BAR_NOTE_STYLE } from './canvasCornerSeats';
+import { onGuideEditRequest } from './guideEditRequest';
 import { GUIDE_WORKFLOW_LAUNCHER_COPY as COPY } from './guideWorkflowLauncherCopy';
 import type { GuideEditorState, GuideFocusDestination, GuideVisit, GuideWorkspaceComponent } from './guideWorkflowTypes';
 
@@ -148,13 +149,13 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
     } catch { retire(); }
   }, [retire, validate]);
 
-  const capture = useCallback((opener: WeakRef<HTMLElement>, previous?: GuideVisit): GuideVisit | null => {
+  const capture = useCallback((opener: WeakRef<HTMLElement>, previous?: GuideVisit, guideId?: string): GuideVisit | null => {
     const state = useEditorStore.getState();
     const document = state.document;
     const canvas = globalThis.document.getElementById('canvas-workspace');
     if (!document || !canvas || !settled(state) || contextRef.current() || !opener.deref()?.isConnected) return null;
     const visit: GuideVisit = {
-      token: previous?.token ?? crypto.randomUUID(), canvas: new WeakRef(canvas), opener,
+      token: previous?.token ?? crypto.randomUUID(), guideId, canvas: new WeakRef(canvas), opener,
       document: new WeakRef(document), history: new WeakRef(state.history),
       documentId: document.id, epoch: state.documentReplacementEpoch, width: document.width, height: document.height,
       revision: document.revision, zenMode: state.zenMode, experienceMode: state.experienceMode,
@@ -194,10 +195,10 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
     });
   }, [stopObservation]);
 
-  const open = useCallback(async (opener: WeakRef<HTMLElement>) => {
+  const open = useCallback(async (opener: WeakRef<HTMLElement>, guideId?: string) => {
     if (visitRef.current) return;
     opener.deref()?.focus({ preventScroll: true });
-    const visit = capture(opener);
+    const visit = capture(opener, undefined, guideId);
     if (!visit) { setReview({ visit: null, Body: null, message: COPY.unavailable }); return; }
     if (focusFrameRef.current !== null) { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = null; }
     visitRef.current = visit;
@@ -216,6 +217,11 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
       setReview({ visit: null, Body: null, message: COPY.failed });
     }
   }, [available, capture, observe, retire, stopObservation]);
+  useLayoutEffect(() => onGuideEditRequest((guideId) => {
+    if (!launchRef.current || visitRef.current) return false;
+    void open(new WeakRef(launchRef.current), guideId);
+    return true;
+  }), [open]);
   const present = useCallback((visit: GuideVisit) => {
     if (!available(visit) || (!visit.presented && globalThis.document.activeElement !== visit.opener.deref())) return false;
     visit.presented = true;

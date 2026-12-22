@@ -10,6 +10,7 @@ import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileC
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
+import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
@@ -272,6 +273,22 @@ export interface GuideDragSession {
   pointerId: number;
   point: LocalPoint;
   position: number;
+  /** The guide's position less the pressed coordinate, so a guide caught 4 px off its line does not jump. */
+  grab: number;
+  /** The pressed coordinate on the guide's own axis. */
+  origin: number;
+  /** False until the pointer has really travelled: a click or double-click leaves the guide where it is. */
+  moved: boolean;
+  /** Releasing here adds nothing, or deletes the guide: past the photo's edge, or back on the ruler. */
+  discard: boolean;
+  targets: readonly GuideSnapTarget[];
+  snap: GuideSnapTarget | null;
+}
+
+/** An idle pointer over a ruler, with the point where it came in. */
+export interface RulerHover {
+  readonly orientation: GuideOrientation;
+  readonly point: LocalPoint;
 }
 
 /** A selection-tool drag that carries the existing selection outline; pixels never move. */
