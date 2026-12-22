@@ -304,22 +304,32 @@ yet present here appear in a separate **In cloud** group of dimmed cards with
 
 [![Scene Study project with three local sample documents, a blue tag, and rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
 
-<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue colour checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and the Standing Project Brief sit below the fold · click for full resolution</sub>
+<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue colour checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and Instructions for Ask sit below the fold · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All Projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device analytics strip, Cloud backup
-(hosted and signed-in only), **Standing Project Brief**, and Notes. Documents lead, so the photos
+(hosted and signed-in only), **Saved Look** (when there is one), **Instructions for Ask**, and Notes. Documents lead, so the photos
 are the subject.
 
-**Standing Project Brief.** The disclosure is always present in Project Detail and summarizes
-itself as **Brief set**, **Decisions only**, or **Not set**. Open it to maintain an **Objective** and
-one-item-per-line lists for **Keep**, positively phrased **Constraints**, and **Success Checks**.
-Valid content autosaves to the device-local Library project. Content that exceeds its bounds or
-fails the closed safety/normalization checks — unsafe, over-cap, path-like, credential-like, or
-negatively phrased text — stays visible with an error but is not saved or handed off.
+**Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
+open **Looks…**.
 
-**Settled Decisions** retains local kept or undone records. The brief editor saves valid project context on this device; it does not itself start work or grant sharing authority.
+**Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
+**Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
+**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
+(for example *Keep label colours unchanged*), and a white background (*Keep the background white*). **What
+Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
+when it would break a protected line; it shows every other line as a note and does not check it. Looks and
+engine results are not held to these lines.
+
+Valid instructions save on this device as you type, with **Saving…** and then **Saved** beside **Clear
+Instructions**. Text that is too long or looks like a link, a file path or a credential stays visible with
+the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
+tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
+next edit. Editing instructions does not send a model request or change a photo.
+
+**Saved Decisions** keeps kept or undone records on this device as a record for you. Ask does not act on them.
 
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
@@ -984,7 +994,7 @@ remain generic rather than being misreported as a size problem.
 files and stay on the device that holds them. When a project has any, the section says so:
 *"N documents are files on this device and aren't uploaded — snapshot them to include them
 in the backup."* Analytics counters, sync bookkeeping, version history, recents, undo
-history, crash-recovery data, file handles, the Standing Project Brief, and Settled Decisions
+history, crash-recovery data, file handles, Instructions for Ask, and Saved Decisions
 are not included in Cloud backup. Ask model sharing is a separate explicit review. Each uploaded snapshot archive is a
 lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened composite).
 

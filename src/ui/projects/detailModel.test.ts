@@ -19,6 +19,7 @@ import {
   notesCharsRemaining,
   firstTextLine,
   notesDefaultOpen,
+  projectBriefMoreCount,
   projectBriefPreview,
   NOTES_COUNTER_WINDOW,
   projectFooterSummary,
@@ -74,6 +75,13 @@ describe('closed row previews', () => {
     expect(projectBriefPreview({ ...none, objective: 'White background\nsoft shadow', keep: ['Labels'] })).toBe('White background');
     expect(projectBriefPreview({ ...none, avoid: ['Cropping the product'] })).toBe('Cropping the product');
     expect(projectBriefPreview(none)).toBeNull();
+  });
+
+  it('counts the instructions the closed row leaves out', () => {
+    const none = { objective: '', keep: [], avoid: [], successChecks: [] };
+    expect(projectBriefMoreCount(none)).toBe(0);
+    expect(projectBriefMoreCount({ ...none, objective: 'White background' })).toBe(0);
+    expect(projectBriefMoreCount({ ...none, objective: 'White background', keep: ['Labels', 'Shadow'], avoid: ['Cropping'] })).toBe(3);
   });
 });
 

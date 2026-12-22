@@ -63,6 +63,11 @@ export const PROJECT_DETAIL_COPY = {
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
+  instructionsMore: (count: number): string => `+${count.toString()} more`,
+  /** On the closed row, for words that could not be stored; the open editor says why. */
+  instructionsUnsaved: 'Unsaved changes',
+  /** The row that names the project's saved looks and opens them. */
+  savedLooks: (count: number): string => count === 1 ? 'Saved Look' : 'Saved Looks',
   notesRetry: 'Save Again',
   notesSaveFailedToast: 'Couldn’t save the project notes. Your draft remains in this tab. Try saving again.',
   addDocumentFailed: 'Couldn’t confirm the photo was added. Check the project before trying again.',
