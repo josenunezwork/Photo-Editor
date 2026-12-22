@@ -4,13 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
 import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
 // A run of a look that needs the on-device object model never starts the 176 MB download itself: until the model is
 // here or the person answered, Apply starts nothing and tells its host to draw the question with its Download button.
 
-const mocks = vi.hoisted(() => ({ needs: true, ready: false, starts: 0 }));
-vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: async () => ({ status: 'created', job: { id: 'job' } }) }) }));
+const mocks = vi.hoisted(() => ({ needs: true, ready: false, starts: 0, submits: 0, deleted: [] as boolean[] }));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({
+  submitProjectMethod: async () => { mocks.submits += 1; return { status: 'created', job: { id: 'job' } }; } }) }));
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodSavedLooks', async (original) => ({
+  ...(await original<typeof import('@/ui/projects/project-methods-lazy/projectMethodSavedLooks')>()),
+  savedLookDeleted: async () => mocks.deleted.shift() ?? false,
+}));
 vi.mock('@/lib/automation/project/jobs/projectMethodPlan', async (original) => ({
   ...(await original<typeof import('@/lib/automation/project/jobs/projectMethodPlan')>()),
   requireCurrentProjectLook: async () => undefined,
@@ -34,7 +40,7 @@ const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [] 
 const SCOPE = { fixedScope: false, applyingUncoveredPhotos: false };
 const target = { version: { definition: {}, provenance: { model: 'x' } }, proof: {} } as unknown as ProjectLookRunTarget;
 
-afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; endObjectModelVisit('p'); });
+afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; mocks.submits = 0; mocks.deleted = []; endObjectModelVisit('p'); });
 
 describe('useProjectLookApply: the model question before a run', () => {
   it('starts nothing and asks when the look needs the model and it is not ready', async () => {
@@ -138,5 +144,23 @@ describe('useProjectLookApply: the model question before a run', () => {
     await apply(hook);
     expect(mocks.starts).toBe(1);
     expect(ranWithoutObjectModel('p', 'job')).toBe(false);
+  });
+});
+
+describe('useProjectLookApply: a look deleted in another tab', () => {
+  it('starts nothing and says so', async () => {
+    mocks.needs = false; mocks.deleted = [true];
+    const setMessage = vi.fn();
+    const { result } = renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage }));
+    expect(await result.current.applyLook(target, ['a'], SCOPE)).toBeNull();
+    expect(setMessage).toHaveBeenLastCalledWith(PROJECT_METHODS_COPY.lookDeleted);
+    expect(mocks.starts).toBe(0);
+  });
+
+  it('submits no run when the look goes while the photos are read', async () => {
+    mocks.needs = false; mocks.deleted = [false, true];
+    const { result } = renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage: vi.fn() }));
+    await expect(result.current.applyLook(target, ['a'], SCOPE)).rejects.toThrow(PROJECT_METHODS_COPY.lookDeleted);
+    expect(mocks.submits).toBe(0);
   });
 });

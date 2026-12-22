@@ -49,6 +49,7 @@ import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth'
 import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
 import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
+import { hubActivitySeatRef } from '@/ui/hub/hubActivitySeat';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -398,6 +399,32 @@ describe('Hub Activity', () => {
       expect(launcher?.textContent).toBe(ACTIVITY_COPY.title);
       expect(launcher?.getAttribute('aria-describedby')).toBeNull();
     } finally {
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
+  });
+
+  it('docks in the Hub rail while the rail is on screen, and returns to the corner when it is not', () => {
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    const seat = document.createElement('div');
+    document.body.append(seat);
+    seat.getClientRects = () => [new DOMRect(0, 0, 168, 40)] as unknown as DOMRectList;
+    try {
+      useEditorStore.setState({ hubOpen: true });
+      useAutomationJobsStore.setState({ jobs: [job('succeeded')] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      expect(container.querySelector('[data-automation-jobs-launcher="true"]')).not.toBeNull();
+      act(() => hubActivitySeatRef(seat));
+      expect(container.querySelector('[data-automation-jobs-launcher]')).toBeNull();
+      const docked = seat.querySelector<HTMLButtonElement>('[data-automation-jobs-launcher]')!;
+      expect(docked.getAttribute('aria-label')).toBe(ACTIVITY_COPY.open);
+      expect(docked.className).not.toMatch(/(^|\s)(fixed|absolute)(\s|$)/);
+      act(() => hubActivitySeatRef(null));
+      expect(container.querySelector('[data-automation-jobs-launcher="true"]')).not.toBeNull();
+    } finally {
+      act(() => hubActivitySeatRef(null));
+      seat.remove();
       useEditorStore.setState({ hubOpen: priorHubOpen });
       useAutomationJobsStore.setState({ jobs: priorJobs });
     }

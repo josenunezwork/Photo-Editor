@@ -92,6 +92,13 @@ describe('size readout beside a frame', () => {
 });
 
 describe('angle readout beside the pointer', () => {
+  it('moves the angle to another side of the pointer when a floating control is where it would sit', () => {
+    const pointer = { x: 600, y: 480 }, size = { width: 50, height: 20 };
+    const viewBar = { left: 560, right: 820, top: 490, bottom: 530 };
+    expectClear(at(pointerPillPlacement(pointer, size, VIEW, [viewBar]), size), [viewBar]);
+    expect(pointerPillPlacement(pointer, size, VIEW, []).y).toBeGreaterThan(pointer.y);
+  });
+
   it('leaves the corner next to the rotate handle being dragged uncovered', () => {
     const corners = frame(300, 200, 260, 160);
     const zones = transformHandleZones(corners);
