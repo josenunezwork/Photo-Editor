@@ -141,6 +141,76 @@ describe('ColorPickerPanel keyboard', () => {
   });
 });
 
+describe('ColorPickerPanel value formats', () => {
+  afterEach(() => {
+    // The format is remembered between pickers; leave the next test on Hex.
+    cleanup();
+    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hex' }));
+  });
+  const field = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton', { name });
+
+  it('edits RGB channels: Enter applies, Escape reverts, arrows step, and the next picker opens in RGB', () => {
+    const onChange = vi.fn();
+    const onDone = vi.fn();
+    const { unmount } = render(<ColorPickerPanel onChange={onChange} onDone={onDone} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'RGB' }));
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(['Red', 'Green', 'Blue'].map((name) => field(name).value)).toEqual(['51', '102', '153']);
+
+    fireEvent.change(field('Red'), { target: { value: '300' } });
+    expect(field('Red').getAttribute('data-draft-active')).toBe('true');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(field('Red'), { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('#ff6699');
+    expect(onDone).not.toHaveBeenCalled();
+
+    onChange.mockClear();
+    fireEvent.change(field('Green'), { target: { value: '7' } });
+    fireEvent.keyDown(field('Green'), { key: 'Escape' });
+    expect(field('Green').value).toBe('102');
+    fireEvent.change(field('Green'), { target: { value: '' } });
+    fireEvent.blur(field('Green'));
+    expect(field('Green').value).toBe('102');
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(field('Blue'), { key: 'ArrowUp', shiftKey: true });
+    expect(onChange).toHaveBeenLastCalledWith('#ff66a3');
+    fireEvent.keyDown(field('Blue'), { key: 'Enter' });
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    unmount();
+    render(<ColorPickerPanel onChange={() => {}} value="#336699" />);
+    expect(field('Red').value).toBe('51');
+  });
+
+  it('edits HSL channels and keeps the hue through grey', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'HSL' }));
+    expect([field('Hue degrees').value, field('Saturation percent').value, field('Lightness percent').value]).toEqual(['210', '50', '40']);
+    const type = (name: string, value: string) => {
+      fireEvent.change(field(name), { target: { value } });
+      fireEvent.blur(field(name));
+    };
+    type('Saturation percent', '0%');
+    expect(onChange).toHaveBeenLastCalledWith('#666666');
+    type('Saturation percent', '50');
+    expect(onChange).toHaveBeenLastCalledWith('#336699');
+  });
+
+  it('leaves a bare number pasted into a channel to that channel', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'RGB' }));
+    const paste = (text: string) => fireEvent.paste(field('Red'), { clipboardData: { getData: () => text } });
+    paste('123');
+    expect(onChange).not.toHaveBeenCalled();
+    paste('#12ab34');
+    expect(onChange).toHaveBeenLastCalledWith('#12ab34');
+  });
+});
+
 describe('ColorPickerPanel paste, eyedropper and handle', () => {
   it('applies a pasted hex anywhere in the panel, keeping opacity when the paste has none', () => {
     const onChange = vi.fn();

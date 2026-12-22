@@ -85,8 +85,18 @@ palettes — edits whichever target is active. The heading above the HEX row rea
   bad value turns the field red and shows *"Invalid foreground HEX. Use #RGB or
   #RRGGBB."*
 - **RGB inputs** are 0–255. **HSV inputs** are 0–360 (H), 0–100 (S), 0–100 (V).
-- Clicking a swatch directly opens the browser's native colour input, so an OS
-  colour picker is always available as a fallback.
+
+**The color picker**
+
+Every color chip in the editor opens the same picker: the toolbar's two swatches, text, shape fill
+and stroke, gradient stops, layer styles, effects and dialogs.
+
+- The field sets saturation and brightness, the strip sets hue, and the value can be typed as
+  **Hex**, **RGB** or **HSL**.
+- The two-part chip shows the color you started with beside the new one. Click the first half to go back.
+- `Enter` applies what you typed; pressed again it closes the picker. Clicking outside also keeps the color.
+- `Esc` reverts a value you are typing, or else closes the picker and puts the old color back.
+- One visit to the picker is one Undo step. A cancelled one is none.
 
 RGB and HSV fields keep the text you are editing. Blank, incomplete and composing input does not
 preview a new colour. Enter settles a valid value; Escape restores the edit's original colour only

@@ -3,9 +3,12 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import { clsx } from 'clsx';
 
 import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
+import type { ColorValueFormat } from '@/lib/color/hsl';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
 import { publishBridgedRecentColor, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
+import { ColorChannelInputs } from './ColorChannelInputs';
+import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
@@ -76,6 +79,15 @@ export function rememberPickerColor(hex: string): void {
   if (full) publishBridgedRecentColor(full.slice(0, 7));
 }
 
+/** Kept while the tab is open, so every picker opens in the format last used. */
+let lastFormat: ColorValueFormat = 'hex';
+
+const FORMAT_ITEMS: ReadonlyArray<{ label: string; value: ColorValueFormat }> = [
+  { label: 'Hex', value: 'hex' },
+  { label: 'RGB', value: 'rgb' },
+  { label: 'HSL', value: 'hsl' },
+];
+
 export const colorPickerCopy = {
   square: 'Saturation and brightness',
   squareValue: (s: number, v: number) => `Saturation ${Math.round(s * 100)}%, brightness ${Math.round(v * 100)}%`,
@@ -83,6 +95,7 @@ export const colorPickerCopy = {
   hueValue: (h: number) => `${Math.round(h)}°`,
   alpha: 'Opacity',
   alphaValue: (a: number) => `${Math.round(a * 100)}%`,
+  format: 'Color format',
   hex: 'Hex',
   hexInvalid: 'Type a hex color such as #3366cc.',
   recent: 'Recent',
@@ -162,7 +175,7 @@ interface ColorPickerPanelProps {
 
 /**
  * The app's own colour picker (dialog-language.md "Controls" → Colour): a saturation/brightness square, a hue strip,
- * an optional opacity strip, a hex field and the recent colours. ColorSwatch puts it in a popover. Every part
+ * an optional opacity strip, the value as hex, RGB or HSL, and the recent colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
 export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
@@ -173,6 +186,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
   // Set by Enter on a draft that is not a colour yet; the next keystroke clears it.
   const [hexTried, setHexTried] = useState(false);
   const pointerDownOnHex = useRef(false);
+  const [format, setFormat] = useState(lastFormat);
   const [recentList] = useState(() => recentPickerColors());
   // The popover mounts the panel on each open, so this is the color the person started from.
   const [startedWith] = useState(() => hsvaToHex(hexToHsva(value), alpha));
@@ -383,13 +397,24 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
           ) : null}
         </div>
       </div>
-      <label className="flex items-center gap-2 text-[11px] text-secondary">
-        <span className="w-8 shrink-0">{colorPickerCopy.hex}</span>
-        <input
+      <div className="grid gap-2">
+        <ToggleGroup
+          items={[...FORMAT_ITEMS]}
+          label={colorPickerCopy.format}
+          onValueChange={(next) => {
+            lastFormat = next as ColorValueFormat;
+            setFormat(lastFormat);
+          }}
+          value={format}
+        />
+        {format !== 'hex' ? (
+          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onDone={onDone} />
+        ) : <input
+          aria-label={colorPickerCopy.hex}
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'focus-ring-within numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
+            'focus-ring-within numeric h-7 w-full min-w-0 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
             !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
           )}
           data-color-picker-hex=""
@@ -425,9 +450,9 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
           spellCheck={false}
           type="text"
           value={hexDraft ?? shownHex}
-        />
-      </label>
-      {draftValid ? null : <p className="-mt-1.5 text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
+        />}
+        {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
+      </div>
       {recentList.length > 0 ? (
         <div className="flex flex-col gap-1.5" data-color-picker-recent="">
           <span className="text-[11px] text-secondary">{colorPickerCopy.recent}</span>
