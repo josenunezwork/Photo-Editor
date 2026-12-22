@@ -235,8 +235,7 @@ export function useStraightPaintGesture(ports: {
       || live.history.undoStack[live.history.undoStack.length - 1] !== command
       || !live.document || live.document !== attempt.publication?.deref() || live.history !== attempt.history?.deref()
       || witness.documentId !== live.document.id || witness.revision !== live.document.revision
-      || !Number.isFinite(endpoint.x) || !Number.isFinite(endpoint.y)
-      || endpoint.x < 0 || endpoint.y < 0 || endpoint.x >= live.document.width || endpoint.y >= live.document.height) { retire(); return; }
+      || !Number.isFinite(endpoint.x) || !Number.isFinite(endpoint.y)) { retire(); return; }
     owner.source = new WeakRef(live.document);
     owner.history = new WeakRef(live.history);
     owner.anchor = { x: endpoint.x, y: endpoint.y };
@@ -264,8 +263,7 @@ export function useStraightPaintGesture(ports: {
   const move = useCallback((event: PointerEvent<HTMLElement>, point: LocalPoint, painting: boolean) => {
     if (painting || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) return;
     const live = useEditorStore.getState();
-    lifecycleRef.current.point = live.document && point.x >= 0 && point.y >= 0
-      && point.x < live.document.width && point.y < live.document.height
+    lifecycleRef.current.point = live.document
       && Number.isFinite(point.x) && Number.isFinite(point.y) ? { x: point.x, y: point.y } : null;
     shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && event.buttons === 0);
   }, [shift]);

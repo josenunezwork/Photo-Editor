@@ -180,11 +180,12 @@ export function bucketFillCoverageToRectBytes(coverage: BucketFillCoverage): Uin
 }
 
 /**
- * Composites a layer fill through the one-byte-per-pixel selection seam, with
- * the fill opacity applied on the GPU. False when the bridge lacks the seam or
- * refuses the rectangle; the caller then takes the RGBA region composite.
+ * Composites a layer or mask fill through the one-byte-per-pixel selection
+ * seam, with the fill opacity applied on the GPU. `color` is linear for a layer
+ * and the plain grey for a mask. False when the bridge lacks the seam or refuses
+ * the rectangle; the caller then takes an RGBA composite.
  */
-export function applyBucketFillToLayer(
+export function applyBucketFillToDrawable(
   bridge: LayerResourceBridge | null | undefined,
   target: DrawableTarget,
   backupId: string,
@@ -193,6 +194,6 @@ export function applyBucketFillToLayer(
   opacity: number,
 ): boolean {
   return bridge?.applySelectionCoverage?.(
-    target.layer.id, 'layer', backupId, target.width, target.height, coverage.rect, coverage.bytes, color, false, opacity,
+    target.layer.id, target.kind, backupId, target.width, target.height, coverage.rect, coverage.bytes, color, false, opacity,
   ) ?? false;
 }
