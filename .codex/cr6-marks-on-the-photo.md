@@ -151,12 +151,12 @@ Current strings the synthesis proposed replacing are:
 - “Agent Run goal” and “Describe the outcome you want” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:603, src/ui/automation/agentRun/workspace/GoalComposer.tsx:638);
 - “Goal starters and recent goals” / “Starters & Recent Goals” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:996, src/ui/automation/agentRun/workspace/GoalComposer.tsx:1006);
 - “Improve Tone and Color” and its reviewed-edit disclosure (src/lib/automation/agent/capability/agentCapabilityStarters.ts:71);
-- “Before local edit,” “After local edit,” and “Change heatmap” (src/ui/automation/agentRun/AgentDiffViewer.tsx:58);
+- “Before local edit,” “After local edit,” and “Change heatmap” (AgentDiffViewer.tsx:58);
 - “Not verifiable” and “This check is advisory. It never keeps or reverts an edit by itself.” (src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:128, AGENT_OUTCOME_ADVISORY_COPY at src/ui/automation/agentRun/workspace/copy.ts:1101).
 
 > **REVISION (review, 2026-09-03): this is the list the lane must preserve byte-for-byte, so its drift mattered most. The header summary reads “Describe *an* outcome…”, not “the outcome”, and lives at copy.ts:1099 (:1098 is the identifier). The composer, starter and badge pins were 4-18 lines off and are repinned above against current source.**
 
-They are pinned by src/ui/automation/agentRun/workspace/GoalComposer.test.tsx:453, src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx:228, src/ui/automation/agentRun/AgentDiffViewer.test.tsx, src/ui/automation/agentRun/AgentConversationThread.test.tsx:121, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1794, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:2037, tests/e2e/agent-run.browser.spec.ts:3740, and tests/e2e/touch-agent-run.browser.spec.ts:498.
+They are pinned by src/ui/automation/agentRun/workspace/GoalComposer.test.tsx:453, src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx:228, AgentDiffViewer.test.tsx, src/ui/automation/agentRun/AgentConversationThread.test.tsx:121, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1794, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:2037, tests/e2e/agent-run.browser.spec.ts:3740, and tests/e2e/touch-agent-run.browser.spec.ts:498.
 
 Current copy strings CR6 replaces: **none**.
 
@@ -772,7 +772,7 @@ The implementation lane may create or edit only:
 - src/lib/automation/agent/canvasPort.ts
 - src/ui/canvas/CanvasActionsContext.tsx
 - src/ui/canvas/CanvasView.tsx
-- src/ui/canvas/CanvasView.agentLook.test.tsx
+- CanvasView.agentLook.test.tsx
 - src/ui/canvas/agent/agentImageInspectionSample.ts
 - src/ui/canvas/agent/agentImageInspectionSample.test.ts
 - src/ui/canvas/overlay/transientCanvasMarkPainters.ts
@@ -782,7 +782,7 @@ The implementation lane may create or edit only:
 - src/lib/pixelOps/pixelProvenance.ts
 - src/lib/pixelOps/pixelProvenance.test.ts
 - src/ui/canvas/overlay/PixelProvenanceInspector.tsx
-- src/ui/canvas/overlay/PixelProvenanceInspector.test.tsx
+- PixelProvenanceInspector.test.tsx
 - src/ui/automation/agentRun/look/agentLookCopy.ts
 - src/ui/automation/agentRun/run/agentLookEntry.ts
 - src/ui/automation/agentRun/run/agentLookEntry.test.ts
@@ -856,7 +856,7 @@ The implementation lane must not edit:
 4. **Eligibility is honest.** Each excluded layer/document feature refuses before showing an action. One eligible full-canvas raster, including existing effects, succeeds.
    - same test plus src/ui/automation/agentRun/look/AgentLookController.test.tsx
 5. **Audition is revision-neutral.** Hover/focus/first phone tap changes no Document object, revision, History, selection, autosave input, checkpoint, or run budget; owner-token cleanup cannot clear a newer preview.
-   - npx vitest run src/ui/automation/agentRun/look/AgentLookController.test.tsx src/ui/canvas/CanvasView.agentLook.test.tsx
+   - npx vitest run src/ui/automation/agentRun/look/AgentLookController.test.tsx CanvasView.agentLook.test.tsx
 6. **Commit is exact, once, and equal to the shipped command.** Click/Enter after audition or second same phone tap publishes one node, one N→N+1 revision, one matching History command, one exact witness, and one checkpoint. Repeated events, stale source, active-target drift, histogram drift, lock refusal, and empty histogram do not double-commit; uncertain publication never retries. **Equivalence:** for each of the three actions the § 3.8 staged afterDocument is deep-equal — modulo the one retained generated node ID — to the document the corresponding store command (applyAutoLevels / applyAutoContrast / applyAutoWhiteBalance) produces from the same histogram, and an unavailable or zero-sampleCount histogram refuses before any node exists, matching src/state/editorStore.ts:2013-2029.
    - npx vitest run src/lib/automation/agent/execution/agentLookExecution.test.ts
    - **REVISION (review, 2026-09-03):** the equivalence sentence is new. This criterion pinned one-node/one-revision/one-witness but nothing against the shipped math, so a divergent staged model would have passed every named test while § 3.8's central claim went unproven.
@@ -872,7 +872,7 @@ The implementation lane must not edit:
 10. **Marks are powerless and ephemeral.** No annotation/document/history/selection/mask/provider/persistence write; clear on every § 3.5 transition; stale publication cannot resurrect. Post-edit activation only explains.
     - npx vitest run src/ui/automation/agentRun/look/AgentLookController.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.test.tsx
 11. **Provenance is exact and human-only.** A matched new node gets one agent-step marker with action/revisions/publication generation; reorder/stale/unknown target omits it; no inspection runs until explicit activation.
-    - npx vitest run src/lib/pixelOps/pixelProvenance.test.ts src/ui/canvas/overlay/PixelProvenanceInspector.test.tsx
+    - npx vitest run src/lib/pixelOps/pixelProvenance.test.ts PixelProvenanceInspector.test.tsx
 
 ### Copy, parity, bundle, and browser
 
@@ -1076,7 +1076,7 @@ byte deviation below for the measured number that caused the split.
 > (`src/ui/canvas/CanvasView.tsx:129, 150, 151, 224, 225, 226, 231, 232, 233, 234`), so that
 > sentence does not describe the shipped tree. The rule that is actually ENFORCED is the boundary
 > test's, which bans `@/automationRuntime/` and `@/ui/automation/agentRun/`
-> (`src/ui/canvas/CanvasView.agentCapability.test.ts:66-69`). Built to the enforced rule and
+> (`CanvasView.agentCapability.test.ts:66-69`). Built to the enforced rule and
 > proven again for this seam in `CanvasView.agentLook.test.tsx`: CR6's two new Canvas modules
 > import no agent, runtime, store or annotation module at all, and the marks arrive as neutral
 > DTOs through the port.

@@ -10,7 +10,9 @@ import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
+import { WorkerComputeCleanupUncertainError, WorkerComputePool } from './computePool';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
+import { SamCleanupUncertainError } from './samCleanup';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
 const image = 'sha256:' + 'a'.repeat(64);
@@ -133,4 +135,21 @@ it('holds its port until its last run has drained, so a replacement cannot sweep
   await closing;
   service = engine(async () => {});
   await service.listen();
+});
+
+it('returns only this worker\'s own uncertain container slots after a recovery', async () => {
+  const live = new AbortController().signal;
+  directory = await mkdtemp(join(tmpdir(), 'sandbox-slots-'));
+  const open = () => new WorkerComputePool({ slots: 4, namespace: 'same', database: join(directory, 'pool.sqlite') });
+  const own = open(); const other = open();
+  const uncertain = (pool: WorkerComputePool) => expect(pool.run('docker', live, () => { throw new WorkerComputeCleanupUncertainError('still running'); })).rejects.toThrow();
+  await uncertain(own); await uncertain(other);
+  await expect(own.run('sam', live, () => { throw new SamCleanupUncertainError(); })).rejects.toThrow();
+  let finish!: () => void;
+  const running = own.run('docker', live, () => new Promise<void>(resolve => { finish = resolve; }));
+  expect(own.status()).toMatchObject({ inUse: 4, unreconciled: 3 });
+  own.reclaimRecoveredDocker();
+  expect(own.status()).toMatchObject({ inUse: 3, unreconciled: 2 });
+  finish();
+  await running;
 });

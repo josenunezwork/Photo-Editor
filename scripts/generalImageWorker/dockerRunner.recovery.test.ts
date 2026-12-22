@@ -369,6 +369,24 @@ describe('shutdown during start-up', () => {
     await expect(run(runner)).resolves.toMatchObject({ kind: 'candidate' });
     expect([...fake.containers.keys()]).toEqual([leftover]);
   });
+
+  it('gets its standby back when it is used again after a shutdown during start-up, and the next shutdown removes it', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    const ready = runner.available();
+    await runner.drain();
+    await expect(ready).resolves.toBe(false);
+    expect(fake.containers.size).toBe(0);
+    const { signal } = new AbortController();
+    const session = runner.withLayerSourceSession('again', signal, frame => frame(input('again'), signal));
+    await pass(1);
+    fake.state.held[0]!();
+    await expect(session).resolves.toMatchObject({ kind: 'candidate' });
+    await pass(1);
+    expect(runner.standbyStats().ready).toBe(true);
+    await runner.drain();
+    expect(fake.containers.size).toBe(0);
+  });
 });
 
 describe('memory for a program on a large frame', () => {

@@ -6,8 +6,7 @@
  * by construction. V2 admits up to thirty-two elements, several images and
  * several panels, so the same three axes are measured over the **union of the
  * rects of a kind** — which reduces, term for term, to V1's `1 − IoU` when each
- * side has exactly one. `distinctnessV2.test.ts` pins that reduction against
- * `measureCreativeLayoutDistanceV1` rather than asserting it in prose.
+ * side has exactly one (`measureCreativeLayoutDistanceV1`).
  *
  * The gate is V1's, unchanged: a pair is distinct iff at least **2 of the 3
  * structural geometry axes** fire, at V1's exact thresholds — which are

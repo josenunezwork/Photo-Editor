@@ -22,7 +22,7 @@ is its own milestone with its own pin evidence, never a casual addition.
 exists because IMP56 found about 29 copies that had drifted into six different semantics,
 including three functions *named* `isPlainRecord` that performed no prototype check at all. The
 shared vocabulary (`@/lib/guards`, `@/lib/automation/guards`) plus the rule is what stops copy 30.
-`src/lib/automation/guards.lint.test.ts` proves the rule fails closed.
+`guards.lint.test.ts` proves the rule fails closed.
 
 ## 2. `react-hooks/exhaustive-deps`: from 134 warnings to an error
 

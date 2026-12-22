@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Must equal JPEG_TURBO_ADDON_ABI in scripts/marketplaceBatch/jpegTurboNative.ts (ensureJpegTurbo.test.ts checks). */
+/** Must equal JPEG_TURBO_ADDON_ABI in scripts/marketplaceBatch/jpegTurboNative.ts. */
 export const EXPECTED_ADDON_ABI = 3;
 export const DEFAULT_ADDON_PATH = join(root, '.tmp/native/turbo_decode.node');
 export const DEFAULT_BUILD_SCRIPT = join(root, 'native/jpeg-turbo-node/build.sh');

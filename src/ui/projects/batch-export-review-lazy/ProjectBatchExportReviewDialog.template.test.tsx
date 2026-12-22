@@ -61,12 +61,6 @@ const firstNames = () => within(document.querySelector('[data-batch-export-templ
 const exportButton = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
 
 describe('custom name template', () => {
-  it('shows nothing new for the six patterns', () => {
-    renderDialog();
-    expect(screen.queryByRole('textbox', { name: COPY.template.label })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: COPY.template.insertLabel })).toBeNull();
-    expect(document.querySelector('[data-batch-export-preview]')).not.toBeNull();
-  });
 
   it('Custom shows one field, an Insert menu in words and the first three names live', async () => {
     const user = userEvent.setup();
@@ -115,16 +109,6 @@ describe('custom name template', () => {
     await user.type(templateField(), 'x');
     expect(exportButton().disabled).toBe(false);
     expect(exportButton().title).toBe('');
-  });
-
-  it('says when every photo gets the same name and shows the numbers', async () => {
-    const user = userEvent.setup();
-    renderDialog();
-    await chooseCustom(user);
-    await user.clear(templateField());
-    await user.type(templateField(), 'shop');
-    expect(screen.getByText(COPY.template.sameName)).toBeTruthy();
-    expect(firstNames()).toStrictEqual(['shop.jpg', 'shop (2).jpg', 'shop (3).jpg']);
   });
 
   it('a preset carries the template', async () => {

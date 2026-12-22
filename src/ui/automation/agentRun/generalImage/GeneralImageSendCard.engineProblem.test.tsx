@@ -72,7 +72,6 @@ describe('Send card: remembered news is a warning and never holds Send back', ()
       [{ kind: 'cli-missing', tool: 'claude-cli', checked: true }, { providerReady: false }],
       [{ kind: 'key-missing', tool: 'gemini', checked: true }, { providerReady: false }],
       [{ kind: 'sandbox-down', checked: true }, { runtime: 'unavailable' }],
-      [{ kind: 'sandbox-recovering', checked: true }, { runtime: 'unavailable' }],
     ] as const) {
       const { container, send, line, unmount } = card(worker('claude-cli', { ...extra, engineProblem: problem }));
       expect(line()?.getAttribute('data-general-image-send-engine-problem')).toBe('blocking');

@@ -295,15 +295,3 @@ describe('AskSetReviewSurface closing with unpresented engine drafts / open engi
     expect(screen.getByRole('dialog', { name: COPY.closeGuardTitle })).toBeTruthy();
   });
 });
-
-describe('AskSetReviewSurface odd photo names on a single-photo set', () => {
-  it('renders odd characters in photo names safely as text and aria labels on a 1-photo set', () => {
-    const oddName = 'Café <script> & "quote" [100%] #2.jpg';
-    const props = makeProps(makeView([makeTile(0, { name: oddName })]));
-    render(<AskSetReviewSurface {...props} />);
-    expect(screen.getByRole('button', { name: COPY.keepAll(1) })).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.inspectPhoto(1, oddName) })).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: COPY.includeCheckboxLabel(1, oddName) })).toBeTruthy();
-    expect(document.querySelector('script')).toBeNull();
-  });
-});

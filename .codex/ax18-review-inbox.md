@@ -185,7 +185,7 @@ partly because "`data-hub-section` is asserted in eight e2e files". Measured:
 positive locator for `[data-hub-section="projects"]` or `[data-hub-section="start"]`. Not one asserts
 the set of sections.** A fourth section breaks **zero** e2e assertions.
 
-What does go red is exactly two assertions, both in `src/ui/hub/hubModel.test.ts`:
+What does go red is exactly two assertions, both in `hubModel.test.ts`:
 
 ```ts
 expect(HUB_SECTION_METAS.map((meta) => meta.section)).toEqual(['projects', 'recents', 'start']);  // :27
@@ -635,7 +635,7 @@ An implementer lane may create or edit **only** these:
 - `src/ui/automation/agentReviewInboxNavigation.ts` *(new)*
 - `src/ui/automation/agentReviewInboxNavigation.test.ts` *(new)*
 - `src/ui/hub/hubModel.ts`
-- `src/ui/hub/hubModel.test.ts`
+- `hubModel.test.ts`
 - `src/ui/hub/ProjectHub.tsx`
 - `src/lib/projectHub.ts` *(the `section` union only)*
 - `src/state/libraryStore.ts` *(the two `hubSection` unions only — `:123` and `:264`)*
@@ -703,7 +703,7 @@ literal unions; touch nothing else in either file.
 Each is independently checkable, and each names how.
 
 1. `HubSection` has exactly four members and `HUB_SECTION_METAS` four entries ending with
-   `{ section: 'review', label: 'Review' }`. *Check:* `npx vitest run src/ui/hub/hubModel.test.ts` —
+   `{ section: 'review', label: 'Review' }`. *Check:* `npx vitest run hubModel.test.ts` —
    the `:27`/`:31` pins are updated to four-element arrays and a new case asserts
    `nextHubSection('start', 'ArrowDown') === 'review'` and
    `nextHubSection('review', 'ArrowDown') === 'projects'`.

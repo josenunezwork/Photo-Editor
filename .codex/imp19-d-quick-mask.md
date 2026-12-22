@@ -324,7 +324,7 @@ was this hook's import block; keep imports grouped and additions contiguous);
 npm run typecheck                      # MUST be clean
 npx vitest run <your new test files>   # scoped runs of the tests this lane writes — allowed
 npx vitest run src/ui/layout/MenuBar.commandCatalogPin.test.tsx   # with UPDATE_EDITOR_COMMAND_PIN=1, once, to regenerate (constraint 8)
-npx vitest run src/ui/layout/MenuBar.memoDeps.test.ts src/lib/keymap.test.ts   # they guard your edits — allowed
+npx vitest run MenuBar.memoDeps.test.ts src/lib/keymap.test.ts   # they guard your edits — allowed
 npm run automation:check               # expected clean; regenerate only if it flags
 ```
 
