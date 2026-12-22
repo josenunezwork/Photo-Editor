@@ -39,8 +39,10 @@ export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Pr
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
+/** A menu button, or a select, whose list is open: the bubble would lie over the list. */
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
-  return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
+  return trigger?.getAttribute('aria-expanded') === 'true'
+    && (trigger.getAttribute('aria-haspopup') === 'menu' || trigger.getAttribute('role') === 'combobox');
 }
 
 /** Long enough for a panel Escape closed to leave and hand focus back. */
