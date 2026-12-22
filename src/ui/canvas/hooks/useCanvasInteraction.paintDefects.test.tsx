@@ -1121,7 +1121,7 @@ describe('real defects exposed by behaviour tests', () => {
     });
 
     expect(env.pixelOf('mask', adj.id, 20, 20)[0]).toBe(0);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill on mask']);
 
     unmount();
   });
@@ -1904,7 +1904,7 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     expect(env.pixelOf('mask', layer.id, 32, 12)[0]).toBe(255);
     expect(env.pixelOf('mask', layer.id, 12, 7)[0]).toBe(255);
     expect(env.ensureLayer(layer.id)).toEqual(pixelsBefore);
-    expect(undoLabels()).toEqual(['Bucket fill']);
+    expect(undoLabels()).toEqual(['Bucket fill on mask']);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ layerId: layer.id, kind: 'mask' });
 
     const maskFilled = env.ensureMask(layer.id).slice();
