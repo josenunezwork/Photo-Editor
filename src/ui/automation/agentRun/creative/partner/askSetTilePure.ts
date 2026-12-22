@@ -231,6 +231,7 @@ export function compileTileOperations(
   const size = { width: internal.workingWidth, height: internal.workingHeight };
   let operations = compileSetPhotoOperations({
     intent,
+    projectRefId: internal.projectRefId,
     size,
     statistics: internal.statistics,
     sample: internal.statsSample,

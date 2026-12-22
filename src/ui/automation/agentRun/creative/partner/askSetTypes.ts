@@ -378,4 +378,4 @@ export type AskSetReplanTileData = Pick<
   | 'operations'
   | 'undoDraftStack'
   | 'steerWords'
->;
+> & Partial<Pick<InternalTileData, 'projectRefId'>>;

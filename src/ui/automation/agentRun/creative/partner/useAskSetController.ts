@@ -728,7 +728,7 @@ export function useAskSetController(options: {
       if (refuseWhileBusy()) return null;
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
-      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      const read = plan.kind === 'set' && plan.intent?.engineStepWords === null ? plan.intent : readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
       if (!project || refIds.length === 0 || !read) {
         // Said in words: the offer the person pressed would otherwise just go quiet.
         (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);

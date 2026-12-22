@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
+import { requestAskSetFix, takeAskSetFix } from '@/lib/shell/askSetFixRequest';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -130,6 +131,26 @@ it('an on-device plan for three held photos drafts exactly those three, keeps no
   expect(applyAskSetFullSize).not.toHaveBeenCalled();
   expect(useLibraryStore.getState().projects[0]).toBe(project);
   expect(hub.opened).toEqual([{ section: 'projects', projectId: project.id }]);
+});
+
+it('a measured plan drafts its own value on each named photo, keeps nothing and reaches no engine', async () => {
+  const intent = {
+    originalText: 'Match the brightness', summaryLabel: 'Match the brightness', scope: 'selection', subjectFilter: 'all', backgroundFill: null,
+    toneMatch: 'none', referenceLook: null, directAdjustmentWords: null, engineStepWords: null,
+    photoOperations: { 'photo-2': [{ kind: 'exposure', exposureMilliEv: 300 }], 'photo-3': [{ kind: 'exposure', exposureMilliEv: 9000 }] },
+  } as const;
+  expect(requestAskSetFix({ projectId: project.id, refIds: ['photo-2'], intent: { ...intent, engineStepWords: 'remove it' } })).toBe(false);
+  expect(takeAskSetFix(project.id)).toBeNull();
+  const applyAskSetFullSize = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: { applyAskSetFullSize } as unknown as CanvasActions }));
+  await act(async () => { await result.current.repeatKeptFix({
+    kind: 'set', needsConsent: false, projectId: project.id, jobId: '', reason: 'unknown', words: intent.originalText, refIds: ['photo-2', 'photo-3'], count: 2, intent,
+  }); });
+  expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-2', 'photo-3']);
+  expect(result.current.view.tiles.every(tile => tile.status !== 'kept' && tile.status !== 'needs-engine')).toBe(true);
+  expect(applyAskSetFullSize).not.toHaveBeenCalled();
+  expect(transport.clients).toBe(0);
+  expect(useLibraryStore.getState().projects[0]).toBe(project);
 });
 
 it('an engine plan sends nothing until the sharing and spend prompt is accepted, and it counts 3 with the total', { timeout: 30_000 }, async () => {

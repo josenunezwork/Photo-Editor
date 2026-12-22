@@ -159,8 +159,38 @@ function compileDirectWords(
   }
 }
 
+/** Holds a measured correction inside what this photo can take before its highlights clip or its shadows crush. */
+function safeMeasuredOperations(operations: Operations, stats: PhotoStatistics | null): Operations {
+  if (!stats) return operations;
+  let highlight = stats.safeHighlightByte;
+  return operations.flatMap(op => {
+    let value: CreativeAssignmentOperationValueV1 = op;
+    if (op.kind === 'exposure') {
+      value = { kind: 'exposure', exposureMilliEv: op.exposureMilliEv > 0
+        ? safePositiveExposureMilliEv(highlight, op.exposureMilliEv)
+        : safeNegativeExposureMilliEv(stats.safeShadowByte, op.exposureMilliEv) };
+    } else if (op.kind === 'temperature') {
+      const tintPermille = safeTintPermille(stats, op.tintPermille);
+      const temperaturePermille = safeTemperaturePermille(stats, op.temperaturePermille, tintPermille);
+      value = { kind: 'temperature', tintPermille, temperaturePermille };
+      // Taking a tint out lowers the channel that led it, which is the room a following exposure may use.
+      if (highlight !== undefined && stats.safeRedHighlightByte !== undefined && stats.safeBlueHighlightByte !== undefined) {
+        const t = temperaturePermille / 1000, n = tintPermille / 1000;
+        const red = stats.safeRedHighlightByte, blue = stats.safeBlueHighlightByte;
+        // Only a highlight above both red and blue can be green's.
+        const green = highlight > Math.max(red, blue) ? highlight * (1 - 0.12 * n) : 0;
+        highlight = Math.min(255, Math.ceil(Math.max(red * (1 + 0.3 * t + 0.06 * n), green, blue * (1 - 0.3 * t + 0.06 * n))));
+      }
+    }
+    const parsed = parseCreativeAssignmentOperationValueV1(value);
+    return parsed ? [parsed] : [];
+  });
+}
+
 export interface CompileSetPhotoOperationsInput {
   readonly intent: AskSetCompiledIntent;
+  /** The project photo this is, for a correction measured for it alone (`intent.photoOperations`). */
+  readonly projectRefId?: string | null;
   readonly size: { readonly width: number; readonly height: number };
   readonly statistics: PhotoStatistics | null;
   readonly sample?: {
@@ -228,6 +258,9 @@ export function compileSetPhotoOperations(
     if (toneOps.length > 0) lists.push(toneOps);
   }
 
+  const measured = input.projectRefId ? input.intent.photoOperations?.[input.projectRefId] : undefined;
+  if (measured?.length) lists.push(safeMeasuredOperations(measured, input.statistics));
+
   if (input.intent.directAdjustmentWords) {
     const direct = compileMeasuredDirectWordsForPhoto(
       input.intent.directAdjustmentWords,
@@ -247,7 +280,7 @@ export function compileSetPhotoOperations(
     lists.push(input.followUpOperations);
   }
 
-  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length));
+  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length || measured?.length));
 }
 
 /** Merges an incremental follow-up adjustment onto an existing per-tile operation list. */

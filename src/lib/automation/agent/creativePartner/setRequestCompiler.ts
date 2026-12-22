@@ -48,6 +48,8 @@ export interface AskSetCompiledIntent {
   readonly reuseCurrentLook?: boolean;
   /** Exact operations captured from the source photo, used when relative words hit a per-photo no-op guard. */
   readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
+  /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. */
+  readonly photoOperations?: Readonly<Record<string, readonly CreativeAssignmentOperationValueV1[]>>;
 }
 
 export interface ReadAskSetRequestOptions {

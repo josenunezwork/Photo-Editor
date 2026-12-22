@@ -149,6 +149,7 @@ import { CreativePartnerProviderControls } from './CreativePartnerProviderContro
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import type { Command } from '@/state/history';
+import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
@@ -2250,16 +2251,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const recordSetSubmission = (text: string): AskSetReplyHandler => {
+    const reply = recordSetRequest(text);
+    const next = { text: '', context: null };
+    publishDraft(next);
+    setAskWorkspaceComposerOccupied(false);
+    return reply;
+  };
+  const recordSetRequest = (text: string): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
     const requestId = createId('ask-set');
     recordMessage(text, requestId);
-    const next = { text: '', context: null };
-    publishDraft(next);
-    setAskWorkspaceComposerOccupied(false);
     setFailure(null);
     return (reply, drafted, _actionId, _savedPhotos, closed) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted, closed));
   };
+  useAskSetFixIngress({ active, projectId: projectScopeId, onRecord: recordSetRequest, onStart: askSet.repeatKeptFix });
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId

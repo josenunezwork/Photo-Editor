@@ -57,11 +57,11 @@ export function useDeferredAskSet(options: {
    * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's
    * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
    */
-  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan) => new Promise<boolean>(settle => {
+  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan, onReply?: AskSetReplyHandler) => new Promise<boolean>(settle => {
     setState({ open: true, onGrid: false });
     setProgress(null);
     setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan, settle }));
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan, settle, ...(onReply ? { onReply } : {}) }));
     // Set code that cannot load starts nothing: the surface's boundary says so, and the offer comes back.
     loadRuntime().catch(() => { setState({ open: false, onGrid: false }); settle(false); });
   }), []);
