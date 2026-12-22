@@ -31,6 +31,8 @@ import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
+import { ProjectStageBar } from './overview/ProjectStageBar';
+import { PROJECT_OVERVIEW_COPY } from './overview/projectOverviewCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
@@ -171,7 +173,7 @@ function CardHubWaiting({ project, cull, onOpen, tabIndex }: {
   project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const status = useHubProjectStatus(project);
-  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} tabIndex={tabIndex} />;
+  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} nextStep={status?.standing?.nextStep} onOpen={onOpen} tabIndex={tabIndex} />;
 }
 
 /** A Keep All Ready still running for this project replaces the (now stale) ready count; opens the project like the strip. */
@@ -183,12 +185,15 @@ function CardKeepingButton({ projectId, label, onOpen, tabIndex }: { projectId: 
   </button>;
 }
 
-function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen, tabIndex }: {
-  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
+function CardWaitingStrip({ projectId, status, secondaryWaiting, nextStep = null, onOpen, tabIndex }: {
+  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; nextStep?: string | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const keeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(projectId));
   if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} tabIndex={tabIndex} />;
-  if (!status) return null;
+  if (!status) return nextStep ? <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center rounded px-1 text-left text-[12px] text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+    data-project-card-next-step={projectId} onClick={() => onOpen(projectId)} tabIndex={tabIndex} type="button">
+    <span className="numeric truncate" title={nextStep}>{nextStep}</span>
+  </button> : null;
   const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} tabIndex={tabIndex} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
     {primary}
@@ -437,7 +442,9 @@ export function ProjectCard({
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
-  const exportedMark = useHubProjectStatus(project)?.kind === 'exported';
+  const reported = useHubProjectStatus(project);
+  const exportedMark = reported?.kind === 'exported';
+  const standing = hubStatus ? reported?.standing ?? null : null;
   const documentCount = project.documents.length;
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
@@ -643,14 +650,19 @@ export function ProjectCard({
             title={PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt)}>
             {meta}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
+          {/* The seat is held before the counts are read, so the card never grows. */}
+          {hubStatus && documentCount > 0 ? <span className="mt-0.5 block h-1" data-project-card-stages={project.id}
+            {...(standing ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
+            {standing ? <ProjectStageBar parts={standing.parts} /> : null}
+          </span> : null}
         </div>
       </button>
 
-      {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
-        ? hubStatus
-          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
-          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
-        : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
+      {!shownIngestPhase ? hubStatus
+        ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+        : (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
+          ? <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+          : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
         : null}
 
       {/* Before the total is known, preparation is a status. Once adding starts,
