@@ -1,5 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Copy, LayoutGrid, Pencil, Trash2 } from 'lucide-react';
+import { Copy, LayoutGrid } from 'lucide-react';
+
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
