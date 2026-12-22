@@ -45,7 +45,8 @@ export function useAskSetReviewLeave({ shown, surface, escape, onClose }: Readon
       const target = event.target;
       const fromPage = target === document.body || target === document.documentElement;
       if (!fromPage && !(target instanceof Element && target.closest(ASK_BOX))) return;
-      if (!surface.current || !sendCardOwnsPageEscape(surface.current)) return;
+      // An open send card has its own Escape, and the review never leaves from behind it.
+      if (!surface.current || document.querySelector('[data-general-image-send-card]') || !sendCardOwnsPageEscape(surface.current)) return;
       event.preventDefault();
       event.stopPropagation();
       escape.current?.();

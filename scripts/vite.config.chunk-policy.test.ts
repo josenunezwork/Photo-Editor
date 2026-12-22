@@ -1564,6 +1564,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/useAskSetInspection.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetKeepUndo.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetPreparation.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/useAskSetReviewLeave.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetSession.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetTiles.ts': ['agent-ask-set', 'agent-run'],
