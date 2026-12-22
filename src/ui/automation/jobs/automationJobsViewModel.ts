@@ -343,11 +343,11 @@ export function automationJobBatchProgress(
   };
 }
 
-/** Every settled target is either processed or skipped; the label keeps that distinction visible. */
+/** Every finished target is either processed or skipped; the label keeps that distinction visible. */
 export function automationJobBatchProgressLabel(
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'processed' | 'skipped' | 'total'>,
 ): string {
-  return `${progress.completed} of ${countNoun(progress.total, 'photo')} settled: ${progress.processed} processed · ${progress.skipped} skipped`;
+  return `${progress.completed} of ${countNoun(progress.total, 'photo')} finished: ${progress.processed} processed · ${progress.skipped} skipped`;
 }
 
 /**
@@ -491,10 +491,14 @@ export function automationJobReportSummary(
     .replace(/fnv1a64:[0-9a-f]{16}/gu, '');
 }
 
-/** Hides legacy short plan markers from Mission-scoped job names. */
+/**
+ * The name a run is shown by. The stored name stays as it was written: an Ask run is only renamed here, and short plan
+ * markers are only hidden here.
+ */
 export function automationJobDisplayName(
   job: Pick<AutomationJobRecord, 'plan'>,
 ): string {
+  if (job.plan.kind === 'interactive-agent-run-v1') return 'Ask run';
   const name = job.plan.recipeSnapshot.name;
   if (
     job.plan.projectMissionScope === undefined ||
@@ -576,7 +580,7 @@ export function automationJobLiveStatus(
   const unit = batchProgress ? 'photos' : 'steps';
   const progressLabel = batchProgress
     ? automationJobBatchProgressLabel(batchProgress)
-    : `${progress.completed} of ${progress.total} ${unit} settled`;
+    : `${progress.completed} of ${progress.total} ${unit} finished or skipped`;
   const currentStep =
     job.steps.find((step) => step.status === 'running') ?? null;
 

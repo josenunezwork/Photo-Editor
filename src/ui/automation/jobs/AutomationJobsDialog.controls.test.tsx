@@ -118,6 +118,10 @@ describe('native acknowledgement presentation', () => {
     expect({ ...saved, attentionReviewedAt: undefined, updatedAt: interrupted.updatedAt })
       .toEqual({ ...interrupted, attentionReviewedAt: undefined });
     expect(coordinator.markJobReviewed).toHaveBeenCalledExactlyOnceWith(interrupted.id);
+    // The confirmation is said once, in the latest result, not again on the run's own row.
+    const said = automationJobControlReturnedText({ kind: 'acknowledge', requested: null }, automationJobSavedControlState(saved));
+    expect(latest().textContent).toContain(said);
+    expect(screen.getByRole('dialog').textContent!.split(said)).toHaveLength(2);
   });
 
   it.each(['close', 'unmount'] as const)('retires a held acknowledgement on %s before native settlement', async (departure) => {
