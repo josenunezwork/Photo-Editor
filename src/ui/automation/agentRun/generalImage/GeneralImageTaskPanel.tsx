@@ -1346,10 +1346,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
     const targetCandidate = presentedSelected;
-    // A second press while Keep runs: the first press reports how it ended.
-    const pressed = state.controller?.getSnapshot();
-    if (pressed?.phase === 'publishing' && pressed.transitionPending) return;
-    reportKeepProblem(null);
     if (!state.controller || state.controller !== currentController.current || !state.view || !targetCandidate || resultSwapPending) {
       reportKeepProblem(KEEP_PROBLEM_COPY.moved); return;
     }
@@ -1360,6 +1356,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
     const live = state.controller.getSnapshot();
+    // A second press while Keep runs: the first press reports how it ended.
+    if (live.phase === 'publishing' && live.transitionPending) return;
+    reportKeepProblem(null);
     const liveSelected = selectedCandidate(live);
     if (live.taskId !== state.view.taskId || live.intentRevision !== state.view.intentRevision || live.transitionPending
       || liveSelected?.id !== targetCandidate.id || liveSelected.pixels !== targetCandidate.pixels
