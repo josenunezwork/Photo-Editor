@@ -259,8 +259,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     if (!open) return;
     const read = readBrandKits(store);
     setState(read);
-    // A logo left behind by a save or delete that never finished. An entry this version cannot read may own one.
-    if (read.status === 'ok' && !read.unreadableCount) void logos.sweep(read.kits.flatMap(brandKitLogoIds));
+    // A logo left behind by a save or delete that never finished. An entry this version cannot read may own one, and
+    // revision 0 means no kit list was found (or could be), which says nothing about whose the logos are.
+    if (read.status === 'ok' && read.revision > 0 && !read.unreadableCount) void logos.sweep(read.kits.flatMap(brandKitLogoIds));
   }, [open, store, logos]);
   // A status line and cached look list belong to the visit that made them: closing resets both.
   useEffect(() => {

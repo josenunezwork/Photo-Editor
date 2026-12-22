@@ -15,9 +15,11 @@ A kit may also hold a logo, a logo for dark backgrounds, a heading font and a bo
 3. **Every logo is stored as a plain PNG** of at most 2048 pixels and 2 MB, made on this device from a PNG, JPEG,
    WebP or SVG. The file's name and metadata are not kept. An SVG is drawn once through an image element, which
    runs no script and loads nothing the drawing links to.
+   Its size is fixed first, and a drawing that expands without limit (nested `<use>` or entities) is refused.
 4. **Order of writes.** The logo is written before the kit that points at it, and a replaced or deleted logo is
    removed after. A step that fails can only leave a row no kit uses; opening Brand Kits removes such rows once
-   they are an hour old, unless an entry is unreadable, since that entry may own one.
+   they are an hour old, unless an entry is unreadable, since that entry may own one,
+   or no kit list was found.
 5. **The logo never leaves the device on its own.** Kits are not in project backups, cloud backup or Ask's
    context, and still are not. `.brand-kit.json` files carry fonts as they carry colors, and leave the logo out;
    the dialog says so after saving one. Erasing this device's data deletes the logo database.

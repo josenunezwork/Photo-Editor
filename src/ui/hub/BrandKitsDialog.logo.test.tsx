@@ -103,6 +103,19 @@ it('leaves no logo behind when the kit itself cannot be saved', async () => {
   await waitFor(async () => expect(await logos.read({ id: written[0]!, width: 6, height: 2, bytes: png(200).byteLength })).toBeNull());
 });
 
+it('sweeps a leftover logo on opening, but none when the kit list is not there to read', async () => {
+  const old = await logos.save(png(200), 0);
+  if (old.status !== 'saved') throw new Error(old.status);
+  const sweep = vi.fn(logos.sweep);
+  show({ storage: null, logos: { ...logos, sweep } });
+  cleanup();
+  expect(sweep).not.toHaveBeenCalled();
+  expect(await logos.read(old.ref)).not.toBeNull();
+  saveBrandKit({ name: 'Shop', swatches: [], lookName: 'White', lookText }, storage);
+  show();
+  await waitFor(async () => expect(await logos.read(old.ref)).toBeNull());
+});
+
 it('deletes the logo with its kit, and the question says so', async () => {
   const logo = await kitWithLogo();
   show();
