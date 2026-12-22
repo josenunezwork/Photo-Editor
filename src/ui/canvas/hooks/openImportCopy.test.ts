@@ -6,7 +6,7 @@ import { nothingOpenableMessage, openTabLimitMessage, PLACE_IMAGE_UNAVAILABLE_ME
 describe('notices for a pick or drop as a whole', () => {
   it('keeps one file its own reason and counts several', () => {
     const text = { name: 'notes.txt', type: 'text/plain' };
-    expect(nothingOpenableMessage([text])).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
+    expect(nothingOpenableMessage([text])).toBe('“notes.txt” is not a kind of file the editor opens. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.');
     expect(nothingOpenableMessage([{ name: 'edit.xcf', type: '' }])).toContain('GIMP .xcf');
     expect(nothingOpenableMessage([text, text, text])).toMatch(/^None of these 3 files can be opened\. The files are unchanged\. Open a JPEG/u);
   });
@@ -21,10 +21,12 @@ describe('open failure copy', () => {
     const message = 'GIMP .xcf files can’t be opened yet. In GIMP, export “edit.xcf” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.';
     expect(unsupportedOpenFileMessage({ name: 'edit.xcf', type: '' })).toBe(message);
     expect(unsupportedOpenFileMessage({ name: 'edit', type: 'image/x-xcf' })).toContain('OpenRaster (.ora)');
-    expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
+    expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(
+      '“logo.svg” is a drawing or page, not a photo, so the editor can’t open it. The file is unchanged. Export it as PNG, then open that copy.',
+    );
     expect(unsupportedOpenFileMessage({ name: 'shot.nef', type: '' })).toBe(openDecodeFailureMessage('raw', 'shot.nef'));
     expect(openBatchFailureMessage([{ name: 'edit.XCF', reason: 'unsupported' }, { name: 'logo.svg', reason: 'unsupported' }])).toBe(
-      '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (file type not supported). Your open work is unchanged.',
+      '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (drawing or page: export it as PNG). Your open work is unchanged.',
     );
     expect(openBatchFailureMessage([{ name: 'edit.xcf', reason: 'damaged' }])).not.toContain('damaged');
   });

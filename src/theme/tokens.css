@@ -119,6 +119,15 @@
   --hairline-fine: rgba(255, 255, 255, 0.14);
   --scroll-thumb: rgba(255, 255, 255, 0.2);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+  /* Layers: what lies over what, app-wide (docs/DESIGN_SYSTEM.md, Layers). A number under 30 is local to one component. */
+  --z-page: 30;
+  --z-cover: 40;
+  --z-notice: 45;
+  --z-dialog: 50;
+  --z-over-dialog: 60;
+  --z-over-studio: 70;
+  --z-safety: 100;
+  --z-safety-confirm: 110;
   --toolbar-w: 52px;
   --panel-w: 288px;
   --topbar-h: 40px;

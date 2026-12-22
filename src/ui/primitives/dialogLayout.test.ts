@@ -202,7 +202,7 @@ describe('dialog layout classes', () => {
 
   it('types the scrim once: no Overlay spells the shared scrim by hand', () => {
     const typed = PRODUCT_SOURCES.filter((path) =>
-      /Overlay\s+className="fixed inset-0 z-50 bg-(?:scrim|black\/55)[ "]/u.test(sourceText(path)));
+      /Overlay\s+className="fixed inset-0 z-dialog bg-(?:scrim|black\/55)[ "]/u.test(sourceText(path)));
     expect(typed.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 

@@ -405,7 +405,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
   'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
   straighten: ['straighten', 'straighten it', 'level the horizon', 'straighten the horizon', 'fix the horizon', 'fix the tilt', 'level it', 'straighten image', 'straighten picture'],
-  'free transform': ['straighten it', 'level the horizon', 'perspective', 'fix perspective', 'correct perspective', 'perspective correction'],
+  'free transform': ['transform', 'straighten it', 'level the horizon', 'perspective', 'fix perspective', 'correct perspective', 'perspective correction'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],

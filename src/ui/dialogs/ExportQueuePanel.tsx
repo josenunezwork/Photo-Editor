@@ -245,6 +245,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
             {dimensionText(dimensions.width!, dimensions.height!)}
           </output>
         </div> : null}
+        {dimensionsAvailable ? <p className="pb-2 text-[11px] leading-4 text-muted">{EXPORT_FLOW_COPY.resampler}</p> : null}
         {dimensionsAvailable ? <ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
           <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
             <DraftNumberInput
@@ -282,7 +283,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         </div>
       </div> : null}
       {showDimensions ? <ClampNotice text={sizeNoticeText ?? limitNote} /> : null}
-      {showDimensions ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FLOW_COPY.resampler}</p> : null}
+      {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <>
         <div className="flex flex-wrap items-center gap-1.5">
