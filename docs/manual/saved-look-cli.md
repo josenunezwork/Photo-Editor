@@ -12,7 +12,7 @@ npm --silent run method -- create --file /shop/studio.look.json --name "Shop stu
 ```
 
 Supply a still 8-bit sRGB PNG for the new mark. The run learns old marks from the
-source photos. Inspect the output before using it in a catalogue. The margin is
+source photos. Inspect the output before using it in a catalog. The margin is
 the space on each side of the product's limiting axis. The look may move the
 product farther from a reserved logo corner to keep the two apart.
 
@@ -24,7 +24,7 @@ included, is placed; the command prints a one-line note. Pass
 `--logo-placement canvas-anchor` to key out an opaque logo's solid background, or
 `--logo-placement legacy` to keep the padded file as drawn. `surface-quad` follows
 the shape of the verified old mark and holds the photo as `logo-uncertain` when
-there is none. A logo with no single background colour to key out is refused
+there is none. A logo with no single background color to key out is refused
 before the look is written.
 
 Use `--when-too-small keep-size` to retain native product scale when the Look would
@@ -226,7 +226,7 @@ held for review.
 ## Keep different brands in one delivery
 
 A look's replacement logo applies to the entire input folder, including nested
-photos. For a catalogue with different marks, run each direct child folder with
+photos. For a catalog with different marks, run each direct child folder with
 its own look and output directory. Put a map like this in `/shop/runs.json`.
 Relative run paths are resolved beside that file.
 

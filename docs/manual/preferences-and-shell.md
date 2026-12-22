@@ -4,12 +4,12 @@
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
 dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
-Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification centre** behind the bell in the
+Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification center** behind the bell in the
 bottom-right corner.
 
 None of them edit pixels. Preferences changes how the workspace is presented; the action bar is a
 shortcut into commands you already have; the handoff pack is a text report about the current state;
-the notification centre is where messages the app already showed you go to be re-read. On Windows
+the notification center is where messages the app already showed you go to be re-read. On Windows
 and Linux, **Cmd** reads as **Ctrl** throughout.
 
 ---
@@ -63,7 +63,7 @@ Workspace** / **Use Pro Workspace**. See
 
 The theme is saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
-native form controls and scrollbars, the browser/PWA chrome colour, and the WebGL canvas backdrop,
+native form controls and scrollbars, the browser/PWA chrome color, and the WebGL canvas backdrop,
 so the solid area around the document matches the surface palette. The accent is
 a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
@@ -91,14 +91,14 @@ names every change it is about to make, for example:
 > Adjust), hide rulers, and hide the pixel grid. The current document, layers, and history stay
 > unchanged.
 
-The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,
+The confirm button is labeled **Reset Workspace**. What the reset restores: the panel dock shown,
 panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Adjust
 expanded; History, Color, Scopes, and Navigator collapsed) or **Layers** as the focused panel in
 Essentials — each without rewriting
 the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
 shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Before/After effects
-comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
-touch the document, and it does not delete presets or saved colours.
+comparison off with its split centered. It does not change the Essentials/Pro choice, it does not
+touch the document, and it does not delete presets or saved colors.
 
 ### Ask
 
@@ -196,7 +196,7 @@ edit again; **Ask** stays available when it is closed. A draft or reply over the
 the strip step aside. Previewing a suggestion on hover or focus changes no History.
 
 Suggestions are resolved from the live command list by stable command id, and a command that is
-currently unavailable is skipped rather than offered greyed-out. The shape of the list depends on
+currently unavailable is skipped rather than offered grayed-out. The shape of the list depends on
 what you are working on:
 
 | Situation | What you get |
@@ -210,7 +210,7 @@ what you are working on:
 | A text layer | **Edit Text** (opens the Adjust panel), **Fit Text to Canvas**, **Center Text in Canvas**, **Copy Text HTML and CSS** |
 | An adjustment layer | **Edit Adjustment** (opens the Adjust panel), **Duplicate Layer**, **New Layer** |
 
-Two of those chips are relabelled for the bar: the text and adjustment entries both run
+Two of those chips are relabeled for the bar: the text and adjustment entries both run
 **Focus Adjust Panel**, and the bar shows them as **Edit Text** and **Edit Adjustment** instead.
 Every other chip carries the command's own palette title, with the menu ellipsis stripped — so
 **Place as Layer…** reads **Place as Layer**.
@@ -307,7 +307,7 @@ section each:
 
 ---
 
-## The notification centre
+## The notification center
 
 A message about something you cannot see on screen — an export, a refusal, an error — is a
 *notification*. When the result is already in front of you, it is its own confirmation. A notification appears briefly over the canvas, and it is kept in a short local history you can
@@ -315,7 +315,7 @@ re-open from the bell.
 
 ### Toasts
 
-Notifications appear stacked at the top-centre of the canvas area. There are three tones, and the
+Notifications appear stacked at the top-center of the canvas area. There are three tones, and the
 tone decides both the styling and the least time it stays:
 
 | Tone | Stays at least | Announced |
@@ -396,7 +396,7 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 
 ## What can go wrong
 
-**"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
+**"Reset Workspace is grayed out."** Nothing has drifted from the defaults, so there is nothing to
 reset; the dialog says *Already the default layout.* beside the button.
 
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
@@ -456,13 +456,13 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 - The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project
-  file and are not synchronised anywhere.
+  file and are not synchronized anywhere.
 - For the authoritative statement of what ships versus what is gated — including hosted-only and
   local-development-only surfaces — see [Capability Matrix](../CAPABILITY_MATRIX.md).
 
 Related reading: [Overview and first run](overview.md) ·
 [Canvas navigation and view](canvas-and-view.md) ·
 [Shortcuts and Search Commands](shortcuts-and-command-palette.md) ·
-[Colour, profiles, and scopes](color-management.md) ·
+[Color, profiles, and scopes](color-management.md) ·
 [Performance, storage, offline, and privacy](performance-and-privacy.md) ·
 [Capability Matrix](../CAPABILITY_MATRIX.md)

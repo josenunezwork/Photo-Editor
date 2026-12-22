@@ -57,8 +57,8 @@ for the current improvement round.
 In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
-single-channel greyscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
-not restricted by the paint target and write every colour channel.
+single-channel grayscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
+not restricted by the paint target and write every color channel.
 Strokes on a layer mask or in Quick Mask are never restricted, because those already have a single
 channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
@@ -143,10 +143,10 @@ status bar says how to open, paste or create a document.
 Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
 when space is tight, then returning to the bar when space is available):
 
-- **Sliders** (labelled `Size`, `Hardness`, `Opacity`, `Flow`, `Smoothing`, `Exposure`, `Rate`, `Strength`,
+- **Sliders** (labeled `Size`, `Hardness`, `Opacity`, `Flow`, `Smoothing`, `Exposure`, `Rate`, `Strength`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
-- **Compact numbers** (labelled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
+- **Compact numbers** (labeled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
   scrub grip with a click-to-type field. Typed values are clamped to the control's range.
 
 Every scrub handle behaves the same way: drag horizontally to change the value, hold **Shift** while
@@ -264,7 +264,7 @@ at the same 192 px diameter.
 ## Brush tips
 
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
-the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
+the Tool Options bar — the button is labeled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
 by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush tips** and, once you import one, shows how
 many slots are used, for example `3 of 24 imported`.
@@ -379,8 +379,8 @@ Tool hint: *"Click to fill similar pixels with the foreground color."*
 bucket click can never paint outside the selection.
 
 **Filling a whole selection.** There is no Edit ▸ Fill menu item, though keyboard shortcuts fill
-directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground colour
-and **Cmd/Ctrl+Backspace** fills with the background colour. With Bucket Fill, you can also set
+directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground color
+and **Cmd/Ctrl+Backspace** fills with the background color. With Bucket Fill, you can also set
 **Fill by** to `Composite`, switch the scope to **Everywhere**, and raise **Threshold** to `255` — every
 pixel then matches, and the selection provides the boundary.
 
@@ -489,7 +489,7 @@ The Size control, status chip and cursor all show the actual repair diameter, up
 Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
-tiles, including overlapping dabs. A cancelled stroke restores its tiles without writing History.
+tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.
 The tool refuses a dab if its brush boundary, source footprint, or transformed layer cannot be represented safely.
 
 In Ask, “remove the spot”, “remove this blemish” and “clean up the dust” arm Spot Healing. Click the spot to apply one repair; Ask returns with Undo beside the receipt.
@@ -510,7 +510,7 @@ canvas, and updates the buffer.
 - Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Drags color** pill.
   Smudge is deliberately iterative: overlapping passes keep pulling color further.
 - Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
-- There is no paint-colour flow and no GIMP-style *no-erasing* option in this version.
+- There is no paint-color flow and no GIMP-style *no-erasing* option in this version.
 - Each stroke retains a full-layer snapshot for Undo, which is why long smudge strokes on a large
   layer are one of the usual causes of history-budget trimming.
 
@@ -603,7 +603,7 @@ nearby texture. Success toast: *Content-aware fill applied*. It commits as **Con
 values. Use it for gradients, skies, and other areas with no texture to reproduce. Success toast:
 *Smooth fill applied*. It commits as **Smooth fill**.
 
-Both work at full size, match the light, colour and grain around the selection, and blend a feathered
+Both work at full size, match the light, color and grain around the selection, and blend a feathered
 edge by its own strength. A large selection on a large photo takes a few seconds; the canvas shows
 progress, and **Cancel** or Escape stops it with nothing changed. Both leave every pixel outside the
 selection untouched, and both preserve the layer's alpha.
@@ -658,8 +658,8 @@ on* above, and the Selections chapter for the full workflow.
 | Search Commands | `Cmd+K` |
 
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
-is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the
-foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
+is active temporarily previews the Eyedropper cursor and color loupe; clicking samples the
+foreground color without switching tools, mutating pixels, or writing History. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their sample source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,

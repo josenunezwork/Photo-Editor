@@ -53,7 +53,7 @@ the canvas in Essentials and at the bottom-left in Pro.
 
 The **Select** menu also offers **Subject**, **Background**, **Replace Background…**, and **Sky…**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection or layer changes until you inspect the preview (**Replace Background…** live-previews choices on the canvas before **Keep**) and confirm (**Use Selection** for selection commands). Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
-The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labelled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
+The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labeled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
 
 After reviewing a **Subject** selection, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, or canvas changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
 
@@ -72,7 +72,7 @@ wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 Modifiers while dragging:
 
 - **Shift** constrains to a square (or circle). It overrides the ratio preset.
-- **Alt/Option** draws from the centre instead of from the corner.
+- **Alt/Option** draws from the center instead of from the corner.
 
 Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Drag** style.
@@ -87,7 +87,7 @@ nothing. History records `Marquee select`.
 **Exact size…** in the Marquee options opens Exact Size Selection, which lets you enter document-space X, Y, Width and
 Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
 seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
-geometry stays visible for correction. Opening and cancelling make no selection change.
+geometry stays visible for correction. Opening and canceling make no selection change.
 
 Apply uses the same native selection operations and creates one History step. A changed document,
 selection, editing session or departed review requires reopening. The action is document-wide,
@@ -132,10 +132,10 @@ Tool options:
 The dotted live segment is a preview only: nothing enters the selection or History until the
 boundary closes. The path solver works in a window around the current anchor and pointer. If that
 window would exceed 1,500,000 pixels — which happens when you move very far from the last anchor —
-the preview turns into a dashed grey straight line for that span. Drop an anchor closer in and edge
+the preview turns into a dashed gray straight line for that span. Drop an anchor closer in and edge
 snapping resumes. History records `Magnetic lasso select`.
 
-### Magic Wand — select by colour similarity (W)
+### Magic Wand — select by color similarity (W)
 
 Click a pixel; the wand selects pixels close enough to it.
 
@@ -146,14 +146,14 @@ Tool options:
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
 | **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | Composite | Which quantity is compared |
 | **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
-| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
+| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbors as connected |
 | **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
 | **Preview** (pressed or not) | — | Pressed | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
-`H`, `S`, and `V` compare hue, saturation, or value; hue treats a grey pixel and a coloured pixel as
+`H`, `S`, and `V` compare hue, saturation, or value; hue treats a gray pixel and a colored pixel as
 maximally different rather than wrapping around an undefined hue.
 
 With **Preview** on, hovering the canvas draws a lower-emphasis blue outline of what a click would
@@ -168,7 +168,7 @@ History records `Fuzzy select`.
 ## Selection algebra: New, Add, Subtract, Intersect
 
 The **Selection mode** toggle in the tool options bar decides how a new shape combines with what is
-already selected. The four buttons are labelled **New**, **Add**, **Subtract**, and **Intersect**.
+already selected. The four buttons are labeled **New**, **Add**, **Subtract**, and **Intersect**.
 
 | Mode | Internal name | Per-pixel rule | Tooltip |
 | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Two different softenings are in play.
 **Antialiasing** is edge coverage from geometry. Marquee and lasso shapes are sampled at four
 sub-positions per pixel, so a diagonal or curved edge lands on partial coverage automatically. There
 is no toggle for this. The wand and Color Range instead expose a smooth-or-hard edge choice (the wand's **Smooth edge** button), because their edge
-comes from a colour comparison rather than from geometry.
+comes from a color comparison rather than from geometry.
 
 **Feather** is a Gaussian blur of the mask. The **Feather** field (0–256 px, default 0) applies it at the
 moment a marquee, lasso, magnetic-lasso, or wand selection is committed. Internally the radius is
@@ -300,7 +300,7 @@ each leave your current selection and your History untouched and say so:
 - "This layer has no light pixels to select."
 
 Each also has its own unavailable sentence for a layer that cannot supply the source at all, rather
-than the generic *unavailable* every greyed command used to share.
+than the generic *unavailable* every grayed command used to share.
 
 ### Color Range…
 
@@ -313,7 +313,7 @@ title names.
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
-| **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
+| **Reference** | a color swatch (`#rrggbb`) | the current foreground color |
 | **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
@@ -347,9 +347,9 @@ While Quick Mask is on:
 - Marching ants for the committed selection are not drawn — the tint replaces them. Wand and Color
   Range *previews* still draw their outlines.
 - **Brush**, **Pencil**, and **Eraser** paint the selection mask instead of any layer:
-  - White paints selection in, black paints it out, mid-greys paint partial coverage. The value used
-    is the sRGB luma of the current foreground colour.
-  - The eraser always removes coverage, whatever the foreground colour is.
+  - White paints selection in, black paints it out, mid-grays paint partial coverage. The value used
+    is the sRGB luma of the current foreground color.
+  - The eraser always removes coverage, whatever the foreground color is.
   - Brush size, hardness, opacity, flow, spacing, smoothing, and custom brush tips all apply.
   - The stroke is not clipped by the selection it is editing, and it works even when the active
     layer is locked, is a group, or does not exist.
@@ -604,7 +604,7 @@ The older reviewed-run selection workflow is retired. Ask and the retained edito
 The same Color Range command is also reachable headlessly through `run-editor-command` with the full
 `editor.select.color-range` parameter set. It commits through exactly the same maths as the dialog,
 and refuses with a code when there is no document ("Color Range needs an open document.") or no rendered canvas ("Color Range needs a rendered document to
-sample."). A colour that matches nothing gives an empty selection.
+sample."). A color that matches nothing gives an empty selection.
 
 ## What can go wrong
 
@@ -675,7 +675,7 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Cancel lasso or magnetic lasso | **Esc** |
 | Clear the wand's hover preview | **Esc** |
 | Constrain marquee to a square | **Shift**-drag |
-| Draw marquee from the centre | **Alt/Option**-drag |
+| Draw marquee from the center | **Alt/Option**-drag |
 | Search Commands | **Cmd/Ctrl+K** |
 
 **Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,

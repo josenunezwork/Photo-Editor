@@ -1,11 +1,11 @@
-# Colour, profiles, and scopes
+# Color, profiles, and scopes
 
-**Quick start:** inspect the imported document’s colour information before correcting it, use the picker and scopes to make measured choices, and verify the exported RGB file in its destination when colour matters.
+**Quick start:** inspect the imported document’s color information before correcting it, use the picker and scopes to make measured choices, and verify the exported RGB file in its destination when color matters.
 
 This chapter covers everything to do with picking, storing, measuring, and
-labelling colour: the Color panel and its picker, foreground/background
-swatches, palettes and harmony rows, selecting by colour, what the document's
-colour settings actually are, how embedded ICC profiles are read and where they
+labeling color: the Color panel and its picker, foreground/background
+swatches, palettes and harmony rows, selecting by color, what the document's
+color settings actually are, how embedded ICC profiles are read and where they
 travel, and the two measurement surfaces — the Scopes panel and the histogram.
 
 Two boundaries up front, so you do not spend time looking for something that is
@@ -15,21 +15,21 @@ not there:
   profile picker, and no simulated output preview. [ADR 0017](../adr/0017-color-managed-output.md)
   records "Managed display / soft-proofing" as future work, explicitly out of
   scope. Nothing in the app performs an ICC transform.
-- **The working colour space is not configurable.** Every document uses the same
+- **The working color space is not configurable.** Every document uses the same
   fixed contract (linear sRGB, 16-bit float, sRGB display). There is no Color
   Settings dialog to change it, and no CMYK or wide-gamut working space.
 
-## Where the colour surfaces live
+## Where the color surfaces live
 
 | Surface | Essentials | Pro |
 | --- | --- | --- |
-| **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the upper group with Layers and History |
+| **Color** panel | Focus Dock tab, labeled **Color** | Dock panel titled **Color**, in the upper group with Layers and History |
 | Foreground/background swatches | Toolbar | Toolbar |
 | **Scopes** panel | Not shown | Dock panel titled **Scopes**, in the **Adjust and tools** group |
 | **Histogram** | **Adjust ▸ Histogram**, or **Search Commands** → **Histogram** | Same |
-| Colour pipeline chip | Not shown | Status bar (wide windows only) |
+| Color pipeline chip | Not shown | Status bar (wide windows only) |
 
-**The Color panel in Essentials** shows the colour field and hue slider, the
+**The Color panel in Essentials** shows the color field and hue slider, the
 foreground/background pair with swap and reset, HEX, and swatches. RGB and HSV
 fields, contrast, **Compare Captured Colors…**, saved picks, saved
 colors, harmony, tints and shades, and recent colors sit in one **More**
@@ -49,28 +49,28 @@ Search Commands (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
 
-The Color dock header carries a badge counting the Palette colours — for example
-`6 in palette`; with no palette or recent colours it is not drawn, and the tooltip still states
+The Color dock header carries a badge counting the Palette colors — for example
+`6 in palette`; with no palette or recent colors it is not drawn, and the tooltip still states
 both counts (*6 palette colors and 3 recent colors*). The Channels header names
 the channels in play, such as `Red`, while painting is restricted or a channel
 is hidden, so a restriction left on shows even with the panel folded.
 
-## Foreground and background colours
+## Foreground and background colors
 
 The defaults are `#F2F2F4` (foreground) and `#17171A` (background).
 
 **Shortcuts**
 
 - `X` — swap foreground and background.
-- `D` — restore the default colours.
+- `D` — restore the default colors.
 - `I` — pick up the Color Picker tool.
 
-**Setting a colour**
+**Setting a color**
 
 The Color panel's top-left tile holds the two swatches (background behind,
 foreground in front). Click either one to make it the active edit target; the
-active target is outlined in the accent colour, and the **FG** / **BG** buttons
-in the row below the tile do the same thing. Every other colour control in the
+active target is outlined in the accent color, and the **FG** / **BG** buttons
+in the row below the tile do the same thing. Every other color control in the
 panel — the spectrum beside the tile, and the HEX / RGB / HSV block above the
 palettes — edits whichever target is active. The heading above the HEX row reads
 **Foreground** or **Background** so you always know.
@@ -85,14 +85,14 @@ palettes — edits whichever target is active. The heading above the HEX row rea
   bad value turns the field red and shows *"Invalid foreground HEX. Use #RGB or
   #RRGGBB."*
 - **RGB inputs** are 0–255. **HSV inputs** are 0–360 (H), 0–100 (S), 0–100 (V).
-- Clicking a swatch directly opens the browser's native colour input, so an OS
-  colour picker is always available as a fallback.
+- Clicking a swatch directly opens the browser's native color input, so an OS
+  color picker is always available as a fallback.
 
 RGB and HSV fields keep the text you are editing. Blank, incomplete and composing input does not
-preview a new colour. Enter settles a valid value; Escape restores the edit's original colour only
-while it still owns that preview. A newer colour choice is preserved. HSV also remembers your hue
+preview a new color. Enter settles a valid value; Escape restores the edit's original color only
+while it still owns that preview. A newer color choice is preserved. HSV also remembers your hue
 at gray and your saturation at black: from black, H=240, S=100, V=100 builds blue. These hints are
-local to the mounted panel and reset when another colour source replaces the working colour.
+local to the mounted panel and reset when another color source replaces the working color.
 Spectrum changes use the same hints; canceling an owned spectrum edit restores its original intent.
 
 **Buttons on the HEX row** (left to right): pipette (Chromium only), paste,
@@ -105,7 +105,7 @@ copy HEX, copy CSS token.
   `Esc` is not treated as an error.
 - **Copy** puts the uppercase HEX on the clipboard. **Copy CSS token** puts a
   single custom property for that swatch. **Paste** accepts a HEX value or a CSS
-  colour token snippet.
+  color token snippet.
 
 The same actions exist as menu commands (Pro menu; Search Commands in Essentials):
 **Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
@@ -121,7 +121,7 @@ Press `I` or choose the pipette in the toolbar. Click the canvas to sample.
 
 - **Sets** — **Foreground** / **Background**. The tooltip states the rule: click
   updates the chosen swatch and Alt-click updates the other one, with their live
-  colours, the source and the sample area.
+  colors, the source and the sample area.
 - **Sample** — **All layers** samples the visible merged composite; **This layer**
   samples only the active raster layer.
 - **Area** — `Point` (one pixel), `3×3`, or `5×5` (averaged area).
@@ -146,7 +146,7 @@ palette under `copy sampled hex`, `save picked color`, `send sample to backgroun
 swatch`.
 
 In the Pro workspace on a very wide window, the status bar previews the *next*
-pick before you have made one — labelled `Pick:`, for example `FG · Merged ·
+pick before you have made one — labeled `Pick:`, for example `FG · Merged ·
 3×3` — and after a pick switches to `Last pick:` with the sampled value, target,
 source, sample size, and coordinates.
 
@@ -209,7 +209,7 @@ contrast ratio between the current foreground and background.
 - One button sets a readable foreground; the … menu beside it copies the contrast
   summary (the foreground/background pair, the ratio, and its rating, for handoff
   notes), copies CSS variables plus a sample class for the pair, or reviews both
-  colours for the Saved palette. The readable-foreground action picks whichever of `#000000` or
+  colors for the Saved palette. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
 - Menu equivalents, all under the **Color Palette** submenu (Pro menu; Search Commands in Essentials):
   **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
@@ -227,11 +227,11 @@ the pixels in the document.
 
 The Color panel has five swatch sections. Clicking any swatch applies it to the
 current edit target (foreground or background), and every tooltip names both the
-colour and the target it will fill.
+color and the target it will fill.
 
-**Swatches** — sixteen fixed starter colours. Not editable.
+**Swatches** — sixteen fixed starter colors. Not editable.
 
-**Palette** — your persistent palette, capped at **24** colours and stored in this
+**Palette** — your persistent palette, capped at **24** colors and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the
 tooltip warns *"Saved palette full. Saving a new color removes the oldest saved
 color."* The panel provides **Undo Palette Change** for the most recent palette mutation,
@@ -245,12 +245,12 @@ Header actions:
   captured colors. If Saved changes, **Recalculate** admits the new palette while preserving the
   selected subset. Adding makes one palette change with the existing palette Undo. Disabled with
   no document open.
-- **Paste HEX/CSS palette from clipboard** — accepts a HEX list or CSS colour
+- **Paste HEX/CSS palette from clipboard** — accepts a HEX list or CSS color
   tokens; reviews the first 24 recognized unique colors in their incoming order.
 - **Clear**, **Copy** (HEX list), **Copy CSS tokens** (numbered `:root`
   variables in the form `--gimpshop-palette-01`), **Sort by hue** ("by hue, then
-  neutrals light to dark"), and **Save active colour**.
-- Hovering a saved swatch reveals a small ✕ to remove that one colour.
+  neutrals light to dark"), and **Save active color**.
+- Hovering a saved swatch reveals a small ✕ to remove that one color.
 
 **Review before adding.** In the Color panel, Paste, Save Contrast Pair, Save Recent Colors,
 Harmony, Tints & Shades and captured sample saves open **Review Saved Palette**. The dialog shows
@@ -270,19 +270,19 @@ eight, and each one's Remove badge is a full-size target that is always visible
 rather than appearing on hover. With a mouse or trackpad the palette is
 unchanged.
 
-**Harmony** — five swatches derived from the active colour by hue rotation:
+**Harmony** — five swatches derived from the active color by hue rotation:
 **Complement** (180°), **Analog -30**, **Analog +30**, **Triad +120**, **Triad
 +240**. Saturation and value are preserved. The **+** saves all five to the palette;
 the … menu copies them as HEX or as CSS tokens.
 
-**Tints & Shades** — six swatches mixing the active colour toward white or
+**Tints & Shades** — six swatches mixing the active color toward white or
 black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shade
 70**. Same header actions.
 
-**Recent** — the last **12** colours whose application has settled on either swatch, newest first;
-the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
-gesture restores its starting colour and adds no recent entry.
-Recent colours are **session-only**: they start empty every time the app loads
+**Recent** — the last **12** colors whose application has settled on either swatch, newest first;
+the section header counts how many of the 12 slots are in use this session. A canceled spectrum
+gesture restores its starting color and adds no recent entry.
+Recent colors are **session-only**: they start empty every time the app loads
 and are not persisted. The **+** saves them all into the palette;
 the … menu copies them as HEX or CSS tokens, or clears them.
 
@@ -292,7 +292,7 @@ Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Sav
 to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 `saved palette css`, `sort saved hue`, `recent css tokens`.
 
-## Selecting by colour: Select ▸ Color Range
+## Selecting by color: Select ▸ Color Range
 
 **Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
 close to the reference color, across all visible layers."* It is global —
@@ -300,7 +300,7 @@ it does not care where you clicked.
 
 Controls:
 
-- **Reference** — a colour input plus its HEX readout.
+- **Reference** — a color input plus its HEX readout.
 - **Select by** — **Composite**, **Red**, **Green**, **Blue**, **Alpha**,
   **Hue**, **Saturation**, or **Value**.
 - **Combine** — **New**, **Add**, **Subtract**, **Intersect**.
@@ -312,7 +312,7 @@ The canvas previews the match live while the dialog is open. **Select Colors** c
 it as one undoable step. The command is disabled with no document open
 ("Open or create a document first").
 
-## The document's colour settings
+## The document's color settings
 
 Every document is created with one fixed contract, and there is no UI to change
 it:
@@ -336,7 +336,7 @@ Rendering intent and black-point compensation are fixed document settings, not e
 The browser performs the import conversion before GIMPshop Web receives the pixels; the app retains
 the embedded profile bytes and name as metadata but does not apply a second ICC transform.
 
-**Where you can read this.** The **Pro** status bar shows a colour pipeline chip
+**Where you can read this.** The **Pro** status bar shows a color pipeline chip
 on wide windows (1280 px and up). Essentials does not show it, and with no
 document open the status bar drops to its "No document" form and the chip
 disappears entirely:
@@ -374,7 +374,7 @@ is rejected. A malformed profile is not fatal: profile inspection is wrapped so
 that "a malformed ancillary profile must not make an otherwise decodable image
 impossible to open" — the image opens as unmanaged instead.
 
-When a valid profile is found, the app reads its description, colour space
+When a valid profile is found, the app reads its description, color space
 (usually `RGB`), profile connection space, version, byte length, and a short
 fingerprint, and shows them as the document's source profile.
 
@@ -383,7 +383,7 @@ decode time, in the browser: `createImageBitmap` applies the embedded profile,
 and the result is drawn into an explicitly sRGB surface before the WebGL upload.
 For a profile other than sRGB, the import notice states it plainly (an sRGB
 photo opens without a notice, because nothing visible changed). This includes ordinary
-sRGB files: the profile still appears in document colour information, without interrupting
+sRGB files: the profile still appears in document color information, without interrupting
 you with a conversion notice. For a different embedded profile, the notice reads:
 
 > This photo’s colors (`<profile name>`) were converted to sRGB for editing.
@@ -393,9 +393,9 @@ live in that space**. They are not used to render, convert, or proof anything.
 
 **Where the profile travels.**
 
-| Path | Behaviour |
+| Path | Behavior |
 | --- | --- |
-| `.gimpshop` project | Round-trips. The bytes are stored as the archive asset `profiles/source.icc` and the summary lives in the manifest's colour settings. |
+| `.gimpshop` project | Round-trips. The bytes are stored as the archive asset `profiles/source.icc` and the summary lives in the manifest's color settings. |
 | PSD export | Omitted, with the warning *"The source ICC profile cannot be written in PSD exports and was omitted."* |
 | OpenRaster | No profile handling. |
 | Encoded raster exports | The writer uses sRGB for the converted pixels. |
@@ -438,13 +438,13 @@ the top of the panel:
   monitor. Graticule lines are drawn at 0 / 25 / 50 / 75 / 100.
 - **Parade** — caption: *"Red, green and blue side by side. One that sits higher
   is a color cast."* Three side-by-side waveforms, one per channel;
-  a channel sitting consistently higher or lower than its neighbours in a tonal
+  a channel sitting consistently higher or lower than its neighbors in a tonal
   band is the cast.
 - **Vector** — the vectorscope. Caption: *"Angle is hue. Distance from the center
-  is saturation."* The centre is neutral; the graticule
-  draws saturation rings at 0.5 and 0.75 of the radius, a centre cross, and
+  is saturation."* The center is neutral; the graticule
+  draws saturation rings at 0.5 and 0.75 of the radius, a center cross, and
   target marks for red, magenta, blue, cyan, green, and yellow at their standard
-  chroma angles. Plotted points are tinted with their own source colour.
+  chroma angles. Plotted points are tinted with their own source color.
 
 All three accumulate density additively, so overlapping samples build a glow.
 
@@ -470,18 +470,18 @@ Navigator panel follows the same rule.
 **Window ▸ Panels ▸ Channels** (in Essentials: **Window ▸ Panels ▸ Channels in Pro**) does the two things a retoucher reaches a Channels
 panel for: looking at one channel, and painting into one channel.
 
-Click a channel row and the canvas shows that channel as greyscale — the raw
+Click a channel row and the canvas shows that channel as grayscale — the raw
 component, so a pure red area reads as white under Red and black under Green.
 The same click makes it the **paint target**: Brush, Pencil, Eraser, and fill
 strokes then write only that channel and leave the others exactly as they were
 (see [Painting](painting.md#painting-into-one-channel)).
 
 The eyeball column is separate from the row selection, exactly as it is in
-Photoshop. Turn the RGB row's eye back on and the canvas returns to full colour
+Photoshop. Turn the RGB row's eye back on and the canvas returns to full color
 while your stroke still writes only the channel you selected — which is how you
 paint a channel while watching the result.
 
-The **Alpha** row shows the document's composite transparency as greyscale. It
+The **Alpha** row shows the document's composite transparency as grayscale. It
 is there to look at: selecting it does not re-aim the brush, because
 transparency is edited with the eraser and with masks rather than by painting a
 channel.
@@ -490,7 +490,7 @@ The restriction reaches six tools — **Brush**, **Pencil**, **Eraser**, **Bucke
 Fill**, **Dodge / Burn** and **Sponge** — the ones that write through the paint
 coverage pass, which is where the channel write mask lives. Six others do not:
 **Gradient**, **Clone**, **Healing Brush**, **Blur / Sharpen**, **Smudge** and
-**Liquify** write every colour channel whatever is targeted here. While a
+**Liquify** write every color channel whatever is targeted here. While a
 restriction is on, a line under the rows says what painting changes and its info
 button lists both halves, read from the tool registry rather than from a
 list someone has to remember to update.
@@ -530,7 +530,7 @@ text layer leaves it empty.
 
 - **Histogram channel** — `RGB`, `R`, `G`, `B`. `RGB` overlays all three channel
   areas with the luminance line on top; a single channel is shown solo in its own
-  colour.
+  color.
 - **Histogram scale** — `Lin` ("Linear scale") or `Log` ("Log scale — reveals
   detail hidden under tall spikes").
 
@@ -541,16 +541,16 @@ output** checkboxes. **Curves** offers the same five channels (hiding the RGB hi
 control-point graph (double-click to add a point), a **Reset channel** button,
 and a live point count. **Color Temperature** also provides a **Pick neutral point on photo**
 white-balance eyedropper. Graph guides, the neutral/value curve, and red, green, and blue channel
-marks use theme-aware graph colours, so their meaning remains distinct on both the dark and light
+marks use theme-aware graph colors, so their meaning remains distinct on both the dark and light
 workspace surfaces.
 
 **Histogram-driven corrections** on the Image menu:
 
 - **Auto Levels** — per-channel contrast stretch (red, green, blue independently).
-- **Auto Color** — the same stretch plus a per-channel gamma that neutralises the
+- **Auto Color** — the same stretch plus a per-channel gamma that neutralizes the
   midtone.
 - **Auto Contrast** — a stretch of the luminance channel only.
-- **Auto White Balance** — grey-world channel gains, clamped to 0.4–2.5.
+- **Auto White Balance** — gray-world channel gains, clamped to 0.4–2.5.
 
 The first three clip 0.4% of the samples off each end before measuring; Auto
 White Balance does not clip at all — it reads each channel's mean over the whole
@@ -561,15 +561,15 @@ correct white balance cast`.
 
 ## The pixel provenance inspector
 
-**View ▸ Inspect Pixel Provenance** answers "why is *this* pixel this colour?".
+**View ▸ Inspect Pixel Provenance** answers "why is *this* pixel this color?".
 Choose it, then click the image; the toast reads *"Click the image to inspect its
 pixel provenance."*
 
-The dialog is titled **Pixel provenance**. Each row shows this pixel's colour after one step, top to
+The dialog is titled **Pixel provenance**. Each row shows this pixel's color after one step, top to
 bottom in the order they apply.
 
 - A summary block names the coordinate, the largest contributor (for example
-  *Curves on “Grade” moved this pixel most (ΔE 6.12).*), and the final colour.
+  *Curves on “Grade” moved this pixel most (ΔE 6.12).*), and the final color.
 - One closed section per contributing layer, headed with the layer name and its step count; opened, it shows a `Mask N% · Opacity N% · <blend mode>` line and
   the layer's table. Columns are **Step**, **Change**, and **Result**.
 - Steps cover the layer source, each adjustment, layer styles, the mask,
@@ -607,7 +607,7 @@ There is no document, or no rendered composite to read. Open a document and let
 it render.
 
 **Color Range selected nothing.**
-Raise the threshold or pick a reference colour closer to what is actually in the
+Raise the threshold or pick a reference color closer to what is actually in the
 image.
 
 **"Layer sample unavailable" / "Layer sample locked" on the Color Picker.**
@@ -635,7 +635,7 @@ browser reports the document is not focused, the message adds *"Click inside the
 editor and try again."*
 
 **"Invalid foreground HEX. Use #RGB or #RRGGBB."**
-The HEX field rejects anything else. `Esc` reverts to the current colour.
+The HEX field rejects anything else. `Esc` reverts to the current color.
 
 **The status bar reads `RGB/Linear U8`.**
 This device's WebGL2 has no `EXT_color_buffer_float`, so compositing is running
@@ -660,15 +660,15 @@ over 16 MiB is rejected the same way.
 | Action | Where |
 | --- | --- |
 | Swap foreground / background | `X` |
-| Restore default colours | `D` |
+| Restore default colors | `D` |
 | Color Picker tool | `I` |
 | Sample into the opposite swatch | Alt-click with the Color Picker |
 | Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
 | Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes** (Essentials: **Scopes in Pro**); palette `focus scopes panel` |
-| Read the colour pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
+| Read the color pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |
 | Contrast handoff | **Edit ▸ Color Palette ▸ Copy Contrast Summary**, **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** |
 | Explain one pixel | **View ▸ Inspect Pixel Provenance** |
-| Deep-colour output | **File ▸ Export Image…** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |
+| Deep-color output | **File ▸ Export Image…** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |

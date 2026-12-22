@@ -35,7 +35,7 @@ warning above the three options, not a tooltip and not a first-run notice:
 > Regional Blur is cosmetic only, not redaction: details can remain recognizable or recoverable. Use
 > Opaque Cover for sensitive information.
 
-The **Regional Blur** radio option is itself labelled **Regional Blur — cosmetic only, not
+The **Regional Blur** radio option is itself labeled **Regional Blur — cosmetic only, not
 redaction**, is described by that warning through `aria-describedby`, and the explanatory line under
 the fieldset repeats it when Regional Blur is the current choice:
 
@@ -43,12 +43,12 @@ the fieldset repeats it when Regional Blur is the current choice:
 > recognizable or recoverable. Use Opaque Cover for sensitive information, then review the exact PNG.
 
 The same sentence appears in two further places: the **Regional Blur May Fit** advisory that a
-recognised local goal can raise in the AI Treatment composer, and the **Choose a Regional
+recognized local goal can raise in the AI Treatment composer, and the **Choose a Regional
 Treatment** capability-gap card. Inside the data model, the blur's own treatment descriptor records
 `privacyClass: 'cosmetic-only-not-redaction'`, and that literal string is part of what a Regional
 Blur receipt is validated against.
 
-**If you are blurring a face, a licence plate, a screen, a badge, or a document to protect someone,
+**If you are blurring a face, a license plate, a screen, a badge, or a document to protect someone,
 choose Opaque Cover instead.** Opaque Cover is described as making *"Selected output pixels become
 exact black at full opacity in a new flattened PNG copy"* — and even that line adds *"This covers
 pixels only; it does not delete the original."*
@@ -83,7 +83,7 @@ the displayed low-resolution PNG and exact query"*, and *"The browser never rece
 the local companion authenticates separately."* This provider disclosure is separate from Cloud
 backup: consenting to planning neither enables backup nor uploads the project archive.
 
-### Cancelling does not un-send
+### Canceling does not un-send
 
 While a planning request is in flight, the workspace footer reads *"Planning is active. Use the
 visible cancel action before leaving; content already sent cannot be retracted."* **Cancel Planning**
@@ -227,7 +227,7 @@ thumbnail, title, path, or other project metadata is attached.
 If a supported metadata interpretation comes back, the app strictly revalidates the proposed local
 rule and shows every predicate, ordering choice, and maximum. Choose **Replace Local Match Rules** to
 apply it; until then it changes nothing. Visual or subject-matter criteria stop for human review,
-unsupported criteria create no rule, and a failed or cancelled attempt never auto-selects photos,
+unsupported criteria create no rule, and a failed or canceled attempt never auto-selects photos,
 starts a treatment, or retries.
 
 #### Batch Treatment Scope provenance
@@ -253,7 +253,7 @@ reduce the reviewed target set. How Jobs displays it is described in
 
 ### Choosing an approach
 
-Two cards form a radio group labelled *AI treatment approach*:
+Two cards form a radio group labeled *AI treatment approach*:
 
 - **Describe the Outcome** — *"No Before/After images are required. Describe the finished result in
   your own words; GIMPshop Web plans compatible steps and flags anything it cannot run safely."*
@@ -326,7 +326,7 @@ Before you can consent you must look at exactly what would be sent. **Show What 
 prepares the low-resolution, grid-painted previews locally — *"The grid is painted into each image;
 it is never recreated with CSS. Preparing a preview does not contact Gemini."*
 
-A **Gemini Request Preflight** table then itemises **Selected route**, **Exact previews**,
+A **Gemini Request Preflight** table then itemizes **Selected route**, **Exact previews**,
 **Planning Preview**, **Canary and exports**, **Consent and transfer**, and **Provider boundary**,
 with **Review Exact Previews** to jump back.
 
@@ -394,7 +394,7 @@ prepared preview, or consent.
 
 For an eligible local-companion treatment plan, a **Planning Receipt** can be copied or downloaded
 as soon as the plan is ready, again during canary review before approval, and — after you queue
-the reviewed plan — from **Jobs**. It is labelled **Unverified Reported Planner** and is a local
+the reviewed plan — from **Jobs**. It is labeled **Unverified Reported Planner** and is a local
 correlation handoff, not a billing record, a provider attestation, or permission to queue, retry,
 or run work. It includes only the reported route/model/role and safe planning activity; actual
 usage, goals, prompts, images, provider output, credentials, and project/job/target identity are
@@ -404,7 +404,7 @@ reports, target-results CSV, receipts, or artifacts, and the record stays in **H
 
 ### The canary
 
-**Applying Disposable Canary** cannot be cancelled — *"The disposable canary is finishing and cannot
+**Applying Disposable Canary** cannot be canceled — *"The disposable canary is finishing and cannot
 be canceled. The remaining n targets are held."* — and **Review Disposable Canary** then shows
 **Canary · Before → Result** side by side, plus the goal and the mutation steps. In Before & After
 mode, review **Original → Desired Result** separately from **Canary Before → Canary Result** —
@@ -464,7 +464,7 @@ the final report all live in **Jobs** — see [Automation, recipes, and batches]
 A finished job can carry a second, purely descriptive record: for each target the batch touched,
 what the pixels did between the committed state before the recipe ran and the committed state
 after. Eight deterministic checks compute it on this device from numbers the run already held —
-clipped highlights and shadows, the grey-world white-balance ratio, the highlight-to-shadow zone
+clipped highlights and shadows, the gray-world white-balance ratio, the highlight-to-shadow zone
 spread, chromatic pixels pinned at a gamut edge, emptied tone-histogram bins, and mean perceptual
 change. Nothing is sent anywhere and no provider sees any of it.
 
@@ -628,7 +628,7 @@ replayable-step-change signals — no outcomes or prompts, ids or fingerprints, 
 capability-gap/annotation prose, images, or paths. The comparison is revalidated before copying or
 downloading; stale state fails safely and leaves the current plan unchanged.
 
-**Review Candidate Plan** opens a modal labelled **Local Review**, **Unverified Proposal**, and
+**Review Candidate Plan** opens a modal labeled **Local Review**, **Unverified Proposal**, and
 **Current Plan Unchanged** that identifies a **Local Companion Proposal** or **Imported Plan** and
 shows the requested outcome (or the imported-plan fallback), scope totals, allowlisted replayable
 steps, and a correlation-only fingerprint. The exact proposal JSON stays out of the page until you
@@ -650,7 +650,7 @@ the disclosed revision text, the gridded representative, the selected-target cou
 index, and bounded schemas; the loopback companion additionally receives the identity/version
 witnesses described above and does not forward them. The retained plan and its review artifacts,
 titles, filenames, paths, and other images do not leave the device. The revised result is staged in
-the same **Plan Comparison**; cancelling, failure, and late or stale results leave the baseline in
+the same **Plan Comparison**; canceling, failure, and late or stale results leave the baseline in
 place, and a changed project invalidates it. Static and production builds omit the provider
 revision but can import and review plans and use the same local review exports.
 
@@ -678,7 +678,7 @@ action the app revalidates the handoff against the current project and converts 
 replayable recipe, the exact ordered targets, and the exact representative; its provenance is
 neutral local conversion, not a model result. The one-time and planning-only counts are checked
 pairwise against the canonical handoff and the current source plan, so mixed lanes stay correctly
-identified. In AI Treatment the imported plan is labelled **Project Intent Handoff** and **Local
+identified. In AI Treatment the imported plan is labeled **Project Intent Handoff** and **Local
 Only · Unverified Proposal · Fresh Canary Required**, with **Review Excluded Items in Project
 Intent** to go back.
 
@@ -714,7 +714,7 @@ The lane is headed **Local Region Treatment** and badged **Local Only** / **No P
 The header tracks position — *Target n of m*, plus download-request and skipped counts. For each
 target:
 
-1. **Load Source Locally** materialises the exact full-resolution source. **Skip Target** moves on
+1. **Load Source Locally** materializes the exact full-resolution source. **Skip Target** moves on
    (with a **Skip This Target?** confirmation once you have work in progress).
 2. Three panels appear: **Source**, **Mask**, and **Result**.
 3. **Choose Local Treatment** — see below. Nothing is preselected.
@@ -804,7 +804,7 @@ Two things to know:
   one, so a device's first use transfers roughly 26 MB raw for the selected loader/runtime plus
   model, while the full static set — both JavaScript loaders and the notice included — is
   35,621,077 bytes (about 35.6 MB). This is local inference, not a provider image request, and not
-  a promise that a proposed mask will be accurate for your image. Model source, SHA-256, and licence
+  a promise that a proposed mask will be accurate for your image. Model source, SHA-256, and license
   attribution are in [`src/assets/models/README.md`](../../src/assets/models/README.md).
 - **Background masks are narrower than the others.** Choose **Regional Blur** before accepting
   a Background mask. Only that accepted Background handle can enter the Regional Blur path: it
@@ -950,7 +950,7 @@ See [Ask](ask.md) for its on-device and optional model routes. The [capability m
 
 ## What can go wrong
 
-**The AI & Automation button is greyed out**
+**The AI & Automation button is grayed out**
 Either the project has no documents, or files are still being added: **Finish adding files before
 automating this project.** Wait for ingest to settle.
 
@@ -1031,7 +1031,7 @@ Consent is bound to the project state you reviewed. Re-check and re-consent.
 
 **"The prior request was sent or may have been sent. GIMPshop Web cannot retract content already
 sent to Google; confirm fresh consent before another provider attempt."**
-Exactly what it says. A cancelled request is not an un-sent request.
+Exactly what it says. A canceled request is not an un-sent request.
 
 **"Automation is unavailable because this browser session cannot coordinate edits across tabs…"**
 The Web Locks API is missing or the context is insecure, so queueing is refused rather than degraded.

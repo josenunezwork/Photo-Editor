@@ -20,14 +20,14 @@ https://github.com/user-attachments/assets/0d5494b2-9239-41b7-a23e-de38794226a8
 
 **[Open the video file (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
 Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
-real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labelled on screen. Every
+real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labeled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
 [Full quality (2880×1800, 60 fps, about 23 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
-algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
-filters, selections and colour management. Layers are composited on the GPU with WebGL2 in linear
+algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and color operations,
+filters, selections and color management. Layers are composited on the GPU with WebGL2 in linear
 light. Every adjustment stays an editable node, so nothing is baked into pixels until you export.
 The default build is a static site with no upload path. You can install it as an app and use it
 offline.
@@ -51,15 +51,15 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="Two recolours in Ask: one Point click outlines a desk lamp's shade and “make it green” turns it green; then a Brush stroke over a white sneaker and “make this black” turns it black, each shown as a draft with Before, Discard and Keep" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="Two recolors in Ask: one Point click outlines a desk lamp's shade and “make it green” turns it green; then a Brush stroke over a white sneaker and “make this black” turns it black, each shown as a draft with Before, Discard and Keep" width="800" />
 
-*Point or Brush marks the part, one sentence changes its colour, on this device ([Ask](./docs/manual/ask.md)).*
+*Point or Brush marks the part, one sentence changes its color, on this device ([Ask](./docs/manual/ask.md)).*
 
 The feature counts below come from the runtime registries:
 
-- **62 operations** — tone, colour, blur, sharpen, noise, pixel, stylize and distort.
+- **62 operations** — tone, color, blur, sharpen, noise, pixel, stylize and distort.
 - **8 layer styles** — drop and inner shadow, outer and inner glow, bevel and emboss, stroke, and
-  colour and gradient overlay.
+  color and gradient overlay.
 
 | | |
 |---|---|
@@ -71,9 +71,9 @@ The feature counts below come from the runtime registries:
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
 **File formats.** Open PNG, JPEG, WebP, TIFF, HEIC/HEIF (phone photos, decoded on the device with
-their colour profile) and DNG camera raw, plus any other image type your browser can decode.
+their color profile) and DNG camera raw, plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
-The native `.gimpshop` format keeps layers, masks, effect stacks, text and colour profiles.
+The native `.gimpshop` format keeps layers, masks, effect stacks, text and color profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
 when something cannot be kept. Other camera RAW formats are not supported.
 See [Documents and files](./docs/manual/documents-and-files.md).
@@ -81,7 +81,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 ### Projects
 
 <a href="./docs/readme/readme-project-hub.jpg">
-  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight colour-labelled projects as photo mosaics" width="800" />
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight color-labeled projects as photo mosaics" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
@@ -102,9 +102,9 @@ See [The Project Hub](./docs/manual/project-hub.md).
   <img src="./docs/readme/readme-project-photos.jpg" alt="A project page with a suggested look, Before and After cards and the photo grid" width="800" />
 </a>
 
-### Project methods: one edit for a whole catalogue
+### Project methods: one edit for a whole catalog
 
-Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
+Use this to keep a product-photo catalog consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
 <img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the Before and After sample pairs fill in on one white background, then the Soft Shadow toggle is turned on and the pairs update" width="800" />
@@ -127,7 +127,7 @@ photos, run it on hundreds of photos on the device, review the results, then exp
 *Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
 
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
-  from labelled examples. Some photos are held back as an unseen test and are never sent to the
+  from labeled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
 
 The same work runs from the command line. These commands work offline and make no model provider
@@ -144,8 +144,8 @@ requests, except `catalogue:fix --class-cascade` (unless you add `--no-paid`) an
 | `npm run catalogue:fix` | Write corrected candidates from a consistency report. |
 | `npm run catalogue:tone` | Apply an explicit tone policy to a folder. |
 
-Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.md),
-[Compare and normalize a catalogue](./docs/manual/catalogue-consistency.md),
+Originals are never changed. See [Prepare a catalog](./docs/manual/catalogue.md),
+[Compare and normalize a catalog](./docs/manual/catalogue-consistency.md),
 [Apply a saved look from the command line](./docs/manual/saved-look-cli.md) and
 [Repeat a recorded automation on a folder](./docs/manual/automations.md).
 
@@ -241,7 +241,7 @@ browser it adds:
   and a notice when the run finishes.
 
 There is no download. You build the app on your own Mac; it is signed ad hoc only (not with a
-developer identity, not notarised), has no auto-update, and is never published. The shell itself
+developer identity, not notarized), has no auto-update, and is never published. The shell itself
 sends nothing off the device; the engine follows the same sending rules as in the browser. See
 [desktop/README.md](./desktop/README.md).
 
@@ -310,7 +310,7 @@ has been built (`npm run native:jpeg-turbo`).
 | `src/model` | Document, layer, mask and selection types |
 | `src/state` | Zustand store and undo history |
 | `src/tools` | Paint, selection and crop algorithms |
-| `src/lib` | Pure modules grouped by subject, including automation, colour, export and project code |
+| `src/lib` | Pure modules grouped by subject, including automation, color, export and project code |
 | `src/ui` | React panels, canvas, menus and dialogs |
 | `src/automationRuntime` | The live automation bridge in the app |
 | `scripts/` | Checks, the gate and the command-line pipelines ([index](./scripts/README.md)) |
@@ -331,7 +331,7 @@ data, recents, local analytics and file handles never leave the device in any bu
 **Optional hosted mode.** A separate hosted build adds passwordless sign-in with a CAPTCHA,
 admission leases for a limited pool of free seats, and billing. It is not available offline. It
 uploads project content only when a signed-in user turns on **Cloud backup** for one project. That
-uploads the project's metadata (name, notes, colour tag, thumbnails, ratings and flags) and the
+uploads the project's metadata (name, notes, color tag, thumbnails, ratings and flags) and the
 `.gimpshop` archive of each stored document to a private, owner-scoped store. It does not upload
 version history or files linked from disk. See
 [What leaves your device](./docs/manual/performance-and-privacy.md#what-leaves-your-device) and

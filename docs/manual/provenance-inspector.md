@@ -1,9 +1,9 @@
 # The pixel provenance inspector
 
-The Pixel Provenance Inspector answers one question: *why is this pixel this colour?* You point at a
+The Pixel Provenance Inspector answers one question: *why is this pixel this color?* You point at a
 single pixel, and the app replays the compositor's own pipeline for that coordinate — the source
 sample, every adjustment node in order, every enabled layer style, the mask, the opacity, and the
-blend with the backdrop — and shows you the colour after each of those checkpoints, for every visible
+blend with the backdrop — and shows you the color after each of those checkpoints, for every visible
 layer.
 
 It is a read-only tool. It makes no edit, adds no history entry, does not mark the document dirty,
@@ -16,14 +16,14 @@ updating afterwards.
 
 ## What the inspector is, and what it is not
 
-**It is** a set of real renders. Each row you see is a colour that the WebGL compositor actually
+**It is** a set of real renders. Each row you see is a color that the WebGL compositor actually
 produced for a variant of your document in which everything after that checkpoint has been
 temporarily removed. No blend equation, mask, layer style, clipping rule, or operation is
 re-implemented in TypeScript for the purpose of explaining it — the same shaders that draw your
 canvas produce the numbers in the table.
 
-**It is not** a colour picker, an eyedropper, or a measurement tool for exports. It reports what
-the on-screen composite contains at one coordinate, broken down by stage. If you want a colour to
+**It is not** a color picker, an eyedropper, or a measurement tool for exports. It reports what
+the on-screen composite contains at one coordinate, broken down by stage. If you want a color to
 paint with, use the eyedropper; if you want statistics for the whole image, use the Scopes panel.
 
 **It is not** an automation surface. It is available only through the editor UI, which means
@@ -45,7 +45,7 @@ Details worth knowing about the armed state:
 
 - **Only a primary-button press starts an inspection.** Moving the pointer over the canvas never
   evaluates anything, and never triggers GPU work. A secondary-button click while armed falls
-  through to the normal canvas behaviour and leaves the tool armed.
+  through to the normal canvas behavior and leaves the tool armed.
 - **Press `Esc` to cancel** before clicking. The crosshair disarms and nothing is evaluated.
 - **Arming the inspector cancels annotation placement.** If both were somehow armed, the
   provenance click wins.
@@ -70,7 +70,7 @@ At the top you get:
   *Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).* If no step changed the pixel at all, it reads instead: *No step visibly changed this pixel.*
 - **The agent step**, when a historical recorded agent step made one of the stages, for example
   *Agent step 2 · checkpoint 3 made “Curves” on “Sky”.*
-- **The final colour** of the composite at that coordinate, as a swatch plus numeric values.
+- **The final color** of the composite at that coordinate, as a swatch plus numeric values.
 
 ### Layer sections
 
@@ -99,8 +99,8 @@ Each layer's table has the columns **Step**, **Change**, and **Result**.
   `·` (for example `stdDevX: 2 · stdDevY: 2`, or `blend mode: multiply · opacity: 75%`).
 - **Change** is a bar plus a numeric `ΔE` reading. The bar reaches full width at ΔE 25 and
   saturates there; the tooltip repeats the exact figure as *Change in color, ΔE n.nn*.
-- **Result** is the colour after that stage: a swatch, the HEX value, `RGBA8 (r, g, b, a)`, and —
-  when the browser supports the deep-colour readback path — `RGBA16 (r, g, b, a)`.
+- **Result** is the color after that stage: a swatch, the HEX value, `RGBA8 (r, g, b, a)`, and —
+  when the browser supports the deep-color readback path — `RGBA16 (r, g, b, a)`.
 
 ## The stage vocabulary
 
@@ -110,14 +110,14 @@ Stages are planned per layer, in pipeline order. Which ones appear depends on th
 | --- | --- | --- |
 | **Source sample** | Every raster and group layer | The layer's own pixels before any effect, style, mask, opacity, or blend. Rendered against a transparent backdrop, so lower layers are not baked into it. |
 | **Backdrop sample** | Adjustment layers only | An adjustment layer has no pixels of its own, so its first checkpoint is the accumulated backdrop it will operate on. |
-| *Operation name* | One row per adjustment node in the layer's effect stack | Named with the operation's registry label, for example **Gaussian Blur** or **Curves**, in stack order. Each row is the colour after that node and everything before it. A node that is switched off still gets a row, marked **Off**, and its output is unchanged from the previous row. |
+| *Operation name* | One row per adjustment node in the layer's effect stack | Named with the operation's registry label, for example **Gaussian Blur** or **Curves**, in stack order. Each row is the color after that node and everything before it. A node that is switched off still gets a row, marked **Off**, and its output is unchanged from the previous row. |
 | *Style name* | Raster layers with enabled layer styles | One row per enabled style, in the compositor's real placement: below-layer styles (**Drop Shadow**, **Outer Glow**) first, then the above-layer styles. Disabled styles get no row. |
-| **Layer Mask** | Raster layers with a mask that is present and enabled | The colour after the mask is applied. |
-| **Opacity** | Non-adjustment layers whose opacity is not 100% | The colour after layer opacity. Parameters show `opacity: n%`. |
+| **Layer Mask** | Raster layers with a mask that is present and enabled | The color after the mask is applied. |
+| **Opacity** | Non-adjustment layers whose opacity is not 100% | The color after layer opacity. Parameters show `opacity: n%`. |
 | **Blend With Backdrop** | Every non-adjustment layer | The final checkpoint: the accumulated backdrop is restored and the layer's real blend mode and opacity are applied by the normal blend shader. |
 | **Adjustment Mix** | Adjustment layers | The adjustment layer's equivalent of the blend row, carrying its `opacity: n%`. |
 
-Two consequences of this plan are worth internalising:
+Two consequences of this plan are worth internalizing:
 
 - **On a non-adjustment layer, everything before the blend row is rendered against a transparent
   backdrop.** This is deliberate: it keeps the source sample honest instead of silently mixing lower
@@ -133,7 +133,7 @@ Two consequences of this plan are worth internalising:
 ## How the ΔE ranking works
 
 Contribution is measured as CIE76 ΔE — a perceptual distance in Lab — between a row and the row
-immediately before it, not as a raw RGB difference. Two colours whose bytes differ but which look
+immediately before it, not as a raw RGB difference. Two colors whose bytes differ but which look
 identical score near zero, which is exactly the point: the ranking answers "what did I *see* change",
 not "what integers changed".
 
@@ -178,17 +178,17 @@ A row says *Measured at full size* when either of these is true:
 
 1. It is a **style, mask, opacity, or blend** row. These are structural: they involve the layer's
    geometry, another surface, or the backdrop.
-2. Its effect prefix contains at least one enabled operation with neighbourhood or image-proportional
+2. Its effect prefix contains at least one enabled operation with neighborhood or image-proportional
    reach. Blur-family and edge-family operations (**Gaussian Blur**, **Box Blur**, **Motion Blur**,
    **Unsharp Mask**, **Sharpen**, **Emboss**, **Edge Detect**, **Glow**, **High Pass**, **Clarity**,
    **Pixelize**, **Oil Paint**, **Tilt-Shift**, **Ripple**, **Waves**, **Chromatic Aberration**,
    **Scanlines (CRT)**, **Spread**, **Comic**, **Sketch**) and warp-domain operations (**Radial
    Blur**, **Twirl**, **Pinch / Bulge**, **Lens Distortion**, **Lens Correction**, **Polar
-   Coordinates**, **Kaleidoscope**, **Glitch**) all qualify. An operation the classifier does not recognise is
+   Coordinates**, **Kaleidoscope**, **Glitch**) all qualify. An operation the classifier does not recognize is
    treated conservatively as non-local rather than being reported as a local sample.
 
 Because the label is computed on the *prefix*, once a spatial operation enters the stack, every later
-adjustment row on that layer is labelled full-resolution too — which is correct, since their inputs
+adjustment row on that layer is labeled full-resolution too — which is correct, since their inputs
 are no longer pixel-local either.
 
 The label is about attribution, not about accuracy. Both kinds of row are read from the real
@@ -213,22 +213,22 @@ What that means in practice:
 - Omitted stages are counted, but not sampled and **not ranked** — the "largest contributor"
   headline describes only what was evaluated. Do not read it as a claim about the whole document.
 - A layer whose every planned checkpoint fell past the cap gets no section at all.
-- The final colour shown in the headline is always the true composite readback, taken from the
+- The final color shown in the headline is always the true composite readback, taken from the
   unmodified document. The cap never affects it.
 
 To get a complete explanation of a capped document, reduce what the inspection has to walk: hide
 layers you are not investigating (hidden layers and zero-opacity layers are skipped entirely and cost
 nothing), or inspect a flattened copy.
 
-## Colour values
+## Color values
 
 Every swatch prints its numbers, so values can be read, copied, and compared without relying on
-colour perception or on a screen-reader describing a coloured square:
+color perception or on a screen-reader describing a colored square:
 
 - **HEX**, uppercase, six digits.
 - **RGBA8 (r, g, b, a)** — 0–255 per channel, rounded from the renderer's clamped output.
 - **RGBA16 (r, g, b, a)** — 0–65535 per channel. This appears only when the browser exposes the
-  float colour-buffer capability the deep readback needs. On a device without it, the RGBA16 term is
+  float color-buffer capability the deep readback needs. On a device without it, the RGBA16 term is
   omitted and only HEX and RGBA8 are shown. That is a device capability, not an error.
 
 ## What the inspector does not touch
@@ -262,7 +262,7 @@ These are guarantees of the implementation, not conventions:
 
 | What you see | What happened | What to do |
 | --- | --- | --- |
-| The menu item is greyed out, with **Open or create a document first** | No document is open. | Open or create a document. |
+| The menu item is grayed out, with **Open or create a document first** | No document is open. | Open or create a document. |
 | The palette entry is disabled with **Return to the editor first** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
 | **Choose a pixel inside the document canvas.** | You clicked inside the canvas viewport but outside the image itself — in the surrounding backdrop, or past an edge. | Reopen the command and click within the image. |
 | **The photo display is unavailable right now, so this pixel can’t be inspected. Try again in a moment.** | The WebGL context is lost or was never created. The inspector reports this once and does not retry. | Close the dialog, let the canvas recover (reload if it does not), then try again. |

@@ -136,4 +136,4 @@ eight outputs.
 
 See [Saving, exporting, and delivery](saving-and-export.md),
 [Documents, tabs, and file formats](documents-and-files.md), and
-[Colour, profiles, and scopes](color-management.md).
+[Color, profiles, and scopes](color-management.md).

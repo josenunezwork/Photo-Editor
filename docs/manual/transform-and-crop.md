@@ -2,7 +2,7 @@
 
 **Quick start:** use Move or Free Transform for a layer, Crop for the visible canvas, and Image Size only when you intend to resample the document.
 
-This chapter covers everything that changes *where pixels are* rather than *what colour they are*:
+This chapter covers everything that changes *where pixels are* rather than *what color they are*:
 moving and nudging layers, Free Transform (scale, rotate, stretch, perspective), cropping the canvas,
 Canvas Size, Image Size, Content-Aware Scale, whole-document flips and quarter turns, and the
 per-layer fit / fill / crop / reset commands.
@@ -74,7 +74,7 @@ user interface they behave as described below.
 **Tool:** Move (`V`).
 
 Drag on the canvas to move the layer. The move is previewed live and committed on release as a single
-history command labelled **Move layer** (or **Move group** when the target is a group).
+history command labeled **Move layer** (or **Move group** when the target is a group).
 
 **Tool options bar (Move):**
 
@@ -107,13 +107,13 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
-Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
-Snapping honours the
+Guides** is on, a raster layer's displayed edges and center snap to guides within 6 screen pixels.
+Snapping honors the
 rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an
 axis, the locked axis is never snapped.
 
 **A layer with a perspective quad still moves.** Translating a warped layer translates all four
-corners by the same amount, so Move, nudge, align, centre, anchor, fit, and fill all reposition it as
+corners by the same amount, so Move, nudge, align, center, anchor, fit, and fill all reposition it as
 expected. Only *resizing* is superseded by the quad.
 
 ---
@@ -149,7 +149,7 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 | Drag a **corner** handle with **Scale** on | Resizes the layer and keeps its proportions. The opposite corner stays put. | **Free transform** |
 | Drag a **corner** handle with **Distort** on, or with `Cmd/Ctrl` held | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
 | Drag an **edge midpoint** | Stretches the layer in that direction. The opposite edge stays put. | **Free transform** |
-| Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's centre. | **Free transform** |
+| Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's center. | **Free transform** |
 | Drag **inside** the layer | Moves it. | **Free transform** |
 | Drag on the canvas **away from** a layer with no perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
 
@@ -157,11 +157,11 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 
 - **Shift** while rotating snaps to 15° steps.
 - **Shift** while dragging a corner in **Scale** frees the proportions.
-- **Alt** while dragging a corner or edge resizes from the layer's centre.
+- **Alt** while dragging a corner or edge resizes from the layer's center.
 - **Shift** during the plain box drag makes the box square. It does *not* preserve the layer's
   original aspect ratio.
 
-**Committing and cancelling:**
+**Committing and canceling:**
 
 - **Enter** commits the current transform.
 - **Esc** cancels and restores the exact pre-drag state.
@@ -228,20 +228,20 @@ first"*, *"Use the Text fit controls for editable text"*.
 
 ---
 
-## Centre, align, and snap a layer
+## Center, align, and snap a layer
 
 **Menu:** Layer ▸ Align & Snap. Also in the Adjust panel's
 **Position & transform** section and the Layers-panel row context menu under **Align & Snap**.
 
-- **Center Layer in Canvas** and **Center Layer in Selection** centre an unlocked raster or text
+- **Center Layer in Canvas** and **Center Layer in Selection** center an unlocked raster or text
   layer on both axes; the Text section's *Center text in canvas* does the same for editable type
   without rasterizing it.
-- **Align Layer** commands snap the layer to a canvas edge or centre line (left, horizontal centre,
-  right, top, vertical centre, bottom); the matching **Align Layer to Selection** commands use the
+- **Align Layer** commands snap the layer to a canvas edge or center line (left, horizontal center,
+  right, top, vertical center, bottom); the matching **Align Layer to Selection** commands use the
   active selection bounds instead.
 - **Snap Layer to Canvas** and **Snap Layer to Selection** place the layer on one of a 3×3 grid of
-  anchors — top left, top centre, top right, centre left, centre, centre right, bottom left, bottom
-  centre, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
+  anchors — top left, top center, top right, center left, center, center right, bottom left, bottom
+  center, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
   **Snap to Selection** submenus.
 
 All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
@@ -256,8 +256,8 @@ active selection.
 
 | Command | What it does |
 | --- | --- |
-| **Fit Layer to Canvas** / **Fit Layer to Selection** | Scales the layer's display box by a single factor so it fits *inside* the target bounds, then centres it. Nothing is cropped. |
-| **Fill Layer to Canvas** / **Fill Layer to Selection** | Scales by a single factor so the layer *covers* the target bounds, then centres it. Overhang stays in the layer, outside the canvas. |
+| **Fit Layer to Canvas** / **Fit Layer to Selection** | Scales the layer's display box by a single factor so it fits *inside* the target bounds, then centers it. Nothing is cropped. |
+| **Fill Layer to Canvas** / **Fill Layer to Selection** | Scales by a single factor so the layer *covers* the target bounds, then centers it. Overhang stays in the layer, outside the canvas. |
 | **Crop Layer to Canvas** / **Crop Layer to Selection** | Trims the layer's own stored pixels — and its mask — to the intersection of the layer and the target bounds. This is the one pair in this group that rewrites stored pixels. |
 
 Fit, Fill, and Crop require an **unlocked pixel layer**, and editable text layers are excluded. The
@@ -320,7 +320,7 @@ preview changes no document pixels or History; **Apply crop** remains the commit
 Type “crop to square” or “crop 16:9” in Ask or **Search Commands** (`Cmd/Ctrl+K`), then choose
 the offered crop command. The available commands are **Crop: Square (1:1)**, **Crop: 4:3**,
 **Crop: 4:5**, **Crop: 3:2**, **Crop: 16:9**, **Crop: 9:16** and **Crop: Original Ratio**.
-They select Crop and start a centred frame fitted inside the current canvas. Adjust the frame
+They select Crop and start a centered frame fitted inside the current canvas. Adjust the frame
 before choosing **Apply crop**; starting a preset changes no document pixels or History.
 **Cancel crop** leaves the document as it was. This differs from **Start from → Whole photo**, which
 uses the exact canvas bounds instead of fitting them to the chosen ratio.
@@ -329,7 +329,7 @@ uses the exact canvas bounds instead of fitting them to the chosen ratio.
 
 - **Shift** while drawing, or while dragging a handle, forces a square box — it overrides the aspect
   preset for that gesture.
-- **Alt** while drawing draws from the centre outward.
+- **Alt** while drawing draws from the center outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
 - **Enter** on the Canvas applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
@@ -341,7 +341,7 @@ live preview. Complete all four fields before applying: an unfinished value keep
 and explains what needs attention, including when Enter is pressed from another field. The last
 valid preview remains visible while you finish typing.
 
-Enter or Space on **Cancel crop** cancels; on **Apply crop**, it applies once. Finishing or cancelling
+Enter or Space on **Cancel crop** cancels; on **Apply crop**, it applies once. Finishing or canceling
 from the bar returns keyboard focus to the Canvas workspace when that preview exits. A geometry
 transaction can still report its own refusal or failure after the preview closes.
 
@@ -375,7 +375,7 @@ This crops the canvas to the selection's **bounding box** — not to its shape. 
 titled **Crop to Selection** appears first, stating the before and after dimensions, the crop origin,
 how many raster layers and raster masks the document contains, and that layer pixels and masks stay
 intact while layer positions, guides and selection coverage shift into the cropped canvas. The confirm
-button is labelled **Crop to Selection**.
+button is labeled **Crop to Selection**.
 
 Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no
 selection, it reports **No active selection to crop.** and does nothing.
@@ -421,7 +421,7 @@ concerned.
 Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
 raster layer's source texture and mask** to match. Shrinking averages every source pixel with the
 filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
-cut-out's edge takes no colour from the hidden pixels beside it.
+cut-out's edge takes no color from the hidden pixels beside it.
 
 - **Width** and **Height** fields, minimum 1, maximum 16384.
 - **Keep proportions** — the link button between the fields, on by default. With it on, editing one field updates the other from the
@@ -464,7 +464,7 @@ Three things about this command are important and easy to be surprised by:
 3. **There is no protect/remove brush.** The carve runs on the image's own energy map only; there is
    no user interface for biasing regions.
 
-While it runs, the canvas shows a busy indicator labelled **Content-Aware Scale**. On success the
+While it runs, the canvas shows a busy indicator labeled **Content-Aware Scale**. On success the
 toast reads `Content-Aware Scale resized the image to <W> × <H> px.` and the history entry is **Content-aware scale**.
 
 ---
@@ -607,7 +607,7 @@ It replaces the stack with one flattened **Background** layer by design. Undo re
 The carve runs at a working resolution capped at 1000 px on the long edge and is then resampled to the
 exact target size.
 
-**A menu item or Adjust button is greyed out.**
+**A menu item or Adjust button is grayed out.**
 Hover it. The disabled reason is always specific. The Adjust panel's geometry controls say *"Select a
 layer first"*, *"Select a raster or text layer first"*, *"Select a pixel layer first"*, *"Unlock the
 layer to move it"* (or *fit it*, *fill it*, *crop it*), *"Make a selection first"*, *"Use the Text fit

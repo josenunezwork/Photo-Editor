@@ -57,7 +57,7 @@ Any of these work:
   it to the selected layer's effect stack. These items are disabled unless a layer is selected and
   it is not a group.
 - **Adjust ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
-  picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
+  picker for a user-selected `.cube` LUT. Beneath it, a search field labeled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
@@ -144,7 +144,7 @@ node editor; the value in parentheses is the default.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered colour, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered color, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
 | 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Local Iridas `.cube` asset (`LUT_3D_SIZE` 2…32; picker limit 1 byte–2 MiB). Use the node's Fade control for overall strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33), Midtones (#9c5f86), Highlights (#f4dbaa), Amount (1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (1) |
@@ -184,8 +184,8 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.75, 0.24…4), Strength (0.6, 0…3), Threshold (0) |
 | High Pass | Isolate high-frequency detail for sharpening and texture workflows. | Radius (10, 1…50) |
 
-**Sharpen** and **Clarity** change lightness only and stay within the range of the neighbouring
-pixels, so they draw no coloured outlines or glowing edges, and highlights and shadows roll off
+**Sharpen** and **Clarity** change lightness only and stay within the range of the neighboring
+pixels, so they draw no colored outlines or glowing edges, and highlights and shadows roll off
 instead of clipping. Clarity leaves strong edges alone and adds texture and local contrast. Print and
 graphics get less punch than before. A node made before this change, a built-in look and a saved
 recipe keep the earlier rendering; replace the node to get the new one. **Unsharp Mask** stays GIMP's
@@ -245,8 +245,8 @@ applied result match exactly.
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (6, 3…24), Angle (0°) |
 
 **Lens Distortion vs Lens Correction.** They are deliberately different operations. *Lens
-Distortion* is the creative one with three normalised −1…1 knobs. *Lens Correction* is the faithful
-GEGL port: pixel-space remap, a movable optical centre (X/Y Shift), vignette correction (Brighten),
+Distortion* is the creative one with three normalized −1…1 knobs. *Lens Correction* is the faithful
+GEGL port: pixel-space remap, a movable optical center (X/Y Shift), vignette correction (Brighten),
 and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), using GEGL's own ranges.
 
 ## Part 2 — Photo actions
@@ -290,11 +290,11 @@ Practical consequences:
   move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
   was decided.
-- **It runs off the main thread, and you can cancel it.** A centred spinner appears over the
+- **It runs off the main thread, and you can cancel it.** A centered spinner appears over the
   canvas reading the action's name followed by an ellipsis — for example
   `Denoise…` — with a **Cancel** button beside it. The pixel computation happens on
   a background thread, so the tab keeps responding while it runs: the spinner animates, the window
-  scrolls, and Cancel takes effect immediately rather than after the work finishes. Cancelling
+  scrolls, and Cancel takes effect immediately rather than after the work finishes. Canceling
   leaves the layer exactly as it was and adds nothing to History. Long-running actions are still
   bounded by a working-resolution cap; see *Working-resolution caps* below.
 
@@ -308,8 +308,8 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
-| Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Color Restoration (Jobson et al. 1997) plus a simplest-color-balance tail clip; lifts shadow detail and neutralizes casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and color noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
 | Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
 | Image ▸ Repair & Detail ▸ Remove Specks… *(also found as Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
 | Image ▸ Repair & Detail ▸ Surface Blur… | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
@@ -325,11 +325,11 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
 | Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
 | Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
-| Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
+| Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recolored by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
-| Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
-| Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
-| Search Commands: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
+| Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbor upscale | 128-cell long edge, 24 colors |
+| Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colors |
+| Search Commands: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colors |
 
 ### Analysis and technical
 
@@ -345,11 +345,11 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
-| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers colour statistics from a chosen reference photo or document. |
-| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
-| Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
+| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers color statistics from a chosen reference photo or document. |
+| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical color transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
+| Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colors from the flattened composite. Review the selected subset, resulting Saved order and displaced colors, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
-`Extract palette from image` is the icon button in the Color panel's saved-colour row; its tooltip
+`Extract palette from image` is the icon button in the Color panel's saved-color row; its tooltip
 reads *Extract image colors to review before adding them to Saved*.
 
 ### Working-resolution caps
@@ -391,9 +391,9 @@ Several names appear in both halves of the catalog. They are different implement
 | --- | --- | --- |
 | A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
 | Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone…** — four rotated process-ink screens with rosette |
-| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-colour adaptive palette |
+| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-color adaptive palette |
 | Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges…** — thinned, connected, hysteresis-linked single-pixel contours |
-| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-colour palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
+| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full color range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-color palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
 | Contrast lift | (**Image ▸ Auto Levels** / **Auto Contrast**, which append an editable Levels node) | **Image ▸ Repair & Detail ▸ Equalize** — global CDF remap; **Image ▸ Repair & Detail ▸ Local Contrast…** — per-tile, contrast-limited |
 | Noise reduction | **Filter ▸ Blur ▸ Gaussian Blur** / **Box Blur** — smooth everything | **Surface Blur…** (edge-aware, fast), **Edge-Preserving Smooth…** (Perona–Malik), **Denoise…** (patch similarity, best on texture), **Flatten Noise…** (flattens toward cartoon), **Remove Specks…** (impulse noise only) |
 | Sharpening | **Unsharp Mask**, **Sharpen**, **High Pass**, **Clarity** (local midtone contrast) | — |
@@ -416,7 +416,7 @@ per-node reset — applies to them too.
 ## Seeing what a filter did
 
 - **Before/After effects.** Press `Y`, use the split-view button in the canvas controls, or choose
-  **View ▸ Before and After**. The left side is labelled **Before** and the right
+  **View ▸ Before and After**. The left side is labeled **Before** and the right
   **After**. Hold `\` for a full-canvas Before peek, or hold `Shift+\` to peek without the
   selected adjustment. This bypasses live effect stacks,
   adjustment layers, and layer styles only — baked photo actions are on *both* sides, because they
@@ -480,7 +480,7 @@ These are the app's real messages and what they mean.
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
   *…for pixel art*). The selected layer is missing, is not a raster layer, or is locked. Select a
   raster layer and unlock it.
-- *No raster layer below to match colour from.* **Match Color to Layer Below** found no raster
+- *No raster layer below to match color from.* **Match Color to Layer Below** found no raster
   sibling underneath the active layer inside the same group.
 - *Open an image to extract a palette.* No document is open.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
@@ -544,7 +544,7 @@ Two more things worth knowing:
 
 Stated plainly, so you are not surprised:
 
-- **21 photo actions are parameterised; four are not.** **Content-Aware Fill**, **Match Color to
+- **21 photo actions are parameterized; four are not.** **Content-Aware Fill**, **Match Color to
   Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
   to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
   still no on-canvas *preview* of a photo action before you
@@ -566,7 +566,7 @@ Stated plainly, so you are not surprised:
 - Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the
   whole layer.
 - **Regional blur used for privacy is cosmetic, not redaction.** The local region treatment lane's
-  Regional Blur is explicitly documented as not secure redaction — details may remain recognisable
+  Regional Blur is explicitly documented as not secure redaction — details may remain recognizable
   or recoverable. Use Opaque Cover for sensitive information.
 - There is **no generated-image filter**. Image generation and image-to-image editing are not
   offered in the product UI or the editor. Applying every effect and photo action in this chapter

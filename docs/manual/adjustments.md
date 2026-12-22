@@ -25,7 +25,7 @@ layer. Inspect the photo as you tune it in the Adjust panel:
 | --- | --- |
 | **Shadows** | −1 to 1, starting at 0. Positive values lift dark areas; negative values deepen them. |
 | **Highlights** | −1 to 1, starting at 0. Negative values bring bright areas down; positive values brighten them. |
-| **Radius (0 = auto)** | 0 to 1500 px. Sets the neighbourhood used to separate local tone from detail. At 0, it uses 5% of the shorter image side, so the default follows image size. |
+| **Radius (0 = auto)** | 0 to 1500 px. Sets the neighborhood used to separate local tone from detail. At 0, it uses 5% of the shorter image side, so the default follows image size. |
 
 Start with a small amount and compare both dark detail and bright edges. This redistributes the
 tones already in the photo; it cannot recover detail lost to clipping. With both amounts at 0,
@@ -231,7 +231,7 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 ### From the Adjust panel
 
 Press **Add** in the Adjustments header. The popover opens with focus in a search box
-labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
+labeled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
 bottom, after the results. The searchable list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
 (*Clear Search*).
@@ -298,8 +298,8 @@ file-picker action through **Import 3D LUT…**.
 ### Where the new node lands
 
 A newly added node is appended to the **end** of the stack (it runs last) and becomes the selected
-node. The whole addition is a single history command labelled `Add {Operation}` — or
-`Add {Operation} adjustment layer`. The imported-LUT exception is labelled `Import 3D LUT`.
+node. The whole addition is a single history command labeled `Add {Operation}` — or
+`Add {Operation} adjustment layer`. The imported-LUT exception is labeled `Import 3D LUT`.
 
 ---
 
@@ -342,7 +342,7 @@ random seed so two instances do not look identical.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (color, position, opacity). Stop opacity multiplies the source alpha. |
 | 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Document-owned LUT Asset and LUT Digest references from the local `.cube` import; use Adjustment/filter opacity (Fade) for strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33); Midtones (#9c5f86); Highlights (#f4dbaa); Amount (0..1, default 1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (0..1, default 1) |
@@ -444,7 +444,7 @@ trying again.
 
 **Lens Distortion vs Lens Correction.** They are deliberately separate operations. Lens Distortion is
 the creative version with normalized −1..1 controls. Lens Correction is a faithful port of GEGL's
-`lens-distortion` (GIMP_ALGORITHMS.md §7.1/7.2): GEGL's own −100..100 ranges, a movable optical centre
+`lens-distortion` (GIMP_ALGORITHMS.md §7.1/7.2): GEGL's own −100..100 ranges, a movable optical center
 (X/Y Shift), vignette correction (Brighten), and per-channel chromatic-aberration correction.
 
 ---
@@ -475,7 +475,7 @@ original and new values and a total for each output row. Monochrome uses the Red
 all three channels; the Green and Blue rows are kept for when Monochrome is off. Row totals add up
 the values; they do not change them or predict brightness. **Reset Output Row** puts that row back
 to its plain mix, while **Restore Original** puts back the values you opened with. Nothing changes
-until you choose **Apply Channel Mix**, and cancelling changes nothing.
+until you choose **Apply Channel Mix**, and canceling changes nothing.
 
 **Apply Channel Mix** applies the changed values and Monochrome as one Undo step. Applying an
 unchanged mix adds nothing. An original value outside the usual range, such as an Auto White
@@ -489,12 +489,12 @@ undo or retry by itself; use Edit › Undo or Redo as usual.
 
 ### Control types
 
-| Control | Behaviour |
+| Control | Behavior |
 | --- | --- |
 | Slider / angle | A slider, a numeric field, and a scrubby readout. The numeric field keeps what you type until you leave it or press **Enter**, so a whole value is one undo entry; **Esc** puts the committed value back, and clearing the field leaves the parameter where it was. |
 | Choice | A dropdown, e.g. TRC, Desaturate Mode, Radial Blur Mode. |
-| Checkbox | A labelled toggle, e.g. Preserve luminosity, Monochrome. |
-| Color | A colour swatch plus the uppercase hex value. |
+| Checkbox | A labeled toggle, e.g. Preserve luminosity, Monochrome. |
+| Color | A color swatch plus the uppercase hex value. |
 | Curve | The Curves editor (below). |
 | Levels | The Levels editor (below). |
 
@@ -543,7 +543,7 @@ that an interior point must be removed first. The curve calculations and endpoin
 
 The math matches GIMP 2.10/3.0 (GIMP_ALGORITHMS.md §2.1): each channel's control points are baked to
 a **256-sample LUT** using piecewise cubic Bézier with inner control points at thirds, and the shader
-does a linear interpolation lookup. Each colour channel is mapped through its own channel curve and
+does a linear interpolation lookup. Each color channel is mapped through its own channel curve and
 **then** the value curve (`out = value(channel(in))`). Alpha uses only the alpha curve and never the
 value curve.
 
@@ -609,7 +609,7 @@ keeping every parameter and LUT reference.
 
 **Reset to defaults** (the toolbar reset icon on ordinary adjustments, or **Full reset** inside
 **Adjustment actions** on a 3D LUT) returns **every parameter and the effect strength** to the
-operation's defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at
+operation's defaults, as one undoable step labeled `Reset {Operation}`. If the node is already at
 defaults, the button is unavailable and says so. On a 3D LUT node, those defaults are empty asset references: **Full
 reset** removes the imported grade from that node and restores strength to 100%. Undo the reset to
 restore the same reference, or use **Import 3D LUT…** to create a new LUT node.
@@ -651,7 +651,7 @@ review and undo older actions.
 The eye button in the Adjustments header toggles every node on the layer at once. Its
 tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
 adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
-adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labelled
+adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labeled
 `Bypass effect stack` and `Enable effect stack`.
 
 ### Solo one node
@@ -684,7 +684,7 @@ version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable
 ### Compare against no effects at all
 
 Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
-After**. The left side is labelled **Before** and the right side **After**. Drag the
+After**. The left side is labeled **Before** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
@@ -711,7 +711,7 @@ restores"*.
   keyboard for an immediate preview. Move away, blur the button, or press **Escape** to restore the
   exact pre-preview appearance. Touch does not hover, so a tap applies directly.
 - **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
-  labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
+  labeled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
   preview becomes editable. One undo removes the whole look. Successful native publication is
   announced with the added-node count and contextual Undo. If application cannot be confirmed,
   inspect the effect stack before applying again.
@@ -808,10 +808,10 @@ composite instead.
 
 **View > Inspect Pixel Provenance** arms a one-shot tool: a toast says *"Click the image to inspect
 its pixel provenance."*, and your click opens a report titled **Pixel Provenance Inspector** for that
-single pixel. It walks the pipeline that produced the final colour, one checkpoint per stage —
-`source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's colour, the
+single pixel. It walks the pipeline that produced the final color, one checkpoint per stage —
+`source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's color, the
 parameters in play, and its perceptual contribution as a ΔE76 distance from the previous checkpoint.
-Consecutive stages that move the colour less than ΔE 1 are collapsed so the visible contributors stand
+Consecutive stages that move the color less than ΔE 1 are collapsed so the visible contributors stand
 out, and the report names the largest single contributor.
 
 This is the fastest way to answer "which node actually did that?" on a deep stack. Two bounds: the
@@ -845,10 +845,10 @@ knowledge of them, so they cannot appear in an export.
 Each operation is classified by how far it reaches, and the incremental-compositing planner uses that
 to avoid full recomposites (`src/engine/ops/opSpatialClass.ts`, ADR 0016):
 
-- **Pointwise** — reads only its own texel. Every tone and colour operation except **Clarity** (which
+- **Pointwise** — reads only its own texel. Every tone and color operation except **Clarity** (which
   is spatial), plus position-dependent but texel-local ones: Vignette, Halftone, Film Grain, Dither,
   Lens Flare, Light Leak, Clouds, RGB Noise, HSV Noise.
-- **Spatial** — a bounded neighbourhood, with the reach derived from the node's own parameters:
+- **Spatial** — a bounded neighborhood, with the reach derived from the node's own parameters:
   Gaussian Blur, Box Blur, Motion Blur, Unsharp Mask, Sharpen, High Pass, Clarity, Glow, Tilt-Shift,
   Emboss, Edge Detect, Comic, Sketch, Oil Paint, Spread, Pixelize, Ripple, Waves, Chromatic
   Aberration, Scanlines.
@@ -884,9 +884,9 @@ composite-only fallback retains the merged image and records omitted adjustments
 
 The PSD export row above is about this chapter's **AdjustmentNode** effects, not the separate Layer
 Styles stack. On PSD **import**, eight supported Photoshop effects — drop shadow, inner shadow,
-outer/inner glow, bevel, stroke, colour overlay, and gradient overlay — are reconstructed on raster
+outer/inner glow, bevel, stroke, color overlay, and gradient overlay — are reconstructed on raster
 layers as editable Layer Styles. Effects on groups are refused; Satin and Pattern Overlay are
-dropped; and unsupported blend modes, colour spaces, units, measurements, parameters, or excessive
+dropped; and unsupported blend modes, color spaces, units, measurements, parameters, or excessive
 effect counts produce granular per-layer loss records. PSD export writes the same eight Layer Style
 types as real Photoshop effects, while recording losses such as Normal-blend normalization, extra
 single-slot effects, and omitted disabled styles. The brief open/export notification
@@ -946,12 +946,12 @@ an invalid input domain is rejected without adding a node. If the document chang
 uses an identity pass rather than guessing another grade, and the Adjust panel directs you to import
 the LUT again to create a new reversible effect.
 
-**Solo is greyed out.** The button explains why: no node selected, the node is already the only active
+**Solo is grayed out.** The button explains why: no node selected, the node is already the only active
 one, duplicate effect ids in a loaded stack, an unsupported effect type, or a disabled
 loaded LUT with a missing or corrupt asset. For a missing or corrupt LUT asset, import the LUT again
 to create a new effect before using Solo preview.
 
-**A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
+**A look preset chip is grayed out.** Either the active layer is a group (*"Select a raster or
 adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.
 
 **Pixel provenance is unavailable.** The inspector reports *"The photo display is unavailable right

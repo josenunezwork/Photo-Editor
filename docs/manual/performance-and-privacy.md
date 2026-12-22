@@ -86,7 +86,7 @@ From Search Commands (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the que
 `benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
 `profiler`, and `overlay`.
 
-The overlay's own close button is labelled **Hide performance HUD**.
+The overlay's own close button is labeled **Hide performance HUD**.
 
 ### The rows
 
@@ -550,13 +550,13 @@ Ask's **On This Device** route uses no provider. In the separate `agentic` artif
 Uncaught errors, unhandled promise rejections, error-boundary catches, error-tone notifications, and
 failed module preloads are captured into an in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: each entry
 stores only a closed diagnostic kind, code, and summary, a timestamp, the page's HTTP(S) scheme
-(never a hostname, path, or query string), a recognised error family when present (such as
+(never a hostname, path, or query string), a recognized error family when present (such as
 `TypeError`), and the build identity. Free-form messages and stacks are discarded before an entry is
 retained, and it must never contain document pixels, layer contents, or the paths of files you opened.
 
 Nothing is sent anywhere. The buffer only feeds the **Copy diagnostics** button in the
-notification centre (the bell above the zoom bar), which copies the JSON to the clipboard or falls
-back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognised browser
+notification center (the bell above the zoom bar), which copies the JSON to the clipboard or falls
+back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognized browser
 family and major version when available, rather than the raw user-agent string.
 
 ---
