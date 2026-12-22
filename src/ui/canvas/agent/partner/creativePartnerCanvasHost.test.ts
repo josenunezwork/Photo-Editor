@@ -1807,11 +1807,11 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
 });
 
 describe('a look on a light backdrop and the product cutout', () => {
-  /** The photo of the tests below, admitted, with a cutout that ends only when the test says so. */
+  /** A green product with a pale part on its right, on white, admitted; its cutout ends only when the test says so. */
   async function waiting() {
     const f = fixture(60, 40);
     const data = new Uint8Array(60 * 40 * 4).fill(255);
-    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+    for (let y = 10; y < 30; y++) for (let x = 20; x < 46; x++) data.set(x < 40 ? [90, 130, 60, 255] : [240, 240, 240, 255], (y * 60 + x) * 4);
     f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
     let finish = (_result: { alpha: Uint8Array; method: string } | null) => {};
     subjectCutout.compute.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
@@ -1821,6 +1821,9 @@ describe('a look on a light backdrop and the product cutout', () => {
     const send = () => f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
     return { f, said, send, finish: (result: { alpha: Uint8Array; method: string } | null) => { finish(result); } };
   }
+  /** Only the cutout holds the pale part: the flood by tone leaves it out. */
+  const palePart = 20 * 60 + 43;
+  const productCutout = () => ({ alpha: Uint8Array.from({ length: 60 * 40 }, (_, i) => i % 60 >= 20 && i % 60 < 46 && i >= 600 && i < 1800 ? 255 : 0), method: 'portrait' });
   const adopted = (f: ReturnType<typeof fixture>) => vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls;
   afterEach(() => { vi.useRealTimers(); subjectCutout.compute.mockReset(); });
 
@@ -1834,12 +1837,11 @@ describe('a look on a light backdrop and the product cutout', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(said).toEqual([true]);
     expect(adopted(f)).toHaveLength(0);
-    const alpha = new Uint8Array(60 * 40);
-    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) alpha[y * 60 + x] = 255;
-    finish({ alpha, method: 'portrait' });
+    finish(productCutout());
     await vi.advanceTimersByTimeAsync(500);
     expect(said).toEqual([true, false]);
     expect(adopted(f)).toHaveLength(1);
+    expect(adopted(f)[0]![0].alpha8[palePart]).toBe(255);
   });
 
   it('goes on without the cutout at the limit, and never takes it in later for that photo', async () => {
@@ -1852,8 +1854,8 @@ describe('a look on a light backdrop and the product cutout', () => {
     expect(said).toEqual([true, false]);
     expect(adopted(f)).toHaveLength(1);
     const early = adopted(f)[0]![0].alpha8.slice();
-    // A late cutout of the whole left half would change the mask if it were read.
-    finish({ alpha: Uint8Array.from({ length: 60 * 40 }, (_, i) => i % 60 < 40 ? 255 : 0), method: 'portrait' });
+    expect(early[palePart]).toBe(0);
+    finish(productCutout());
     await vi.advanceTimersByTimeAsync(500);
     send();
     await vi.advanceTimersByTimeAsync(500);
