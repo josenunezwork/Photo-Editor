@@ -955,7 +955,7 @@
     {
       "file": "src/lib/shell/copyFormat.ts",
       "row": "5afa00e6fdc2fe00f8087e731834d5c457c2aaf515f7ad45b7a360ab6d56cbe9",
-      "accepted": "dd11af30c42bfa092923e856c7be57713d8881df856ff3d4da8bb1c2593387c3"
+      "accepted": "3754cab2a2313eafc2ab2dfc6645de3c07347908622af278339eb20fbf0310c8"
     },
     {
       "file": "src/model/Selection.ts",
@@ -980,7 +980,7 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "fcc99303029d5a1a67c35df65f4902405a674bef3e8383e9213a7a30215faf9e",
-      "accepted": "4bdd1580c192d75b08e8d2ebae2ee395c4b5ca038d968f3fb0a4b6c3775279dc"
+      "accepted": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578"
     },
     {
       "file": "src/engine/ops/presets.ts",

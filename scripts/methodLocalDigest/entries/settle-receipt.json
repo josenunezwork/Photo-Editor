@@ -1,36 +1,25 @@
 {
-  "base": "be0e750334ab40a4194538f8335cb5ce5585febdb092a35885f928c5767883f1",
-  "accepted": "6e8c46e1a3fe2c72bc7c46cf2d062c50e53deecaace2d3c6c5a566ee490b4026",
+  "base": "6e8c46e1a3fe2c72bc7c46cf2d062c50e53deecaace2d3c6c5a566ee490b4026",
+  "accepted": "3ba88b6b32ce01c64d66463226f78472a84e392042e5f83f727c8e2db7e7a5a8",
   "declarations": [
     {
-      "lane": "mb-s11-q7",
+      "lane": "filterdialogs",
       "files": [
+        "src/engine/ops/registry.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only display text changed: 16 slider parameters gained the ' px' suffix and Vignette's 'Centre X/Y' labels became 'Center X/Y'. With those two edits undone the file is byte-identical to its base. Names, ranges, steps and defaults are the same, and nothing that renders a saved Look reads a parameter's suffix or label."
+    },
+    {
+      "lane": "s8-worddrift",
+      "files": [
+        "src/engine/ops/registry.ts",
         "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
-        "src/lib/automation/generalImage/localFrameRunner.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/sources/opSource.ts",
         "src/lib/selection/subjectBackgroundColours.ts",
         "src/lib/shell/copyFormat.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the spelling of sentences and color names shown to a person changed (colour to color, grey to gray). No code path, color value, threshold, code key or accepted request word changed; both spellings still resolve to the same fill (subjectBackgroundFill.test.ts). countNoun in copyFormat.ts now writes counts of a thousand or more with a comma (5,000 photos), which only sentences show."
-    },
-    {
-      "lane": "mb-s9-lookslist",
-      "files": [
-        "src/engine/ops/presets.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "instantiateOpPresetNodes gained an optional strength argument that multiplies each node's opacity; omitted, it is exactly 1, so every opacity is unchanged bit for bit. Only the editor's Looks list passes it (lookPresetPreview.ts, editorStore.applyPresetDefinition); no saved-Look, recipe or engine caller does. The rest of the change is the button name and tooltip words."
-    },
-    {
-      "lane": "mb-wave52",
-      "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts",
-        "src/lib/automation/agent/creativePartner/setFramingCopy.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "projectMethodBrowserSubject.ts returns the same evidence object from the same resolveMethodSubject call with the same inputs; it only notes in a WeakSet that the object model could not answer, and the in-memory memo then measures that photo again instead of reusing the answer, which is what it already did for a '-unavailable' reason. setFramingCopy.ts changes one word of an error sentence (colour to color); the throw and its condition are unchanged. No pixel, matte, tone or hold rule changes, so no saved Look can change."
+      "reason": "Copy only, US spelling: two slider labels ('Center X', 'Center Y'), one refusal sentence and the display labels of the named grays. Op ids, parameter names, ranges, the request words that are accepted and every RGB value are unchanged, and no pixel, hold or proof reads a label, so no saved Look can change. copyFormat gains one new export, signedPercentText, and its existing functions are untouched."
     }
   ],
   "legacyIdentity": []
