@@ -303,6 +303,18 @@ function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyC
   return left === right;
 }
 
+/** Labels stored on explicit members, by group. */
+function labelsByFamily(targets: Iterable<{ readonly id: string; readonly label: string }>): Map<string, string[]> {
+  const labels = new Map<string, string[]>();
+  for (const target of targets) labels.set(target.id, [...(labels.get(target.id) ?? []), target.label]);
+  return labels;
+}
+
+/** Automatic names that change with the group's members: the SKU range and the shape group's number. */
+function isDerivedLabel(id: string, label: string): boolean {
+  return (id.startsWith('sku-series:') && /^Models? (?:S-)?\d{5}/u.test(label)) || (id.startsWith('shape:') && /^Product \d+$/u.test(label));
+}
+
 export function groupProductFamilies(
   photos: readonly LibraryDocumentRef[],
   shapes: ReadonlyMap<string, ScannedProductShape> = new Map(),
@@ -347,12 +359,22 @@ export function groupProductFamilies(
     if (item.toneGroup) toneCounts.set(item.toneGroup, (toneCounts.get(item.toneGroup) ?? 0) + 1);
   }
 
+  const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
+  const nameKey = (item: Item): string | null => {
+    // A renamed group holds only explicit members, so its id, not a count, says that its file-name group exists.
+    const toneKey = item.toneGroup ? boundedFamilyId(item.toneGroup) : null;
+    if (toneKey && ((toneCounts.get(item.toneGroup!) ?? 0) >= 2 || forcedTargetIds.has(toneKey))) return toneKey;
+    return item.stem.seriesKey ? boundedFamilyId(item.stem.seriesKey) : null;
+  };
+  const isStudio = (item: Item): boolean => Boolean(item.shape?.plainStudio) || !item.hasMeasuredShape;
+  // Groups whose own cutouts are all explicit members (a rename makes them so): room scenes still get a group apart.
+  const explicitStudioIds = new Set(items
+    .filter(item => isStudio(item) && forcedFamily.has(item.photo.id) && forcedFamily.get(item.photo.id)!.id === nameKey(item))
+    .map(item => forcedFamily.get(item.photo.id)!.id));
+
   const stemBuckets = new Map<string, Item[]>();
   for (const item of autoPool) {
-    const rawKey = item.toneGroup && (toneCounts.get(item.toneGroup) ?? 0) >= 2
-      ? item.toneGroup
-      : item.stem.seriesKey;
-    const key = rawKey ? boundedFamilyId(rawKey) : null;
+    const key = nameKey(item);
     if (!key) continue;
     const bucket = stemBuckets.get(key) ?? [];
     bucket.push(item);
@@ -369,7 +391,6 @@ export function groupProductFamilies(
 
   const familyMap = new Map<string, WorkingFamily>();
   const assigned = new Set<string>();
-  const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
 
   for (const [key, bucket] of stemBuckets) {
     // Only split studio cutouts from non-studio room scenes once shapes have been measured.
@@ -387,7 +408,7 @@ export function groupProductFamilies(
       continue;
     }
 
-    const studio = bucket.filter(item => item.shape?.plainStudio || !item.hasMeasuredShape);
+    const studio = bucket.filter(isStudio);
     const nonStudio = bucket.filter(item => item.hasMeasuredShape && !item.shape?.plainStudio);
     if (studio.length >= 2 || (studio.length === 1 && forcedTargetIds.has(key))) {
       const label = key.startsWith('sku-series:')
@@ -398,11 +419,11 @@ export function groupProductFamilies(
       familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio], autoCount: studio.length });
       for (const item of studio) assigned.add(item.photo.id);
     }
-    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
-      // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
-      // created for a manual override is not overwritten by the scenes bucket.
-      const hasStudioFamily = familyMap.has(key);
-      const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
+    // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
+    // created for a manual override is not overwritten by the scenes bucket.
+    const hasStudioFamily = familyMap.has(key) || explicitStudioIds.has(key);
+    const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
+    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(sceneKey))) {
       const baseLabel = key.startsWith('sku-series:')
         ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
@@ -473,6 +494,17 @@ export function groupProductFamilies(
     for (const item of clique) assigned.add(item.photo.id);
   });
 
+  // A rename is stored as the label on explicit members, so it must also name the photos that join by themselves later.
+  // A moved photo stores the automatic name of its day, which is no choice and must not freeze a changing one.
+  const chosenLabels = new Map<string, string>();
+  for (const [id, labels] of labelsByFamily(forcedFamily.values())) {
+    const family = familyMap.get(id);
+    if (!family) continue;
+    const derived = new Set([family.label, ...family.members.map(member => member.stem.label)]);
+    const chosen = labels.find(label => !derived.has(label) && !isDerivedLabel(id, label));
+    if (chosen !== undefined) chosenLabels.set(id, chosen);
+  }
+
   // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves attach
   // to an existing family or form a pair with another photo sharing that family id.
   for (const item of items) {
@@ -506,7 +538,7 @@ export function groupProductFamilies(
     );
     families.push({
       id: family.id,
-      label: family.label,
+      label: chosenLabels.get(family.id) ?? family.label,
       photos: sortedMembers.map(member => member.photo),
       framingFinding,
       custom: family.autoCount < 2,
@@ -532,4 +564,25 @@ export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; l
   // manual family rather than reusing stem.seriesKey and merging back into the old group.
   const useManualId = anchor.productFamily?.kind === 'loose' || !stem.seriesKey;
   return { id: boundedFamilyId(useManualId ? `manual:${anchor.id}` : stem.seriesKey!), label };
+}
+
+/**
+ * A new product for photos a person set apart. Its id must be unused: a photo's own file-name id, or a manual id its
+ * old group still carries, would put the photos straight back.
+ */
+export function newProductForPhotos(
+  photos: readonly LibraryDocumentRef[],
+  takenIds: ReadonlySet<string>,
+  takenLabels: ReadonlySet<string>,
+): { id: string; label: string } {
+  const anchor = photos[0]!;
+  const unused = (base: string, taken: ReadonlySet<string>, join: string) => {
+    let value = base;
+    for (let count = 2; taken.has(value); count += 1) value = `${base}${join}${count.toString()}`;
+    return value;
+  };
+  return {
+    id: unused(boundedFamilyId(`manual:${anchor.id}`, MAX_PRODUCT_FAMILY_ID_CHARS - 8), takenIds, ':'),
+    label: unused(customFamilyForPair(anchor).label, takenLabels, ' '),
+  };
 }

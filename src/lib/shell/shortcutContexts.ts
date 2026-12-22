@@ -25,6 +25,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Clear the flag', shortcut: 'U' },
   { action: 'Select all photos shown', shortcut: 'Cmd+A' },
   { action: 'Hold to see originals while results show', shortcut: 'B' },
+  { action: 'Group the selected photos as a product, in By Product view', shortcut: 'G' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
 ];
 
