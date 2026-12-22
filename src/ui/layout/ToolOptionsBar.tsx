@@ -51,6 +51,7 @@ import {
   gradientBlendSpaceToggleItems,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
+  newVectorPaint,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
   pickerIntentMeta,
@@ -183,6 +184,8 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
+  const vectorPaint = newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
+  const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
@@ -1193,17 +1196,22 @@ export function ToolOptionsBar() {
               value={options.shapeCornerRadius}
             />
           ) : null}
-          <OptionSwitchButton
-            meta={vectorFillSwitchMeta()}
-            onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
-            pressed={options.vectorFillEnabled}
-          />
-          <OptionSwitchButton
-            meta={vectorStrokeSwitchMeta()}
-            onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
-            pressed={options.vectorStrokeEnabled}
-          />
-          {options.vectorStrokeEnabled ? (
+          {/* A line is always a stroke, so neither switch would change it. */}
+          {drawsLine ? null : (
+            <>
+              <OptionSwitchButton
+                meta={vectorFillSwitchMeta()}
+                onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
+                pressed={options.vectorFillEnabled}
+              />
+              <OptionSwitchButton
+                meta={vectorStrokeSwitchMeta()}
+                onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+                pressed={options.vectorStrokeEnabled}
+              />
+            </>
+          )}
+          {vectorPaint.stroke ? (
             <SliderField
               ariaLabel="Vector stroke width"
               unit="px"
@@ -1216,12 +1224,12 @@ export function ToolOptionsBar() {
               value={options.vectorStrokeWidth}
             />
           ) : null}
-          {options.vectorFillEnabled || options.vectorStrokeEnabled ? group('vector-colors', <VectorColorPill
+          {vectorPaint.fill || vectorPaint.stroke ? group('vector-colors', <VectorColorPill
             backgroundColor={backgroundColor}
-            fillEnabled={options.vectorFillEnabled}
+            fillEnabled={vectorPaint.fill}
             foregroundColor={foregroundColor}
-            strokeEnabled={options.vectorStrokeEnabled}
-          />) : null}
+            strokeEnabled={vectorPaint.stroke}
+          />) : <p className="shrink-0 whitespace-nowrap text-[11px] text-secondary" role="status">{toolOptionsBarCopy.shapeNeedsPaint}</p>}
         </>
       ) : null}
 
@@ -2490,7 +2498,9 @@ function VectorColorPill({
             style={{ borderColor: backgroundColor }}
           />
         ) : null}
-        <span aria-hidden="true" className="numeric">Foreground / Background</span>
+        <span aria-hidden="true">
+          {fillEnabled && strokeEnabled ? 'Foreground / Background' : fillEnabled ? 'Foreground' : 'Background'}
+        </span>
         <span className="sr-only">{spoken}</span>
       </div>
     </Tooltip>

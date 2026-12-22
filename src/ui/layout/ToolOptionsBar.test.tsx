@@ -2269,9 +2269,36 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
     expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
 
+    expect(screen.getByText('Background')).not.toBeNull();
+    expect(screen.queryByText('Foreground / Background')).toBeNull();
+
     setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
     expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
+  });
+
+  it('says a shape needs Fill or Stroke before the drag, and not for the Pen, which adds its own stroke', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'rect', vectorFillEnabled: false, vectorStrokeEnabled: false });
+    expect(screen.getByText(toolOptionsBarCopy.shapeNeedsPaint).getAttribute('role')).toBe('status');
+
+    setTool('pen');
+    expect(screen.queryByText(toolOptionsBarCopy.shapeNeedsPaint)).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    setOptions({ vectorFillEnabled: true });
+    expect(screen.queryByRole('slider', { name: 'Vector stroke width' })).toBeNull();
+  });
+
+  it('offers a line only its width: Fill and Stroke cannot change it', () => {
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });
+    expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stroke' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
+
+    setTool('pen');
+    expect(screen.getByRole('button', { name: 'Fill' })).not.toBeNull();
   });
 
   it('leaves zoom to the view bar: Zoom and Hand carry no zoom cluster', () => {

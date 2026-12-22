@@ -341,7 +341,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'shape') {
-    return 'Drag to draw a shape layer; Shift constrains to a square or circle.';
+    return 'Drag to draw; Shift constrains, ' + alt + ' draws from the center, Space moves it, Esc cancels.';
   }
 
   if (activeTool === 'pen') {

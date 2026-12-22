@@ -171,6 +171,14 @@ export function useVectorStyleTarget(layer: Layer) {
     setPresentation({ generation, refusal: inContext(state, layerId) ? '' : COPY.unavailable });
   };
 
+  // Undo, a layer rename or any edit elsewhere retires the target. With one shape there is
+  // nothing to choose between, so take it up again; the new visit still drops every draft
+  // and open pick of the old one. A refused or unconfirmed edit keeps its message instead.
+  useLayoutEffect(() => {
+    if (targetRef.current?.retired && !targetRef.current.pending && presentation.refusal === ''
+      && shapeCount === 1 && inContext(useEditorStore.getState(), layerId)) choose(0);
+  });
+
   // Retire input callbacks before a chooser pointer gesture can blur a draft.
   const abandonDrafts = (resetChooser = true) => {
     const owner = targetRef.current;

@@ -39,6 +39,24 @@ export function penDraftCanClose(anchors: readonly PenDraftAnchorLike[], point: 
   return anchors.length >= 2 && first !== undefined && point !== null && penAnchorsClose(first, point, penCloseDistance(zoom));
 }
 
+/** Half the drawn anchor square plus a pixel: a press this near the last anchor is on it. */
+const PEN_RETAKE_SCREEN_RADIUS_PX = 4;
+
+/**
+ * True when `point` is on the anchor just placed. That press takes the anchor up again;
+ * adding another there would leave two stacked anchors that look like one.
+ */
+export function penDraftRetakesLast(anchors: readonly PenDraftAnchorLike[], point: Point, zoom: number): boolean {
+  const last = anchors[anchors.length - 1];
+  return last !== undefined && penAnchorsClose(last, point, PEN_RETAKE_SCREEN_RADIUS_PX / Math.max(zoom, 0.001));
+}
+
+/** What a click on the first anchor would do, or null when the pointer is not on it. Two anchors enclose nothing. */
+export function penCloseCue(anchors: readonly PenDraftAnchorLike[], point: Point | null, zoom: number): string | null {
+  if (!penDraftCanClose(anchors, point, zoom)) return null;
+  return anchors.length >= 3 ? 'Click to close' : 'Click to finish';
+}
+
 /**
  * Drag-from-anchor produces a smooth point: the outgoing handle follows the
  * pointer and the incoming handle is its mirror through the anchor, which is the
@@ -90,6 +108,20 @@ export function penDraftToVectorPath(anchors: readonly PenDraftAnchorLike[], clo
 /** A fill only paints inside a closed subpath; a two-anchor "closed" draft stays open. */
 export function penPathFillShows(path: VectorPath): boolean {
   return path.subpaths.some((subpath) => subpath.closed);
+}
+
+/**
+ * The segment the next click would add, as a path: it leaves the last anchor along that
+ * anchor's own handle, and closes onto the first anchor when the pointer is on it. A
+ * straight line to the pointer would promise a corner the committed curve does not have.
+ */
+export function penNextSegment(anchors: readonly PenDraftAnchorLike[], cursor: Point | null, zoom: number): VectorPath | null {
+  const last = anchors[anchors.length - 1];
+  const first = anchors[0];
+  if (!last || !first || !cursor) return null;
+
+  const closes = anchors.length >= 3 && penDraftCanClose(anchors, cursor, zoom);
+  return penDraftToVectorPath([last, closes ? first : { x: cursor.x, y: cursor.y }], false);
 }
 
 /** Status/announcement copy for the in-progress path. */

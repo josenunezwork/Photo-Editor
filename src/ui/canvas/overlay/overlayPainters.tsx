@@ -119,6 +119,13 @@ export function strokeDocumentPolylines(
   }
 }
 
+/** The anchor square; the one that is selected or about to close the path is a size up, so color is not its only cue. */
+function drawAnchorSquare(context: CanvasRenderingContext2D, center: LocalPoint, active: boolean): void {
+  const half = active ? 4 : 3;
+  context.fillRect(center.x - half, center.y - half, half * 2, half * 2);
+  context.strokeRect(center.x - half, center.y - half, half * 2, half * 2);
+}
+
 /**
  * Anchor squares plus handle arms. `cursor` is the live pointer position; when it
  * is within the close radius of the first anchor that anchor lights up as the
@@ -164,10 +171,9 @@ export function drawPenAnchors(
   anchors.forEach((anchor, index) => {
     const screen = toScreen(anchor);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? ink : '#1f1f22';
-    context.strokeStyle = ink;
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = '#5a98ff';
+    drawAnchorSquare(context, screen, isClosingTarget);
   });
 }
 
@@ -241,10 +247,9 @@ export function drawVectorEditAnchors(
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
     const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? ink : '#1f1f22';
-    context.strokeStyle = isSelected ? '#ffffff' : ink;
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
+    drawAnchorSquare(context, screen, isSelected);
   }
 }
 

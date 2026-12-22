@@ -479,27 +479,30 @@ layer keeps its id, its type, and everything else about it.
    Polygon adds a **Sides** slider and Star a **Points** slider, both 3–12, default 5. Rect
    adds a **Radius** slider, 0–500 px, default 0.
 3. Press **Fill** and **Stroke** on or off, and a **Width** (1–128) when
-   stroke is on.
+   stroke is on. A **Line** is always a stroke, so it shows only **Width**.
 4. Drag on the canvas.
 
 Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (**Option** on a Mac) draws from the
-center — the same as the Marquee. **Esc** during the drag abandons it.
+center — the same as the Marquee. Hold **Space** to move the shape while you draw it. **Esc**
+during the drag abandons it.
+
+While you drag, a readout shows the size in pixels, or a line's length and angle.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
 background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
-draw a shape layer; Shift constrains to a square or circle.*
+draw; Shift constrains, Alt draws from the center, Space moves it, Esc cancels.*
 
 Three guards apply on release:
 
 - A click with no drag creates nothing — a zero-area layer is refused rather than added
   invisibly.
-- With both fill and stroke off, the gesture is refused with the toast **Enable fill or
-  stroke before drawing a shape.**
-- A **Line** is an open subpath and so has no interior to fill. If you draw one with stroke
-  off, the stroke is turned on (width at least 1) rather than committing an invisible layer.
+- With both fill and stroke off, the options bar reads **Turn on Fill or Stroke to draw**, and
+  the gesture is refused with the toast **Turn on Fill or Stroke, then draw the shape again.**
+- A **Line** is an open subpath and so has no interior to fill. It is always drawn with a
+  stroke (width at least 1), whatever Fill and Stroke were set to for other shapes.
 
 A successful drag adds one History step, **Add shape layer**, and the toast `Shape layer
 added`.
@@ -521,8 +524,10 @@ other kinds normalize a backwards drag.
 1. Press **P** (or pick **Pen**).
 2. Click to drop a corner anchor. Click **and drag** to pull symmetric handles through the
    anchor and make it smooth — releasing without moving leaves it a corner.
-3. Click the first anchor again, within about 4 document pixels, to close the subpath and
-   commit it.
+   Press the anchor you just placed to reshape it: a click makes it a corner, a drag gives it
+   new handles.
+3. Click the first anchor again, within about 7 screen pixels, to close the subpath and
+   commit it. The anchor grows and reads **Click to close** when the pointer is on it.
 
 Keys while a path is in progress:
 
@@ -562,7 +567,7 @@ anchors become live:
   handles win a near-tie because they are drawn on top). Clicking empty canvas clears the
   selection, and the selected anchor fills blue.
 - **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
-  keep their shape.
+  keep their shape, and a readout shows its position on the photo.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
   and keeps its own length — the standard smooth-point behaviour.
 - **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
@@ -570,7 +575,8 @@ anchors become live:
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
   on scaled or rotated layers. A run
   of presses coalesces into a single *Nudge anchor* History entry.
-- **Esc** during a drag abandons it with **no** History entry.
+- **Esc** during a drag abandons it with **no** History entry; otherwise it clears the selected
+  anchor.
 
 **Tool Options** states the precondition and the live selection, so a refusal is never silent.
 With no shape or path layer active the guide pill reads `Edit anchors · Select a shape or path
@@ -591,7 +597,7 @@ names its shape, subpath and anchor, and uses positions in layer pixels, measure
 layer's scale, rotation and perspective. Choose the anchor or one of its incoming/outgoing
 handles, then enter X/Y values; fractions and negative values are allowed, from −1,000,000 to
 1,000,000 px. A handle the anchor does not have yet cannot be edited here; use the Adjust panel's
-Convert controls to create it first.
+**Make smooth** button to create it first.
 
 Moving an anchor carries its handles. Moving a handle can keep the opposite handle aligned while
 keeping its length, or leave it independent. Typing, clicking away, switching point, **Reset Draft**
@@ -605,11 +611,11 @@ The dialog does not retry or undo an unconfirmed change by itself.
 
 The Adjust panel's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
-live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow
-keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
-anchor. Its Convert and Delete controls remain available without a canvas pointer hit.
+live anchor list, which scrolls to the anchor you pick on the canvas. Select an anchor there, then
+use its four 1 px nudge controls or the canvas arrow keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
+anchor. Its smooth/corner and Delete controls remain available without a canvas pointer hit.
 
-- **Convert anchor** — corner → smooth derives handles from the neighbouring anchors (one
+- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighbouring anchors (one
   third of each adjacent segment, the conventional choice); smooth → corner drops both
   handles. One History step, *Convert anchor*.
 - **Delete anchor** — one History step, *Delete anchor*. The delete refuses rather than leave
@@ -629,13 +635,20 @@ Controls:
 
 - **Fill** and **Stroke** on/off buttons, each reading `On` or `Off`.
 - **Fill color** and **Stroke color** swatches, showing the hex value.
-- **Gradient** on/off, a **Gradient kind** menu (Linear or Radial), **Gradient start** and
-  **Gradient end** swatches, and an **Angle** field (0–359, linear only).
+- **Gradient** on/off while the fill is on. Turning it on adds a **Gradient kind** menu (Linear
+  or Radial), **Gradient start** and **Gradient end** swatches, and an **Angle** field (0–359,
+  linear only).
+
+With the stroke on:
+
 - **Width** — stroke width, 0–512.
-- **Stroke align** (Center, Inside, Outside), **Stroke cap** (Round, Butt, Square), and
-  **Stroke join** (Round, Miter, Bevel).
+- **Align** (Center, Inside, Outside), **Cap** (Round, Butt, Square), and **Join** (Round,
+  Miter, Bevel).
 - **Dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
-- **Vector path to selection** and **Rasterize vector layer** buttons.
+
+Always:
+
+- **To selection** and **Rasterize** buttons.
 
 Turning **Gradient** on seeds a two-stop ramp from the fill colour fading to black; both ends
 are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
@@ -651,7 +664,7 @@ silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
 reads the first entry and writes an even on/off pair. A richer pattern that arrived through
-interchange survives untouched until you edit that field.
+interchange survives untouched until you edit that field, and the panel says so.
 
 Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:
 the store validates vector content all-or-nothing and silently does nothing on a value it
@@ -666,12 +679,13 @@ For a layer with several shapes, choose an **Appearance shape** by its ordinal o
 **Use Selected Anchor’s Shape** explicitly adopts the shape of the selected anchor. Moving an anchor
 selection alone keeps the appearance target unchanged, so unfinished fill and stroke entries stay
 with the chosen shape. Each edit preserves the other shapes; an edit that would normalize untouched
-authored fields is refused. A changed or replaced target requires choosing a shape again.
+authored fields is refused. After an undo or an edit elsewhere, choose a shape again; a layer with
+one shape keeps it chosen.
 
-- **Path to Selection and Rasterize apply to the whole layer**, regardless of the appearance target.
-- Every fill/stroke control — and **Rasterize vector layer** — is disabled on a locked layer,
+- **To selection and Rasterize apply to the whole layer**, regardless of the appearance target.
+- Every fill/stroke control — and **Rasterize** — is disabled on a locked layer,
   with the tooltip *Unlock the vector layer to edit its fill and stroke* (the rasterize button
-  says *Unlock the active vector layer first*). **Vector path to selection** stays available,
+  says *Unlock the active vector layer first*). **To selection** stays available,
   because it only reads.
 
 ### Vector path to selection
@@ -801,7 +815,7 @@ first*, *Make a selection first*, or *Select a shape or path layer first*.
 
 ## What can go wrong
 
-**"Enable fill or stroke before drawing a shape."**
+**"Turn on Fill or Stroke, then draw the shape again."**
 Both fill and stroke are off in the Shape options bar. The gesture is refused outright rather
 than adding an invisible layer. Turn one on and drag again.
 
@@ -810,8 +824,8 @@ A click with no drag has zero area. This is deliberate — a zero-area layer wou
 invisible and unfindable. Drag instead.
 
 **A drawn line has no fill even though Fill is on.**
-A line is an open subpath and has no interior. The app turns the stroke on for you rather
-than committing an invisible layer.
+A line is an open subpath and has no interior. It is always drawn with its stroke, in the
+background color.
 
 **Vector Path to Selection does nothing.**
 Only closed subpaths produce coverage. An all-open path layer yields nothing, so no

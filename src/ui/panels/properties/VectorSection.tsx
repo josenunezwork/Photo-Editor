@@ -1,7 +1,7 @@
-import { type KeyboardEvent, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed, Trash2 } from 'lucide-react';
 
 import {
   rasterizeVectorLayerDisabledReason,
@@ -24,6 +24,7 @@ import {
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
@@ -48,7 +49,21 @@ export function VectorSection({ layer }: { layer: Layer }) {
     anchor: VectorAnchorRef;
     lastDocument: Document | null;
   } | null>(null);
+  const navigationHelpId = useId();
+  const anchorListRef = useRef<HTMLDivElement>(null);
   const content = layer.vector;
+
+  // An anchor picked on the canvas may sit outside the list's window. Only the list moves:
+  // scrollIntoView would drag the whole panel along on every canvas click.
+  useEffect(() => {
+    const list = anchorListRef.current;
+    const row = vectorSelection ? list?.querySelector<HTMLElement>('[aria-current="true"]') : null;
+    if (!list || !row) return;
+    const listBox = list.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
+    else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
+  }, [vectorSelection]);
 
   if (!content) {
     return null;
@@ -171,53 +186,55 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
 
-      <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p>
+      {multiShape ? <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p> : null}
       <div className="grid grid-cols-2 gap-1">
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.toSelection}
           disabled={toSelectionDisabledReason !== null}
-          icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+          icon={<SquareDashed aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Vector path to selection"
           onClick={() => vectorLayerToSelection(layer.id)}
           tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
         />
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.rasterize}
           disabled={rasterizeDisabledReason !== null}
-          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
+          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Rasterize vector layer"
           onClick={() => rasterizeVectorLayer(layer.id)}
           tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
         />
       </div>
 
-      <div className="flex items-center justify-between pt-1">
-        <span className="text-[11px] text-muted">Anchor</span>
-        <span className="numeric text-[11px] text-muted">{vectorSelectionSummary(content, selection)}</span>
-      </div>
-
-      <div aria-label="Anchor navigator" className="space-y-1" role="group">
-        <p className="text-[11px] text-muted">{VECTOR_ANCHOR_NAVIGATION_HELP}</p>
-        <div className="grid grid-cols-2 gap-1 [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
+      <div aria-label="Anchor navigator" className="space-y-1 pt-1" role="group">
+        <p className="sr-only" id={navigationHelpId}>{VECTOR_ANCHOR_NAVIGATION_HELP}</p>
+        <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-center gap-1 [@media(pointer:coarse)]:grid-cols-[44px_minmax(0,1fr)_44px] [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
           <TextActionButton
             disabled={anchorRefs.length === 0 || selectedAnchorPosition === 0}
-            icon={<ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />}
+            icon={<ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />}
             label="Previous anchor"
             onClick={() => selectAdjacentAnchor(-1)}
             tooltip="Select the previous anchor"
           />
+          <span className="numeric truncate text-center text-[11px] text-secondary">{vectorSelectionSummary(content, selection)}</span>
           <TextActionButton
             disabled={anchorRefs.length === 0 || selectedAnchorPosition === anchorRefs.length - 1}
-            icon={<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            icon={<ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />}
             label="Next anchor"
             onClick={() => selectAdjacentAnchor(1)}
             tooltip="Select the next anchor"
           />
         </div>
         <div
+          aria-describedby={navigationHelpId}
+          aria-label="Anchors"
           className={clsx(
-            'grid gap-1 [@media(pointer:coarse)]:[&_button]:min-h-11',
+            // Four rows and a cut fifth, so a long path neither buries the controls below nor hides that it scrolls.
+            'grid max-h-36 gap-1 overflow-y-auto overscroll-contain p-0.5 [@media(pointer:coarse)]:[&_button]:min-h-11',
             multiShape ? 'grid-cols-1' : 'grid-cols-2',
           )}
           data-vector-anchor-list
+          ref={anchorListRef}
           role="list"
         >
           {anchorRefs.map((ref, index) => {
@@ -276,10 +293,10 @@ export function VectorSection({ layer }: { layer: Layer }) {
       </div>
 
       <div className="grid grid-cols-2 gap-1">
-        <TextActionButton
+        <VectorCommandButton
+          caption={selectedAnchorIsSmooth ? VECTOR_STYLE_COPY.makeCorner : VECTOR_STYLE_COPY.makeSmooth}
           disabled={selectionDisabledReason !== null}
-          icon={<Spline aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Convert anchor"
+          icon={<Spline aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           onClick={() => {
             if (!selection) {
               return;
@@ -294,12 +311,12 @@ export function VectorSection({ layer }: { layer: Layer }) {
             }
           }}
           tooltip={selectionDisabledReason
-            ?? (selectedAnchorIsSmooth ? 'Convert the selected anchor to a corner' : 'Convert the selected anchor to a smooth point')}
+            ?? (selectedAnchorIsSmooth ? 'Drop the anchor’s handles' : 'Give the anchor handles that follow its neighbors')}
         />
-        <TextActionButton
+        <VectorCommandButton
+          caption={VECTOR_STYLE_COPY.deleteAnchor}
           disabled={deleteDisabledReason !== null}
-          icon={<Trash2 aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Delete anchor"
+          icon={<Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           onClick={() => {
             if (!selection || !deletePreview) {
               return;
@@ -311,5 +328,30 @@ export function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
     </div>
+  );
+}
+
+/** A command that says what it does. `label` is only for a fuller spoken name, which must contain the caption. */
+function VectorCommandButton({ caption, disabled, icon, label, onClick, tooltip }: {
+  caption: string;
+  disabled: boolean;
+  icon: ReactNode;
+  label?: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-disabled={disabled || undefined}
+        aria-label={label}
+        className="btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+        onClick={() => { if (!disabled) onClick(); }}
+        type="button"
+      >
+        {icon}
+        <span className="truncate">{caption}</span>
+      </button>
+    </Tooltip>
   );
 }

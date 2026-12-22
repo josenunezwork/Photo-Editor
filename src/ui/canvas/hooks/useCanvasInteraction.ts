@@ -64,7 +64,7 @@ import {
   type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
-import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
+import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftRetakesLast, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
   isReasonablePoint,
@@ -5716,8 +5716,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (!style.fill.enabled && !style.stroke.enabled) {
-      showToast('Enable fill or stroke before drawing a shape.', 'error');
+    // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
+    if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'error');
       return;
     }
 
@@ -7301,7 +7302,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const anchors: PenDraftAnchor[] = [...(existing?.anchors ?? []), { x: docPoint.x, y: docPoint.y }];
+      // A press on the anchor just placed (a double-click, most often) reshapes it:
+      // released in place it is a corner, dragged it gets new handles.
+      const placed = existing?.anchors ?? [];
+      const last = placed[placed.length - 1];
+      const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
+        ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
+        : [...placed, { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
@@ -8857,6 +8864,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // entry, matching crop, transform, and the pen draft.
       if (event.key === 'Escape' && interaction?.type === 'vectorEdit') {
         setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      // With no drag to abandon, Escape lets go of the selected anchor.
+      if (event.key === 'Escape' && activeTool === 'directSelect' && !interaction
+        && !event.isComposing && event.keyCode !== 229 && useEditorStore.getState().vectorSelection) {
+        useEditorStore.getState().setVectorSelection(null);
         event.preventDefault();
         return;
       }
