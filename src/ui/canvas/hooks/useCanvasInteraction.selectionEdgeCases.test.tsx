@@ -265,3 +265,31 @@ describe('Marquee combine-mode modifier gestures', () => {
     expect(useEditorStore.getState().document!.selection).toBeNull();
   });
 });
+
+describe('Rectangular marquee pixel edges', () => {
+  const drag = (canvas: HTMLElement, from: LocalPoint, to: LocalPoint) => {
+    pointerEvent(canvas, 'pointerdown', from);
+    pointerEvent(canvas, 'pointermove', to);
+    pointerEvent(canvas, 'pointerup', to);
+    return useEditorStore.getState().document!.selection!;
+  };
+  const isSoft = (value: number) => value > 0 && value < 1;
+
+  it.each([
+    ['a drag', {}, { x: 12.6, y: 18.4 }, { x: 62.9, y: 58.7 }, { x: 13, y: 18, w: 50, h: 40 }],
+    ['a Fixed Size click', { marqueeStyle: 'fixed-size' }, { x: 12.6, y: 18.4 }, { x: 12.6, y: 18.4 }, { x: 13, y: 18, w: 40, h: 30 }],
+    ['a Fixed Size box moved before release', { marqueeStyle: 'fixed-size' }, { x: 12.6, y: 18.4 }, { x: 20.9, y: 21.8 }, { x: 21, y: 21, w: 40, h: 30 }],
+  ] as const)('selects whole pixels with hard edges from %s between pixels', (_name, options, from, to, bounds) => {
+    const { canvas } = mountEditor('marquee');
+    act(() => useEditorStore.getState().updateToolOptions({ marqueeFixedWidth: 40, marqueeFixedHeight: 30, ...options }));
+    const selection = drag(canvas, from, to);
+    expect(selection.bounds).toEqual(bounds);
+    expect(selection.data.some(isSoft)).toBe(false);
+  });
+
+  it('keeps the smooth edge of an ellipse', () => {
+    const { canvas } = mountEditor('marquee');
+    act(() => useEditorStore.getState().updateToolOptions({ marqueeShape: 'ellipse' }));
+    expect(drag(canvas, { x: 12.6, y: 18.4 }, { x: 62.9, y: 58.7 }).data.some(isSoft)).toBe(true);
+  });
+});

@@ -205,5 +205,10 @@
     "typescript-eslint": "^8.67.0",
     "vite": "^6.4.3",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "jsdom": {
+      "parse5": "8.1.1"
+    }
   }
 }
