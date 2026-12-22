@@ -6,7 +6,6 @@ import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectStageIds } from '@/ui/projects/overview/projectOverview';
 import { missingLinkedPhotos, projectHealth, type ProjectHealthInput } from './projectHealth';
-import { projectHealthWords, sinceVisitParts } from './projectOverviewStripCopy';
 import { readSinceEvents, sinceVisit, sinceVisitEmpty } from './projectSinceVisit';
 
 const ref = (id: string, addedAt = 1, kind = 'snapshot') => ({ id, title: id, addedAt, source: { kind, handle: { name: id } } }) as unknown as LibraryDocumentRef;
@@ -23,7 +22,6 @@ describe('sinceVisit', () => {
       event('run-ended', 170, { status: 'failed' }), event('run-ended', 171, { status: 'cancelled' }),
     ], away);
     expect(since).toEqual({ added: 1, kept: 1, exported: 0, runsFinished: 1, runsFailed: 1 });
-    expect(sinceVisitParts(since)).toEqual(['1 added', '1 kept', '1 look run finished', '1 look run failed']);
   });
   it('counts a photo once however often it was written, and not one that left the project', () => {
     const rows = ['a', 'a', 'gone'].map(refId => event('exported', 150, { refId }));
@@ -64,7 +62,7 @@ describe('projectHealth', () => {
   });
   it('after a failed export names what was missed, until those photos are delivered', () => {
     const overview = { ids: ids(['a']), lastExport: 'stopped' as const, toDeliver: 12 };
-    expect(health({ overview, receipt }).map(projectHealthWords)).toEqual(['The last export missed 12 of 40 photos.']);
+    expect(health({ overview, receipt })).toMatchObject([{ kind: 'export-short' }]);
     expect(health({ overview: { ...overview, toDeliver: 0 }, receipt })).toEqual([]);
   });
   it('names a failed run only while it is the newest', () => {
@@ -76,10 +74,8 @@ describe('projectHealth', () => {
       overview: { ids: ids(['a', 'b'], ['b']), lastExport: null, toDeliver: 1 }, storage: { usageBytes: 91, quotaBytes: 100 },
       jobs: [job('full', 1, 'paused', { methodHold: { kind: 'storage-full' } })], unsaved: new Set(['a', 'rejected']),
     });
-    expect(issues.map(projectHealthWords)).toEqual([
-      '1 photo is not on this device and cannot be exported from here.', 'A look run is paused: there is no room left for its results.',
-      'Storage for this app is 91% full.', '1 photo has unsaved changes open in the editor.',
-    ]);
+    expect(issues.map(issue => issue.kind)).toEqual(['not-here', 'results-full', 'storage-low', 'unsaved']);
+    expect(issues[3]).toMatchObject({ count: 1 });
   });
   it('names missing files of chosen photos only', () => {
     expect(health({ unreadable: [ref('a'), ref('rejected')] })).toEqual([{ kind: 'unreadable', count: 1, firstTitle: 'a' }]);

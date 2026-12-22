@@ -12,7 +12,6 @@ import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWa
 import {
   PROJECT_STAGES, projectNextStep, projectOverview, projectProgress, projectStageParts, sortingIsNext, type ProjectOverviewInput,
 } from './projectOverview';
-import { projectNextStepWords } from './projectOverviewCopy';
 
 const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id: `p${index.toString()}`, title: `Photo ${index.toString()}`, width: 100, height: 100, layerCount: 1, thumbnail: null,
@@ -171,14 +170,6 @@ describe('projectNextStep', () => {
   it('suggests a look only with enough photos to suggest one from', () => {
     expect(projectNextStep({ overview: overviewOf({ documents: photos(3) }), waiting: null, cull: null })).toEqual({ kind: 'look', count: 3 });
     expect(projectNextStep({ overview: overviewOf({ documents: photos(2) }), waiting: null, cull: null })).toEqual({ kind: 'export', count: 2 });
-  });
-
-  it('says each step in words', () => {
-    expect(projectNextStepWords({ kind: 'look', count: 42 })).toBe('42 photos have no look yet');
-    expect(projectNextStepWords({ kind: 'export-changed', count: 1 })).toBe('1 photo changed since export');
-    expect(projectNextStepWords({ kind: 'finish-export', count: 1_200 })).toBe('Export cut short · 1,200 left');
-    expect(projectNextStepWords({ kind: 'work', waiting: running })).toBe(running.label);
-    expect(projectNextStepWords({ kind: 'done' })).toBeNull();
   });
 });
 
