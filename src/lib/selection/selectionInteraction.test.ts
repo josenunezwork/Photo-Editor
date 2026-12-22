@@ -153,6 +153,19 @@ describe('selectionInteraction', () => {
       lassoMode: 'freehand',
       lassoGesture,
     })).toBe('cursor-select-intersect');
+
+    // A Polygon Lasso keeps the mode of its first click; Shift straightens edges.
+    expect(selectionCursorClass({
+      activeTool: 'lasso',
+      defaultMode: 'replace',
+      hasActiveSelection: true,
+      shiftKey: true,
+      altKey: false,
+      spacePressed: false,
+      interactionType: 'lasso',
+      lassoMode: 'polygon',
+      lassoGesture,
+    })).toBe('cursor-crosshair');
   });
 
   it('computes live bounding boxes for lasso point traces', () => {

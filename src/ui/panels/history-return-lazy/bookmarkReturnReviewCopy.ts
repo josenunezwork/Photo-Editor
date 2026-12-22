@@ -12,6 +12,7 @@ export const BOOKMARK_RETURN_REVIEW_COPY = {
   missing: 'This named state is no longer available. Choose another bookmark to review.',
   refresh: 'Review Current History',
   submit: 'Return to this step',
+  pending: 'Loading these steps. The photo will change when they are ready.',
   previous: 'Previous Commands',
   next: 'Next Commands',
   confirmed: 'The named state was reached.',

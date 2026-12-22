@@ -10,6 +10,7 @@ export const PROCESS_RESOURCE_NAMES = {
   projectPhotoOpen: 'gimpshop-project-photo-open-v1',
   projectPhotoWrite: 'gimpshop-project-photo-write-v1',
   methodKeepItem: 'gimpshop-method-keep-item-v1',
+  recentFiles: 'gimpshop-recent-files-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];
