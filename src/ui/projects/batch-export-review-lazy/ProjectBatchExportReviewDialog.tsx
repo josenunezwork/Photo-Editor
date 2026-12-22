@@ -1460,7 +1460,7 @@ export function ProjectBatchExportReviewDialog({
           {previewExample && !usesTemplate ? (
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
-              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2.5 text-[13px] font-medium text-primary" data-batch-export-preview="true">
+              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2 text-[13px] font-medium text-primary" data-batch-export-preview="true">
                 {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
               </p>
             </div>
