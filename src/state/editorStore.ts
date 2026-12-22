@@ -3258,6 +3258,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // consumers such as the opened-file save binding.
     const completedDocumentWitness = completedDocumentCommandWitnesses.get(command);
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
+    const gestureUndoDocument = gestureUndoDocuments.get(command);
+    if (gestureUndoDocument) gestureUndoDocuments.set(contextual.command, gestureUndoDocument);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
     // `bumpRevision` below only replaces the wrapper object, so the selection
@@ -5422,7 +5424,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Later redo must publish the corresponding committed revision rather than
       // the pre-commit draft captured by the Agent transaction.
       const committedAfter = bumpRevision(after);
+      // Only a caller that names its run's start gets one; other keyed commits stay unrecorded.
+      const resolved = options?.undoDocument ? resolveGestureUndoOptions(options) : options;
+      const undoDocument = resolved?.undoDocument ?? before;
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+      const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
         committedAfter.activeLayerId === before.activeLayerId
@@ -5432,17 +5438,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const command: Command = {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
-        undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
+        undo: () => setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds),
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, {
-        before,
+        before: undoDocument,
         after: committedAfter,
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       });
-      return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
+      if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))

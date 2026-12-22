@@ -450,8 +450,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
   landRef.current = id => {
     pendingRestore.current = null;
     setScrollPending(false);
-    setFocusedPhoto(id, indexById.get(id) ?? allIndexById.get(id) ?? 0);
-    revealPhotoInPane(id, true, 'start');
+    const index = indexById.get(id) ?? allIndexById.get(id) ?? 0;
+    setFocusedPhoto(id, index);
+    // 'start' shows as many of the new photos as fit. The grid's first photo keeps what stands above it (the suggested
+    // look, the import's summary) on screen instead of scrolling it away under the header.
+    revealPhotoInPane(id, true, index === 0 ? 'nearest' : 'start');
   };
   const landOnPhoto = useCallback((id: string) => landRef.current(id), []);
   const closeInfo = useCallback(() => setInfoId(null), []);
