@@ -2,7 +2,7 @@ import { constants, deflateRawSync } from 'node:zlib';
 import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { inflateWithin } from '@/lib/platform/boundedInflate';
+import { inflateWithin } from '@/lib/bytes';
 import { beginPsdInflate, inflate } from '@/lib/project/psdCompressionAdapter';
 import { buildPng, pngChunk } from '@/test/pngFixtures';
 

@@ -79,13 +79,6 @@ describe('openZipReader refuses hostile archives', () => {
     expect(performance.now() - from).toBeLessThan(5_000);
   });
 
-  it('refuses an entry named to land outside the archive, and takes names that only look odd', async () => {
-    for (const name of ['../../evil', 'files/../../evil', '..\\evil', '/etc/evil', 'C:\\evil']) {
-      await expect(open(await written({ [name]: strToU8('x') }))).rejects.toThrow(/points outside the archive/);
-    }
-    expect((await open(await written({ 'files/a..b.png': strToU8('x'), 'files/...': strToU8('x') }))).entries.size).toBe(2);
-  });
-
   it('refuses an entry that inflates to fewer bytes than it declares', async () => {
     const bytes = zipSync({ 'a.bin': new Uint8Array(100) }, { level: 6 });
     new DataView(bytes.buffer).setUint32(centralRecords(bytes)[0]! + 24, 101, true);

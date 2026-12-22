@@ -14,8 +14,9 @@ profile froze the page for 16 s, a 3 MB `.gimpshop` with a false size for 15 s, 
 - One Photoshop channel may unpack to 512 MB, and one file to 2 GB.
 - A JPEG with more than 100 scans is refused before a decoder has it. Chromium refuses fewer, so nothing that opened
   there stops opening. An image over 2^29 pixels is refused at the same place its size is fitted to the device.
-- An archive holding a name that climbs out of it (`..`, an absolute path, a drive letter) is refused whole. No reader
-  here writes entries to disk by name; such a file was built for one that does.
+- A `.gimpshoproj` holding a name that climbs out of it (`..`, an absolute path, a drive letter) is refused before
+  anything is restored. No reader here writes entries to disk by name; such a file was built for one that does.
+  OpenRaster files already refuse such paths where a layer uses one.
 - The command line's `sourceGuard.ts` stays separate. It inflates whole images with Node's zlib because pngjs needs that;
   the app's PNG reader checks as it goes, and sharing would have changed the scripts.
 

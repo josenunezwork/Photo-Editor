@@ -1,5 +1,4 @@
-import { concatenateBytes as concatBytes } from '@/lib/bytes';
-import { inflateWithin } from '@/lib/platform/boundedInflate';
+import { concatenateBytes as concatBytes, inflateWithin } from '@/lib/bytes';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
 import { extractIsobmffColorProfile, isAvifContainer } from './isobmffColorProfile';
 import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';

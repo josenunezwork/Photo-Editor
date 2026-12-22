@@ -1,6 +1,6 @@
 import { strFromU8, type Unzipped, type Zippable } from 'fflate';
 
-import { inflateWithin } from '@/lib/platform/boundedInflate';
+import { inflateWithin } from '@/lib/bytes';
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -169,10 +169,6 @@ export function readZipCentralDirectory(
     if ((flags & ZIP_ENCRYPTED_FLAG) !== 0) throw new Error(`This ${label} holds an encrypted entry, which is not supported.`);
     if (method !== ZIP_METHOD_STORE && method !== ZIP_METHOD_DEFLATE) {
       throw new Error(`This ${label} uses a compression method that is not supported.`);
-    }
-    // Nothing here writes entries to disk by name, but a name that climbs out of the archive was made for a reader that does.
-    if (/^[\\/]|^[a-z]:|(?:^|[\\/])\.\.(?:[\\/]|$)|\0/iu.test(name)) {
-      throw new Error(`This ${label} holds an entry whose name points outside the archive, so it was not opened.`);
     }
     if (entries.has(name)) throw new Error(`This ${label} contains the entry ${JSON.stringify(name)} twice.`);
     const entryLimit = resolvedEntryLimit(name, limits.maxEntryExpandedBytes, options);
