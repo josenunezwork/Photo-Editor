@@ -748,8 +748,8 @@ a summary row counts *N running*, *N queued*, *N need you*.
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
-| **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
-| **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
+| **Download Results CSV** | Project-batch jobs | Per-photo results; reads **Preparing Results…** while it builds |
+| **Review Results** | Ordinary project-batch jobs, including those with no processed photos | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
 Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert retain their latest result in the dialog when a job changes section,
@@ -773,7 +773,7 @@ History. Settlement receipts can include reversals; they do not count edits stil
 document. The checkpoint contains no document locator or image, so it cannot identify your current
 document for you.
 
-Recorded requirements describe the saved checkpoint. The retired reviewed-run workspace cannot resume it. **Refresh Checkpoint** rereads its saved state; an unsuccessful refresh can leave an older capture visible. Target Results and Recovery Review open one at a time.
+Recorded requirements describe the saved checkpoint. The retired reviewed-run workspace cannot resume it. **Refresh Checkpoint** rereads its saved state; an unsuccessful refresh can leave an older capture visible. Photo Results and Recovery Review open one at a time.
 
 **Delete Recovery Checkpoint…** opens a second confirmation for the exact reviewed record.
 **Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
@@ -809,12 +809,12 @@ It announces the returned result once and moves focus to the same job in its new
 your current navigation still permits that handoff. The saved request and the row’s current runner
 status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
 
-### Review each target
+### Review each photo
 
-**Review Target Results** reads one consistent snapshot of the local job and its target records.
+**Review Results** reads one consistent snapshot of the local job and its photo records.
 Choose **All** or **Needs Review** and page through up to fifty rows at a time. Missing, unreadable
 or mismatched evidence stays visibly unavailable; it is never treated as a successful or skipped
-target. The review remains open when the job moves between sections.
+photo. The review remains open when the job moves between sections.
 
 If the job changes, the review explains that its snapshot is older. **Refresh** replaces it only
 when you choose. Downloading CSV from the review uses exactly that captured snapshot. Download
@@ -822,13 +822,13 @@ counts describe browser requests, not files confirmed on disk. Reviewing results
 resume or edit authority.
 
 **Find and Filter** adds search over captured names and reasons, literal outcome filters, and a
-separate **original target number** locator. Captured names/reasons may be shortened; this does not
-search full source filenames or the current Library. Original target order and fifty-row pages
+separate **Photo #** locator. Captured names/reasons may be shortened; this does not
+search full source filenames or the current Library. Original photo order and fifty-row pages
 remain. The matching count includes every page. Download the matching CSV to use those captured
 criteria, or keep using the whole-snapshot CSV.
 
 An explicit same-job refresh preserves search/filter choices and anchors to the first visible
-original target where possible. If it no longer matches, the review announces the neighboring page
+original photo where possible. If it no longer matches, the review announces the neighboring page
 or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
 job clears the investigation. If the optional tools cannot load, basic review remains available.
 

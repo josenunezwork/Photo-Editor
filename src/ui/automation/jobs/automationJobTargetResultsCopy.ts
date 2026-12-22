@@ -5,30 +5,32 @@ import type {
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
-  title: 'Target Results',
+  title: 'Photo Results',
   review: 'Review Results',
-  matchingPreparing: 'Preparing matching targets CSV…',
-  noMatchingDownload: 'No captured targets match these criteria. No download was requested.',
-  readFailed: 'Could not read the local target results. Refresh Results to try again.',
+  matchingPreparing: 'Preparing matching photos CSV…',
+  noMatchingDownload: 'No captured photos match these criteria. No download was requested.',
+  readFailed: 'Could not read the local photo results. Refresh Results to try again.',
   missing: 'This run is no longer available in local storage.',
-  corruptJob: 'This run’s durable metadata is inconsistent. Target outcomes cannot be verified.',
-  unsupported: 'Target Results is available for project recipe and set runs.',
+  corruptJob: 'This run’s durable metadata is inconsistent. Photo outcomes cannot be verified.',
+  unsupported: 'Photo Results is available for project recipe and set runs.',
   download: 'Download Results CSV',
   preparing: 'Preparing Results…',
-  preparationFailed: 'Could not prepare the target results CSV. No download was requested.',
-  downloadUnconfirmed: 'The target results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
-  noDownload: 'This snapshot has no targets. No download was created.',
+  preparationFailed: 'Could not prepare the photo results CSV. No download was requested.',
+  downloadUnconfirmed: 'The photo results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
+  noDownload: 'This snapshot has no photos. No download was created.',
   ordinal: 'Ordinal',
-  name: 'Target Name',
+  name: 'Photo Name',
+  /** The exported CSV's column name: a file format, so it does not follow the on-screen heading. */
+  exportedName: 'Target Name',
   status: 'Status',
   downloads: 'Download Requests',
   reason: 'Reason',
   evidence: 'Evidence',
   unavailable: 'Unavailable',
   noReason: '—',
-  missingEvidence: 'No durable ledger entry is available for this captured target.',
-  corruptEvidence: 'This target’s durable ledger entry could not be validated.',
-  mismatchedEvidence: 'The ledger identity does not match this captured target.',
+  missingEvidence: 'No durable ledger entry is available for this captured photo.',
+  corruptEvidence: 'This photo’s durable ledger entry could not be validated.',
+  mismatchedEvidence: 'The ledger identity does not match this captured photo.',
 });
 
 export function automationJobTargetResultReason(row: AutomationJobTargetResult): string {
@@ -45,9 +47,9 @@ export function automationJobTargetResultsUnavailable(result: AutomationJobTarge
 }
 
 export function automationJobTargetResultsDownloadRequested(rowCount: number): string {
-  return `Target results CSV download requested for ${countNoun(rowCount, 'target')}. Confirm it saved.`;
+  return `Photo results CSV download requested for ${countNoun(rowCount, 'photo')}. Confirm it saved.`;
 }
 
 export function automationJobMatchingTargetResultsDownloadRequested(rowCount: number): string {
-  return `Matching targets CSV download requested for ${countNoun(rowCount, 'captured target')} using the criteria captured when you chose Download. Confirm it saved.`;
+  return `Matching photos CSV download requested for ${countNoun(rowCount, 'captured photo')} using the criteria captured when you chose Download. Confirm it saved.`;
 }
