@@ -65,6 +65,16 @@ describe('HueRangeRing', () => {
     expect(log.commits).toBe(4);
   });
 
+  it('turns by the pointer’s travel when a node is held off-centre', () => {
+    const { log } = harness();
+    fireEvent.pointerDown(node('Reds'), { button: 0, pointerId: 1, ...at(6) });
+    fireEvent.pointerMove(node('Reds'), { pointerId: 1, ...at(6) });
+    expect(log.previews).toHaveLength(0);
+    fireEvent.pointerMove(node('Reds'), { pointerId: 1, ...at(16) });
+    expect(log.previews.at(-1)![1]).toBeCloseTo(10 / 180, 6);
+    fireEvent.pointerUp(node('Reds'), { pointerId: 1, ...at(16) });
+  });
+
   it('does not spend a gesture when already at the limit', () => {
     const { log } = harness([0, 1, 0, 0, 0, 0, 0]);
     fireEvent.keyDown(node('Reds'), { key: 'ArrowUp' });

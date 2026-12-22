@@ -141,6 +141,34 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
   );
 }
 
+/**
+ * The adjustment's first setting; null when it has none (3D LUT) or edits on a plot (Curves). Menus are passed over:
+ * a focused one takes letters as typeahead, so the next tool key would change its channel instead.
+ */
+function firstEffectControl(editor: HTMLElement): HTMLElement | null {
+  return Array.from(editor.querySelectorAll<HTMLElement>('[role="slider"], [role="radio"][aria-checked="true"], [role="switch"], [role="checkbox"]'))
+    .find(control => canFocusPanelDockTarget(control) && !control.hasAttribute('disabled')) ?? null;
+}
+
+/** Shows the open adjustment's controls whole, with its name and Back above them wherever both fit. */
+function revealEffectEditor(viewport: HTMLElement, editor: HTMLElement): void {
+  const primary = editor.querySelector<HTMLElement>('[data-tone-primary], [data-hue-range-ring]') ?? editor;
+  const toolbar = viewport.querySelector<HTMLElement>('[data-selected-effect-toolbar]');
+  if (toolbar) {
+    const view = viewport.getBoundingClientRect();
+    const name = toolbar.getBoundingClientRect();
+    const controls = primary.getBoundingClientRect();
+    // Controls taller than the panel cannot show whole, so the name leads and they start right under it.
+    const taller = controls.height > viewport.clientHeight;
+    if (taller || controls.bottom - name.top <= viewport.clientHeight) {
+      if (taller || name.top < view.top) viewport.scrollTop += name.top - view.top;
+      else if (controls.bottom > view.bottom) viewport.scrollTop += controls.bottom - view.bottom;
+      return;
+    }
+  }
+  revealProPanelDockTarget(viewport, primary, 0);
+}
+
 /** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
 function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
   return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
@@ -272,14 +300,16 @@ export function PanelDock({
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
       const panelStyle = getComputedStyle(panel);
       // Everything in the stack group that is not a layer row: the Layers header and controls
-      // above the list, its closed Layer tools row, footer, padding and rule, and the History and
+      // above the list, the mask controls and closed Layer tools row below it, footer, padding and rule, and the History and
       // Color headers below.
       // Color reserves its entry controls; History yields its body before Layers yields rows.
       const toolsRow = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
+      const maskSlot = panel.querySelector<HTMLElement>('[data-layer-mask-slot]')?.getBoundingClientRect().height ?? 0;
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(panelStyle.rowGap) + 1
         + (toolsRow ? toolsRow + 1 + 2 * parseFloat(panelStyle.rowGap) : 0)
+        + (maskSlot ? maskSlot + parseFloat(panelStyle.rowGap) : 0)
         + parseFloat(panelStyle.paddingBottom) + 1
         + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
@@ -350,14 +380,24 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (!viewport || !editor) return;
-    const primary = editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor;
-    // Controls taller than the panel cannot show whole, so the adjustment's name and Back stay above them.
-    const toolbar = viewport.querySelector<HTMLElement>('[data-selected-effect-toolbar]');
-    if (toolbar && primary.getBoundingClientRect().height > viewport.clientHeight) {
-      viewport.scrollTop += toolbar.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    } else revealProPanelDockTarget(viewport, primary, 0);
+    if (viewport && editor) revealEffectEditor(viewport, editor);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
+  // An adjustment that goes away (Undo, Delete) leaves the panel scrolled to where its controls were, partway down
+  // whatever is left. Show what the person is on: the focused control, else the open adjustment, else the top.
+  const effectCountRef = useRef({ layerId: activeLayerId, count: activeLayerEffectCount });
+  useLayoutEffect(() => {
+    const previous = effectCountRef.current;
+    effectCountRef.current = { layerId: activeLayerId, count: activeLayerEffectCount };
+    if (previous.layerId !== activeLayerId || activeLayerEffectCount >= previous.count) return;
+    const viewport = document.querySelector<HTMLElement>(experienceMode === 'essentials'
+      ? '#editor-panel-dock [data-essential-panel-scroll="properties"]' : '#editor-panel-dock [data-pro-dock-scroll="inspector"]');
+    if (!viewport) return;
+    const focused = document.activeElement;
+    const editor = viewport.querySelector<HTMLElement>('[data-effect-editor]');
+    if (focused instanceof HTMLElement && focused !== viewport && viewport.contains(focused)) revealProPanelDockTarget(viewport, focused, 0);
+    else if (editor) revealEffectEditor(viewport, editor);
+    else viewport.scrollTop = 0;
+  }, [activeLayerId, activeLayerEffectCount, experienceMode]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
   // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll
@@ -685,9 +725,10 @@ export function PanelDock({
         if (destination.kind === 'effect') {
           const editor = viewport.querySelector<HTMLElement>('[data-effect-editor]');
           if (!canFocusPanelDockTarget(editor) || editor.dataset.effectEditor !== destination.nodeId) return false;
-          editor.focus({ preventScroll: true });
-          if (document.activeElement !== editor) return false;
-          revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
+          const control = (destination.firstControl ? firstEffectControl(editor) : null) ?? editor;
+          control.focus({ preventScroll: true });
+          if (document.activeElement !== control) return false;
+          revealEffectEditor(viewport, editor);
         } else {
           const disclosure = viewport.querySelector<HTMLElement>(`[data-inspector-section="${destination.id}"]`);
           const button = disclosure?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="true"]');

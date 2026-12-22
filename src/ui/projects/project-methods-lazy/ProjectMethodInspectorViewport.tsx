@@ -230,7 +230,7 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
       <ToggleGroup label={COPY.sideGroup} value={side} onValueChange={value => onSide(value as InspectorSide)} items={[
         { value: 'before', label: COPY.before, tooltip: 'Show Before (B); hold to peek' },
         { value: 'after', label: COPY.after, tooltip: 'Show After (B)' },
-        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Before left of centre, After right of it (S)' }] : []),
+        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Before left of center, After right of it (S)' }] : []),
         ...(reference ? [{ value: 'reference', label: COPY.reference, tooltip: COPY.referenceTip,
           ...(reference.disabledReason ? { disabled: true, disabledReason: reference.disabledReason } : {}) }] : []),
       ]} />

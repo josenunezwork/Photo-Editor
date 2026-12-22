@@ -142,7 +142,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
 /** One-tap corrections. Each sends its sentence as a direction, exactly as typing it would. */
 export const GENERAL_IMAGE_TRY_AGAIN_REASONS: readonly Readonly<{ id: string; label: string; text: string }>[] = Object.freeze([
   Object.freeze({ id: 'edges', label: 'Edges Look Rough', text: 'The edges of the changed area look rough or have a fringe. Clean them up and keep everything else as it is.' }),
-  Object.freeze({ id: 'colour', label: 'Colour Is Off', text: 'The colour is not right. Match what I asked for more closely and keep the shading and texture.' }),
+  Object.freeze({ id: 'colour', label: 'Color Is Off', text: 'The colour is not right. Match what I asked for more closely and keep the shading and texture.' }),
   Object.freeze({ id: 'strong', label: 'Too Strong', text: 'The change is too strong. Make it subtler.' }),
   Object.freeze({ id: 'subtle', label: 'Too Subtle', text: 'The change is too subtle. Make it clearly visible.' }),
   Object.freeze({ id: 'collateral', label: 'Changed Too Much', text: 'Something I did not ask to change was changed. Restore everything outside the requested change.' }),
@@ -158,7 +158,7 @@ export function generalImageResultHeadline(review: string, summary: string, loca
   const past: Readonly<Record<string, string>> = {
     adds: 'Added', added: 'Added', 'has added': 'Added', removes: 'Removed', removed: 'Removed', 'has removed': 'Removed',
     replaces: 'Replaced', replaced: 'Replaced', 'has replaced': 'Replaced', changes: 'Changed', changed: 'Changed',
-    preserves: 'Preserved', preserved: 'Preserved', keeps: 'Kept', kept: 'Kept', recolors: 'Recolored', recolours: 'Recoloured',
+    preserves: 'Preserved', preserved: 'Preserved', keeps: 'Kept', kept: 'Kept', recolors: 'Recolored', recolours: 'Recolored',
     brightens: 'Brightened', softens: 'Softened', reduces: 'Reduced',
   };
   // Strip only explicit review bookkeeping, never a visual limitation or an uncertain observation.

@@ -1,7 +1,7 @@
 import type { TextSpliceCommitStatus } from '@/state/editorStore';
 import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import type { TextInputRejectionReason } from '@/lib/text/textInputSplice';
-import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 export function textInputRefusalMessage(reason: TextInputRejectionReason): string {
   if (reason === 'invalid-selection') return 'The text selection changed first, so that edit was not applied. Your draft was restored.';
@@ -47,7 +47,7 @@ export const textPlacementCopy = {
  * the Mac glyph pair on a Mac, Ctrl+Enter elsewhere.
  */
 export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): string {
-  return shortcutPlatform(platform) === 'mac' ? 'Esc cancels · ⌘↵ applies' : 'Esc cancels · Ctrl+Enter applies';
+  return 'Esc cancels · ' + shortcutGlyphLabel('Cmd+Enter', platform) + ' applies';
 }
 
 export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();

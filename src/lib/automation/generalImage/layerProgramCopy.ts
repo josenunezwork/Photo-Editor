@@ -27,7 +27,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   alternativeFix: Object.freeze({
     texture: 'Try the version that copies nearby texture',
     smoothFill: 'Try the smooth-fill version',
-    colourEdges: 'Try different edges for the new colour',
+    colourEdges: 'Try different edges for the new color',
     shadow: 'Try the other shadow',
     other: 'Try the next-best version',
     description: 'Shows the next-best version already made and checked on this computer for this part of the photo.',

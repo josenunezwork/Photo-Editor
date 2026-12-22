@@ -1,3 +1,4 @@
+
 export const SUBJECT_SELECTION_COPY = {
   subject: 'Select Subject',
   background: 'Select Background',
@@ -10,7 +11,7 @@ export const SUBJECT_SELECTION_COPY = {
   unavailable: 'Could not select a subject on this device. Try the manual selection tools.',
   stale: 'The photo changed. Select the subject again.',
   progress: 'Selecting subject',
-  cancelled: 'Subject selection cancelled.',
+  cancelled: 'Subject selection canceled.',
   busy: 'Finish the current edit before selecting a subject.',
   subjectHint: 'Select the subject on this device.',
   backgroundHint: 'Select the background on this device.',

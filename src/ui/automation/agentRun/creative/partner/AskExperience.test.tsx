@@ -1616,7 +1616,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'not that much', replyDrafted: false },
         ],
         onConnectEngine,
@@ -1636,7 +1636,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: null,
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'clean it up for my shop', replyDrafted: false },
         ],
         onOpenEngine,
@@ -1656,7 +1656,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'add a red balloon', replyDrafted: false },
         ],
         onConnectEngine,

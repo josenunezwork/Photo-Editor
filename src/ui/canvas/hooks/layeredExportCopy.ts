@@ -7,7 +7,7 @@ export const LAYERED_EXPORT_COPY = {
   activeEdit: 'Finish or cancel the active edit before preparing a layered export.',
   pending: 'Wait for the current edit to finish before preparing a layered export.',
   changed: 'The document changed while the export was being prepared. Prepare it again.',
-  retired: 'This export preparation was cancelled. No download was requested.',
+  retired: 'This export preparation was canceled. No download was requested.',
   cleanup: 'The editor could not finish preparing the export. No download was requested. Save any open edits and reload if the editor stays busy.',
   tooLarge: 'This prepared file exceeds the 512 MiB review limit. Reduce the document size before preparing it again.',
   failed: 'The layered file could not be prepared. No download was requested. Review the document and try again.',

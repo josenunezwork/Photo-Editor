@@ -4,7 +4,7 @@ import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 import { isSelectionTool, type SelectionToolId } from '@/lib/selection/selectionInteraction';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
-import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import { altKeyName, currentPlatformLabel, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 
@@ -137,7 +137,7 @@ export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>(
  */
 export const QUICK_MASK_REFUSAL_HINT =
   'Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask ('
-  + SHORTCUTS.quickMask
+  + shortcutGlyphLabel(SHORTCUTS.quickMask)
   + ') to use this tool.';
 
 /**
@@ -147,7 +147,7 @@ export const QUICK_MASK_REFUSAL_HINT =
  */
 export const QUICK_MASK_LAYER_EDIT_REFUSAL =
   'Quick mask is on, so this would change the layer instead of the selection. Leave quick mask ('
-  + SHORTCUTS.quickMask
+  + shortcutGlyphLabel(SHORTCUTS.quickMask)
   + ') first.';
 
 /**
@@ -164,7 +164,7 @@ export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.
 
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
-  'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
+  'Drag to paint the selection mask; ' + shortcutGlyphLabel(SHORTCUTS.quickMask) + ' leaves quick mask.';
 
 /**
  * What a click or drag does while Ask's Point or Brush is armed. The Esc words
@@ -224,7 +224,7 @@ function targetName(context: ToolHintContext): string {
 }
 
 function selectionClearHint(context: ToolHintContext): string {
-  return context.hasSelection ? ' ' + SHORTCUTS.selectNone + ' deselects.' : '';
+  return context.hasSelection ? ' ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.' : '';
 }
 
 /**

@@ -36,16 +36,16 @@ below to find the chapter that now owns the topic.
 | Photoshop layer effects on import | [Documents, tabs, and file formats](manual/documents-and-files.md#photoshop-psd) |
 | Smart Objects | [Layers, groups, and masks](manual/layers.md#smart-objects) |
 | Replace Contents | [Documents, tabs, and file formats](manual/documents-and-files.md#replace-contents) |
-| Channels | [Colour management](manual/color-management.md#the-channels-panel-pro) |
+| Channels | [Color management](manual/color-management.md#the-channels-panel-pro) |
 | Blend If | [Layers, groups, and masks](manual/layers.md#blend-if) |
 | Text layers, Type Styles, and layer geometry commands | [Text and vector layers](manual/text-and-vector.md) · [Transform and crop](manual/transform-and-crop.md) |
 | Adjustments And Filters | [Non-destructive adjustments](manual/adjustments.md) · [Filters](manual/filters.md) |
 | Presets And Auto Enhance | [Presets and looks](manual/presets-and-looks.md) |
 | Selections And Masks · Quick Mask | [Selections and masks](manual/selections.md) |
-| Painting And Filling | [Painting](manual/painting.md) · [Colour management](manual/color-management.md) |
+| Painting And Filling | [Painting](manual/painting.md) · [Color management](manual/color-management.md) |
 | Vector Layers | [Text and vector layers](manual/text-and-vector.md) |
 | Transform, Crop, And Image Operations | [Transform and crop](manual/transform-and-crop.md) · photo actions in [Filters](manual/filters.md) |
 | Workspace And Panels | [Overview and first run](manual/overview.md#the-app-shell-region-by-region) · [Preferences and the shell](manual/preferences-and-shell.md) · [Canvas and view](manual/canvas-and-view.md) · [History, undo, and the visual scrubber](manual/history-and-undo.md) · [Pixel provenance inspector](manual/provenance-inspector.md) |
 | Shortcuts | [Shortcuts and Search Commands](manual/shortcuts-and-command-palette.md#the-full-keyboard-map) |
-| Scopes And Performance | [Colour management](manual/color-management.md#the-scopes-panel-pro) · [Canvas and view](manual/canvas-and-view.md#the-navigator-panel-pro-workspace-only) · [Performance, memory, and privacy](manual/performance-and-privacy.md#the-performance-hud) |
+| Scopes And Performance | [Color management](manual/color-management.md#the-scopes-panel-pro) · [Canvas and view](manual/canvas-and-view.md#the-navigator-panel-pro-workspace-only) · [Performance, memory, and privacy](manual/performance-and-privacy.md#the-performance-hud) |
 | Saving And Exporting | [Saving, exporting, and delivery](manual/saving-and-export.md) · crash recovery in [Performance, memory, and privacy](manual/performance-and-privacy.md#crash-recovery-and-the-protection-indicator) |

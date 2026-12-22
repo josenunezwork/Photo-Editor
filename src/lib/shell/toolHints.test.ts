@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TOOL_IDS, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
@@ -98,17 +99,17 @@ describe('toolHintText', () => {
 
   it('names the combine keys and the way to deselect once there is a selection, for every selection tool', () => {
     const selected: ToolHintContext = { ...rasterContext, hasSelection: true };
-    const ending = 'Shift adds, Option subtracts. ' + SHORTCUTS.selectNone + ' deselects.';
+    const ending = 'Shift adds, Option subtracts. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.';
     expect(toolHintText('marquee', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
     expect(toolHintText('lasso', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
     expect(toolHintText('marquee', { ...selected, selectionMode: 'subtract' }, 'MacIntel')).toBe('Drag to select; ' + ending);
     expect(toolHintText('marquee', { ...selected, marqueeStyle: 'fixed-size' }, 'MacIntel')).toBe('Click to place the set size; ' + ending);
     expect(toolHintText('wand', selected, 'MacIntel')).toBe('Click to select similar pixels; ' + ending);
     expect(toolHintText('lasso', { ...selected, lassoMode: 'polygon' }, 'MacIntel')).toBe(
-      'Click points, Enter closes; start with Shift to add, Option to subtract. ' + SHORTCUTS.selectNone + ' deselects.',
+      'Click points, Enter closes; start with Shift to add, Option to subtract. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.',
     );
     expect(toolHintText('magneticLasso', selected, 'MacIntel')).toBe(
-      'Click along an edge, Enter closes; start with Shift to add, Option to subtract. ' + SHORTCUTS.selectNone + ' deselects.',
+      'Click along an edge, Enter closes; start with Shift to add, Option to subtract. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.',
     );
   });
 
@@ -273,7 +274,7 @@ describe('toolHintText in quick mask', () => {
       expect(toolHintText(tool, quickMaskContext), tool).not.toContain('paint pixels');
     }
 
-    expect(QUICK_MASK_PAINT_HINT).toContain(SHORTCUTS.quickMask);
+    expect(QUICK_MASK_PAINT_HINT).toContain(shortcutGlyphLabel(SHORTCUTS.quickMask));
   });
 
   // A rerouted stroke writes the mask, not a layer, so it needs no unlocked
@@ -290,7 +291,7 @@ describe('toolHintText in quick mask', () => {
     }
 
     expect(QUICK_MASK_REFUSED_TOOL_IDS.size).toBe(9);
-    expect(QUICK_MASK_REFUSAL_HINT).toContain(SHORTCUTS.quickMask);
+    expect(QUICK_MASK_REFUSAL_HINT).toContain(shortcutGlyphLabel(SHORTCUTS.quickMask));
   });
 
   // This set is a copy: a pure hint module cannot import the canvas hook that

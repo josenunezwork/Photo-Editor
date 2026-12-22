@@ -31,7 +31,7 @@ export function jobHistoryStatus(status: string): string {
   switch (status) {
     case 'queued': return 'Queued'; case 'running': return 'Running'; case 'paused': return 'Paused';
     case 'interrupted': return 'Interrupted'; case 'succeeded': return 'Succeeded'; case 'failed': return 'Failed';
-    case 'cancelled': return 'Cancelled'; case 'pending': return 'Pending'; case 'uncertain': return 'Uncertain';
+    case 'cancelled': return 'Canceled'; case 'pending': return 'Pending'; case 'uncertain': return 'Uncertain';
     case 'skipped': return 'Skipped'; default: return status;
   }
 }

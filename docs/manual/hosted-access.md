@@ -51,7 +51,7 @@ stronger than an overlay:
 - The application's own tree is not rendered at all until the first grant arrives.
 - The container that will hold it is marked `inert` and `aria-hidden` while you are blocked, so
   it cannot be reached by pointer, keyboard, or a screen reader.
-- The blocking screen is a modal dialog labelled **Hosted access required**, and focus is moved
+- The blocking screen is a modal dialog labeled **Hosted access required**, and focus is moved
   to its first control automatically.
 - Each state announces itself once, assertively: *"Sign in is required before the editor can be
   used."*, *"All free workspaces are active. You can retry or subscribe."*, *"Checking hosted
@@ -149,7 +149,7 @@ ten free seats are currently active, yours included.
 
 ## "Free capacity reached" — and the Pro checkout
 
-If every free seat is taken when you claim one, the gate shows a screen labelled **Free capacity
+If every free seat is taken when you claim one, the gate shows a screen labeled **Free capacity
 reached**, headed **All 10 free workspaces are active** (with the deployment's real limit).
 
 > Free seats reopen automatically when someone leaves. Upgrade now for guaranteed access without
@@ -252,7 +252,7 @@ app falls back to the billing portal for you rather than failing.
 
 **Delete account** and **Sign out**, side by side below a divider. Both are covered next.
 
-Close the dialog with **Esc**, by clicking outside it, or with the **×** button (labelled *Close
+Close the dialog with **Esc**, by clicking outside it, or with the **×** button (labeled *Close
 Hosted Account dialog*).
 
 ---
@@ -462,7 +462,7 @@ allow `challenges.cloudflare.com`.
 only once — these links are single-use and expire. Request a new one from the form.
 
 **"Free capacity reached" and I am the only person I know using this.** Seats are counted across
-everyone on that deployment, not just your organisation. Use **Try a free seat again** in a
+everyone on that deployment, not just your organization. Use **Try a free seat again** in a
 minute, or subscribe for guaranteed admission.
 
 **I paid, and I am still on a blocking screen.** Access changes when the signed payment

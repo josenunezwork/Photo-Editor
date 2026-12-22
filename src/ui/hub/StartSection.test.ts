@@ -404,7 +404,7 @@ describe('StartSection', () => {
     localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     const { input } = renderStart();
 
-    const preset = screen.getByRole('button', { name: 'Create Letter Print canvas, Letter · 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
+    const preset = screen.getByRole('button', { name: 'Create Letter canvas, 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
     expect(preset.textContent).toBe('Letter8.5 × 11 in · 300 DPI');
     await userEvent.setup().click(preset);
     expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 300, fill: 'transparent' });

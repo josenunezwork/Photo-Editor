@@ -162,7 +162,7 @@ export const ASK_PROJECT_REST_COPY = {
    * because the look-request route reads those words.
    */
   lookChangeChip: {
-    lightGrey: 'Light Grey', white: 'White', moreRoom: 'More Room', lessRoom: 'Less Room',
+    lightGrey: 'Light Gray', white: 'White', moreRoom: 'More Room', lessRoom: 'Less Room',
     softShadow: 'Soft Shadow', noShadow: 'No Shadow', square2000: 'Square 2000',
   },
 } as const;

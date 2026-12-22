@@ -19,7 +19,7 @@ export const ASK_PROJECT_COPY = {
   sourceChanged: 'The project or photo changed. Send the export request again.',
   following: 'Following your project brief',
   noted: 'Noted, not checked',
-  labels: 'Label and text colours are protected: colour and tone changes are refused because labels cannot be located reliably on this device.',
+  labels: 'Label and text colors are protected: color and tone changes are refused because labels cannot be located reliably on this device.',
   white: 'White-background protection stays on. A draft is refused when the background cannot be protected on this device.',
   briefBlocked: 'Your project’s instructions keep label and text colors unchanged, so I can’t change color or tone here. Edit the instructions to allow it.',
   whiteBlocked: 'Your project’s instructions protect the white background, and this change would alter it. Edit the instructions to allow it.',

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
@@ -922,7 +923,7 @@ describe('AskComposer surface', () => {
   });
 
   it('moves the new-line hint into the send tooltip', () => {
-    expect(askSendTooltip('Send (Cmd+Enter)')).toContain(ASK_COPY.shortcut);
+    expect(askSendTooltip('Send (Cmd+Enter)')).toContain(`${shortcutGlyphLabel('Shift+Enter')} for a new line`);
   });
 
   it('sizes Ask controls for a fine pointer and keeps the 44 px floor for touch', () => {

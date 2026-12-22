@@ -106,7 +106,7 @@ export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keep
   }
   if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped)) {
     if (view.engineRunning) return COPY.enginePreparingDrafts;
-    if (!counts.kept) return COPY.replyNeedsEngine;
+    if (!counts.kept) return COPY.waitingForEngine(counts.withEngine);
   }
   if (counts.kept > 0 && !counts.drafts && view.tiles.some(tile => tile.engineDraft)) {
     return COPY.replyKeptSet(counts.kept, counts.total);

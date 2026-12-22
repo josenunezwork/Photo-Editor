@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 import { TOOLTIP_DELAY_MS, TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
 import { splitTooltipShortcut } from './tooltipShortcut';
 
@@ -124,6 +126,11 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     cleanup();
     render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
     expect(document.querySelector('kbd')).toBeNull();
+  });
+
+  it('spells a shortcut passed as words the way the platform does', () => {
+    render(<TooltipProvider><Tooltip content="Quick Mask" open shortcut="Shift+Q"><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    expect(document.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe(shortcutGlyphLabel('Shift+Q'));
   });
 
   it('turns a key written at the end of the text into the same chip and still says the whole sentence', () => {

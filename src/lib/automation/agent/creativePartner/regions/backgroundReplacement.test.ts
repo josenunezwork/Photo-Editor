@@ -15,8 +15,8 @@ describe('backgroundReplacement', () => {
     ['plain background', 'solid', [255, 255, 255], 'White', true],
     ['clean studio background', 'solid', [255, 255, 255], 'White', true],
     ['make the background black', 'solid', [0, 0, 0], 'Black', false],
-    ['make the background grey', 'solid', [158, 162, 168], 'Grey', false],
-    ['light grey background', 'solid', [226, 228, 231], 'Light grey', false],
+    ['make the background grey', 'solid', [158, 162, 168], 'Gray', false],
+    ['light grey background', 'solid', [226, 228, 231], 'Light gray', false],
     ['make the background blue', 'solid', [45, 114, 210], 'Blue', false],
     ['put the product on a pastel pink background', 'solid', [245, 195, 216], 'Pastel pink', false],
     ['make the background transparent', 'transparent', [0, 0, 0], 'Transparent', false],
@@ -38,7 +38,7 @@ describe('backgroundReplacement', () => {
       expect(readBackgroundReplacementRequestV1(wording)).toBeNull();
     }
     expect(describeColorFillLabelV1(255, 255, 255, 0)).toBe('White');
-    expect(describeColorFillLabelV1(226, 228, 231, 0)).toBe('Light grey');
+    expect(describeColorFillLabelV1(226, 228, 231, 0)).toBe('Light gray');
     expect(describeColorFillLabelV1(0, 0, 0, 1000)).toBe('Transparent');
   });
 
@@ -67,7 +67,7 @@ describe('backgroundReplacement', () => {
     expect(describeRequestedFillV1('remove the background', 0, 0, 0, 1000)).toBe('Transparent');
   });
 
-  it.each([[[240, 240, 240], 'Light grey'], [[236, 236, 236], 'Light grey'], [[90, 90, 92], 'Grey'], [[252, 252, 252], 'White'],
+  it.each([[[240, 240, 240], 'Light gray'], [[236, 236, 236], 'Light gray'], [[90, 90, 92], 'Gray'], [[252, 252, 252], 'White'],
     [[244, 190, 212], 'Light pink'], [[20, 90, 50], 'Dark green']] as const)('gives %j the plain name %s', (rgb, label) => {
     expect(describeColorFillLabelV1(rgb[0], rgb[1], rgb[2], 0)).toBe(label);
   });

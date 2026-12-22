@@ -51,7 +51,7 @@ describe('set progress with photos still at the image engine', () => {
   });
   it('leaves the no-drafts lines alone', () => {
     expect(askSetProgress({ ...idle, tiles: set(0, 3), engineRunning: true })).toBe(COPY.enginePreparingDrafts);
-    expect(askSetProgress({ ...idle, tiles: set(0, 3), engineRunning: false })).toBe(COPY.replyNeedsEngine);
+    expect(askSetProgress({ ...idle, tiles: set(0, 3), engineRunning: false })).toBe('3 waiting for the image engine');
     const kept = [tile('kept', { engineDraft: true }), tile('kept', { engineDraft: true })];
     expect(askSetProgress({ ...idle, tiles: kept })).toBe(COPY.replyKeptSet(2, 2));
   });

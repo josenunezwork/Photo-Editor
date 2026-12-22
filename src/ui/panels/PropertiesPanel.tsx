@@ -336,6 +336,8 @@ interface AddPopoverProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly triggerClassName: string;
+  /** Prevent the default to keep focus off the Add button. */
+  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly triggerRef?: Ref<HTMLButtonElement>;
 }
 
@@ -344,6 +346,7 @@ function AddPopover({
   contentClassName,
   iconClassName,
   label,
+  onCloseAutoFocus,
   onOpenChange,
   open,
   triggerClassName,
@@ -367,6 +370,7 @@ function AddPopover({
             'flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] flex-col overflow-hidden',
           )}
           data-gimpshop-focus-layer="true"
+          onCloseAutoFocus={onCloseAutoFocus}
           sideOffset={6}
         >
           {children}
@@ -484,6 +488,19 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
 
+  // The new adjustment takes focus as the picker closes; the Add button would scroll the panel back to itself.
+  const addedEffectRef = useRef(false);
+  /** Runs an add, then brings the new adjustment's controls into view with focus on the first one. */
+  const addAndOpen = useCallback((add: () => unknown): void => {
+    const before = useEditorStore.getState().selectedEffectId;
+    add();
+    const state = useEditorStore.getState();
+    if (!state.document || !state.activeLayerId || !state.selectedEffectId || state.selectedEffectId === before) return;
+    addedEffectRef.current = addPopoverOpen;
+    state.requestPanelDockFocus('properties', {
+      kind: 'effect', documentId: state.document.id, layerId: state.activeLayerId, nodeId: state.selectedEffectId, firstControl: true,
+    });
+  }, [addPopoverOpen]);
   const closeAddPopover = useCallback(() => {
     setAddPopoverOpen(false);
     setActiveOpType(null);
@@ -512,7 +529,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
         return;
       }
-      if (!addLutEffect(asset, expected)) {
+      let added = false;
+      addAndOpen(() => { added = Boolean(addLutEffect(asset, expected)); });
+      if (!added) {
         actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
         return;
       }
@@ -520,7 +539,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     } catch {
       actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }
-  }, [actions, activeLayer, addLutEffect, canAddToLayer, closeAddPopover, document]);
+  }, [actions, activeLayer, addAndOpen, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
@@ -886,11 +905,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   }
 
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
-    if (asAdjustmentLayer || !canAddToLayer) {
-      addAdjustmentLayer(op.type);
-    } else {
-      effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
-    }
+    addAndOpen(() => {
+      if (asAdjustmentLayer || !canAddToLayer) {
+        addAdjustmentLayer(op.type);
+      } else {
+        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
+      }
+    });
 
     closeAddPopover();
   };
@@ -1149,6 +1170,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               contentClassName="z-50 w-[292px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
               iconClassName="h-3.5 w-3.5"
               label="Add adjustment"
+              onCloseAutoFocus={(event) => {
+                if (addedEffectRef.current) event.preventDefault();
+                addedEffectRef.current = false;
+              }}
               open={addPopoverOpen}
               onOpenChange={(open) => {
                 setAddPopoverOpen(open);
@@ -1409,13 +1434,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <button
                   className="focus-ring inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                   key={option.type}
-                  onClick={() => {
+                  onClick={() => addAndOpen(() => {
                     if (canAddToLayer) {
                       addEffectToActiveLayer(option.type);
                     } else {
                       addAdjustmentLayer(option.type);
                     }
-                  }}
+                  })}
                   type="button"
                 >
                   {option.label}
@@ -1471,7 +1496,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <SearchInput
               className="h-7 min-w-0 flex-1"
               clearLabel="Clear look preset search"
-              countLabel={visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString()}
+              countLabel={lookPresetSearch.trim() ? visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString() : undefined}
               countTooltip={
                 visibleLookPresetCount.toString() +
                 ' of ' +
@@ -3858,7 +3883,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       admitEdit={admitEdit}
                       defaultValue={numericDefault}
                       key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
-                      onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                      onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
                       spec={spec}
                       styleId={style.id}
                       value={numeric}

@@ -795,7 +795,7 @@ it('keeps the single primary in the footer when the engine cannot write, and rea
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
   fireEvent.click(tryButton);
-  expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+  expect((await screen.findByText('Light gray background · more room · soft shadow')).getAttribute('role')).toBe('status');
   // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
   // Wait for that step, go back, and read the applied settings from the form that returns.
   await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));

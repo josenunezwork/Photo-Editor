@@ -311,7 +311,7 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
   expect(publish).not.toHaveBeenCalled();
   if (closed) {
-    expect(requestReply.mock.calls.map(([reply]) => reply)).toEqual([COPY.replyNeedsEngine]);
+    expect(requestReply.mock.calls.map(([reply]) => reply)).toEqual([COPY.replyNeedsEngine(result.current.view.tiles.length)]);
     for (const tile of result.current.view.tiles) {
       await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
     }

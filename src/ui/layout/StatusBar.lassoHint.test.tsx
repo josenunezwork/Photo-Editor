@@ -24,6 +24,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
 
 import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { publishCanvasPointer } from '@/state/canvasPointerStore';
@@ -121,6 +122,6 @@ describe('StatusBar lasso mode hints', () => {
 
     render(<StatusBar />);
 
-    expectToolHint('Click points, Enter closes; start with Shift to add, ' + altKeyLabel() + ' to subtract. ' + SHORTCUTS.selectNone + ' deselects.');
+    expectToolHint('Click points, Enter closes; start with Shift to add, ' + altKeyLabel() + ' to subtract. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.');
   });
 });

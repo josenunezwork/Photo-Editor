@@ -630,7 +630,7 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
     describeLook(typed);
     tryOnSamples();
-    expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+    expect((await screen.findByText('Light gray background · more room · soft shadow')).getAttribute('role')).toBe('status');
     await waitFor(() => expect(tried).toHaveLength(1));
     expect(tried[0]).toMatchObject({ background: '#f2f2f2', margin: 0.15, shadow: 'add', request: typed });
     // The same words are not applied twice: a second try uses the settings as they are.
@@ -644,7 +644,7 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
     describeLook('a little more room around each product, shiny light grey');
     tryOnSamples();
-    expect(await screen.findByText('Light grey background · more room. Skipped “shiny”.')).toBeTruthy();
+    expect(await screen.findByText('Light gray background · more room. Skipped “shiny”.')).toBeTruthy();
     await waitFor(() => expect(tried).toHaveLength(1));
     expect(screen.queryByText(/Did not understand/)).toBeNull();
   });
@@ -670,6 +670,11 @@ describe('typed words on this device', () => {
     expect(tried).toHaveLength(1);
     expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin, shadow: HAND_BUILT_DEFAULTS.shadow });
     expect(document.querySelector('[data-project-method-request-understood]')).toBeNull();
+  });
+
+  it('still reads the suggestion as untyped in a Look saved with its earlier spelling', () => {
+    render(<Request localOnly={false} initialSettings={{ request: 'White background, product centred, same margin on every photo' }} />);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel }).value).toBe('');
   });
 
   it('does not read a saved description the person did not type here', () => {

@@ -380,8 +380,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      // The empty status line between the list and the footer takes no height; the closed Layer tools disclosure (28) follows the list, so it is part of every tail.
-      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' || this.tagName === 'SUMMARY' ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the mask controls (28) and the closed Layer tools disclosure (28) follow the list, so they are part of every tail.
+      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' || this.tagName === 'SUMMARY' || this.hasAttribute('data-layer-mask-slot') ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };

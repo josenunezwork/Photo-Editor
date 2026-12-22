@@ -73,7 +73,7 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
   const [dragging, setDragging] = useState(null as number | null);
   const reduced = usePrefersReducedMotion();
   const ring = useRef<HTMLDivElement>(null);
-  const drag = useRef(null as { index: number; pointerId: number; last: number; handle: EffectGesture<number[]> | null; failed: boolean } | null);
+  const drag = useRef(null as { index: number; pointerId: number; last: number; grab: number; handle: EffectGesture<number[]> | null; failed: boolean } | null);
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => () => { const handle = drag.current?.handle; drag.current = null; handle?.cancel(); }, []);
@@ -99,13 +99,20 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
   const defaultDegrees = (index: number) => (defaultValue?.[index] ?? 0) * DEGREES;
   const entryGesture = (index: number) => mapEffectGesture(createGesture, (next: number) => withEntry(index, next));
 
-  const pointerShift = (event: PointerEvent<HTMLElement>, index: number, last: number): number => {
+  /** The pointer's angle around the ring, as an unsnapped shift from the range's base hue. */
+  const pointerAngle = (event: PointerEvent<HTMLElement>, index: number): number | null => {
     const box = ring.current?.getBoundingClientRect();
-    if (!box) return last;
+    if (!box) return null;
     const cx = box.left + box.width / 2;
     const cy = box.top + box.height / 2;
     const hue = Math.atan2(event.clientX - cx, -(event.clientY - cy)) * 180 / Math.PI;
-    let delta = wrap(hue - BASE_HUE[index]!);
+    return wrap(hue - BASE_HUE[index]!);
+  };
+  /** `grab` is how far off the node's centre it was picked up, so holding its edge does not turn it. */
+  const pointerShift = (event: PointerEvent<HTMLElement>, index: number, last: number, grab: number): number => {
+    const angle = pointerAngle(event, index);
+    if (angle === null) return last;
+    let delta = wrap(angle - grab);
     // Crossing the opposite seam would flip the sign in one move: stay at the extreme instead.
     if (Math.abs(delta - last) > 270) delta = last < 0 ? minDeg : maxDeg;
     if (event.shiftKey) delta = Math.round(delta / 15) * 15;
@@ -186,13 +193,13 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
                 event.currentTarget.focus();
                 setSelected(index);
                 event.currentTarget.setPointerCapture(event.pointerId);
-                drag.current = { index, pointerId: event.pointerId, last: shift, handle: null, failed: false };
+                drag.current = { index, pointerId: event.pointerId, last: shift, grab: wrap((pointerAngle(event, index) ?? shift) - shift), handle: null, failed: false };
                 setDragging(index);
               }}
               onPointerMove={event => {
                 const current = drag.current;
                 if (!current || current.pointerId !== event.pointerId || current.index !== index || current.failed) return;
-                const next = pointerShift(event, index, current.last);
+                const next = pointerShift(event, index, current.last, current.grab);
                 if (next === current.last && !current.handle) return;
                 current.last = next;
                 if (!current.handle) {
