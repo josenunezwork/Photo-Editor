@@ -85,7 +85,7 @@ describe('the HEX row fits the dock it is drawn in', () => {
     // `1fr` here is `minmax(auto,1fr)`: it floors at the input's intrinsic width and pushes the
     // overflow onto the last children in the row, which are the two actions nobody could reach.
     expect(tracks[1]).toBe('minmax(0,1fr)');
-    capture(/(className=\{TEXT_FIELD_CLASS\.panel \+ FIELD_FIGURE_CLASS\})\s+id="color-panel-active-hex"/, "the HEX field's class");
+    capture(/(className=\{TEXT_FIELD_CLASS\.panel \+ FIELD_FIGURE_CLASS \+ ' uppercase'\})\s+id="color-panel-active-hex"/, "the HEX field's class");
     expect(TEXT_FIELD_CLASS.panel.split(' ')).toContain('min-w-0');
   });
 

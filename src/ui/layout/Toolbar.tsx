@@ -827,15 +827,16 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   onChange: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
-  const label = toolbarColorAriaLabel(target, color);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [tipOpen, setTipOpen] = useState(false);
-
   return (
-    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
-      <span className={className}>
-        <ColorSwatch fill hideLabel label={label} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
-      </span>
-    </Tooltip>
+    <span className={className}>
+      <ColorSwatch
+        fill
+        hideLabel
+        label={toolbarColorAriaLabel(target, color)}
+        onChange={onChange}
+        tooltip={{ content: toolbarColorTooltip(target, color), side: 'right' }}
+        value={color}
+      />
+    </span>
   );
 });

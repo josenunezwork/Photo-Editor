@@ -62,6 +62,19 @@ describe('buildLumaWaveform', () => {
   });
 });
 
+describe('trace brightness', () => {
+  it('keeps dense tones brighter than thin ones, and a single stray sample visible', () => {
+    // One column: 300 rows of black, 30 of mid grey, one white.
+    const data = new Uint8ClampedArray(331 * 4).fill(255);
+    for (let row = 0; row < 330; row += 1) data.fill(row < 300 ? 0 : 128, row * 4, row * 4 + 3);
+    const image = buildLumaWaveform({ width: 1, height: 331, data }, 1, 3, { graticule: false });
+    const [white, grey, black] = [0, 1, 2].map((y) => image.data[y * 4 + 1]!) as [number, number, number];
+    expect(black).toBeGreaterThan(grey + 40);
+    expect(grey).toBeGreaterThan(white + 40);
+    expect(white).toBeGreaterThan(40);
+  });
+});
+
 describe('buildRgbParade', () => {
   it('lights the red panel high and the green/blue panels low for a pure-red image', () => {
     const image = buildRgbParade(solid(12, 4, 255, 0, 0), 24, 32, { graticule: false, gain: 1 });

@@ -343,7 +343,7 @@ describe('ColorPanel color editing', () => {
     await user.clear(input);
     await user.type(input, 'not-a-color');
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByText('Invalid foreground HEX. Use #RGB or #RRGGBB.')).toBeTruthy();
+    expect(screen.getByText('Invalid foreground color. Try #3366CC, rgb(51 102 153) or tomato.')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe('not-a-color');

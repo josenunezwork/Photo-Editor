@@ -450,8 +450,9 @@ Choose **Custom colors** and a swatch button appears showing the ramp and its st
 Clicking it opens the **Custom gradient** editor:
 
 - Four presets — **Sunset**, **Ocean**, **Spectrum**, **Soft fade** — replace the whole ramp.
-- Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
-  delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
+- Drag a handle under the ramp to move its stop. With a handle focused, the arrow keys step 1%, `Shift`
+  makes that 10%, and `Delete` removes the stop.
+- Each stop row has a color well, a position (0–100%), an opacity (0–100%), and a delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
 - **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
   shows there, so nothing changes until you edit it. Clicking the ramp adds one right there.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default

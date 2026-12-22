@@ -105,6 +105,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
+import { GradientStopHandles } from './GradientStopHandles';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
@@ -1632,8 +1633,8 @@ function GradientRampEditor({
   const normalized = normalizeGradientStops(stops);
   const stopButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const [focusStopId, setFocusStopId] = useState<string | null>(null);
-  // Why a typed stop opacity became 0 or 100, under that stop's row until its next commit.
-  const [opacityNotice, setOpacityNotice] = useState(null as { id: string; text: string } | null);
+  // Why a typed stop position or opacity became 0 or 100, under that stop's row until its next commit.
+  const [stopNotice, setStopNotice] = useState(null as { id: string; text: string } | null);
 
   useEffect(() => {
     if (!focusStopId) {
@@ -1646,6 +1647,12 @@ function GradientRampEditor({
   const cssGradient = gradientPreviewStops(normalized);
   const updateStop = (id: string, patch: Partial<GradientStop>) => {
     onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
+  };
+  const removeStop = (id: string) => {
+    if (normalized.length <= 2) return;
+    const index = normalized.findIndex((stop) => stop.id === id);
+    setFocusStopId((normalized[index + 1] ?? normalized[index - 1])?.id ?? null);
+    onChange(normalized.filter((stop) => stop.id !== id));
   };
   const addStopAt = (offset: number) => {
     onChange(normalizeGradientStops([
@@ -1709,21 +1716,24 @@ function GradientRampEditor({
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           </div>
-          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="bottom">
+          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="top">
             <button
               aria-label={toolOptionsBarCopy.gradientAddStopHere}
-              className="focus-ring mb-2 block w-full cursor-copy rounded"
+              className="focus-ring block w-full cursor-copy rounded"
               onClick={(event) => {
                 const bounds = event.currentTarget.getBoundingClientRect();
                 // A key press has no pointer position; it takes the widest gap, as Add stop does.
                 if (event.detail === 0 || bounds.width <= 0) addStop();
-                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 1000) / 1000);
+                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 100) / 100);
               }}
               type="button"
             >
               <GradientStrip className="h-8 rounded" stops={cssGradient} />
             </button>
           </Tooltip>
+          <div className="mb-2">
+            <GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} />
+          </div>
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
@@ -1742,23 +1752,34 @@ function GradientRampEditor({
               );
             })}
           </div>
+          <div aria-hidden="true" className="mb-1 grid grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
+            <span className="col-start-2">Position</span>
+            <span>Opacity</span>
+          </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
-              <div className="grid grid-cols-[22px_1fr_66px_28px] items-center gap-2">
+              <div className="grid grid-cols-[22px_1fr_1fr_28px] items-center gap-2">
                 <ColorSwatch
                   hideLabel
                   label={toolOptionsBarCopy.gradientStopColor(index + 1)}
                   onChange={(color) => updateStop(stop.id, { color })}
                   value={stop.color}
                 />
-                <Slider
-                  label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
-                  max={100}
-                  min={0}
-                  onChange={(value) => updateStop(stop.id, { offset: value / 100 })}
-                  value={Math.round(stop.offset * 100)}
-                />
+                <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted">
+                  <DraftNumberInput
+                    aria-label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
+                    className="!h-6 !px-1 !text-[11px]"
+                    label=""
+                    math
+                    max={100}
+                    min={0}
+                    onClamp={(typed, committed) => setStopNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopPosition(index + 1), typed, committed, '%') })}
+                    onCommit={(position) => { setStopNotice(null); updateStop(stop.id, { offset: position / 100 }); }}
+                    value={roundForDisplay(stop.offset * 100, 1)}
+                  />
+                  <span aria-hidden="true">%</span>
+                </div>
                 <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
                   <DraftNumberInput
                     aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
@@ -1767,8 +1788,8 @@ function GradientRampEditor({
                     math
                     max={100}
                     min={0}
-                    onClamp={(typed, committed) => setOpacityNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
-                    onCommit={(opacity) => { setOpacityNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
+                    onClamp={(typed, committed) => setStopNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
+                    onCommit={(opacity) => { setStopNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
                     value={roundForDisplay(stop.opacity * 100, 1)}
                   />
                   <span aria-hidden="true">%</span>
@@ -1779,12 +1800,7 @@ function GradientRampEditor({
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
                   className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-button-fill"
-                  onClick={() => {
-                    if (normalized.length <= 2) return;
-                    const nextStop = normalized[index + 1] ?? normalized[index - 1];
-                    setFocusStopId(nextStop?.id ?? null);
-                    onChange(normalized.filter((candidate) => candidate.id !== stop.id));
-                  }}
+                  onClick={() => removeStop(stop.id)}
                   ref={(node) => {
                     if (node) {
                       stopButtonRefs.current.set(stop.id, node);
@@ -1798,7 +1814,7 @@ function GradientRampEditor({
                 </button>
                 </Tooltip>
               </div>
-              <ClampNotice text={opacityNotice?.id === stop.id ? opacityNotice.text : null} />
+              <ClampNotice text={stopNotice?.id === stop.id ? stopNotice.text : null} />
               </Fragment>
             ))}
           </div>
@@ -2436,7 +2452,7 @@ function PickerLastPickPill({
         <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded bg-control-fill px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
           <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
-          <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span aria-hidden="true" className="shrink-0 text-muted">{meta.target}</span>
           <span className="sr-only">{meta.ariaLabel}</span>
         </div>
       </Tooltip>

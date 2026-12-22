@@ -138,16 +138,16 @@ describe('persisted foreground and background preferences', () => {
 
     useEditorStore.getState().resetColors('preference');
     const reset = useEditorStore.getState();
-    expect(reset).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a', maskForegroundWhite: true });
+    expect(reset).toMatchObject({ foregroundColor: '#000000', backgroundColor: '#ffffff', maskForegroundWhite: true });
     expect(reset.document).toBe(document);
     expect(reset.history).toBe(history);
-    expect((await freshEditorStore()).useEditorStore.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    expect((await freshEditorStore()).useEditorStore.getState()).toMatchObject({ foregroundColor: '#000000', backgroundColor: '#ffffff' });
   });
 
   it('validates each stored color independently and ignores invalid changes', async () => {
     localStorage.setItem(COLOR_PREFERENCES_KEY, JSON.stringify({ foregroundColor: 123, backgroundColor: '#1AF' }));
     const { useEditorStore } = await freshEditorStore();
-    const initial = { foregroundColor: '#f2f2f4', backgroundColor: '#11aaff' };
+    const initial = { foregroundColor: '#000000', backgroundColor: '#11aaff' };
     expect(useEditorStore.getState()).toMatchObject(initial);
     useEditorStore.getState().setBackgroundColor('invalid', true, 'preference');
     expect(useEditorStore.getState()).toMatchObject(initial);
@@ -157,13 +157,13 @@ describe('persisted foreground and background preferences', () => {
   it('recovers from malformed storage and allows changes when storage is unavailable', async () => {
     localStorage.setItem(COLOR_PREFERENCES_KEY, '{malformed');
     const { useEditorStore } = await freshEditorStore();
-    expect(useEditorStore.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    expect(useEditorStore.getState()).toMatchObject({ foregroundColor: '#000000', backgroundColor: '#ffffff' });
     useEditorStore.getState().setForegroundColor('#ff2b55', true, 'preference');
     expect((await freshEditorStore()).useEditorStore.getState().foregroundColor).toBe('#ff2b55');
 
     const read = vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('read unavailable'); });
     const blockedStorage = (await freshEditorStore()).useEditorStore;
-    expect(blockedStorage.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    expect(blockedStorage.getState()).toMatchObject({ foregroundColor: '#000000', backgroundColor: '#ffffff' });
     expect(read).toHaveBeenCalledWith(COLOR_PREFERENCES_KEY);
     read.mockRestore();
 
@@ -171,6 +171,6 @@ describe('persisted foreground and background preferences', () => {
     blockedStorage.getState().setBackgroundColor('#155eef', true, 'preference');
     expect(blockedStorage.getState().backgroundColor).toBe('#155eef');
     expect(write).toHaveBeenCalledWith(COLOR_PREFERENCES_KEY, JSON.stringify({ foregroundColor: '#ff2b55', backgroundColor: '#155eef' }));
-    expect((await freshEditorStore()).useEditorStore.getState().backgroundColor).toBe('#17171a');
+    expect((await freshEditorStore()).useEditorStore.getState().backgroundColor).toBe('#ffffff');
   });
 });

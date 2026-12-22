@@ -37,6 +37,8 @@ interface ColorSwatchProps {
   onOpenChange?: (open: boolean) => void;
   /** The trigger is a plain colour fill that fills its parent (the parent sets size, border and radius). */
   fill?: boolean;
+  /** Says what the swatch is, in place of its bare hex. A parent never wraps the swatch in a second tooltip. */
+  tooltip?: { content: string; side: 'right' | 'top' };
 }
 
 const SWATCH_COPY = {
@@ -50,7 +52,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter in a value field, keeps the new
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). Focus returns to the swatch.
  */
-export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -116,7 +118,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const row = (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {/* One stable wrapper so opening the popover never remounts the trigger; the hex tip hides while it is open. */}
-      <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side="top">{appRow}</Tooltip>
+      <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : tooltip?.content ?? <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side={tooltip?.side ?? 'top'}>{appRow}</Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"

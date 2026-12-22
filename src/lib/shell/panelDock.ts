@@ -304,9 +304,9 @@ export function defaultProPanelDockStackHeight(height: number, handle: number, c
   return Math.min(ceiling, chrome + rows * row);
 }
 
-// The spectrum gains 32 px across desktop heights while HEX and RGB keep their working space.
+// The spectrum gains 56 px across desktop heights while HEX and RGB keep their working space.
 export function proPanelDockColorHeight(height: number): number {
-  return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
+  return Math.round(Math.min(296, Math.max(232, 232 + (height - 612) * 64 / 180)));
 }
 
 // The History counters line ("2 undo · 1 redo", Memory) on one line at the dock's width.
