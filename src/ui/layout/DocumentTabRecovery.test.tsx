@@ -24,6 +24,11 @@ describe('DocumentTabRecovery', () => {
     fireEvent.click(button);
     expect(onDismiss).toHaveBeenCalledWith(view);
   });
+  it('leaves Try Again alone under the message, with Dismiss at the top corner', () => {
+    render(<DocumentTabRecovery view={{ ...view, disposition: 'refused' }} onRetry={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByRole('button', { name: COPY.retry }).parentElement!.querySelectorAll('button')).toHaveLength(1);
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([COPY.dismiss, COPY.retry]);
+  });
   it('dismisses on Escape', () => {
     const onDismiss = vi.fn();
     render(<DocumentTabRecovery view={view} onRetry={vi.fn()} onDismiss={onDismiss} />);

@@ -20,25 +20,25 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
               event.preventDefault(); event.stopPropagation(); onDismiss(view);
             }
           }}>
-          <p className="flex items-start gap-1.5 break-words font-medium">
+          <div className="flex items-start gap-1.5">
             <TriangleAlert aria-hidden="true" className="mt-0.5 shrink-0 text-warn" data-document-tab-recovery-icon size={14} />
-            <span>{view.heading}</span>
-          </p>
+            <p className="min-w-0 flex-1 break-words font-medium">{view.heading}</p>
+            <button aria-label={COPY.dismiss} title={COPY.dismiss}
+              className="btn btn-ghost focus-ring mo-press -mr-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
+          </div>
           <p className="mt-1 break-words text-secondary">{view.reason}</p>
           {view.disposition === 'refused' && view.action === 'close' ? <p className="mt-1 text-secondary">{COPY.closeHint}</p> : null}
           {view.blocked && view.disposition === 'refused' ? <p className="mt-1 text-secondary">{COPY.busy}</p> : null}
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            {view.disposition === 'refused' ? (
+          {view.disposition === 'refused' ? (
+            <div className="mt-2 flex justify-end">
               <button aria-disabled={view.pending || view.blocked}
                 className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={(event) => { if (!view.pending && !view.blocked) onRetry(view, event.currentTarget); }} type="button">
                 {view.pending ? COPY.retrying : COPY.retry}
               </button>
-            ) : null}
-            <button aria-label={COPY.dismiss} title={COPY.dismiss}
-              className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
-          </div>
+            </div>
+          ) : null}
         </section>
       ) : null}
     </div>
