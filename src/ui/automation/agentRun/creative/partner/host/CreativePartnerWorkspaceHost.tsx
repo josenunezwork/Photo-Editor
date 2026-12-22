@@ -19,6 +19,7 @@ import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectCo
 import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
+import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { askEngineOpenRoute, askEngineOpenTarget, type AskEngineOpenRoute, type AskEngineOpenTarget } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
 import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
@@ -2662,6 +2663,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
     // Retouch starts on the device. The optional engine gets its own explicit send review.
     && !readRetouchRemoveTarget(text);
+  // Ask's box sends a steer, not a submit, exactly when AskExperience's `action` says so.
+  const draftSteers = !setPanelOpen && view?.actions.steer.enabled === true && draft.context !== null;
   /**
    * Which of `askInput`'s engine branches Send takes for these words with the engine's panel closed, or null when
    * Ask answers them: its earlier branches are mirrored in order, so the route hint and send button agree with Send
@@ -2670,7 +2673,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    */
   const engineSendFor = (text: string): 'explicit' | 'perspective' | 'usual' | null => {
     if (!generalImageTasksAvailable || generalImageOpen) return null;
-    if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text)
+    if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
       || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
@@ -2685,6 +2688,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) !== null) return null;
     }
     if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';
+    // `askInput`'s two steps below take a first request only: a steer of the draft in view is answered on this device.
+    if (draftSteers) return null;
     // `askInput`'s compound perspective step, behind its upscale step: the open photo, unmarked, goes to the engine's
     // review (or its setup, unpaired) whatever this device could serve of it.
     const source = useEditorStore.getState().document;
@@ -2720,7 +2725,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineSendPending = useMemo(
     () => draft.text.trim().length > 0 && engineSendFor(draft.text) !== null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `engineSendFor` reads current store/session refs for `draft.text`.
-    [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, engineOffer, engineSetup, generalImageOpen, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft],
+    [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft],
   );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
   // With the panel open Ask's box reaches only the live run's queue: this is the one value it sends through, and the
@@ -2749,6 +2754,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending ? null
     : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
+  // The attached image's own line, from the same route. It is silent where the words' route is not the image's: an empty
+  // box, the engine's open panel (a live run's queue takes words only), Ask on a project (the image is the open photo's),
+  // and a removal, which the engine's review opens for with the image once this device declines it.
+  const attachedImageRoute = !draftHasWords || generalImageOpen || projectScopeId ? null
+    : sendRoute === 'device' && generalImageTasksAvailable && engineRequestIsRemoval(draft.text) ? null : sendRoute;
   const routeLine = askRouteLine({
     hasWords: draftHasWords,
     route: sendRoute,
@@ -3026,6 +3036,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp}
+        sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
         hideEditorPanels={hubOpen}
