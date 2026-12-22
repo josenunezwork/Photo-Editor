@@ -992,6 +992,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const reshots = useReshots(project);
   const reshotOutcome = useReshotOutcome(project.id);
   const modelAsk = useObjectModelAsk();
+  // The folder does not look again by itself, so photos that waited for the look model would sit once it is here.
+  const modelWasMissing = useRef(false);
+  useEffect(() => {
+    if (modelAsk.state === 'on-device' && modelWasMissing.current) recheckWatched();
+    if (modelAsk.state !== 'unknown') modelWasMissing.current = modelAsk.state !== 'on-device';
+  }, [modelAsk.state, recheckWatched]);
   const away = useAwayStamp(project.id);
   // The page's last Keep, for the kept-files line: which photos, and whether it was Keep and Save.
   const [lastKeep, setLastKeep] = useState<{ readonly ids: readonly string[]; readonly saving: boolean } | null>(null);
@@ -3000,7 +3006,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandLines = [
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
-    watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
+    watched && watched.waiting > 0 && (modelAsking || modelAsk.state === 'downloading') ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
     watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
     ...rememberedBandLines,
     watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}

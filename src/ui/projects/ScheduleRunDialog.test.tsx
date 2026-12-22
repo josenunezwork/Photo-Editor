@@ -56,7 +56,12 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
 }));
-vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
+const modelDownload = vi.hoisted(() => vi.fn());
+vi.mock('@/ui/projects/away/objectModelAsk', () => ({
+  lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false),
+  useObjectModelAsk: () => ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, cancellable: false,
+    download: modelDownload, withdraw: vi.fn() }),
+}));
 vi.mock('@/state/libraryStore', () => ({
   useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
 }));
@@ -400,6 +405,24 @@ describe('a scheduled run', () => {
     expect(await startScheduledRun(entry)).toBe('failed');
     expect(fake.submit).not.toHaveBeenCalled();
     expect(objectModelOnDevice).not.toHaveBeenCalled();
+  });
+
+  it('without the look model, starts nothing, and its row says why with one Download that waits for the click', async () => {
+    await tickSchedule();
+    vi.mocked(lookNeedsObjectModel).mockResolvedValue(true);
+    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(await startScheduledRun({ ...entry, id: 'r2' })).toBe('failed');
+    vi.mocked(lookNeedsObjectModel).mockResolvedValue(false);
+    expect(fake.submit).not.toHaveBeenCalled();
+    cleanup();
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }, { ...entry, id: 'r2', at: AT + 1, state: 'not-started' }]));
+    await openDialog();
+    expect(screen.getAllByText(UNATTENDED_COPY.scheduleNeedsModel('Clean White'))).toHaveLength(2);
+    const download = await screen.findByRole('button', { name: 'Download' });
+    expect(document.body.textContent).toContain('this look needs a one-time 176 MB download. It runs on this device.');
+    expect(modelDownload).not.toHaveBeenCalled();
+    fireEvent.click(download);
+    expect(modelDownload).toHaveBeenCalledTimes(1);
   });
 
   it('with nothing new, starts nothing and its row says so', async () => {

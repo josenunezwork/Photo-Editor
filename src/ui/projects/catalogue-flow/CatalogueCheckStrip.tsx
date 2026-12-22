@@ -28,6 +28,8 @@ import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
 import { NEED_YOU_CHOICES_COPY } from '@/ui/projects/remember/needYouChoicesCopy';
@@ -473,6 +475,7 @@ export function CatalogueNeedYou({
   // Keep Own Size / Smaller Result on "Too small": one at a time; every other decision on the row waits for it.
   const [choosing, setChoosing] = useState<PageChoice | null>(null);
   const choosingNow = useRef(false);
+  const modelNeed = useObjectModelNeed();
   const tooSmall = useMemo(() => (entries ?? []).filter(entry => entry.group.kind === 'would-enlarge').map(entry => entry.row), [entries]);
   const keepSize = useMemo(() => pageChoiceOrdinals(tooSmall, 'keep-size', lookDefinition), [lookDefinition, tooSmall]);
   const smaller = useMemo(() => pageChoiceOrdinals(tooSmall, 'smaller-result', lookDefinition), [lookDefinition, tooSmall]);
@@ -501,8 +504,10 @@ export function CatalogueNeedYou({
     if (ordinals.length === 0 || choosingNow.current) return;
     choosingNow.current = true;
     setChoosing(choice);
+    modelNeed.clear();
+    const needToken = modelNeed.start();
     try {
-      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals });
+      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals, watchSubject: modelNeed.watch, signal: modelNeed.signal() });
       const rows = new Map(tooSmall.map(row => [row.ordinal, row]));
       // Only photos that now hold a draft made with this choice: a press that made nothing records nothing.
       record(outcome.promoted.flatMap(ordinal => {
@@ -514,6 +519,7 @@ export function CatalogueNeedYou({
     } finally {
       choosingNow.current = false;
       setChoosing(null);
+      modelNeed.finish(needToken);
     }
   };
   const extras = (group: NeedYouGroup<LibraryDocumentRef>) => {
@@ -571,6 +577,7 @@ export function CatalogueNeedYou({
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
+    <ObjectModelNeedLine need={modelNeed} />
   </div>;
 }
 

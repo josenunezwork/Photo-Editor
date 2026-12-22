@@ -28,6 +28,7 @@ import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CS
 import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './LeftAloneLine';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
+import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
@@ -495,6 +496,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   const waitsForModel = modelReady === false;
+  // A press refused for want of the model is asked about here, unless the page's line above is already asking.
+  const asksForModel = proposal.asksForModel && !waitsForModel;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
   const [adjustOpen, setAdjustOpen] = useState(false);
@@ -561,6 +564,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     : committing ? COPY.saving
       // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
       // sat on the too-few line with no progress for 50 s).
+      : asksForModel ? null
       : modelDownload ? COPY.downloadingModel(modelDownload)
       // Without the model nothing happens here: the page's line above says why and holds the one button.
       : waitsForModel ? null
@@ -669,14 +673,16 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.keepLogos}
           </button></p> : null}
       </div>
+      {asksForModel
+        ? <ObjectModelAsk onNotNow={proposal.dismissModelAsk} onReady={proposal.dismissModelAsk} /> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
-      {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
+      {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
       {/* While the page's line above asks for the download, its button is the one next step, so this one is not drawn. */}
-      {nothingToShow || nothingToRun || waitsForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}

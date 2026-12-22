@@ -488,9 +488,10 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and two
 pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** marks
-(about 97 MB). Each is fetched on first use, carries no photo or project data, and is verified and cached on
-the device. See
-[ADR 0157](../adr/0157-on-device-object-segmentation.md).
+(about 97 MB). IS-Net is fetched only after you press **Download**, or on an earlier yes you have not taken back;
+the other is fetched on first use. Each request carries no photo or project data, and the file is verified and
+cached on the device. See [ADR 0157](../adr/0157-on-device-object-segmentation.md) and
+[ADR 0316](../adr/0316-the-look-model-downloads-only-on-the-person-s-yes.md).
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
 `Permissions-Policy` disables camera, geolocation, microphone, payment, and USB.
