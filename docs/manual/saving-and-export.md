@@ -539,7 +539,7 @@ run started. Each file separately captures the current scoped image; these detai
 the document pixels. Controls remain editable under **Next export settings**, so those changes
 apply to a later run without altering the current file list or settings.
 
-Files run one at a time. **Download requested** means the browser was asked to download that file,
+Files run one at a time. **Sent to Downloads** means the browser was asked to download that file,
 not that it reached disk. An encoding or source-admission failure before browser handoff remains
 **Not requested**. A failure inside that handoff is **Download request unconfirmed**. If the request
 returned successfully but editor notifications failed, the requested receipt remains visible with

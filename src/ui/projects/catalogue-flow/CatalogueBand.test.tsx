@@ -22,7 +22,7 @@ const checks: ProjectWaiting = { label: '3 need a check', destination: { kind: '
 const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
   destination: { kind: 'new-photos', methodId: 'look', photoIds: ['a', 'b', 'c'], signature: 's', arrivals: false } };
 const BUSY = 'Unavailable while another action finishes';
-const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+const current = { when: 'Just now', summary: 'ZIP sent to Downloads · 8 photos', changed: 0 };
 
 function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),

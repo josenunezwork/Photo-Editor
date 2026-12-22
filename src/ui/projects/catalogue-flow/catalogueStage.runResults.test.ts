@@ -14,7 +14,7 @@ const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
   destination: { kind: 'new-photos', methodId: 'look', photoIds: ['a', 'b', 'c'], signature: 's', arrivals: false } };
 const stale: ProjectWaiting = { label: '“White” was made with an earlier version of the editor', destination: { kind: 'stale-look', methodId: 'look' } };
 const rejects: ProjectWaiting = { label: '2 rejects to review', destination: { kind: 'cull', flag: 'reject' } };
-const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+const current = { when: 'Just now', summary: 'ZIP sent to Downloads · 8 photos', changed: 0 };
 const run = (measured?: number) => ({ ready: 156, held: 8, stopping: false, ...(measured === undefined ? {} : { measured }) });
 
 describe('catalogueStage: ready drafts still being measured at full size', () => {

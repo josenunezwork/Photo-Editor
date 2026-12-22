@@ -9,8 +9,8 @@ describe('export failure copy', () => {
   });
 
   it('counts several photos and mentions the ones that went through', () => {
-    expect(exportBatchFailureMessage(2, 5, 3, null, false)).toBe('2 of 5 photos could not be exported. The other 3 were requested for download. Your photos are unchanged. Try again.');
-    expect(exportBatchFailureMessage(4, 5, 1, null, false)).toContain('The other 1 was requested');
+    expect(exportBatchFailureMessage(2, 5, 3, null, false)).toBe('2 of 5 photos could not be exported. The other 3 were sent to Downloads. Your photos are unchanged. Try again.');
+    expect(exportBatchFailureMessage(4, 5, 1, null, false)).toContain('The other 1 was sent to Downloads.');
   });
 
   it('says a stalled encode stopped responding', () => {
@@ -31,9 +31,9 @@ describe('export failure copy', () => {
 });
 
 describe('export count summary', () => {
-  it('says Downloaded, plainly', async () => {
+  it('says sent to Downloads, never that a file arrived', async () => {
     const { exportBatchSavedSummary } = await import('./exportBatchCopy');
-    expect(exportBatchSavedSummary(1, 1)).toBe('Downloaded 1 file.');
-    expect(exportBatchSavedSummary(3, 8)).toBe('Downloaded 3 of 8 files.');
+    expect(exportBatchSavedSummary(1, 1)).toBe('Sent 1 file to Downloads.');
+    expect(exportBatchSavedSummary(3, 8)).toBe('Sent 3 of 8 files to Downloads.');
   });
 });

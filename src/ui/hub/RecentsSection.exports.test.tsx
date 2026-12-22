@@ -73,7 +73,7 @@ it('shows exports below the empty state and below existing file recents, and upd
   const heading = screen.getByText(EXPORT_COPY.heading);
   const empty = document.querySelector('[data-recents-empty="true"]')!;
   expect(heading.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-  expect(screen.getByText('ZIP requested · 3 of 300 photos')).toBeTruthy();
+  expect(screen.getByText('ZIP sent to Downloads · 3 of 300 photos')).toBeTruthy();
   expect(screen.getByText('297 photos not exported')).toBeTruthy();
   expect(screen.queryByText(/requested · 300 photos|Exported/)).toBeNull();
   cleanup();

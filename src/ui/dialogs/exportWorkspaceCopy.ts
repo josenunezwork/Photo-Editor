@@ -60,7 +60,7 @@ export const EXPORT_WORKSPACE_COPY = {
   manifestTitle: 'Export details',
   manifestHint: 'Each file with its photo, settings and what happened.',
   manifestDetails: 'New settings change only the files not yet exported; requested and skipped files keep their earlier settings. Sizes you did not pick are left out, and a source change stops the next file from starting.',
-  downloadRequested: 'Download requested',
+  downloadRequested: 'Sent to Downloads',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
   unconfirmed: 'Download request unconfirmed',

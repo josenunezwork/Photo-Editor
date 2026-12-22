@@ -69,8 +69,8 @@ it('keeps a completed export reachable from Recents after the project view unmou
   expect(recordProjectExportReceipt).toHaveBeenCalledTimes(1);
 
   render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={{}} recentPreview={[]} /></TooltipProvider>);
-  const row = screen.getByRole('button', { name: EXPORT_COPY.openLabel('Catalogue', 'ZIP requested · 3 photos') });
-  expect(screen.getByText('ZIP requested · 3 photos')).toBeTruthy();
+  const row = screen.getByRole('button', { name: EXPORT_COPY.openLabel('Catalogue', 'ZIP sent to Downloads · 3 photos') });
+  expect(screen.getByText('ZIP sent to Downloads · 3 photos')).toBeTruthy();
   fireEvent.click(row);
   expect(openProjectHub).toHaveBeenCalledExactlyOnceWith({ section: 'projects', projectId: project.id });
 });
@@ -84,10 +84,10 @@ const cases: Case[] = [
     status: 'complete', summary: 'Saved to folder · 3 photos', detail: '' },
   { name: '3 of 300 ZIP', count: 300, deps: () => ({ delivery: zip(), resolveFile: async ref => Number(ref.id.slice(6)) < 3 ? file() : null }),
     expected: { delivery: 'zip', total: 300, requested: 3, failed: 0, unrequested: 297, outcome: 'completed' },
-    status: 'partial', summary: 'ZIP requested · 3 of 300 photos', detail: '297 photos not exported' },
+    status: 'partial', summary: 'ZIP sent to Downloads · 3 of 300 photos', detail: '297 photos not exported' },
   { name: '3 of 300 downloads', count: 300, deps: () => ({ download: vi.fn(), resolveFile: async ref => Number(ref.id.slice(6)) < 3 ? file() : null }),
     expected: { delivery: 'downloads', total: 300, requested: 3, failed: 297, unrequested: 0, outcome: 'completed' },
-    status: 'partial', summary: 'Downloads requested · 3 of 300 photos', detail: '297 photos to check' },
+    status: 'partial', summary: 'Sent to Downloads · 3 of 300 photos', detail: '297 photos to check' },
   { name: 'stopped folder', count: 3, deps: () => {
     let writes = 0;
     return { delivery: { kind: 'folder', open: async () => ({ write: async () => (writes += 1) < 2 }) } };
@@ -96,10 +96,10 @@ const cases: Case[] = [
   { name: 'unconfirmed downloads', count: 3, deps: () => ({ download: vi.fn() }),
     onProgress: done => { if (done === 2) throw new Error('lost'); },
     expected: { delivery: 'downloads', total: 3, requested: 2, failed: 0, unrequested: 1, outcome: 'unconfirmed' },
-    status: 'unconfirmed', summary: 'Export unconfirmed · 2 of 3 photos requested', detail: '1 photo not confirmed' },
+    status: 'unconfirmed', summary: 'Export unconfirmed · 2 of 3 photos sent', detail: '1 photo not confirmed' },
   { name: 'failed downloads', count: 3, deps: () => ({ download: vi.fn(), resolveFile: async () => null }),
     expected: { delivery: 'downloads', total: 3, requested: 0, failed: 3, unrequested: 0, outcome: 'completed' },
-    status: 'failed', summary: 'Export failed · 0 of 3 photos requested', detail: '3 photos to check' },
+    status: 'failed', summary: 'Export failed · 0 of 3 photos sent', detail: '3 photos to check' },
 ];
 
 it.each(cases)('records the exact counts and an honest label: $name', async ({ count, deps, onProgress, expected, status, summary, detail }) => {
@@ -115,7 +115,7 @@ it.each(cases)('records the exact counts and an honest label: $name', async ({ c
   expect(actualStatus).toBe(status);
   expect(EXPORT_COPY.summary(receipt!, actualStatus)).toBe(summary);
   expect(EXPORT_COPY.detail(receipt!, actualStatus)).toBe(detail);
-  if (status !== 'complete') expect(summary).not.toMatch(/^(ZIP requested|Downloads requested|Saved to folder) · \d+ photos?$/);
+  if (status !== 'complete') expect(summary).not.toMatch(/^(ZIP sent to Downloads|Sent to Downloads|Saved to folder) · \d+ photos?$/);
   expect(recordProjectExportReceipt).toHaveBeenCalledTimes(1);
 });
 
