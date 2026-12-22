@@ -126,7 +126,7 @@ export function automationJobsBatchOutcomeSummary(
   metrics: { processed: number; skipped: number; exported: number },
 ): string {
   const { processed, skipped, exported } = metrics;
-  return `${statusLabel}: ${countNoun(processed + skipped, 'photo')}. ${processed} processed · ${skipped} skipped · ${countNoun(exported, 'download')} started.`;
+  return `${statusLabel}: ${countNoun(processed + skipped, 'photo')}. ${processed} processed · ${skipped} skipped · ${countNoun(exported, 'photo')} sent to your browser downloads.`;
 }
 
 /**

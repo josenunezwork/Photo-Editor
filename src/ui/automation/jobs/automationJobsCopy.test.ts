@@ -56,9 +56,9 @@ it('speaks of photos, not targets, in the batch summary and the results buttons'
   const { automationJobsBatchOutcomeSummary } = await import('./automationJobsCopy');
   const { AUTOMATION_JOB_TARGET_RESULTS_COPY } = await import('./automationJobTargetResultsCopy');
   expect(automationJobsBatchOutcomeSummary('Done', { processed: 10, skipped: 2, exported: 10 }))
-    .toBe('Done: 12 photos. 10 processed · 2 skipped · 10 downloads started.');
+    .toBe('Done: 12 photos. 10 processed · 2 skipped · 10 photos sent to your browser downloads.');
   expect(automationJobsBatchOutcomeSummary('Done', { processed: 1, skipped: 0, exported: 1 }))
-    .toBe('Done: 1 photo. 1 processed · 0 skipped · 1 download started.');
+    .toBe('Done: 1 photo. 1 processed · 0 skipped · 1 photo sent to your browser downloads.');
   expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.review).toBe('Review Results');
   expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.download).toBe('Download Results CSV');
 });

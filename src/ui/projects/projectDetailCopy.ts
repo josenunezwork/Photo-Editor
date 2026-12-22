@@ -70,7 +70,7 @@ export const PROJECT_DETAIL_COPY = {
   get archivePartialRequested(): string {
     return savesGoStraightToDownloads()
       ? 'Backup saved to Downloads.'
-      : 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.';
+      : 'Sent the backup to your browser downloads. Check it arrived before asking for another copy; GIMPshop Web cannot confirm it saved.';
   },
   get archivePartialFailed(): string {
     return savesGoStraightToDownloads() ? 'Could not save the backup to Downloads. Try again.' : 'Could not request the browser download. Try again.';
@@ -299,7 +299,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
       [unconfirmed, `${countNoun(unconfirmed, 'photo')} to check`],
       [missing, countNoun(missing, 'missing project')],
       [notAttempted, `${countNoun(notAttempted, 'photo')} not processed`],
-      [requested, savesGoStraightToDownloads() ? `${countNoun(requested, 'photo')} saved to Downloads` : `${countNoun(requested, 'download')} started`],
+      [requested, savesGoStraightToDownloads() ? `${countNoun(requested, 'photo')} saved to Downloads` : `${countNoun(requested, 'photo')} sent to your browser downloads`],
     ] as const;
     const shown = parts.filter(([count]) => count > 0).map(([, text]) => text);
     return shown.length > 0 ? shown.join(' · ') : parts[0][1];
@@ -311,7 +311,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   unconfirmed: 'Not confirmed; check the project before retrying',
   'not-attempted': 'Not attempted',
   get 'download-requested'(): string {
-    return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
+    return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Sent to your browser downloads';
   },
   written: 'Exported',
   skipped: 'Skipped',
