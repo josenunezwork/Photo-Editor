@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { saveProject } from '@/lib/library/libraryDb';
 import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { estimateBrowserStorage } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -227,6 +229,43 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(thumbnails.renders - before).toBeLessThanOrEqual(3);
     expect(target('ref-8')!.getAttribute('aria-pressed')).toBe('true');
     expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('opens on the visible rows without first mounting tiles it then throws away', () => {
+    renderLargeProject();
+    const opened = thumbnails.renders;
+    // The first commit exists only to be measured; every tile in it past the window would read and decode a thumbnail.
+    expect(opened).toBeLessThanOrEqual(2 * mountedIds().length + 6);
+  });
+
+  it('mounts only the rows that a scroll by one row brings in', () => {
+    renderLargeProject();
+    scrollPaneTo(GRID_OFFSET + STRIDE * 50);
+    const before = thumbnails.renders;
+    scrollPaneTo(GRID_OFFSET + STRIDE * 51);
+    // One row of new tiles, plus the tile that gives the Tab stop away and the one that takes it.
+    expect(thumbnails.renders - before).toBeLessThanOrEqual(COLUMNS + 2);
+  });
+
+  it.each([['4', 'rating', 4], ['p', 'flag', 'pick']] as const)('re-renders only the marked tile when %s marks one photo', async (key, field, value) => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    try {
+      const documents = photos(300);
+      await saveProject({ id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents });
+      renderLargeProject(documents);
+      fireEvent.click(target('ref-8')!);
+      act(() => target('ref-8')!.focus());
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+      expect(mountedIds().length).toBeGreaterThan(20);
+      const others = useLibraryStore.getState().projects[0]!.documents;
+      const before = thumbnails.renders;
+      fireEvent.keyDown(target('ref-8')!, { key });
+      await waitFor(() => expect(useLibraryStore.getState().projects[0]!.documents[7]![field]).toBe(value));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+      // The write answers with a new copy of every photo record, and showing the page busy would touch every tile too.
+      expect(thumbnails.renders - before).toBeLessThanOrEqual(3);
+      expect(useLibraryStore.getState().projects[0]!.documents[8]).toBe(others[8]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
   it('walks down past the mounted rows with the arrow key, scrolling each target into view before focusing it', () => {
