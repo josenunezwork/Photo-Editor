@@ -272,6 +272,8 @@ export function referenceBacklogFailures(
 
 /** Lines that contain a privacy pattern, as `file:line`. */
 export function privacyHits(file: string, text: string): string[] {
+  // Almost no file has one, so most texts are read once whole instead of once per line.
+  if (!PRIVACY_PATTERNS.some((pattern) => pattern.test(text))) return [];
   const hits: string[] = [];
   text.split('\n').forEach((line, index) => {
     if (PRIVACY_PATTERNS.some((pattern) => pattern.test(line))) hits.push(`${file}:${(index + 1).toString()}`);
