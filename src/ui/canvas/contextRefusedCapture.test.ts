@@ -49,7 +49,7 @@ function mountAutosave() {
     loadPaging: () => Promise.resolve({ acquireDocumentResourceVisit: () => Promise.resolve(() => {}), hydrateDocumentResources: () => Promise.resolve() }),
     syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: () => false, hasPendingRasterCommit: () => false,
     sourceDocumentEditIsActive: () => gpu.strokeActive, isAskUserTyping: () => false, yieldToAskInput: () => Promise.resolve(),
-    forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, reportLostMasks: () => {}, showToast: () => {}, refreshPagedTabBytes: () => {},
+    forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, pruneSavedRevertFiles: () => {}, reportLostMasks: () => {}, showToast: () => {}, refreshPagedTabBytes: () => {},
     deferredRecoveryCleanupRef: { current: { drainTabs: () => {} } }, runDeferredRecoveryCleanup: () => {},
     checkpointPixels: () => ({
       readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(200) }), readMaskPixels: () => null,
@@ -79,7 +79,12 @@ function mountAutosave() {
     haltedRef.current = outcome.kind === 'none';
     return outcome.kind;
   };
-  return { autosave, gpu, loseDisplay, syncTab };
+  /** Every case starts from a held checkpoint, or its outcome would prove nothing. */
+  const firstAutosave = async () => {
+    await autosave();
+    expect(checkpointRef.current).not.toBeNull();
+  };
+  return { autosave, firstAutosave, gpu, loseDisplay, syncTab };
 }
 
 beforeEach(() => {
@@ -92,7 +97,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('a photo that outgrew the checkpoint is not swapped for an old one, and its newer recovery copy survives', async () => {
   const canvas = mountAutosave();
-  await canvas.autosave();
+  await canvas.firstAutosave();
   canvas.gpu.capture = refuseForSize;
   for (let edit = 0; edit < 5; edit += 1) {
     store().addLayer();
@@ -111,7 +116,7 @@ it.each([
   ['a stroke kept the capture from starting', (gpu: ReturnType<typeof mountAutosave>['gpu']) => { gpu.strokeActive = true; }],
 ])('the same holds when %s but a newer copy was stored', async (_name, arrange) => {
   const canvas = mountAutosave();
-  await canvas.autosave();
+  await canvas.firstAutosave();
   store().addLayer();
   arrange(canvas.gpu);
   await canvas.autosave();
@@ -126,7 +131,7 @@ it.each([
   ['the display is lost during the capture', (canvas: ReturnType<typeof mountAutosave>) => { canvas.gpu.lost = true; }],
 ])('the last checkpoint still brings the photo back when %s, because nothing newer was stored', async (_name, interrupt) => {
   const canvas = mountAutosave();
-  await canvas.autosave();
+  await canvas.firstAutosave();
   store().addLayer();
   canvas.gpu.capture = () => { interrupt(canvas); return Promise.reject(new Error('Resource map changed during async checkpoint capture.')); };
   await canvas.autosave();
