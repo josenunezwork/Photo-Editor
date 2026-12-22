@@ -63,8 +63,8 @@ Press **↓** to step into the cards and the arrow keys to move
 between them (**↑** from the first returns to the search box), use **Tab**, or start typing to switch
 straight to the full searchable list. The footer says so: *Arrow keys to choose, Enter to run*.
 
-Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
-ranking as soon as you type.
+The Pinned and Recent rows are hidden before a document is open. Recents still influence ranking as
+soon as you type.
 
 [![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
 
@@ -72,7 +72,7 @@ ranking as soon as you type.
 
 ### Pro: the palette home
 
-With no query typed, Pro shows, in order: your **Favorites** row, your **Recent** row, and a row of
+With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
 starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
 **Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
 phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
@@ -243,7 +243,7 @@ Enter does nothing there. A disabled command is not a queued command; nothing ha
 
 With a chip focused, typing goes back to the search box.
 
-Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
+Unavailable pinned and recent commands also remain reachable with Tab so you can read their reason,
 shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
 without running or recording the command. While the Project Hub is open, specific prerequisites
 remain visible; a general editor-only command explains whether you need a document or need to
@@ -251,7 +251,7 @@ return to the editor. Opened on the Hub with nothing typed, Search Commands list
 there, and the line under the search field counts the rest (*450 more commands need an open
 document. Type to find one.*); any typed word finds them again.
 
-### Favorites (pinning)
+### Pinning
 
 Pinning is the palette's persistent shortlist.
 
@@ -261,7 +261,7 @@ Pinning is the palette's persistent shortlist.
 - **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
   or **Pinned**, followed by its key (`⌥S` on macOS, `Alt+S` elsewhere).
 
-Pinned commands appear in the **Favorites** row at the top of the Pro palette when the search box is
+Pinned commands appear in the **Pinned** row at the top of the Pro palette when the search box is
 empty, newest pin first. Up to 24 pins are stored; up to 12 are shown in the row. Pins survive across
 sessions in browser local storage (`gimpshop.favoriteCommands.v1`). If storage is unavailable, pinning
 silently does not persist — running commands is never blocked by a failed pin.
@@ -270,8 +270,7 @@ silently does not persist — running commands is never blocked by a failed pin.
 
 Every command you run from the palette — including a contextual card in Essentials — is recorded.
 Up to 20 ids are kept (`gimpshop.recentCommands.v1`); the four most recent appear as chips in the
-**Recent** row, each showing its shortcut or its group. Matching rows in search results also carry a
-**Recent** badge.
+**Recent** row, each showing its shortcut or its group.
 
 **Clear Recent** at the right end of the Recent row removes the history and returns focus to the search box.
 Its tooltip is *Clear recent commands*.

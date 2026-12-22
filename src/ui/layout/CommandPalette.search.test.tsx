@@ -126,4 +126,18 @@ describe('CommandPalette search', () => {
     fireEvent.click(document.querySelector('[data-command-palette-filter-chip="Filter"]')!);
     expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual(expect.arrayContaining(['Motion Blur', 'Box Blur']));
   });
+
+  it('says briefly that the highlighted command went away, and Enter then runs nothing', () => {
+    const view = (commands: PaletteCommand[]) => (
+      <TooltipProvider><CommandPalette commands={commands} contextualSuggestions={[]} experienceMode="pro" hasDocument
+        isFreshBlankCanvas={false} onOpenChange={vi.fn()} open /></TooltipProvider>
+    );
+    const { rerender } = render(view([blur, box]));
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    rerender(view([blur]));
+    expect(screen.getByText('The highlighted command is no longer in these results. Choose another.')).toBeTruthy();
+    expect(document.querySelector('.bg-dialog-footer')!.textContent).toContain('Arrow keys to choose a result');
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(blur.run).not.toHaveBeenCalled();
+  });
 });
