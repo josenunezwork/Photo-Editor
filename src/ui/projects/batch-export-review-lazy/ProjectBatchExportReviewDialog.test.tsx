@@ -333,7 +333,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(scopeSelect().textContent).toContain(choseAll
       ? COPY.scopeOption(scopes.all, 2)
       : COPY.scopeOption(scopes['edited-kept'], 1));
-    expect(screen.getByText(choseAll ? GAP.unfinished(1) : COPY.scopeAppearance(1, 0))).toBeTruthy();
+    expect(screen.getByText(choseAll ? GAP.unfinished(1) : '1 photo · 1 left out: ready but not kept')).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(COPY.suffixLabel).value).toBe('listing');
   });
 
@@ -1037,6 +1037,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       documents: subset.documents,
       destination: { kind: 'zip' },
       look: 'White Catalogue',
+      leftOut: '12 left out: no look',
       names: [
         { id: '041-7', title: 'photo-041-7.jpg', fileName: 'SKU-041_7.jpg' },
         { id: '042-7', title: 'photo-042-7.jpg', fileName: 'SKU-042_7.jpg' },
@@ -1240,7 +1241,9 @@ describe('ProjectBatchExportReviewDialog', () => {
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.kept, 1));
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames.kept, 1));
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
+    // Every photo in it is kept, so the one summary line says the count and what stays behind.
+    expect(screen.queryByText(COPY.scopeAppearance(1, 0))).toBeNull();
+    expect(screen.getByText('1 photo · 2 left out: 1 still needs you, 1 ready but not kept')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await user.click(screen.getByRole('button', { name: COPY.confirm(1) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -1261,6 +1264,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       destination: { kind: 'downloads' },
       names: expect.any(Array),
       documents: selectedDocs,
+      leftOut: '1 left out',
     });
   });
 
@@ -1446,7 +1450,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} onConfirm={onConfirm} documents={six}
         keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
       const user = userEvent.setup();
-      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      expect(gapLine('not-in-export')!.textContent).toContain('3 left out: still need you');
       await user.click(screen.getByRole('button', { name: GAP.show }));
       expect(within(screen.getByRole('group', { name: 'Need you · 3' })).getAllByRole('listitem').map(item => item.textContent))
         .toEqual(['n1.png', 'n2.png', 'n3.png']);
@@ -1463,7 +1467,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
         namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
       { wrapper: TooltipPrimitive.Provider });
-      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      expect(gapLine('not-in-export')!.textContent).toContain('3 left out: 2 still need you, 1 ready but not kept');
       await userEvent.setup().click(screen.getByRole('button', { name: GAP.show }));
       expect(within(gapLine('not-in-export')!).getAllByRole('group').map(group => group.textContent))
         .toEqual(['Need you · 2n1.pngn2.png', 'Ready, not kept · 1n3.png']);
@@ -1524,7 +1528,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       const user = userEvent.setup();
       const onConfirm = openEight();
       expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
-      expect(gapLine('not-in-export')).toBeNull();
+      expect(gapLine('not-in-export')!.textContent).toBe('8 photos · every photo in this project');
       expect(confirm().textContent).toBe(COPY.zip(8));
       await user.click(within(gapLine('unfinished')!).getByRole('button', { name: GAP.show }));
       expect(within(gapLine('unfinished')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(['n1.png', 'r1.png', 'p1.png']);
@@ -1545,7 +1549,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(confirm().textContent).toBe(COPY.zip(5));
       // The scope keeps its name; the photos left out are counted, and named, as outside this export.
       expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeOption(scopes.all, 8));
-      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      expect(gapLine('not-in-export')!.textContent).toContain('5 photos · 3 left out: 1 still needs you, 1 ready but not kept, 1 no look');
       await user.click(within(gapLine('not-in-export')!).getByRole('button', { name: GAP.show }));
       expect(within(gapLine('not-in-export')!).getAllByRole('group').map(group => group.textContent))
         .toEqual(['Need you · 1n1.png', 'Ready, not kept · 1r1.png', 'No look · 1p1.png']);
@@ -1569,7 +1573,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
       await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.all, 8));
       expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
-      expect(gapLine('not-in-export')).toBeNull();
+      expect(gapLine('not-in-export')!.textContent).toBe('8 photos · every photo in this project');
       expect(confirm().textContent).toBe(COPY.zip(8));
       await user.click(confirm());
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: eight }));

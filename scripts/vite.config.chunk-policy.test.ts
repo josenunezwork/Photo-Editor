@@ -261,8 +261,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(177);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(177);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(179);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(179);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -1479,6 +1479,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx': ['project-methods', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskVersionsStrip.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -1737,6 +1738,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageWorkspaceTypes.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/localImageReviewCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/resultScreenCanvas.browserFixture.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/resultScreenCanvas.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/runEngineHandshakeProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
@@ -1754,8 +1757,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/projectBriefDrafts.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefEditorCopy.ts': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/projectBriefProtection.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparation.worker.ts': ['askPreparation.worker', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts': ['agent-leaf', 'agent-run'],

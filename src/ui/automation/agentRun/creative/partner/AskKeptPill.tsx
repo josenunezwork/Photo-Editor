@@ -28,6 +28,8 @@ export interface AskKeptPillProps {
   readonly from?: AskDraftBarSettleBox | null;
   /** `seat` places the pill where the bar stood on the photo; `inline` leaves placing to the mount. Both settle from the bar's box. */
   readonly placement?: 'seat' | 'inline';
+  /** The bar settled into this answer before, and Undo or Redo remounted it: it fades in instead of settling again. */
+  readonly returning?: boolean;
 }
 
 const SEAT_STYLE: CSSProperties = {
@@ -45,7 +47,7 @@ function focusHolds(target: Element): boolean {
  * and "Undone · Redo" after Undo. It changes no state itself; every button is a callback. It leaves by itself
  * when its time is up, and tells the mount through `onLeave`.
  */
-export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
+export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat', returning = false }: AskKeptPillProps) {
   const [undone, setUndone] = useState(undoneByMount === true);
   useEffect(() => { if (undoneByMount !== undefined) setUndone(undoneByMount); }, [undoneByMount]);
   const [gone, setGone] = useState(false);
@@ -111,6 +113,10 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
     // so the bar's leaving copy may still be drawn in the seat. The pill takes the seat at once: only its settle is seen.
     for (const ghost of document.querySelectorAll('[data-ask-draft-bar-ghost]')) ghost.remove();
     const pill = pillRef.current;
+    if (returning) {
+      const fade = playAskDraftStatusSwap(pill);
+      return () => fade?.cancel();
+    }
     // Inline, the mount's own seat (the pill's parent) is the bar's box, so it stands in when the bar left no measured one.
     const seat = seatRef.current ?? pill?.parentElement ?? null;
     const box = from ?? { width: seat?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };

@@ -16,7 +16,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { ExportMetadata } from '@/lib/export/metadata';
-import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import type {
@@ -190,6 +190,8 @@ export interface OpenImageFileOptions {
   interactiveOpenFromHub?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
+  /** The image came from the clipboard, so `pastePlacement` decides where it lands. */
+  pasted?: boolean;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
@@ -418,7 +420,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
   quickExportPng: () => Promise<void>;
-  copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
+  /** With no scope, the visible pixels in the selection, or the whole photo when nothing is selected. */
+  copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;

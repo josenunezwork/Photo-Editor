@@ -44,6 +44,8 @@ export const PROJECT_AUTOMATION_LOCAL_COPY = {
   choosePhotos: 'Choose at least one photo.',
   noPhotos: 'This project has no photos yet.',
   projectGone: 'This project is no longer available.',
+  /** Beside the Apply button: only its press starts the run. */
+  nothingYet: 'Nothing is opened or changed until you apply the steps.',
   queueing: 'Starting…',
   queueingStatus: 'One moment. This window can close once the run is added.',
   queued: 'Run Added',

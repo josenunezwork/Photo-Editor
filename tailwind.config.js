@@ -2,6 +2,12 @@
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
+    // Without the `inset` color, `ring-inset` is only Tailwind's inner-ring utility. With it, the same class also
+    // painted the ring in --bg-inset, over the color the element asked for.
+    ringColor: ({ theme }) => {
+      const { inset: _inset, ...colors } = theme('colors');
+      return { DEFAULT: theme('colors.blue.500', '#3b82f6'), ...colors };
+    },
     extend: {
       colors: {
         canvas: 'var(--bg-canvas)',
@@ -181,7 +187,8 @@ export default {
         'palette-out': 'palette-out var(--motion-fast) var(--ease-in)',
         'pop-in': 'pop-in var(--motion-fast) var(--ease-out)',
         'pop-out': 'pop-out var(--motion-fast) var(--ease-in)',
-        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) both',
+        // `backwards`, not `both`: a held opacity keeps the element a backdrop root, so glass inside it stops blurring.
+        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) backwards',
         // The tick on finished work, drawn left to right once. index.css owns the keyframes; a checkbox draws the same way.
         done: 'check-draw var(--motion-slow) var(--ease-out)',
       },

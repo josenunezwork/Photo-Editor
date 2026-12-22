@@ -178,6 +178,8 @@ describe('Project Detail export naming snapshot', () => {
           name: route === 'project' ? copy.projectTitle : route === 'look' ? copy.lookTitle : copy.title,
         }));
         if (route === 'project') {
+          // The photo on another device is never exportable, so the sheet says it stays behind.
+          expect(dialog.getByText('15 photos · 1 left out: on another device')).toBeTruthy();
           await user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
           await user.click(await screen.findByRole('option', {
             name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.selected, 3),

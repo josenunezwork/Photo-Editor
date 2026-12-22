@@ -811,6 +811,105 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     expect(editor.levels().value.highInput).toBeCloseTo(0.8, 5);
   });
 
+  it('takes a handle off-centre without a jump, reads whole levels, and ignores a one-pixel shake', () => {
+    const editor = levelsFixture();
+    mockMarkerTrackWidth(200);
+    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    fireEvent.pointerDown(black, { pointerId: 1, clientX: 8, button: 0 });
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 9 });
+    expect(editor.levels().value.lowInput).toBe(0);
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 18 });
+    expect(editor.levels().value.lowInput).toBe(13 / 255);
+    expect(black.getAttribute('aria-valuetext')).toBe('13');
+    fireEvent.pointerUp(black, { pointerId: 1 });
+    expect(historySize()).toBe(1);
+  });
+
+  it('takes the handle nearest the pointer when two overlap', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.5, highInput: 0.55 },
+    }));
+    mockMarkerTrackWidth(200);
+    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    for (const handle of [black, white]) expect(handle.className).toMatch(/\bh-6 w-6\b/);
+    fireEvent.pointerDown(white, { pointerId: 1, clientX: 99, button: 0 });
+    expect(document.activeElement).toBe(black);
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 79 });
+    expect(editor.levels().value.lowInput).toBeCloseTo(0.4, 5);
+    expect(editor.levels().value.highInput).toBe(0.55);
+    fireEvent.pointerUp(black, { pointerId: 1 });
+  });
+
+  it('names a changed row brighter and double-click on the name resets it in one step', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, highOutput: 0.8 },
+    }));
+    useEditorStore.getState().clearHistory();
+    const name = screen.getByRole('button', { name: 'Reset Output white' });
+    expect(name.hasAttribute('data-edited')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Reset Output black' }).hasAttribute('data-edited')).toBe(false);
+    expect(screen.getByRole('slider', { name: 'Output white' }).getAttribute('aria-valuetext')).toBe('204');
+    fireEvent.doubleClick(name);
+    expect(editor.levels().value.highOutput).toBe(1);
+    expect(historySize()).toBe(1);
+  });
+
+  it('moves an endpoint slider one whole level per arrow key', () => {
+    const editor = levelsFixture();
+    const slider = editor.slider('Input black');
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(editor.levels().value.lowInput).toBeCloseTo(1 / 255, 8);
+  });
+
+  it('Auto fits black and white of the chosen channel to the tones coming in, keeps gamma, and is one Undo step', async () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const effect = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!;
+    const nodeId = effect().id;
+    const levels = () => effect().params.levels as ReturnType<typeof defaultLevelsMap>;
+    useEditorStore.getState().setEffectParam(layerId, nodeId, 'levels', { ...levels(), value: { ...levels().value, gamma: 1.4 } });
+    useEditorStore.getState().setResourceBridge({
+      captureCurveInput: () => ({ width: 2, height: 1, data: new Uint8Array([51, 51, 51, 255, 204, 204, 204, 255]) }),
+    } as unknown as LayerResourceBridge);
+    useEditorStore.getState().clearHistory();
+    function Control() {
+      useEditorStore(state => state.document);
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return <LevelsWidget nodeId={nodeId} createGesture={gestures.parameter('levels')} histogram={null} levels={levels()} onSet={() => undefined} />;
+    }
+    render(<TooltipProvider><Control /></TooltipProvider>);
+    const auto = screen.getByRole('button', { name: LEVELS_INLINE_COPY.auto });
+    // Before the photo is read there is nothing to fit.
+    expect(auto.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(auto);
+    expect(historySize()).toBe(0);
+    await waitFor(() => expect(auto.getAttribute('aria-disabled')).toBe('false'));
+    fireEvent.click(auto);
+    expect(levels().value).toMatchObject({ lowInput: 0.2, highInput: 0.8, gamma: 1.4 });
+    expect(levels().red).toMatchObject({ lowInput: 0, highInput: 1 });
+    expect(historySize()).toBe(1);
+    fireEvent.click(auto);
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(levels().value).toMatchObject({ lowInput: 0, highInput: 1 });
+  });
+
+  it('keeps the midtones visible behind the editor when a white background fills the last bin', async () => {
+    const bins = (fill: (index: number) => number) => Uint32Array.from({ length: 256 }, (_, index) => fill(index));
+    const values = bins(index => index === 255 ? 10000 : index === 100 ? 100 : 0);
+    const histogram: HistogramData = { bins: 256, luminance: values, red: values, green: values, blue: values, max: 10000, sampleCount: 10100 };
+    const { container } = render(<TooltipProvider><LevelsWidget createGesture={() => null} histogram={histogram} levels={defaultLevelsMap()} onSet={() => undefined} /></TooltipProvider>);
+    const line = container.querySelector('svg[viewBox="0 0 256 56"] path[fill="none"]')!.getAttribute('d')!;
+    expect(line).toContain('L100.39 0.00');
+    expect(line).toContain('L256.00 0.00');
+  });
+
   it('clamps black and white markers without crossing and guards gamma on zero span', () => {
     const editor = levelsFixture();
     act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
@@ -824,6 +923,9 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     fireEvent.pointerDown(black, { pointerId: 1, clientX: 40, button: 0 });
     fireEvent.pointerMove(black, { pointerId: 1, clientX: 180 });
     expect(editor.levels().value.lowInput).toBeCloseTo(0.6, 5);
+    // The held handle rises above white by z-index; moving it in the page would drop the pointer.
+    expect([...document.querySelectorAll('[data-levels-marker]')].map(handle => handle.getAttribute('data-levels-marker')))
+      .toEqual(['gamma', 'lowInput', 'highInput']);
     expect(editor.levels().value.lowInput).toBeLessThanOrEqual(editor.levels().value.highInput);
     fireEvent.pointerUp(black, { pointerId: 1 });
     expect(historySize()).toBe(1);

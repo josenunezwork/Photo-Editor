@@ -319,7 +319,7 @@ export function DialogEmptyState({
     <div className="flex flex-col items-center px-4 py-6 text-center">
       {spot ? <Spot name={spot} size={spotSize} /> : Icon ? <Icon aria-hidden="true" className="h-6 w-6 text-muted" /> : null}
       {title ? <h2 {...titleProps} className="mt-3 text-[13px] font-semibold text-primary">{title}</h2> : null}
-      <p className={`${title ? 'mt-1' : 'mt-3'} max-w-[34ch] text-[12px] text-secondary [text-wrap:balance]`}>{message}</p>
+      <p className={`${title ? 'mt-1' : 'mt-3'} max-w-[34ch] text-[12px] text-secondary text-balance`}>{message}</p>
       {action ? <div className="mt-4 flex flex-col items-center gap-3">{action}</div> : null}
     </div>
   );

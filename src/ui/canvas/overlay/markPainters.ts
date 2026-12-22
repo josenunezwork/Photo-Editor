@@ -119,7 +119,6 @@ export function drawTargetMark(context: CanvasRenderingContext2D, at: LocalPoint
 
 export const READOUT_FONT = "11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 export const READOUT_TEXT = '#ececf0';
-export const READOUT_MUTED = '#a6a6b0';
 const READOUT_RADIUS = 5;
 
 /** A readout's text width with every digit as wide as the widest, so the plate holds still while the number runs. */

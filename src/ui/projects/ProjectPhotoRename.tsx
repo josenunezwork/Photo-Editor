@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
-import { SECONDARY } from './projectButtonStyles';
+import { PRIMARY, SECONDARY } from './projectButtonStyles';
 import { ProjectUndoButton } from './ProjectUndoButton';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
@@ -90,7 +90,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
       {message ? <p role="alert" className="my-2 text-[12px] text-secondary">{message}</p> : null}
       <div className="flex justify-end gap-2"><button aria-disabled={busy || undefined} className={SECONDARY} type="button" onClick={() => { if (!busy) onClose(); }}>{COPY.cancel}</button>
         {/* While busy, the click (and Enter's implicit click) is refused so the form never submits twice. */}
-        <button aria-disabled={(busy && changes.length > 0) || undefined} className={SECONDARY} disabled={changes.length === 0}
+        <button aria-disabled={(busy && changes.length > 0) || undefined} className={PRIMARY} disabled={changes.length === 0}
           onClick={event => { if (busy) event.preventDefault(); }} type="submit">{COPY.save}</button></div>
     </form>
   </Dialog>;

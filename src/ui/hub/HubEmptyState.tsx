@@ -51,7 +51,7 @@ export function HubEmptyState({ spot, title, description, primary, ghost, extraA
       <div className="flex w-full flex-col items-center text-center">
         <Spot name={spot} size={120} />
         <h2 className="mt-4 text-[15px] font-semibold text-primary">{title}</h2>
-        <p className="mt-1 max-w-[60ch] text-[13px] text-secondary [text-wrap:balance]">{description}</p>
+        <p className="mt-1 max-w-[60ch] text-[13px] text-secondary text-balance">{description}</p>
         {primary || ghost || extraActions ? (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {primary ? <ActionButton action={primary} className={PRIMARY} /> : null}

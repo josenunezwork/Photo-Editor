@@ -168,6 +168,7 @@ describe('toolHintText', () => {
   it('summarizes move and transform gestures for editable raster layers', () => {
     expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px).');
     expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
+    expect(toolHintText('transform', { ...rasterContext, transformRotating: true })).toBe('Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.');
   });
 
   it('adds a clear-selection hint when a selection exists', () => {

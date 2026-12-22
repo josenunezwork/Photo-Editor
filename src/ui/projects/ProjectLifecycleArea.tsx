@@ -7,23 +7,16 @@ import { useEditorStore } from '@/state/editorStore';
 import { FolderKanban, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
-import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { formatBytes } from '@/lib/document/documentStats';
+import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
-import { pickCoverThumbnails } from './browserModel';
+import { pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
-
-
-/** What Delete Permanently removes and what it leaves, as the confirmation's rows. */
-const PERMANENT_FACTS: readonly DialogFact[] = [
-  { label: 'Stored photos and saved versions', value: 'Deleted', tone: 'danger' },
-  { label: 'This cannot be undone', tone: 'warn' },
-  { label: 'Original files on disk', value: 'Untouched', tone: 'success' },
-];
 
 /** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
 export function ProjectLifecycleNotice() {
@@ -126,7 +119,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   // Every row's buttons share their words, so each is described by its project's name.
   const rowId = useId();
   const searchHit = useRef<HTMLLIElement>(null);
-  const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
+  const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted'; toArchived: boolean } | null>(null);
   const section = useRef<HTMLElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const focusAfter = useRef<{ id: string | null } | null>(null);
@@ -150,6 +143,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     const epoch = viewEpoch.current;
     const index = shown.findIndex(item => item.id === id);
     const name = shown[index]?.name ?? '';
+    const toArchived = view === 'deleted' && shown[index]?.archivedAt !== undefined;
     const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
@@ -163,7 +157,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
           && result.project.deletedAt === undefined && (view === 'deleted' || result.project.archivedAt === undefined));
         if (done) {
           focusAfter.current = focusInside ? { id: neighbour } : null;
-          setRestored({ name, view });
+          setRestored({ name, view, toArchived });
         } else {
           setError(true);
         }
@@ -185,7 +179,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
-      {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
+      {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
@@ -220,7 +214,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
-      facts={PERMANENT_FACTS} failureMessage={COPY.failure} icon={Trash2}
+      facts={PROJECT_PERMANENT_DELETE_FACTS(target?.documents.length ?? 0)} failureMessage={COPY.failure} icon={Trash2}
       returnFocusFallback={permanentDeleteFocusFallback} subtitle={target?.name} tone="danger"
       onConfirm={async () => {
         if (!target) return;
@@ -248,7 +242,10 @@ function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycl
   const timestamp = lifecycleTime(project, view);
   if (timestamp === undefined || !Number.isFinite(timestamp)) return COPY.photos(count);
   const when = formatRecentRelativeTime(timestamp);
-  return view === 'deleted' ? COPY.deletedMeta(count, when) : COPY.archivedMeta(count, when);
+  // The hub's Stored size measure; a legacy photo whose size was never recorded leaves the figure out.
+  const bytes = count > 0 ? projectLocalStorageBytes(project) : null;
+  const size = bytes === null ? null : formatBytes(bytes);
+  return view === 'deleted' ? COPY.deletedMeta(count, when, size) : COPY.archivedMeta(count, when, size);
 }
 
 /** The newest photo with a stored thumbnail, else the card's folder glyph, so every name starts at the same place. */

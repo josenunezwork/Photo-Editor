@@ -290,7 +290,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const identity = projectPhotoCardTooltip(photo);
   const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none';
 
-  return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
+  return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mb-1 mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
