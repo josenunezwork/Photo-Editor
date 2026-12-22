@@ -2,9 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
+import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { lookAreaV1 } from '@/lib/automation/recipe/lookArea';
 import { recordedReplayDraftPhotoV1 } from '@/lib/automation/recorded/useRecordedReplayDraft';
+import type { Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { recordedTracesOfV1 } from '@/ui/panels/recorded-lazy/RecordedAskModelCard';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
+import { recordedSheetRowsV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
 import { useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
@@ -21,16 +26,25 @@ const LEFT_BOX = { kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1
 
 const store = () => useEditorStore.getState();
 const masks = new Map<string, Float32Array>();
+const tokens = new Map<string, number>();
+let writes = 0;
+const write = (id: string, data: Float32Array) => { masks.set(id, Float32Array.from(data)); tokens.set(id, writes += 1); };
 
 function openPhoto() {
   masks.clear();
+  tokens.clear();
   store().newDocument(SIZE, SIZE, 'white');
   useEditorStore.setState({
     droppedSelection: null,
     resourceBridge: {
-      createLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn(), backupLayer: vi.fn(), restoreLayer: vi.fn(), disposeBackup: vi.fn(),
-      uploadMaskTopDown: (id: string, _w: number, _h: number, data: Float32Array) => { masks.set(id, Float32Array.from(data)); },
+      createLayer: vi.fn(), uploadMask: vi.fn(), backupLayer: vi.fn(), restoreLayer: vi.fn(), disposeBackup: (id: string) => { masks.delete(id); },
+      createMask: (layer: { id: string }, fill: number) => write(layer.id, new Float32Array(SIZE * SIZE).fill(fill)),
+      uploadMaskTopDown: (id: string, _w: number, _h: number, data: Float32Array) => write(id, data),
+      copyMask: (id: string, backup: string) => write(backup, masks.get(id)!),
+      restoreMask: (backup: string, id: string) => write(id, masks.get(backup)!),
+      deleteMask: (id: string) => { masks.delete(id); },
       disposeLayer: (id: string) => { masks.delete(id); },
+      maskPixelToken: (id: string) => (masks.has(id) ? String(tokens.get(id)) : null),
     } as unknown as LayerResourceBridge,
   });
   store().clearHistory();
@@ -53,7 +67,7 @@ function record() {
     stop: (): RecordedFromHistoryResultV1 => {
       unsubscribe();
       const stack = store().history.undoStack;
-      return recordedFromHistoryV1(stack, { startIndex, endIndex: stack.length - 1 }, recordedContextsOfV1(capture));
+      return recordedFromHistoryV1(stack, { startIndex, endIndex: stack.length - 1 }, recordedContextsOfV1(capture), { document: store().document! });
     },
   };
 }
@@ -64,7 +78,16 @@ function select([x0, y0, x1, y1]: Rect) {
   store().setSelectionDirect(createSelectionFromMask(SIZE, SIZE, data), 'Marquee select');
 }
 
+/** A stroke on the mask, as the canvas commits one: pixels first, then the History entry. */
+function paintMask(id: string, value: number) {
+  const before = Float32Array.from(masks.get(id)!);
+  const after = Float32Array.from(before).fill(value, 0, SIZE * 8);
+  write(id, after);
+  store().commitCompletedResourceCommand('Brush stroke', () => write(id, after), () => write(id, before));
+}
+
 const looks = () => store().document!.layers.filter((layer) => layer.type === 'adjustment');
+const toggleShown = (id: string) => store().setLayerVisibility(id, !store().document!.layers.find((layer) => layer.id === id)!.visible, false);
 const addLook = () => { store().addAdjustmentLayer('exposure'); return store().document!.activeLayerId!; };
 const tune = (layerId: string, value: number) => {
   store().setEffectParam(layerId, looks().find((layer) => layer.id === layerId)!.effects[0]!.id, 'exposure', value);
@@ -97,7 +120,7 @@ async function editedPixels(touched: ReadonlySet<string>): Promise<Pixels> {
     const step = { id: 's1', say: 'Look', from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer', status: 'decided', binding: WHOLE,
       literal: { id: 's1', kind: 'adjust', intent: 'Look', where: { role: 'full-frame' }, node: { type: 'exposure', params: layer.effects[0]!.params } } } as unknown as RecordedStepV1;
     const everywhere = await play([step], shown);
-    const mask = layer.hasMask && layer.maskEnabled ? masks.get(layer.id)! : null;
+    const mask = layer.hasMask && layer.maskEnabled && (layer.maskProperties?.density ?? 1) > 0 ? masks.get(layer.id)! : null;
     const data = Uint8Array.from(shown.data);
     for (let y = 0; y < FRESH; y += 1) for (let x = 0; x < FRESH; x += 1) {
       const covered = !mask || mask[Math.floor(y * SIZE / FRESH) * SIZE + Math.floor(x * SIZE / FRESH)]! > 0.5;
@@ -151,6 +174,79 @@ describe('a recording keeps where each look applied', () => {
     expect(bindingsAfter(() => { tune(look, 0.4); })).toMatchObject({ 0.4: LEFT_BOX });
   });
 
+  const CANNOT = { status: 'cannot-repeat', kind: 'document' };
+  const changes: Array<[string, (id: string) => void]> = [
+    ['inverted', (id) => store().setLayerMaskProperties(id, { inverted: true })],
+    ['at half density', (id) => store().setLayerMaskProperties(id, { density: 0.5 })],
+    ['feathered', (id) => store().setLayerMaskProperties(id, { feather: 4 })],
+    ['painted', (id) => paintMask(id, 0.5)],
+    ['replaced by a white mask', (id) => { store().deleteLayerMask(id); store().addLayerMask('white'); }],
+    ['hidden with its layer', (id) => toggleShown(id)],
+  ];
+  describe.each(['before the recording', 'while recording', 'after the tuning'])('a mask changed %s', (when) => {
+    it.each(changes)('says it cannot be repeated when %s', (_name, change) => {
+      openPhoto();
+      select(LEFT);
+      let look = when === 'before the recording' ? addLook() : '';
+      if (look) change(look);
+      const recording = record();
+      if (!look) look = addLook();
+      if (when === 'while recording') change(look);
+      tune(look, 0.4);
+      if (when === 'after the tuning') change(look);
+      const { steps } = recording.stop();
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject(CANNOT);
+      expect(steps[0]!.say).toMatch(/^Exposure: /);
+    });
+  });
+
+  it('keeps the area when a mask stroke is undone, or the mask change is put back', () => {
+    openPhoto();
+    expect(bindingsAfter(() => {
+      select(LEFT); const look = addLook(); paintMask(look, 0.5); store().undo();
+      store().setLayerMaskProperties(look, { inverted: true }); store().setLayerMaskProperties(look, { inverted: false }); tune(look, 0.4);
+    })).toEqual({ 0.4: LEFT_BOX });
+  });
+
+  it('keeps the area of a mask added to a look from a selection', () => {
+    openPhoto();
+    expect(bindingsAfter(() => { const look = addLook(); select(LEFT); store().addLayerMask('selection'); store().selectNone(); tune(look, 0.4); })).toEqual({ 0.4: LEFT_BOX });
+  });
+
+  it('no longer names the area once a picture layer carries its mask elsewhere', () => {
+    openPhoto();
+    store().addLayer();
+    const id = store().document!.activeLayerId!;
+    select(LEFT);
+    store().addLayerMask('selection');
+    const area = () => lookAreaV1(store().document!, id, store().history.undoStack);
+    expect(area()).toMatchObject({ kind: 'area', fromSelection: true });
+    store().setLayerOffset(id, { x: 8, y: 0 });
+    expect(area()).toEqual({ kind: 'inexact', why: 'mask' });
+  });
+
+  it('leaves each step at its own entry, with the context of the area it was recorded on', () => {
+    openPhoto();
+    select(LEFT);
+    const look = addLook();
+    const recording = record();
+    store().addLayer();
+    tune(look, 0.6);
+    const kept = recording.stop();
+    expect(kept.steps[0]!.from.historyIndex).toBe(recording.startIndex + 1);
+    expect(kept.contexts.get(recording.startIndex + 1)!.selection!.bbox).toMatchObject({ x0: 0, x1: 0.5 });
+    expect(recordedSheetRowsV1(kept.steps, kept.unrecorded).map((row) => row.kind)).toEqual(['unrecorded', 'step']);
+
+    const second = record();
+    store().toggleLayerMaskEnabled(look);
+    store().reselect();
+    tune(look, 0.7);
+    const whole = second.stop();
+    expect(whole.steps[0]).toMatchObject({ binding: WHOLE, status: 'decided', candidates: [WHOLE, LEFT_BOX] });
+    expect(recordedTracesOfV1(whole.steps, whole.contexts)).toEqual([]);
+  });
+
   it('records the whole photo once the mask is switched off', () => {
     openPhoto();
     expect(bindingsAfter(() => { select(LEFT); const look = addLook(); store().toggleLayerMaskEnabled(look); tune(look, 0.4); })).toEqual({ 0.4: WHOLE });
@@ -177,38 +273,73 @@ describe('a recording plays back what the edits did', () => {
     };
   }
 
-  it.each(Array.from({ length: 60 }, (_, seed) => seed + 1))('order %i', async (seed) => {
-    const random = randomOf(seed);
-    openPhoto();
-    const areas = [LEFT, TOP, MIDDLE];
-    const log: string[] = [];
-    const step = () => {
-      const all = looks();
-      switch (random(10)) {
-        case 0: case 1: log.push('select'); select(areas[random(3)]!); break;
-        case 2: case 3: if (all.length < 3) { log.push('add'); addLook(); } break;
-        case 4: case 5: case 6: if (all.length) { log.push('tune'); tune(all[random(all.length)]!.id, (1 + random(5)) / 10); } break;
-        case 7: log.push('deselect'); store().selectNone(); break;
-        case 8: log.push('reselect'); store().reselect(); break;
-        default: if (store().history.undoStack.length > floor) { log.push('undo'); store().undo(); } break;
+  /** True when the look applies exactly where its mask was made, or everywhere: what a recording can say. */
+  const plain = (layer: Layer) => layer.visible && (!layer.hasMask || !layer.maskEnabled || layer.maskProperties?.density === 0
+    || (!layer.maskProperties?.inverted && (layer.maskProperties?.density ?? 1) === 1 && !layer.maskProperties?.feather
+      && masks.get(layer.id)!.includes(0) && masks.get(layer.id)!.every((value) => value === 0 || value === 1)));
+
+  it('covers every kind of edit, and both outcomes', async () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 160; seed += 1) {
+      const random = randomOf(seed);
+      openPhoto();
+      const areas = [LEFT, TOP, MIDDLE];
+      const log: string[] = [];
+      let floor = 0;
+      const did = (name: string) => { log.push(name); seen.add(name); };
+      const step = () => {
+        const all = looks();
+        const look = all.length ? all[random(all.length)]! : null;
+        const kind = random(16);
+        if (kind <= 1) { did('select'); select(areas[random(3)]!); }
+        else if (kind <= 3) { if (all.length < 3) { did('add'); addLook(); } }
+        else if (kind <= 6) { if (look) { did('tune'); tune(look.id, (1 + random(5)) / 10); } }
+        else if (kind === 7) { did('deselect'); store().selectNone(); }
+        else if (kind === 8) { did('reselect'); store().reselect(); }
+        else if (kind <= 10) { if (store().history.undoStack.length > floor) { did('undo'); store().undo(); } }
+        else if (kind === 11) { did('redo'); store().redo(); }
+        else if (!look) return;
+        else if (kind === 12) { did('hide/show'); toggleShown(look.id); }
+        else if (!look.hasMask) {
+          const from = store().document!.selection?.bounds && random(3) ? 'selection' : 'white';
+          did(`mask from ${from}`); store().setActiveLayer(look.id); store().addLayerMask(from);
+        }
+        else if (kind === 13) { did('mask on/off'); store().toggleLayerMaskEnabled(look.id); }
+        else if (kind === 14) {
+          const change = [{ inverted: !look.maskProperties?.inverted }, { density: random(3) / 2 }, { feather: random(2) * 5 }][random(3)]!;
+          did('mask ' + Object.keys(change)[0]!); store().setLayerMaskProperties(look.id, change);
+        } else if (random(2)) { did('mask painted'); paintMask(look.id, 0.2 + writes / 1e5); }
+        else { did('mask deleted'); store().deleteLayerMask(look.id); }
+      };
+      for (let i = random(8); i > 0; i -= 1) step();
+      log.push('|');
+      const before = new Map(looks().map((layer) => [layer.id, layer.effects]));
+      const recording = record();
+      floor = recording.startIndex;
+      try {
+        for (let i = 0; i < 14; i += 1) step();
+        const recorded = recording.stop();
+        const stack = store().history.undoStack;
+        const layerOf = (entry: RecordedStepV1) => {
+          const command = stack[entry.from.historyIndex]!;
+          const node = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)!.lineage.supersedesKey;
+          return looks().find((layer) => layer.effects[0]!.id === node)!;
+        };
+        const said = `seed ${seed}: ${log.join(' ')}`;
+        const touched = looks().filter((layer) => before.get(layer.id) !== layer.effects).map((layer) => layer.id).sort();
+        expect(recorded.steps.map((entry) => layerOf(entry).id).sort(), said).toEqual(touched);
+        for (const entry of recorded.steps) {
+          expect(entry.status === 'cannot-repeat', said).toBe(!plain(layerOf(entry)));
+          did(entry.status);
+        }
+        const kept = recorded.steps.filter((entry) => entry.status !== 'cannot-repeat');
+        const replayed = await play(kept.filter((entry) => exposureOf(entry) !== 0), freshPhoto());
+        expect(worst(replayed, await editedPixels(new Set(kept.map((entry) => layerOf(entry).id)))), said).toBeLessThanOrEqual(3);
+      } finally {
+        recording.unsubscribe();
       }
-    };
-    let floor = 0;
-    for (let i = random(5); i > 0; i -= 1) step();
-    log.push('|');
-    const before = new Map(looks().map((layer) => [layer.id, layer.effects]));
-    const recording = record();
-    floor = recording.startIndex;
-    try {
-      for (let i = 0; i < 12; i += 1) step();
-      const recorded = recording.stop();
-      expect(recorded.unrecorded, log.join(' ')).toEqual([]);
-      const touched = new Set(looks().filter((layer) => before.get(layer.id) !== layer.effects).map((layer) => layer.id));
-      expect(recorded.steps, log.join(' ')).toHaveLength(touched.size);
-      const steps = recorded.steps.filter((entry) => exposureOf(entry) !== 0);
-      expect(worst(await play(steps, freshPhoto()), await editedPixels(touched)), log.join(' ')).toBeLessThanOrEqual(3);
-    } finally {
-      recording.unsubscribe();
     }
-  });
+    expect([...seen].sort()).toEqual(['add', 'cannot-repeat', 'decided', 'deselect', 'hide/show', 'mask deleted', 'mask density', 'mask feather',
+      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'redo', 'reselect', 'select', 'tune', 'undo']);
+  }, 60_000);
 });

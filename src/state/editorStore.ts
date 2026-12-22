@@ -7,6 +7,7 @@ import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/im
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
+import { noteMaskFromArea, recordMaskWrites, refreshMaskTokens } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
@@ -3221,6 +3222,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
           groupFolds.record(state.history, contextualCommand);
+          recordMaskWrites(contextualCommand, publicationAttempt.sourceDocument, state.document, state.resourceBridge);
           layerVisibility.record(state.history, contextualCommand, publicationAttempt.sourceDocument, state.document);
           planRef.value = plan;
           if (plan.trimSignal) {
@@ -3380,6 +3382,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
             groupFolds.record(state.history, contextual.command);
+            recordMaskWrites(contextual.command, completedMaskDraft?.before ?? state.document, document, state.resourceBridge);
             layerVisibility.record(state.history, contextual.command, state.document, document);
             if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command, document);
             planRef.value = plan;
@@ -3958,6 +3961,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   /** Puts back the folds and the shown and hidden layers a replay of `command` over `before` took from an older document. */
   const keepViewAfterReplay = (command: Command, history: HistoryState, before: Document | null): void => {
     const state = get();
+    refreshMaskTokens(state.document, state.resourceBridge);
     if (!before || !state.document || state.history !== history
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
     if (activeDocumentIsolation) {
@@ -8076,6 +8080,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
       adjustmentLayerCreations.add(command);
+      if (masked) noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
       executeCommand(command);
       if (masked) set({ droppedSelection: { documentId: before.id, selection: before.selection! } });
     },

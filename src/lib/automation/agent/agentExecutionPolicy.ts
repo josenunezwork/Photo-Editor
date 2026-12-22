@@ -1598,10 +1598,15 @@ function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCal
 }
 
 /** One list for both patterns below, so a word cannot count as an area in one and not in the other. */
-const AREA_WORD = String.raw`(?:area|region|part|portion|section|spot|pixel)s?`;
+const AREA_WORD = String.raw`(?:area|region|part|portion|section|spot|pixel|zone|patch|corner|side|half|edge|piece)s?`;
 
-/** "The selected layer / photo" names a whole target, unless an area word follows ("the selected photo area"). */
-const SELECTED_WHOLE_TARGET = new RegExp(String.raw`\bselected\s+(?:\p{L}+\s+)?(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?\b(?!\s+${AREA_WORD}\b)`, 'gu');
+const WHOLE_TARGET = '(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?';
+
+/**
+ * "The selected photo", "the selected product photo": a whole target. Only the listed words may stand between, since
+ * any other may name an area ("the selected sky layer"), and no area word may follow ("the selected photo area").
+ */
+const SELECTED_WHOLE_TARGET = new RegExp(String.raw`\bselected\s+(?:(?:product|current|active|whole|entire|full|main|original|${WHOLE_TARGET})\s+)?${WHOLE_TARGET}\b(?!\s+(?:${WHOLE_TARGET}\s+)?${AREA_WORD}\b)`, 'gu');
 
 /** Words for a chosen area. A wrong match only asks the person; a miss could edit the whole photo. */
 const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|(?:this|that|these|those|highlighted|marked|outlined|circled)\s+${AREA_WORD})\b`, 'u');

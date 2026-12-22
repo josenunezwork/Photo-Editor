@@ -12,7 +12,7 @@ import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { createEmptySelection, createFullSelection, createSelectionFromMask } from '@/model/Selection';
 import { reselectableSelection, useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
@@ -167,13 +167,13 @@ function classifyWithAutopilot(
 }
 
 describe('agent goals that name the selected area after it was cleared', () => {
-  function makeStatus(activeType: 'adjustment' | 'raster', withSelection = false, mask: Partial<Pick<Layer, 'maskEnabled' | 'maskProperties'>> = {}) {
+  function makeStatus(activeType: 'adjustment' | 'raster', withSelection = false) {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 });
     const adj = createAdjustmentLayer({ id: 'adj', name: 'Exposure', width: 8, height: 8, effects: [] });
     const doc = {
       ...createDocument({
         id: 'doc-1', name: 'Document', width: 8, height: 8,
-        layers: activeType === 'adjustment' ? [base, { ...adj, hasMask: true, ...mask }] : [base],
+        layers: activeType === 'adjustment' ? [base, { ...adj, hasMask: true }] : [base],
         activeLayerId: activeType === 'adjustment' ? 'adj' : 'base',
       }),
       revision: 4,
@@ -266,22 +266,40 @@ describe('agent goals that name the selected area after it was cleared', () => {
     expect(classifyWithAutopilot(adjust('document'), makeStatus('raster'), goal).disposition).toBe('reversible-recipe-auto-executable');
   });
 
+  /** The masked layer as the editor makes it: from a selection, with the canvas able to say whether its pixels changed. */
+  function maskedLookStatus(change: (layerId: string, paint: () => void) => void = () => undefined) {
+    let token = 1;
+    store().newDocument(8, 8, 'white');
+    useEditorStore.setState({ resourceBridge: { ...fakeBridge(), maskPixelToken: () => String(token) } });
+    store().setSelectionDirect(createSelectionFromMask(8, 8, Float32Array.from({ length: 64 }, (_, index) => (index % 8 < 4 ? 1 : 0))));
+    store().addAdjustmentLayer('exposure');
+    change(store().activeLayerId!, () => { token += 1; store().commitCompletedResourceCommand('Brush stroke', () => undefined, () => undefined); });
+    return automationEditorStatus(store() as unknown as AutomationEditorStatusInput);
+  }
+  const addEffect = { name: 'gimpshop.manage_effect', arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.2 } } };
+  const approvedEffect = { approvedPlanStep: { tool: 'gimpshop.manage_effect', targetKind: 'active-layer', operation: 'vibrance' } } as const;
+
   it('still lets an effect tune the masked adjustment layer itself', () => {
-    const call = { name: 'gimpshop.manage_effect', arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.2 } } };
-    const approvedPlanStep = { tool: 'gimpshop.manage_effect', targetKind: 'active-layer', operation: 'vibrance' } as const;
-    expect(classifyWithAutopilot(call, makeStatus('adjustment'), 'Brighten the selection.', { approvedPlanStep }).disposition).toBe('reversible-recipe-auto-executable');
-    expect(classifyWithAutopilot(call, makeStatus('raster'), 'Brighten the selection.', { approvedPlanStep }).disposition).not.toBe('reversible-recipe-auto-executable');
+    expect(classifyWithAutopilot(addEffect, maskedLookStatus(), 'Brighten the selection.', approvedEffect).disposition).toBe('reversible-recipe-auto-executable');
+    expect(classifyWithAutopilot(addEffect, makeStatus('raster'), 'Brighten the selection.', approvedEffect).disposition).not.toBe('reversible-recipe-auto-executable');
+  });
+
+  it.each<[string, (id: string, paint: () => void) => void]>([
+    ['switched off', (id) => store().toggleLayerMaskEnabled(id)],
+    ['at density 0', (id) => store().setLayerMaskProperties(id, { density: 0 })],
+    ['at half density', (id) => store().setLayerMaskProperties(id, { density: 0.5 })],
+    ['inverted', (id) => store().setLayerMaskProperties(id, { inverted: true })],
+    ['painted over', (_id, paint) => paint()],
+    ['of unknown origin', () => store().clearHistory()],
+  ])('asks when the mask is %s, because the edit would reach past the area', (_name, change) => {
+    expect(classifyWithAutopilot(addEffect, maskedLookStatus(change), 'Brighten the selection.', approvedEffect).disposition).toBe('local-region-review-required');
   });
 
   it.each([
-    ['switched off', { maskEnabled: false }],
-    ['at density 0', { maskProperties: { density: 0 } }],
-    ['at half density', { maskProperties: { density: 0.5 } }],
-    ['inverted', { maskProperties: { inverted: true } }],
-  ])('asks when the mask is %s, because the edit would reach past the area', (_name, mask) => {
-    const call = { name: 'gimpshop.manage_effect', arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.2 } } };
-    const approvedPlanStep = { tool: 'gimpshop.manage_effect', targetKind: 'active-layer', operation: 'vibrance' } as const;
-    expect(classifyWithAutopilot(call, makeStatus('adjustment', false, mask), 'Brighten the selection.', { approvedPlanStep }).disposition).toBe('local-region-review-required');
+    'Brighten the selected-area adjustment.', 'Brighten the selected region effect.', 'Brighten the selected area image.',
+    'Brighten the selected sky layer.', 'Brighten the selected part photo.', 'Brighten the selected photo layer area.', 'Brighten the selected photo corner.',
+  ])('asks when a word beside the target names an area: %s', (goal) => {
+    expect(classifyWithAutopilot(adjust('document'), makeStatus('raster'), goal).disposition).toBe('local-region-review-required');
   });
 
   it.each(['area', 'region', 'part', 'portion', 'section', 'spot', 'pixel'])('reads "%s" as an area in every phrasing', (word) => {

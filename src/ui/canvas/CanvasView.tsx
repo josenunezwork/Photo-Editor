@@ -3559,6 +3559,7 @@ export function CanvasView() {
         installLayerMaskCheckedAsync: (layer, width, height, alpha8, options) =>
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
+        maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),

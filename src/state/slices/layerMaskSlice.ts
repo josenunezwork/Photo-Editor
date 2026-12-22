@@ -9,6 +9,7 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
+import { noteMaskFromArea } from '@/state/maskOrigins';
 
 /** Raw top-down mask coverage and the effective pose it occupied on its source layer. */
 export interface LayerMaskClipboardRaw {
@@ -306,6 +307,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
       };
 
+      if (fill === 'selection') noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
       executeCommand({
         label,
         do: () => {

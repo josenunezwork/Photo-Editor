@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { noteMaskFromArea } from '@/state/maskOrigins';
 import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { parseAgentManageLayerMaskV1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
@@ -108,6 +109,7 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
         ? { ...layer, maskEnabled: action.enabled }
         : { ...layer, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
       const after = { ...before, layers: before.layers.map((candidate) => candidate.id === layer.id ? afterLayer : candidate) };
+      if (action.operation === 'add-mask-from-selection') noteMaskFromArea({ layerId: layer.id, before, fromSelection: true });
       return { ok: true as const, after, receipt: { operation: action.operation, revisionBefore: before.revision, revisionAfter: before.revision + 1, hasMask: afterLayer.hasMask, maskEnabled: afterLayer.maskEnabled } };
     },
   });

@@ -131,9 +131,10 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
       return;
     }
     const captured = recordedContextsOfV1(capture);
-    setContexts(captured);
     setRaster(firstRaster.current);
-    setRecorded(recordedFromHistoryV1(live.history.undoStack, result.range, captured));
+    const made = recordedFromHistoryV1(live.history.undoStack, result.range, captured, live.document ? { document: live.document } : {});
+    setContexts(made.contexts);
+    setRecorded(made);
   };
 
   return (

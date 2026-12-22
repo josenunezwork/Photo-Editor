@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { noteMaskFromArea } from '@/state/maskOrigins';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import {
   executeExactAgentDocumentCommand,
@@ -260,6 +261,7 @@ export async function executeAgentReviewedSelectionMaskV1(
       }).admitted) {
         return { ok: false, code: 'bytes-refused' };
       }
+      noteMaskFromArea({ layerId: target.id, before, fromSelection: false });
       return {
         ok: true,
         after,
