@@ -440,7 +440,7 @@ describe('Project Target Criteria V1', () => {
       ref(`image-${index}`),
     );
     expect(() => resolveProjectTargetCriteriaV1(every, docs)).toThrow(
-      /matched 1001 images.*1000-target Batch Treatment cap.*Maximum matches to 1000 or fewer/i,
+      /matched 1,001 images.*1000-target Batch Treatment cap.*Maximum matches to 1000 or fewer/i,
     );
   });
 

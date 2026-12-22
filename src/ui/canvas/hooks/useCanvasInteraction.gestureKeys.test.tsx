@@ -687,10 +687,10 @@ describe('Crop Draw Horizon and a straightened crop', () => {
   it('turns the photo from outside a corner or off the photo, keeps the box, and Escape puts the angle back', () => {
     const canvas = openCrop({ rect: box });
     pointer(canvas, 'pointermove', [50, 5]);
-    expect(canvas.dataset.cursor).not.toContain('cursor-transform-rotate');
-    for (const start of [[95, 90], [120, 50]] as const) {
+    expect(canvas.dataset.cursor).not.toContain('cursor-rotate-');
+    for (const [start, cursor] of [[[95, 90], 'cursor-rotate-45'], [[120, 50], 'cursor-rotate-0']] as const) {
       pointer(canvas, 'pointermove', start);
-      expect(canvas.dataset.cursor).toContain('cursor-transform-rotate');
+      expect(canvas.dataset.cursor).toContain(cursor);
       pointer(canvas, 'pointerdown', start);
       pointer(canvas, 'pointermove', [start[0], start[1] + 8]);
       const turned = crop(canvas)!;

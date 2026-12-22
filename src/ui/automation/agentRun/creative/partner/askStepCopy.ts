@@ -38,6 +38,8 @@ export const ASK_STEP_COPY = {
   askAgainMeaning: 'Ask Again: puts these words in the box',
   /** The same control while the box holds unsent words: it opens the review of replacing them. */
   askAgainReview: 'Ask Again: review replacing the words in the box',
+  /** Said once, not drawn, when the engine's card closes and leaves Ask Again under the request. */
+  askAgainCard: 'Ask Again under your last request opens that card again.',
   /** Copies a request's exact words to the clipboard. */
   copy: 'Copy',
   /** Shown briefly on the Copy button after the words are copied. */

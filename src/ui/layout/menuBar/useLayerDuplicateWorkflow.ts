@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
+import { LAYER_DUPLICATE_REQUEST, type LayerDuplicateRequest } from '@/lib/layer/layerDuplicateRequest';
 import { undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { expandedLayerTreeIds, isLayerCountHistoryLabel, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
@@ -330,7 +330,7 @@ export function useLayerDuplicateWorkflow() {
     if (owner.focusRetired) stopObserving(owner);
   }, [publish, retire, close, announceCopy]);
 
-  /** `wholeLayer` is Layer ▸ Duplicate Layer: never Layer via Copy, even with a selection. */
+  /** `wholeLayer` is Layer ▸ Duplicate Layer and the Layers panel's Duplicate: never Layer via Copy, even with a selection. */
   const begin = useCallback((options: { options?: boolean; includeSelection?: boolean; wholeLayer?: boolean } = {}) => {
     rememberDialogOpener(null);
     if (ownerRef.current && !ownerRef.current.closing) return;
@@ -380,7 +380,8 @@ export function useLayerDuplicateWorkflow() {
   useEffect(() => {
     const request = (event: Event) => {
       event.preventDefault();
-      begin({ includeSelection: event instanceof CustomEvent && event.detail === true });
+      const detail = event instanceof CustomEvent ? event.detail as Partial<LayerDuplicateRequest> | null : null;
+      begin({ includeSelection: detail?.includeSelection === true, wholeLayer: detail?.wholeLayer === true });
     };
     window.addEventListener(LAYER_DUPLICATE_REQUEST, request);
     return () => window.removeEventListener(LAYER_DUPLICATE_REQUEST, request);

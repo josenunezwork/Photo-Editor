@@ -37,7 +37,7 @@ describe('canvas brush-cursor ring gate', () => {
     );
     // The ring body must be reached by the family test, not by a nested id check.
     const body = CANVAS_VIEW.slice(gateIndex, CANVAS_VIEW.indexOf('drawBrushRing(', gateIndex));
-    expect(body).toContain('const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);');
+    expect(body).toContain('const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, brushCursorTip);');
   });
 
   it('covers the four effect brushes the registry declares, and nothing outside the family', () => {
@@ -61,5 +61,7 @@ describe('canvas brush-cursor ring gate', () => {
     expect(CANVAS_VIEW).toContain('toolOptions.healAutomatic, toolOptions.healHardness,');
     // An image tip drops the inner ring, so choosing one must redraw it too.
     expect(CANVAS_VIEW).toContain('toolOptions.brushTipId, toolOptions.eraserTipId,');
+    // A non-square tip's outline turns with its angle, and an imported tip can finish decoding after it is chosen.
+    expect(CANVAS_VIEW).toContain('brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle,');
   });
 });

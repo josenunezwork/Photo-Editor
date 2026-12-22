@@ -77,6 +77,8 @@ export interface ProjectProductFamiliesGridProps {
   readonly photos: readonly LibraryDocumentRef[];
   readonly lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
+  /** Places in the grid of photos that share a shown name (`sameNameNumbers`). */
+  readonly nameNumbers?: ReadonlyMap<string, number>;
   readonly selectedIds: ReadonlySet<string>;
   readonly selectionMode: boolean;
   readonly showProductSlot?: boolean;
@@ -170,6 +172,7 @@ interface FamilyTile {
   readonly selected: boolean;
   readonly lookState: ProjectPhotoResolvedLookState;
   readonly fixKind: ProjectMethodFixKind | undefined;
+  readonly nameNumber: number | undefined;
   readonly tabStop: boolean;
   /** Part of the drag now under way. */
   readonly lifted: boolean;
@@ -198,6 +201,7 @@ export function ProjectProductFamiliesGrid({
   photos,
   lookStates,
   fixKinds,
+  nameNumbers,
   selectedIds,
   selectionMode,
   showProductSlot,
@@ -897,7 +901,7 @@ export function ProjectProductFamiliesGrid({
     () => ({ projectId, working, saving, selectionMode, square, reserveProductSlot, width: tileSize.width, height: tileSize.height }),
     [projectId, working, saving, selectionMode, square, reserveProductSlot, tileSize.width, tileSize.height],
   );
-  const renderVariantTile = ({ photo, owningFamilyId, cellId, column, top, left, selected, lookState, fixKind, tabStop, lifted: inHand, moveTargets, menuSelection }: FamilyTile) => {
+  const renderVariantTile = ({ photo, owningFamilyId, cellId, column, top, left, selected, lookState, fixKind, nameNumber, tabStop, lifted: inHand, moveTargets, menuSelection }: FamilyTile) => {
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
@@ -989,7 +993,7 @@ export function ProjectProductFamiliesGrid({
         >
           <button
             aria-disabled={working || undefined}
-            aria-label={projectTileSpokenName(photo, { lookState, fixKind })}
+            aria-label={projectTileSpokenName(photo, { nameNumber, lookState, fixKind })}
             aria-pressed={selected}
             className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
@@ -1228,6 +1232,7 @@ export function ProjectProductFamiliesGrid({
             column={column}
             draw={drawTile}
             fixKind={fixKinds?.get(photo.id)}
+            nameNumber={nameNumbers?.get(photo.id)}
             key={photo.id}
             left={column * (tileSize.width + (metrics.get(id)?.gap ?? 8))}
             lifted={lifted.has(photo.id)}

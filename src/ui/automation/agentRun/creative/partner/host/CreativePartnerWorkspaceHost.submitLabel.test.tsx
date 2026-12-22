@@ -196,6 +196,6 @@ describe('Ask send button name', () => {
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(1));
     act(() => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); });
     expect(send()).toBe(ASK_COPY.submitEngine);
-    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(1)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(1)}${ASK_ROUTE_LINE_COPY.upTo(250_000, null)}`);
   });
 });

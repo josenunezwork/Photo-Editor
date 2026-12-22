@@ -77,7 +77,7 @@ import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLock
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
@@ -2337,7 +2337,7 @@ export function MenuBar() {
       return;
     }
 
-    fitViewToTarget(layerDocumentBounds(layer));
+    fitViewToTarget(layerContentBounds(layer));
   }, [fitViewToTarget]);
 
   const copyNavigatorViewSummary = useCallback(() => {
@@ -4502,13 +4502,13 @@ export function MenuBar() {
 
     paletteCommands.push({
       id: 'human:inspector:looks',
-      title: 'Browse Effect Presets',
-      group: 'Effect Presets',
-      keywords: 'looks presets styles filter gallery preview audition',
+      title: 'Browse Looks',
+      group: 'Looks',
+      keywords: 'looks effect presets styles filter gallery preview audition',
       humanOnly: true,
       managesFocusOnClose: true,
       enabled: hasActiveLayer,
-      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse Effect Presets' : menuCommandsCopy.openOrCreateDocument }),
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse looks' : menuCommandsCopy.openOrCreateDocument }),
       run: openLooks,
     });
 
