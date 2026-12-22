@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-s17-c",
+  "files": ["src/lib/automation/generalImage/methodLibrary.ts"],
+  "kind": "equivalent",
+  "reason": "Adds one exported read-only predicate, isListableProjectMethodRow, that calls the two existing row parsers. No existing function, constant or import changed, and no code that runs, saves, lists or proves a look calls it; only restoring a deleted look does. No saved look can produce different output or holds."
+}

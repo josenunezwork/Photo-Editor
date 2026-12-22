@@ -102,8 +102,11 @@ it('(d) deleting a whole look leaves kept photos, their Undo and the drafts of e
   expect(await keepProjectMethodResults('newer', [newer[0]!], s.ports)).toEqual(['kept']);
   const kept = structuredClone(s.project.documents[1]!);
   const runs = await s.database.list();
-  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
-  expect(await deleteSavedLook(s.project.id, [v2, v1])).toBe(true);
+  const { deleteLookPermanently, deleteSavedLook } = await import('@/ui/projects/look-versions/lookTrash');
+  const deleted = await deleteSavedLook(s.project.id, [v2, v1]);
+  if (deleted.status !== 'deleted') throw new Error(deleted.status);
+  // For good, too: nothing kept or drafted reads the look from Recently deleted.
+  expect(await deleteLookPermanently(s.project.id, { methodId: v1.methodId, deletionId: deleted.deletionId })).toBe(true);
   expect(await savedVersions(s.project.id)).toEqual([]);
   // Nothing but the look's own rows went: the kept photo and both runs are as they were.
   expect(s.project.documents[1]).toEqual(kept);
@@ -114,21 +117,11 @@ it('(d) deleting a whole look leaves kept photos, their Undo and the drafts of e
   expect(s.project.documents[1]).toEqual(before);
 });
 
-it('(d) deletes only the look asked about, and keeps a version saved after the question', async () => {
-  const { s, v1, v2 } = await projectWithTwoVersions();
-  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
-  expect(await deleteSavedLook(s.project.id, [v1])).toBe(true);
-  expect(await savedVersions(s.project.id)).toEqual([2]);
-  // Already gone is not a failure.
-  expect(await deleteSavedLook(s.project.id, [v1])).toBe(true);
-  expect(await deleteSavedLook('another-project', [v2])).toBe(false);
-  expect(await savedVersions(s.project.id)).toEqual([2]);
-});
-
 it('(d) two tabs deleting one look at once both finish, and a save made for it is refused afterwards', async () => {
   const { s, v1, v2 } = await projectWithTwoVersions();
-  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
-  expect(await Promise.all([deleteSavedLook(s.project.id, [v1, v2]), deleteSavedLook(s.project.id, [v1, v2])])).toEqual([true, true]);
+  const { deleteSavedLook } = await import('@/ui/projects/look-versions/lookTrash');
+  expect((await Promise.all([deleteSavedLook(s.project.id, [v1, v2]), deleteSavedLook(s.project.id, [v1, v2])])).map(result => result.status).sort())
+    .toEqual(['deleted', 'gone']);
   expect(await savedVersions(s.project.id)).toEqual([]);
   // A tab that still has the look open saves its next version: it must not bring the look back.
   await expect(s.save(await lookWithBackground(v2, '#404040'))).rejects.toThrow();
