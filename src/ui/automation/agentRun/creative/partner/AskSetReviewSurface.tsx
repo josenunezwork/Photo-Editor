@@ -689,6 +689,22 @@ const SetTileCard = memo(function SetTileCard({
       {COPY.inspect100}
     </button>
   ) : null;
+  // An After picture is its own way in to the 100% view, as a compact row's thumbnail is. An original keeps the small
+  // button above instead, because a click on that picture points at the product.
+  const inspectPicture = inspectButton ? (
+    <button
+      type="button"
+      data-ask-set-inspect={tile.ordinal}
+      aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
+      disabled={disabled}
+      onClick={() => onInspect100(tile.id)}
+      className="group/inspect focus-ring absolute inset-0 cursor-zoom-in rounded disabled:cursor-default"
+    >
+      <span className="absolute right-1 top-1 rounded bg-panel px-2 py-0.5 text-[11px] font-medium leading-4 text-primary opacity-0 shadow-sm transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/inspect:opacity-100 group-focus-visible/inspect:opacity-100 [@media(pointer:coarse)]:opacity-100">
+        {COPY.inspect100}
+      </span>
+    </button>
+  ) : null;
   const pointable = Boolean(canPointFixAction && onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
@@ -882,7 +898,7 @@ const SetTileCard = memo(function SetTileCard({
               </span>
             </div>
           ) : null}
-          {inspectButton}
+          {inspectPicture}
         </div>
       ) : (
       <div className={engineWorking ? 'relative grid grid-cols-1' : needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
@@ -946,7 +962,7 @@ const SetTileCard = memo(function SetTileCard({
           <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
             {COPY.afterTag}
           </span>
-          {inspectButton}
+          {inspectPicture}
         </div> : null}
       </div>
       )}
