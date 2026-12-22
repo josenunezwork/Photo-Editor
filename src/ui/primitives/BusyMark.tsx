@@ -7,9 +7,9 @@ export type BusyMarkSize = 12 | 14 | 16 | 24;
 export const BUSY_MARK_STROKE_PX: Readonly<Record<BusyMarkSize, number>> = { 12: 1.25, 14: 1.5, 16: 1.5, 24: 2 };
 const RING = 6.25;
 const LENGTH = 100;
-/** Batch work is not Ask's: the ring takes the accent. On a filled action button the accent would vanish, so it is white there. */
+/** Batch work is not Ask's: the ring takes the accent. On a filled action button the accent would vanish, so it takes that button's own text colour. */
 const ACCENT: CSSProperties = { color: 'var(--accent)' };
-const ON_FILL: CSSProperties = { color: '#fff' };
+const ON_FILL: CSSProperties = { color: 'var(--on-action)' };
 
 /**
  * The waiting ring for export and jobs: a track and an arc on a 16-unit grid, 1.5 px strokes (see `BUSY_MARK_STROKE_PX`). With a measured

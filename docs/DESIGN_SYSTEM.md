@@ -119,6 +119,10 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-distance:       6px;
 --motion-scale:          0.96;
 --statusbar-h:           26px;
+--mark-casing:           transparent;                /* under a chrome-inked line over the photo; light theme only */
+--tile-edge:             rgba(255, 255, 255, 0.1);   /* inner edge of a picture tile */
+--scroll-edge:           rgba(0, 0, 0, 0.38);        /* shadow at a scrolled edge */
+--skeleton-band:         rgba(255, 255, 255, 0.6);   /* sweep over a waiting placeholder */
 --checker-tint:          rgba(255, 255, 255, 0.045);
 --bg-elevated:           #262628;                    /* dialog surface */
 --bg-dialog-footer:      #202022;
@@ -213,6 +217,10 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --mark-casing: rgba(255, 255, 255, 0.85);
+  --tile-edge: rgba(0, 0, 0, 0.12);
+  --scroll-edge: rgba(0, 0, 0, 0.14);
+  --skeleton-band: rgba(255, 255, 255, 0.6);
   --bg-elevated: #ffffff;
   --bg-dialog-footer: #f7f7f8;
   --hairline: rgba(0, 0, 0, 0.08);

@@ -40,10 +40,10 @@ describe('BusyMark', () => {
     expect(view.container.querySelector('animateTransform')).toBeNull();
   });
 
-  it('uses the accent, and white on a filled action button', () => {
+  it('uses the accent, and the button text colour on a filled action button', () => {
     expect(mark(render(<BusyMark />)).style.color).toBe('var(--accent)');
     cleanup();
-    expect(mark(render(<BusyMark onFill />)).style.color).toBe('rgb(255, 255, 255)');
+    expect(mark(render(<BusyMark onFill />)).style.color).toBe('var(--on-action)');
   });
 
   it('draws 1.25 px at 12, 1.5 px at 14 and 16, 2 px at 24, and defaults to 14', () => {

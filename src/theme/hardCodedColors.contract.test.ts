@@ -149,7 +149,6 @@ const EXCEPTIONS: readonly Exception[] = [
       'automation/agentRun/creative/partner/AskStrength.tsx': ['#fff'],
       'dialogs/SizeOnlyDialog.tsx': ['rgba(255,255,255,0.22)'],
       'dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx': ['rgba(255,255,255,0.18)'],
-      'primitives/BusyMark.tsx': ['#fff'],
       'projects/duplicates-lazy/ProjectDuplicatesDialog.tsx': ['text-white'],
     },
   },
