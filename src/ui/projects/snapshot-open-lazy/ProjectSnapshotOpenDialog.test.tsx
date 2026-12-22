@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { passSwapHold } from '@/test/passSwapHold';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -95,6 +96,28 @@ afterEach(() => {
 });
 
 describe('ProjectSnapshotOpenDialog', () => {
+  it('a double click on Open does not stop it, and a late Stop does not leave the results', () => {
+    seedProjectWithThumbnails();
+    vi.useFakeTimers();
+    try {
+      const run = { start: vi.fn(), stop: vi.fn(), continueEditing: vi.fn() };
+      const dialog = (view: SnapshotOpenView) => <Dialog onOpenChange={vi.fn()} open title={COPY.title}><ProjectSnapshotOpenDialog {...run} view={view} /></Dialog>;
+      const rendered = render(dialog(makeView()));
+      const opened = makeRows().map((row, index) => index === 0 ? { ...row, status: 'opened' as const } : row);
+      for (const [view, name, acted] of [[makeView({ phase: 'running' }), COPY.stop, run.stop], [makeView({ phase: 'settled', stopped: true, rows: opened }), COPY.continue, run.continueEditing]] as const) {
+        rendered.rerender(dialog(view));
+        const button = screen.getByRole('button', { name });
+        act(() => { vi.advanceTimersByTime(100); });
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(button);
+        expect(acted).not.toHaveBeenCalled();
+        act(() => { vi.advanceTimersByTime(700); });
+        fireEvent.click(button);
+        expect(acted).toHaveBeenCalledTimes(1);
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it('moves initial focus off the host Dialog close × button onto the filled primary Open button, renders thumbnails, choice cards, and hides internal IDs', async () => {
     seedProjectWithThumbnails();
     const start = vi.fn();
@@ -250,6 +273,7 @@ describe('ProjectSnapshotOpenDialog', () => {
     expect(screen.getByText(COPY.refused)).toBeTruthy();
     const continueBtn = screen.getByRole('button', { name: COPY.continue });
     expect(continueBtn.className).toContain('bg-action');
+    await passSwapHold();
     await user.click(continueBtn);
     expect(continueEditing).toHaveBeenCalledTimes(1);
   });

@@ -14,6 +14,8 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
@@ -162,6 +164,8 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
   const canContinue =
     view.phase === 'settled' &&
     view.rows.some((row) => row.status === 'opened' || row.status === 'unconfirmed');
+  // Open, Stop and Continue share the footer's last seat: a press aimed at one must not do the next.
+  const seatHeld = useHeldAfterSwap(view.phase === 'review' ? 'open' : view.phase === 'running' ? 'stop' : canContinue ? 'continue' : null);
   const remainingTabSlots = Math.max(0, MAX_SUPPORTED_TABS - tabCount);
 
   // Move initial focus off header × onto the primary action once the lazy body mounts.
@@ -393,11 +397,10 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
 
           {view.phase === 'running' ? (
             <button
-              aria-disabled={view.stopped || undefined}
               className={DIALOG_CANCEL_BUTTON_CLASS}
-              onClick={() => {
-                if (view.phase === 'running' && !view.stopped) stop();
-              }}
+              {...busyRefusal(view.stopped || seatHeld, () => {
+                if (view.phase === 'running') stop();
+              })}
               ref={stopActionRef}
               type="button"
             >
@@ -408,7 +411,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
           {canContinue ? (
             <button
               className={DIALOG_SUBMIT_BUTTON_CLASS}
-              onClick={continueEditing}
+              {...busyRefusal(seatHeld, continueEditing)}
               ref={primaryActionRef}
               type="button"
             >

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
@@ -148,11 +149,12 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(document.querySelector('[data-catalogue-band]')).toBeNull();
   });
 
-  it('blocks export actions while the page is busy, but never Stop', () => {
+  it('blocks export actions while the page is busy, but never Stop once it has settled', async () => {
     const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
     rerender(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: true, stopping: false, label: 'x', problem: false } })}
       details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
+    await passSwapHold();
     expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('aria-disabled')).toBe(false);
   });
 

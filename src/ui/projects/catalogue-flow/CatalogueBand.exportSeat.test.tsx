@@ -122,3 +122,28 @@ describe('CatalogueBand: what arrives where Stop was', () => {
     expect(spy.onRetryExport).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CatalogueBand: Keep and Stop in one seat', () => {
+  // The first photo is ready while the run goes on: the seat turns from Stop Export to Keep, and from Keep to Stop.
+  const exporting = { ...readyBand, exportRun: { pending: true, stopping: false, label: 'Exporting 2 of 6…', problem: false } };
+  it.each([
+    ['a late Stop Export keeps nothing', exporting, readyBand, 'onKeepReady'],
+    ['a double click on Keep does not stop it', readyBand, keepingBand, 'onStopKeep'],
+    ['a late Stop does not keep the rest', keepingBand, readyBand, 'onKeepReady'],
+  ] as const)('%s', (_name, before, after, handler) => {
+    vi.useFakeTimers();
+    const spy = handlers();
+    const view = render(<CatalogueBand model={catalogueStage(before)} details={{}} handlers={spy} />);
+    view.rerender(<CatalogueBand model={catalogueStage(after)} details={{}} handlers={spy} />);
+    primary().focus();
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(primary().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(primary());
+    expect(spy[handler]).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(primary());
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(primary().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(primary());
+    expect(spy[handler]).toHaveBeenCalledTimes(1);
+  });
+});

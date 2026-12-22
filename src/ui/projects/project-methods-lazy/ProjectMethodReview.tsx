@@ -48,6 +48,7 @@ import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, r
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { useExportHeldUnderPointer } from '@/ui/projects/catalogue-flow/exportHeldUnderPointer';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
@@ -2155,6 +2156,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
   // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
   const exportKeptHeld = useExportHeldUnderPointer(showKeepAllReady || showKeepAgain ? 'keep-ready' : exportKeptPrimary ? 'export' : undefined);
+  // Run in Background gives its seat to Keep All Ready when the run ends; a late press on it must not keep or export.
+  const footerHeld = useHeldAfterSwap(!terminal ? 'background' : showKeepAllReady ? 'keep-ready' : showKeepAgain ? 'keep-again' : exportKeptPrimary ? 'export' : null);
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
@@ -2874,15 +2877,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
             disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
-            onClick={event => keepAllReady(event.currentTarget)} type="button">
+            {...busyRefusal(footerHeld, event => keepAllReady(event.currentTarget))} type="button">
             {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
-          onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
+          {...busyRefusal(footerHeld, event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget))} type="button">
           {COPY.keepAgain(repeatOperations.size)}
         </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
-          {...busyRefusal(exportKeptHeld.held, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
+          {...busyRefusal(exportKeptHeld.held || footerHeld, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
       </div>
       </div>
     </div>, footerHost) : null}

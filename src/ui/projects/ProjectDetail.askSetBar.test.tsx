@@ -119,6 +119,26 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['keep']);
   });
 
+  it('the second click of a double click on Keep does not put the finished set away', async () => {
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([1, 2, 3]);
+    act(() => publishAskSetGrid(publication));
+    await waitFor(() => expect(keepButton()).not.toBeNull());
+    fireEvent.click(keepButton());
+    vi.useFakeTimers();
+    try {
+      act(() => publishAskSetGrid({ ...publication, tiles: publication.tiles.map(entry => ({ ...entry, status: 'kept' }) as AskSetTileView) }));
+      const done = document.querySelector<HTMLButtonElement>('[data-ask-set-grid-done]')!;
+      act(() => { vi.advanceTimersByTime(100); });
+      fireEvent.click(done);
+      expect(calls).toEqual(['keep']);
+      act(() => { vi.advanceTimersByTime(700); });
+      fireEvent.click(done);
+      expect(calls).toEqual(['keep', 'discard']);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('shows the number Ask calls each draft by, so "make #2 cooler" names a photo on the grid', () => {
     const { container } = renderDetail(threePhotos());
     act(() => publishAskSetGrid(drafts([1]).publication));

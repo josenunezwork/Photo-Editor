@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { batchExportBaseName } from '@/lib/library/batchExport';
 import { Dialog, Tooltip } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
@@ -118,6 +120,12 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
     && result.outcomes.every(isCleanMarkOutcome);
   const compact = compactExport || compactMark;
   const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
+  const undoFirst = onUndo !== undefined && result !== null && !compact
+    && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product');
+  const retryFirst = result !== null && !compact && (result.operation.kind === 'export' ? retryAvailable : anyRetryable);
+  // Undo and Try Again take each other's place at the start of the result's row: the second click of a double click must
+  // not undo what the first just marked, or mark again what it just undid.
+  const leadHeld = useHeldAfterSwap(undoFirst ? 'undo' : retryFirst ? 'retry' : null);
   const retryRefusal = !retryAvailable && !busy ? COPY.retryUnavailable : null;
   const exportScope = result?.operation.kind === 'export'
     ? [PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length), result.operation.leftOut].filter(Boolean).join(' · ')
@@ -201,16 +209,16 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
       <TargetPages items={projection.targets} render={renderOutcome} />
       {!isExport && anyRetryable ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
-          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
+        {undoFirst
+          ? <ProjectUndoButton busy={busy || leadHeld} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
         {isExport ? (retryAvailable ? (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(leadHeld && !undoFirst, onRetry)} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
         ) : null) : anyRetryable ? (retryRefusal !== null ? (
           <Tooltip content={retryRefusal} side="top">
             <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-50'} type="button">{COPY.retry}</button>
           </Tooltip>
         ) : (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{COPY.retry}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(leadHeld && !undoFirst, onRetry)} type="button">{COPY.retry}</button>
         )) : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
