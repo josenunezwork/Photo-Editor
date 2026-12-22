@@ -24,6 +24,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
     expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, web)).toBe('The engine has no Gemini key. Add the key, then restart the engine.');
     expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, web)).toBe('OpenAI didn’t accept the engine’s key. Check the key, then restart the engine.');
     expect(engineProblemSentence({ kind: 'sandbox-down' }, web)).toBe('The engine’s sandbox isn’t running. Start Docker, then send again.');
+    expect(engineProblemSentence({ kind: 'sandbox-recovering' }, web)).toBe('The engine’s sandbox is recovering after a slow step. Wait a minute or two, then check the connection.');
     expect(engineProblemSentence({ kind: 'offline', tool: 'gemini' }, web)).toBe('The engine couldn’t reach Gemini. Check this computer’s internet connection, then try again.');
     expect(engineProblemSentence({ kind: 'provider-refused', tool: 'openai' }, web)).toBe('OpenAI refused this request. Change the request, then send it again.');
     expect(engineProblemSentence({ kind: 'timed-out', tool: 'openai' }, web)).toBe('OpenAI took too long to answer. Try again in a moment.');

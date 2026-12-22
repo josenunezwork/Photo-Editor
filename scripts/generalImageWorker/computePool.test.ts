@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WorkerComputeCleanupUncertainError, WorkerComputePool, runWorkerRaster, withWorkerComputePool } from './computePool';
+import { SamCleanupUncertainError } from './samCleanup';
 
 const live = new AbortController().signal;
 function gate() {
@@ -69,6 +70,19 @@ describe('worker compute admission', () => {
     await expect(raster).resolves.toBe('next');
     expect(pool.status()).toMatchObject({ inUse: 0, queued: 0 });
     pool.close();
+  });
+
+  it('reclaims its own uncertain slot when its runner reconciles in place, and no active or foreign one', async () => {
+    const pool = new WorkerComputePool({ slots: 3, namespace: 'own' });
+    await expect(pool.run('docker', live, () => { throw new WorkerComputeCleanupUncertainError('still running'); })).rejects.toThrow();
+    await expect(pool.run('sam', live, () => { throw new SamCleanupUncertainError(); })).rejects.toThrow();
+    const held = Promise.withResolvers<void>();
+    const running = pool.run('docker', live, () => held.promise);
+    expect(pool.status()).toMatchObject({ inUse: 3, unreconciled: 2 });
+    pool.reconcileDocker();
+    expect(pool.status()).toMatchObject({ inUse: 2, unreconciled: 1 });
+    held.resolve();
+    await running;
   });
 
   it('keeps uncertain external work counted until the owning namespace is reconciled', async () => {

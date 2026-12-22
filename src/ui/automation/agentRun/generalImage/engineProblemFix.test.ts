@@ -16,6 +16,7 @@ const CASES: ReadonlyArray<readonly [GeneralImageEngineProblem, readonly unknown
   [{ kind: 'key-missing', tool: 'gemini', checked: true }, [{ kind: 'open-accounts' }, { kind: 'restart-engine' }], [restartCommand]],
   [{ kind: 'key-refused', tool: 'openai' }, [{ kind: 'open-accounts' }, { kind: 'restart-engine' }], [restartCommand]],
   [{ kind: 'sandbox-down', checked: true }, [{ kind: 'open-accounts' }], []],
+  [{ kind: 'sandbox-recovering', checked: true }, [{ kind: 'check-again' }], [{ kind: 'check-again' }]],
   [{ kind: 'offline' }, [{ kind: 'check-again' }], [{ kind: 'check-again' }]],
   [{ kind: 'provider-refused', tool: 'anthropic' }, [], []],
   [{ kind: 'timed-out' }, [], []],

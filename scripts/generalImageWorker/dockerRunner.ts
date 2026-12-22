@@ -30,6 +30,13 @@ export const LAYER_SOURCE_STANDBY_IDLE_MS = 300_000;
 export const MAX_LAYER_SOURCE_CPUS = 4;
 /** A warm container whose cgroup peak passed this share of its memory limit is recycled instead of parked. */
 const LAYER_SOURCE_RECYCLE_MEMORY_SHARE = 0.75;
+/** Wait before the runner checks whether its containers are gone; doubled after each repeat, up to the maximum. */
+export const SANDBOX_RECOVERY_COOLDOWN_MS = 60_000;
+/** The check is a local container listing, so the wait stays short enough to notice Docker coming back. */
+const MAX_SANDBOX_RECOVERY_COOLDOWN_MS = 300_000;
+/** After a clean listing, how long an interrupted create may still land before the second listing decides. */
+export const SANDBOX_LATE_CREATE_MS = CLI_TIMEOUT;
+const MAX_SANDBOX_RECOVERY_SWEEPS = 3;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 // A warm container serves later requests of the same task, so each frame clears its scratch
@@ -233,6 +240,14 @@ export class GeneralImageDockerRunner {
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
+  /** Tasks whose own container was not proved gone; their Stop and release fail until recovery proves it. */
+  private readonly uncertainTasks = new Set<string>();
+  private recoveryTimer = null as ReturnType<typeof setTimeout> | null;
+  private recovery = null as Promise<void> | null;
+  private endRecoveryWait = null as (() => void) | null;
+  /** Quarantines and failed checks since the last proved cleanup; each doubles the next wait. */
+  private recoveryAttempts = 0;
+  private recoveryFailed = false;
   private legacyImage = false;
   private heavyMemoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
@@ -295,20 +310,103 @@ export class GeneralImageDockerRunner {
     const qualification = this.pythonToolQualification;
     return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
-  private async initialize(): Promise<void> {
-    const since = this.standbyGeneration;
+  /** Null while the sandbox is usable; `recovering` until a check has failed, then `blocked`. Checks continue in both. */
+  quarantineState(): 'recovering' | 'blocked' | null {
+    return !this.quarantined ? null : this.recoveryFailed ? 'blocked' : 'recovering';
+  }
+
+  /** Refuses all sandbox work until `recover` has proved that no container of this runner is left. */
+  private quarantine(taskId: string): void {
+    this.quarantined = true;
+    if (taskId) this.uncertainTasks.add(taskId);
+    this.scheduleRecovery();
+  }
+
+  private scheduleRecovery(): void {
+    if (!this.quarantined || this.recoveryTimer || this.recovery || this.draining > 0) return;
+    const wait = Math.min(MAX_SANDBOX_RECOVERY_COOLDOWN_MS, SANDBOX_RECOVERY_COOLDOWN_MS * 2 ** Math.min(this.recoveryAttempts++, 8));
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null;
+      const attempt = this.recover().catch(() => { this.recoveryFailed = true; }).finally(() => {
+        this.recovery = null;
+        this.scheduleRecovery();
+      });
+      this.recovery = attempt;
+    }, wait);
+    this.recoveryTimer.unref();
+  }
+
+  /**
+   * The reconciliation a restart does, in place: every live job ends, every container with this runner's label is removed
+   * and proved absent, and a second listing after the late-create window must be empty. Anything else keeps the refusal.
+   * A create that lands even later was never started and its id was never read, so nothing can run in it.
+   */
+  private async recover(): Promise<void> {
+    await this.standbyStart;
+    this.retireStandby();
+    for (const name of [...this.idle.keys()]) this.recycleIdle(this.takeIdle(name)!);
+    await Promise.allSettled([...this.recycling.values()]);
+    // New work is refused while quarantined, so this set only shrinks. Its jobs end at their own deadlines.
+    await Promise.all([...this.jobs.values()].map(job => job.settled));
+    if (this.draining > 0) return;
+    await this.checkDaemon();
+    await this.removeLabelled();
+    for (let sweep = 0; sweep < MAX_SANDBOX_RECOVERY_SWEEPS; sweep++) {
+      await this.lateCreateWindow();
+      if (this.draining > 0) return;
+      if (await this.removeLabelled() > 0) continue;
+      if (this.draining > 0) return;
+      // Returns this worker's own compute slots; a failure here keeps the quarantine.
+      this.onReconciled?.();
+      for (const job of [...this.jobs.values()]) if (job.created) this.jobs.delete(job.name);
+      this.uncertainTasks.clear();
+      this.recoveryFailed = false;
+      this.quarantined = false;
+      this.replenishStandby(this.standbyGeneration);
+      return;
+    }
+    throw new Error('Containers kept appearing during recovery.');
+  }
+
+  /** Waits out the late-create window; a drain ends it early. */
+  private async lateCreateWindow(): Promise<void> {
+    if (this.draining > 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>(resolve => {
+      this.endRecoveryWait = resolve;
+      timer = setTimeout(resolve, SANDBOX_LATE_CREATE_MS);
+      timer.unref();
+    });
+    clearTimeout(timer);
+    this.endRecoveryWait = null;
+  }
+
+  private async checkDaemon(): Promise<Record<string, unknown>> {
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
     const info = await this.command(['info', '--format', '{{json .}}']);
     const daemon: unknown = JSON.parse(info.stdout);
     if (!isRecord(daemon) || daemon.OSType !== 'linux' || daemon.MemoryLimit !== true || daemon.PidsLimit !== true || daemon.CpuCfsQuota !== true) throw new GeneralImageRuntimeUnavailableError();
-    const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
-    if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
-    // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
-    const orphans = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${this.label}`]);
-    for (const id of orphans.stdout.trim().split(/\s+/).filter(Boolean)) {
+    return daemon;
+  }
+
+  /** Removes every container in this runner's namespace, proving each gone, and returns how many there were. */
+  private async removeLabelled(): Promise<number> {
+    const listed = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${this.label}`]);
+    const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
+    for (const id of ids) {
       if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
       await this.remove(id);
     }
+    return ids.length;
+  }
+
+  private async initialize(): Promise<void> {
+    const since = this.standbyGeneration;
+    const daemon = await this.checkDaemon();
+    const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
+    // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
+    await this.removeLabelled();
     this.onReconciled?.();
     this.resolvedImage = image;
     this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
@@ -366,11 +464,11 @@ export class GeneralImageDockerRunner {
         // A standby is not created for a request, so it carries no request id; every confinement flag is the cold one.
         created = await this.command(this.createArguments(job.name, image, limit, entrypoint, cpus, null));
       } catch (error) {
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine('');
         throw error;
       }
       job.containerId = created.stdout.trim();
-      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantine(job.taskId); throw new Error('Docker did not return a valid container identity.'); }
       await this.verifyContainer(job.containerId, image, limit, entrypoint, cpus);
       const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', job.containerId]);
       const opened = openFramedChannel(child, () => { job.cancelled = true; opened.kill(); });
@@ -598,7 +696,7 @@ export class GeneralImageDockerRunner {
         trial.containerId = created.stdout.trim();
         if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
       } catch (error) {
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine(taskId);
         throw new GeneralImageRuntimeUnavailableError();
       }
       checkActive();
@@ -782,11 +880,11 @@ export class GeneralImageDockerRunner {
       } catch (error) {
         // An explicit CLI error can recover once the name is confirmed absent. An interrupted
         // create could still execute at the daemon after that check, so it retains quarantine.
-        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantine(job.taskId);
         return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: 'other', programLine: null } };
       }
       job.containerId = created.stdout.trim();
-      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantine(job.taskId); throw new Error('Docker did not return a valid container identity.'); }
       const createdCancelled = active(); if (createdCancelled) return createdCancelled;
       dockerProcesses++;
       await this.verifyContainer(job.containerId, image);
@@ -847,7 +945,8 @@ export class GeneralImageDockerRunner {
       finally {
         recordWorkerSandbox({ cause: job.cleanupError ? 'cleanup-uncertain' : cause, exitCode, peakMemoryBytes, stderrBytes,
           dockerProcesses: dockerProcesses + job.cleanupProcesses });
-        if (!job.cleanupError && !this.quarantined) this.jobs.delete(job.name);
+        // While quarantined a job that may have a container stays listed for recovery; one that never made any does not.
+        if (!job.cleanupError && (!this.quarantined || !job.created)) this.jobs.delete(job.name);
         job.settle();
       }
     }
@@ -858,8 +957,8 @@ export class GeneralImageDockerRunner {
     }
     const pending = [...this.recycling].filter(([job]) => job.taskId === taskId).map(([, done]) => done);
     const results = await Promise.allSettled(pending);
-    if (results.some(result => result.status === 'rejected') || this.quarantined) {
-      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; restart the worker to reconcile it.');
+    if (results.some(result => result.status === 'rejected') || this.uncertainTasks.has(taskId)) {
+      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; the sandbox stays off until it is proved.');
     }
   }
   async cancel(taskId: string): Promise<void> {
@@ -869,13 +968,16 @@ export class GeneralImageDockerRunner {
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
     }
     const results = await Promise.allSettled([...matching.map(job => job.settled), this.releaseTask(taskId)]);
-    if (results.some(result => result.status === 'rejected') || matching.some(job => job.cleanupError !== null) || this.quarantined) {
-      throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
+    if (results.some(result => result.status === 'rejected') || matching.some(job => job.cleanupError !== null) || this.uncertainTasks.has(taskId)) {
+      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; the sandbox stays off until it is proved.');
     }
   }
   async drain(): Promise<void> {
     this.standbyGeneration++;
     this.draining++;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    this.endRecoveryWait?.();
     try {
       await this.standbyStart;
       this.retireStandby();
@@ -885,10 +987,12 @@ export class GeneralImageDockerRunner {
         ...[...this.recycling.keys()].map(job => job.taskId),
       ]);
       const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
+      await this.recovery;
       if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
     } finally {
       this.draining--;
       this.standbyGeneration++;
+      this.scheduleRecovery();
     }
   }
   private cleanup(job: RunningJob): Promise<void> {
@@ -896,7 +1000,7 @@ export class GeneralImageDockerRunner {
     if (!job.created) return Promise.resolve();
     const identity = job.containerId && /^[a-f0-9]{64}$/.test(job.containerId) ? job.containerId : job.name;
     job.cleanup = this.remove(identity, job).catch((error: unknown) => {
-      this.quarantined = true;
+      this.quarantine(job.taskId);
       job.cleanupError = new WorkerComputeCleanupUncertainError(error instanceof Error ? error.message : 'Container cleanup failed.');
       throw job.cleanupError;
     });
@@ -913,7 +1017,10 @@ export class GeneralImageDockerRunner {
       if (job) job.cleanupProcesses++;
       try {
         const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
-        if (!remaining.stdout.trim()) return;
+        if (!remaining.stdout.trim()) {
+          if (job && !this.quarantined) this.recoveryAttempts = 0;
+          return;
+        }
       } catch (error) {
         if (attempt === 1) throw error;
       }

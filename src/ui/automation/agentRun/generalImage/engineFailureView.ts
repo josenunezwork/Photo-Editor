@@ -100,6 +100,7 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
     case 'sandbox-down': return { kind: 'sandbox' };
     case 'offline': return { kind: 'offline' };
     case 'provider-refused': return { kind: 'refused' };
+    case 'sandbox-recovering':
     case 'timed-out': return { kind: 'timed-out' };
     case 'usage-limit': return problem.until === undefined ? { kind: 'usage-limit' } : { kind: 'usage-limit', until: problem.until };
   }

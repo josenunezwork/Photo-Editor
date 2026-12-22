@@ -28,7 +28,7 @@ function fakeAnimate() {
 describe('engineStateMarkKind', () => {
   const expected: Record<GeneralImageEngineProblemKind, EngineStateMarkKind> = {
     'cli-signed-out': 'signed-out', 'cli-missing': 'tool-missing', 'usage-limit': 'usage-limit', 'key-missing': 'key', 'key-refused': 'key',
-    'sandbox-down': 'sandbox', offline: 'offline', 'provider-refused': 'refused', 'timed-out': 'timed-out',
+    'sandbox-down': 'sandbox', 'sandbox-recovering': 'sandbox', offline: 'offline', 'provider-refused': 'refused', 'timed-out': 'timed-out',
   };
   it.each(GENERAL_IMAGE_ENGINE_PROBLEM_KINDS)('maps the engine problem %s on the stop it was set with', kind => {
     for (const phase of ['failed', 'partial'] as const) expect(engineStateMarkKind(view({ phase, terminalReason: 'provider-unavailable', engineProblem: { kind } }))).toBe(expected[kind]);

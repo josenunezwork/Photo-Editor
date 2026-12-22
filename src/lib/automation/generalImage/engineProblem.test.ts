@@ -72,6 +72,7 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(generalImageEngineProblemForStatus({ ...claude, engineProblem: { kind: 'cli-missing' } }, true, NOW)).toEqual({ kind: 'cli-missing', tool: 'claude-cli', checked: true });
     expect(generalImageEngineProblemForStatus({ provider: 'openai', engineProblem: { kind: 'key-missing' } }, true, NOW)).toEqual({ kind: 'key-missing', tool: 'openai', checked: true });
     expect(generalImageEngineProblemForStatus(claude, false, NOW)).toEqual({ kind: 'sandbox-down', checked: true });
+    expect(generalImageEngineProblemForStatus(claude, false, NOW, true)).toEqual({ kind: 'sandbox-recovering', checked: true });
     expect(generalImageEngineProblemForStatus(claude, true, NOW)).toBeNull();
   });
   it('reports a remembered sign-out, refused key or used-up quota unchecked, for every tool', () => {
@@ -98,7 +99,7 @@ describe('engine side: the problem the status reports before Send', () => {
 
 describe('whether Send is offered', () => {
   it('is withheld only for a problem checked just now', () => {
-    for (const kind of ['cli-missing', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
+    for (const kind of ['cli-missing', 'key-missing', 'sandbox-down', 'sandbox-recovering'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
     expect(parseGeneralImageEngineProblemHeader('cli-signed-out;tool=claude-cli;checked')).toBeUndefined();
   });
   it('is offered on remembered news of every kind, and with no problem', () => {
