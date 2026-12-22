@@ -68,15 +68,24 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   const storage = memoryStorage();
   renderDialog(storage);
   expect(screen.getByText(COPY.empty)).toBeTruthy();
+  // The actions sit in the pinned footer, outside the body that scrolls.
+  expect(screen.getByRole('button', { name: COPY.newKit }).closest('[data-dialog-scroll-hint]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
 
   fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Storefront A' } });
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, nothex' } });
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
-  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches);
+  expect(screen.getByRole('alert').textContent).toBe('“nothex” isn’t a hex color. Write it like #f4f3ef.');
+  const colors = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
+  expect(colors.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(colors.getAttribute('aria-describedby') ?? '')).toBe(screen.getByRole('alert'));
+  expect(document.activeElement).toBe(colors);
   expect(kitsOf(storage)).toEqual([]);
 
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, f4f3ef' } });
+  // Correcting the field answers its refusal.
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(colors.getAttribute('aria-invalid')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
   expect(screen.getByRole('alert').textContent).toBe(COPY.errors.look);
   expect(kitsOf(storage)).toEqual([]);
@@ -95,6 +104,7 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   expect(kit).toMatchObject({ name: 'Storefront A', swatches: ['#ffffff', '#f4f3ef'], lookName: 'Pure White' });
   expect(kit!.lookText).not.toContain('Catalogue One');
   expect(screen.getByText(COPY.lookLabel('Pure White'))).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Brand colors #ffffff, #f4f3ef' })).toBeTruthy();
 });
 
 it('deletes only after confirmation', async () => {
@@ -279,9 +289,9 @@ it('refuses a kit file whose Look has the v6 schema but does not parse as a meth
 });
 
 it('uses US spelling and points to Looks, not a retired screen name', () => {
-  const text = JSON.stringify([COPY.openHint, COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches]);
+  const text = JSON.stringify([COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches('x')]);
   expect(text).not.toMatch(/colour/i);
-  expect(COPY.description).toBe('A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.');
+  expect(COPY.description).toBe('One saved look plus your brand colors, to start from in Looks… in any project. Kits stay on this device.');
   expect(COPY.swatchesLabel).toBe('Brand Colors');
 });
 
@@ -346,8 +356,13 @@ it('with no saved looks the Look list gives way to the instruction, Save Brand K
   expect(screen.queryByRole('combobox', { name: COPY.lookFieldLabel })).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBe('true');
-  expect(save.className).toContain('opacity-50');
-  expect(screen.getByRole('heading', { name: 'New Brand Kit' })).toBeTruthy();
+  expect(document.getElementById(save.getAttribute('aria-describedby') ?? '')).toBe(sentence);
+  fireEvent.click(save);
+  expect(screen.queryByRole('alert')).toBeNull();
+  // One heading: the dialog itself takes the form's title.
+  expect(screen.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['New Brand Kit']);
+  expect(screen.getByRole('dialog', { name: 'New Brand Kit' })).toBeTruthy();
+  expect(screen.getByText('Kits stay on this device.')).toBeTruthy();
   expect(COPY.swatchesHint).toBe('Up to 8 hex colors, separated by commas');
 });
 
@@ -360,5 +375,77 @@ it('with a saved look the Look list is drawn on the control fill and Save Brand 
   expect(screen.queryByText(COPY.noLooks)).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBeNull();
-  expect(save.className).not.toContain('opacity-50');
+});
+
+it('reads colors as people write them, keeps the good ones on show, and names the one it cannot read', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  renderDialog(storage);
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} A` }));
+  const field = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
+  fireEvent.change(field, { target: { value: '#FFF 112233; #ffffff, #44' } });
+  expect(screen.getByRole('img', { name: '#ffffff' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches('#44'));
+
+  fireEvent.change(field, { target: { value: '#111111,#222222,#333333,#444444,#555555,#666666,#777777,#888888,#999999' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.tooManySwatches);
+
+  fireEvent.change(field, { target: { value: '#FFF 112233' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(COPY.saved('A'));
+  expect(kitsOf(storage).find(kit => kit.name === 'A')?.swatches).toEqual(['#ffffff', '#112233']);
+});
+
+it('adds the picked color to the field once, when the picker closes', async () => {
+  renderDialog(memoryStorage());
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const field = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '#112233, ' } });
+  const swatch = screen.getByRole('button', { name: COPY.addColor });
+  fireEvent.click(swatch);
+  const picker = await screen.findByRole('dialog', { name: `${COPY.addColor} picker` });
+  const hex = within(picker).getAllByRole('textbox')[0]!;
+  fireEvent.change(hex, { target: { value: '#f4f3ef' } });
+  fireEvent.keyDown(hex, { key: 'Enter', code: 'Enter' });
+  expect(field.value).toBe('#112233, ');
+  fireEvent.keyDown(picker, { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(field.value).toBe('#112233, #f4f3ef'));
+  expect(screen.getByRole('dialog', { name: COPY.formNewTitle })).toBeTruthy();
+});
+
+it('shows what the chosen look does before it is saved into the kit', async () => {
+  const look = { ...savedLook, settingsSummary: 'White background, 10% margin', samplePreviewDataUrl: 'data:image/png;base64,AAAA' };
+  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => [look]} storage={memoryStorage()} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  expect(document.querySelector('[data-brand-kit-look-preview]')).toBeNull();
+  const user = userEvent.setup({ delay: null });
+  select.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: COPY.lookOption('Pure White', 'Catalogue One') }));
+  expect(screen.getByText('White background, 10% margin')).toBeTruthy();
+  expect(document.querySelector('[data-brand-kit-look-preview] img')?.getAttribute('src')).toBe(look.samplePreviewDataUrl);
+});
+
+it('says the device is full of kits before a form is filled in, and still lets a kit be edited', () => {
+  const storage = memoryStorage();
+  const lookText = JSON.stringify(savedLook.version.definition);
+  for (let index = 0; index < 24; index += 1) {
+    expect(saveBrandKit({ name: `Kit ${index}`, swatches: [], lookName: 'Pure White', lookText }, storage, 1).status).toBe('saved');
+  }
+  renderDialog(storage);
+  const reason = screen.getByText('This device keeps up to 24 brand kits. Delete one to add another.');
+  for (const name of [COPY.newKit, COPY.openFile]) {
+    const button = screen.getByRole('button', { name });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')).toBe(reason);
+  }
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  expect(document.querySelector('[data-brand-kit-form]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} Kit 3` }));
+  expect(document.querySelector('[data-brand-kit-form]')).not.toBeNull();
 });
