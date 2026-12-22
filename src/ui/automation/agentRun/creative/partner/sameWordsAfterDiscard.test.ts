@@ -18,6 +18,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { resetAskAreaState } from './area/askAreaState';
 import { ASK_COPY } from './askCopy';
+import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { CreativePartnerWorkspaceHost } from './host/CreativePartnerWorkspaceHost';
 import { renderStrict } from './testing/renderStrict';
 
@@ -28,6 +29,9 @@ const mocks = vi.hoisted(() => ({
   /** One controller per engine request, in order. */
   tasks: [] as { controller: GeneralImageTaskController; finish: () => void }[],
   goals: [] as string[],
+  engineLost: false,
+  /** Changes what Ask's session says about the photo. */
+  changeView: (() => undefined) as (change: object) => void,
   pair: (() => { throw new Error('unset'); }) as () => { controller: GeneralImageTaskController; status: GeneralImageWorkerStatus },
 }));
 const asset: GeneralImageAsset = { id: 'source', name: 'photo.png', role: 'source', ...encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))! };
@@ -39,8 +43,8 @@ const status = (paid: boolean): GeneralImageWorkerStatus => ({
 vi.mock('./host/afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
-  const connected = { phase: 'connected', worker: null, needsReconnect: false };
-  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {}, get: () => connected } };
+  const connected = { phase: 'connected', worker: null, needsReconnect: false }, lost = { ...connected, phase: 'interrupted' };
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {}, get: () => (mocks.engineLost ? lost : connected) } };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   const actions = { createCreativePartnerSession: mocks.createSession, sampleMergedPixels: () => null, generalImage: { capture: async () => null } };
@@ -85,7 +89,10 @@ function session(): CreativePartnerCanvasSessionV1 {
   const fixture = creativeAssignmentViewFixtureV1({ brief: null });
   // No draft of Ask's own: words for the engine go as a first request, not as a correction.
   const view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
-  const client = { getView: () => view, subscribe: () => () => undefined, getReviewedRegions: () => null, dispatch: () => ({ code: 'accepted' as const }) };
+  let shown = view;
+  const listeners = new Set<() => void>();
+  mocks.changeView = change => act(() => { shown = { ...shown, ...change, viewRevision: shown.viewRevision + 1 } as typeof fixture; listeners.forEach(listener => listener()); });
+  const client = { getView: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getReviewedRegions: () => null, dispatch: () => ({ code: 'accepted' as const }) };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
   const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
   const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
@@ -147,6 +154,7 @@ afterEach(() => {
   cleanup();
   mocks.tasks.length = 0;
   mocks.goals.length = 0;
+  mocks.engineLost = false;
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useEditorStore.setState({ document: null });
@@ -198,5 +206,84 @@ describe('the same words after Discard', () => {
     expect(first.controller.stop).not.toHaveBeenCalled();
     expect(mocks.goals).toEqual([WORDS]);
     expect(box().value).toBe(WORDS);
+  });
+
+  const undoOffered = () => screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.undoDiscard });
+
+  it.each(['keep it', 'Keep', 'apply it'])('says the result was discarded for "%s" and leaves Undo waiting', async words => {
+    const first = await discardFirstResult(true);
+    type(words);
+    enter();
+    fireEvent.click(sendButton());
+    await settle();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_COPY.discardedResult)).toBeTruthy();
+    expect(box().value).toBe(words);
+    fireEvent.click(undoOffered()!);
+    expect(await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.discardResult })).toBeTruthy();
+    expect(mocks.goals).toEqual([WORDS]);
+  });
+
+  it.each(['undo', 'Undo that', 'go back'])('brings the result back for "%s", as Undo does', async words => {
+    const first = await discardFirstResult(true);
+    type(words);
+    enter();
+    expect(await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.discardResult })).toBeTruthy();
+    await settle();
+    expect(waiting()).toBeNull();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(mocks.goals).toEqual([WORDS]);
+    expect(box().value).toBe('');
+  });
+
+  it.each([
+    ['a question that is not about the photo', 'What is the weather today?', () => ASK_COPY.photoEditsOnly],
+    ['a repeat with no edit to repeat', 'do the same to the others', () => ASK_DOCUMENT_COPY.noEditToRepeat],
+    ['an undo with a new request behind it', 'undo that and make it warmer', () => ASK_COPY.discardedResult],
+  ])('leaves Undo waiting for %s', async (_what, words, reason) => {
+    const first = await discardFirstResult();
+    type(words);
+    enter();
+    await settle();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(undoOffered()).not.toBeNull();
+    expect(screen.getByText(reason())).toBeTruthy();
+    expect(box().value).toBe(words);
+  });
+
+  it('leaves Undo waiting when the engine is no longer connected', async () => {
+    const first = await discardFirstResult();
+    mocks.engineLost = true;
+    type(WORDS);
+    enter();
+    await settle();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(undoOffered()).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.discardedEngineLost)).toBeTruthy();
+    expect(box().value).toBe(WORDS);
+  });
+
+  it.each([
+    ['the photo is unavailable', { sourceStatus: 'unavailable' }],
+    ['Ask is still saving', { publication: 'uncertain' }],
+  ])('leaves Undo waiting when %s', async (_what, change) => {
+    const first = await discardFirstResult();
+    mocks.changeView(change);
+    type(WORDS);
+    enter();
+    await settle();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(undoOffered()).not.toBeNull();
+    expect(box().value).toBe(WORDS);
+  });
+
+  it.each(['', '   '])('leaves Undo waiting for an empty box (%j)', async words => {
+    const first = await discardFirstResult();
+    type('x');
+    type(words);
+    enter();
+    await settle();
+    expect(first.controller.stop).not.toHaveBeenCalled();
+    expect(undoOffered()).not.toBeNull();
   });
 });

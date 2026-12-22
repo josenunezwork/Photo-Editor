@@ -84,7 +84,7 @@ import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { isAskUserTyping, noteAskUserInput } from '@/lib/shell/askIdleScheduler';
-import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { CREATIVE_ASSIGNMENT_LIMITS_V1, type CreativeAssignmentBriefV1, type CreativeAssignmentRefusalV1, type ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
@@ -657,8 +657,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineColumnShown = active && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   // A paused engine request, which Activity lists under Needs You with the panel's own words.
   const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
-  // A discarded engine result still offering Undo: the next send from Ask's box ends that wait first.
-  const [engineDiscardWaiting, setEngineDiscardWaiting] = useState<Readonly<{ finish: () => void }> | null>(null);
+  // A discarded engine result still offering Undo: the next send from Ask's box ends that wait first, if its words start a request.
+  const [engineDiscardWaiting, setEngineDiscardWaiting] = useState<Readonly<{ finish: () => void; undo: () => void }> | null>(null);
   const [engineStartShown, setEngineStartShown] = useState(false);
   const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onStartShown: setEngineStartShown, onPausedTurn: setEnginePausedTurn, onDiscardWaiting: setEngineDiscardWaiting, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
@@ -2786,8 +2786,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * pairing, never the loopback status check: gating the label on that check left it saying Show Me until the check
    * returned, while a press already went to the engine.
    */
-  const usualRequestGoesToEngine = (text: string): boolean => generalImageTasksAvailable
-    && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen
+  const usualRequestGoesToEngine = (text: string, engineTurnCloses = false): boolean => generalImageTasksAvailable
+    && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && (engineTurnCloses || !generalImageOpen)
     && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
     // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
@@ -2849,6 +2849,35 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
     const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
     return count > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }) : null;
+  };
+  /**
+   * Why these words would start nothing if the wait of a discarded engine result ended for them, or null when they
+   * would. It follows `askInput`'s order, so a send never loses that result for an answer that only says no.
+   */
+  const discardSendRefusal = (text: string): string | null => {
+    if (text.trim().length > CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters) return ASK_REFUSAL_COPY['invalid-input'];
+    if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
+    if (isHoldWhy(text)) return ASK_COPY.discardedWait;
+    if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
+    if (isNonPhotoRequest(text)) return ASK_COPY.photoEditsOnly;
+    // "Undo that and …" names the discarded result first, so its Undo comes first too.
+    if (splitKeepUndoPrefix(text) !== null) return ASK_COPY.discardedResult;
+    const reuse = askPhotoReuseRequest(text);
+    if (reuse === 'others' && askSet.view.open) return ASK_COPY.discardedWait;
+    if (reuse === 'all' || reuse === 'others' || reuse === 'next') return documentWorkspace.currentLook() ? null : ASK_DOCUMENT_COPY.noEditToRepeat;
+    if (isMatchPhotoToOthersRequest(text)) return null;
+    if (reuse === 'previous') {
+      const previousLook = documentWorkspace.previousLook();
+      const reference = readCreativeAssignmentEarlierReferenceV1(text);
+      if (reference?.thisPhoto !== true && (previousLook || reference?.same !== true || readEarlierKeep() === null)) {
+        return !previousLook ? ASK_DOCUMENT_COPY.noEditToRepeat : previousLook.requiresMarkedArea ? ASK_DOCUMENT_COPY.repeatMarkedArea : null;
+      }
+    }
+    if (askSet.view.open || setRequestFor(text) !== null) return null;
+    const needsEngine = isExplicitImageEngineRequest(text) || isGlassRealismEdit(text) || !onDeviceServes(text);
+    if (needsEngine && connection.phase !== 'connected' && connection.phase !== 'checking') return ASK_COPY.discardedEngineLost;
+    // Ask's own answer reads the photo first, and refuses a second request while it does.
+    return checking && !usualRequestGoesToEngine(text, true) ? ASK_COPY.checkingPhoto : null;
   };
   const setRequest = setRequestFor(draft.text);
   const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
@@ -3186,7 +3215,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
-        onFinishEngineDiscard={generalImageOpen ? engineDiscardWaiting?.finish : undefined}
+        engineDiscard={generalImageOpen && engineDiscardWaiting ? { ...engineDiscardWaiting, refusal: discardSendRefusal } : undefined}
         unsentEngineTurn={unsentEngineTurn && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: () => reopenUnsentCard(unsentEngineTurn.goal, unsentEngineTurn.held) } : null}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}

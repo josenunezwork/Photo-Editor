@@ -265,10 +265,11 @@ export interface AskExperienceProps {
    */
   readonly onEngineFollowUp?: (text: string) => boolean;
   /**
-   * Present while a discarded engine result still offers Undo. A send ends that wait (which closes the engine's turn),
-   * then goes as a new request through Ask's ordinary submit, so its Send card and consent are the usual ones.
+   * Present while a discarded engine result still offers Undo. A send that starts a new request calls `finish`, which
+   * ends that wait and loses the result, then goes through Ask's ordinary submit: a Send card shows exactly where that
+   * setup shows one for any request. `undo` brings the result back. `refusal` says why the words would start nothing.
    */
-  readonly onFinishEngineDiscard?: () => void;
+  readonly engineDiscard?: Readonly<{ finish: () => void; undo: () => void; refusal: (words: string) => string | null }>;
   /** The engine's panel shows the card that starts its request, so the box may point at it. */
   readonly engineStartShown?: boolean;
   /** The turn whose Send card closed unsent; `onReopen` shows that card again and sends nothing. */

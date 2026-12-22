@@ -155,12 +155,15 @@ const BEFORE_LOST_MS = 1500;
 /** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
 
+/** Words that keep the draft in view. */
+const KEEP_WORDS = /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u;
+
 export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine: sendToEngineNow, onOpenEngine: openEngineNow, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, onFinishEngineDiscard, photo, keptUndo = null } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, engineDiscard, photo, keptUndo = null } = props;
   // A person's press that sends to the engine at once waits for a click mark as the box's Send does (`holdPick`).
   const onSendToEngine = sendToEngineNow && ((words: string) => { if (!holdPick(words)) sendToEngineNow(words); });
   const onOpenEngine = openEngineNow && ((words: string) => { if (props.engineOpenRoute?.(words) !== 'express' && !sendDropsAskMark() || !holdPick(words)) openEngineNow(words); });
@@ -330,6 +333,13 @@ export function AskExperience(props: AskExperienceProps) {
   const disabledReason = projectReview || setReviewOpen ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
+  // While a discarded engine result still offers Undo, only words that start a new request may end that wait: ending it
+  // loses the result. "Undo" is the Undo button; every other word stays in the box with its reason.
+  const discardUndoWords = engineDiscard !== undefined && creativeAssignmentFollowUpV1(draft.text)?.kind === 'undo';
+  const discardRefusal = !engineDiscard || discardUndoWords || !draft.text.trim() ? null
+    : KEEP_WORDS.test(stripConversationalEdgesV1(draft.text)) || isAskKeepConfirmation(draft.text) ? ASK_COPY.discardedResult
+      : canSubmit ? engineDiscard.refusal(draft.text) : disabledReason ?? ASK_REFUSAL_COPY.busy;
+  const canSubmitToEngine = draft.text.trim().length > 0 && (engineDiscard ? discardRefusal === null : onEngineFollowUp !== undefined);
   const currentDraft = view.currentDraft;
   const markRemovalDraft = currentDraft?.graph.operations.some(op => op.kind === 'mark-removal') ?? false;
   const displayedFrame = view.displayedFrame;
@@ -863,10 +873,16 @@ export function AskExperience(props: AskExperienceProps) {
     // only thing that sends a request, and their words stay in the box.
     if (taskWorkspaceActive) {
       const words = draft.text.trim();
-      if (words && !composingRef.current && onFinishEngineDiscard) {
+      if (engineDiscard) {
+        if (!canSubmitToEngine || composingRef.current) return;
+        if (discardUndoWords) {
+          engineDiscard.undo();
+          onDraftChange({ text: '', context: null });
+          return;
+        }
         // Both halves run inside this press: a send left to an effect clears the box one render later, and a second
         // Enter in between would send the words twice.
-        flushSync(onFinishEngineDiscard);
+        flushSync(engineDiscard.finish);
         submitAfterDiscard.current();
         return;
       }
@@ -874,7 +890,7 @@ export function AskExperience(props: AskExperienceProps) {
       return;
     }
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
-      && /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u.test(stripConversationalEdgesV1(draft.text))) {
+      && KEEP_WORDS.test(stripConversationalEdgesV1(draft.text))) {
       if (keepControl.canKeep && activeAskArea.toolMode === 'idle') {
         keepControl.keep();
         onDraftChange({ text: '', context: null });
@@ -1990,11 +2006,11 @@ export function AskExperience(props: AskExperienceProps) {
         placeholder={slots?.setPlaceholder ?? (projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
           // The engine's open request takes the photo's clicks away, so the box does not offer them.
           : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined)}
-        ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? (onEngineFollowUp ?? onFinishEngineDiscard) !== undefined && draft.text.trim().length > 0 : canSubmit}
+        ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? canSubmitToEngine : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={taskWorkspaceActive ? ((onEngineFollowUp ?? onFinishEngineDiscard) !== undefined ? null : props.engineStartShown ? ASK_COPY.engineIdleComposer : draft.text.trim() ? ASK_COPY.engineOpenComposer : null) : projectRequestReady ? null : disabledReason}
+        disabledReason={taskWorkspaceActive ? (engineDiscard ? discardRefusal : onEngineFollowUp !== undefined ? null : props.engineStartShown ? ASK_COPY.engineIdleComposer : draft.text.trim() ? ASK_COPY.engineOpenComposer : null) : projectRequestReady ? null : disabledReason}
         reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
