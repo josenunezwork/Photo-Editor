@@ -9,6 +9,15 @@ describe('cullKeyAction', () => {
     expect(cullKeyAction('ArrowLeft')).toEqual({ type: 'navigate', delta: -1 });
   });
 
+  it('jumps to the first, last and next unflagged photo, and leaves the bare arrows alone', () => {
+    expect(cullKeyAction('Home')).toEqual({ type: 'jump', to: 'first' });
+    expect(cullKeyAction('End')).toEqual({ type: 'jump', to: 'last' });
+    expect(cullKeyAction('ArrowRight', { shiftKey: true })).toEqual({ type: 'jump', to: 'next-unflagged' });
+    expect(cullKeyAction('ArrowLeft', { shiftKey: true })).toEqual({ type: 'navigate', delta: -1 });
+    expect(cullKeyAction('Home', { metaKey: true })).toBeNull();
+    expect(cullActionAdvances({ type: 'jump', to: 'last' })).toBe(false);
+  });
+
   it('treats Space as advance-to-next', () => {
     expect(cullKeyAction(' ')).toEqual({ type: 'navigate', delta: 1 });
   });

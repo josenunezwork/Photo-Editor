@@ -395,6 +395,8 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | --- | --- |
 | Previous or next photo | ← → |
 | Next photo | Space |
+| First or last photo | Home / End |
+| Next unflagged photo | Shift+→ |
 | Rate, then next photo | 1–5 |
 | Clear rating | 0 |
 | Pick, then next photo | P |
@@ -408,7 +410,7 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Close Cull | Esc |
 
 Setting a rating or a flag **advances** to the next photo in single view; clearing one does not, so you can re-judge
-in place. The digits **6–9** are deliberately swallowed inside Cull so they cannot set a
+in place. Clicking **Pick** or **Reject** moves on too; clicking a star stays. The digits **6–9** are deliberately swallowed inside Cull so they cannot set a
 background layer's opacity behind the overlay.
 
 ### Ask

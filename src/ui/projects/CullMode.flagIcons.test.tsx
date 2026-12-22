@@ -35,13 +35,16 @@ it('draws Pick as a tick and Reject as a cross, with no fill class, and keeps th
   expect(iconOf(reject)!.getAttribute('class')).toContain('lucide-x');
   expect(iconOf(pick)!.getAttribute('class')).not.toBe(iconOf(reject)!.getAttribute('class'));
 
+  // Setting a flag moves on, so step back to see it on its photo.
   fireEvent.click(pick);
   await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
   expect(iconOf(pick)!.getAttribute('class')).toContain('text-accent');
   expect(iconOf(pick)!.getAttribute('class')).not.toContain('fill-');
 
   fireEvent.click(reject);
   await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
   expect(iconOf(reject)!.getAttribute('class')).toContain('text-danger');
   expect(iconOf(reject)!.getAttribute('class')).not.toContain('fill-');
 

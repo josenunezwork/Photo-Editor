@@ -98,6 +98,14 @@ export function cullUndoStatus(
   return `Undid clearing the flag on “${title}”.`;
 }
 
+/** Shift+→ found nothing to go to. */
+export const CULL_NONE_UNFLAGGED_STATUS = 'Every photo is flagged.';
+
+/** Shown under the photo when Cull reopens where it was left, until the first key or move. */
+export function cullResumedNote(position: number): string {
+  return `Picked up at photo ${position.toString()} · Home goes to the first`;
+}
+
 export function cullUndoFailed(title: string): string {
   return `Could not undo the last mark on “${title}”. Its mark is unchanged; mark it again to change it.`;
 }

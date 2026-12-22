@@ -9,6 +9,9 @@ import { SHORTCUTS } from './shortcutLabels';
  *
  * The model, straight from the design brief:
  * - `ArrowRight` / `ArrowLeft` navigate to the next / previous document;
+ * - `Home` / `End` go to the first / last document;
+ * - `Shift+ArrowRight` goes to the next unflagged document, starting over from
+ *   the first one after the last;
  * - `Space` advances to the next document (a bare "keep going" key);
  * - `1`–`5` set that star rating, then AUTO-ADVANCE to the next document;
  * - `0` clears the rating and does NOT advance (stay to re-judge);
@@ -32,6 +35,7 @@ import { SHORTCUTS } from './shortcutLabels';
 
 export type CullAction =
   | { type: 'navigate'; delta: 1 | -1 }
+  | { type: 'jump'; to: 'first' | 'last' | 'next-unflagged' }
   | { type: 'rate'; rating: 1 | 2 | 3 | 4 | 5 }
   | { type: 'clear-rating' }
   | { type: 'flag'; flag: 'pick' | 'reject' }
@@ -75,9 +79,13 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
 
   switch (normalized) {
     case 'ArrowRight':
-      return { type: 'navigate', delta: 1 };
+      return modifiers?.shiftKey ? { type: 'jump', to: 'next-unflagged' } : { type: 'navigate', delta: 1 };
     case 'ArrowLeft':
       return { type: 'navigate', delta: -1 };
+    case 'Home':
+      return { type: 'jump', to: 'first' };
+    case 'End':
+      return { type: 'jump', to: 'last' };
     case ' ':
       return { type: 'navigate', delta: 1 };
     case '0':
@@ -131,6 +139,8 @@ export function cullActionAdvances(action: CullAction, comparing = false): boole
 export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
   { action: 'Previous or next photo', shortcut: '← →' },
   { action: 'Next photo', shortcut: 'Space' },
+  { action: 'First or last photo', shortcut: 'Home / End' },
+  { action: 'Next unflagged photo', shortcut: 'Shift+→' },
   { action: 'Rate, then next photo', shortcut: '1–5' },
   { action: 'Clear rating', shortcut: '0' },
   { action: 'Pick, then next photo', shortcut: 'P' },
@@ -147,6 +157,8 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
   '← →': 'Change the photo on the right',
   Space: 'Next photo on the right',
+  'Home / End': 'First or last on the right',
+  'Shift+→': 'Next unflagged on the right',
   '1–5': 'Rate the outlined photo',
   P: 'Pick the outlined photo',
   X: 'Reject the outlined photo',

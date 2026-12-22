@@ -48,10 +48,12 @@ import {
   CULL_SHOW_PICKS_LABEL,
   CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
+  CULL_NONE_UNFLAGGED_STATUS,
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
+  cullResumedNote,
   cullTally,
   cullCounterLabel,
   cullTallySummary,
@@ -380,6 +382,8 @@ export function CullMode() {
     const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
     return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
   });
+  const [resumed, setResumed] = useState(() => rememberPosition && projectId !== null && selection.index > 0
+    && documents[selection.index]?.id === readProjectGridView(projectId).cullPhotoId);
   // Synchronous selection mirror so rapid keypress bursts between renders always target the next photo.
   const selectionRef = useRef<CullSelection>(selection);
   const focusedPhotoIdRef = useRef<string | null>(
@@ -671,6 +675,7 @@ export function CullMode() {
     const nextChallenger = visibleDocuments[destination.challengerIndex]?.id ?? null;
     const nextFocusedId = visibleDocuments[destination.focusedIndex]?.id ?? null;
 
+    setResumed(false);
     selectionRef.current = next;
     focusedPhotoIdRef.current = nextFocusedId;
     currentIdRef.current = nextFocusedId;
@@ -909,6 +914,34 @@ export function CullMode() {
     }
     const next = neighbouringSelection(selectionRef.current, delta, documentsRef.current);
     if (next) commitSelection(next);
+  }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
+
+  /** Home, End and Shift+→. In Compare the pinned photo is never the target, as with the arrows. */
+  const jump = useCallback((to: 'first' | 'last' | 'next-unflagged') => {
+    if (selectionBlocked()) return;
+    const visibleDocuments = documentsRef.current;
+    const total = visibleDocuments.length;
+    const activeSelection = selectionRef.current;
+    const { comparison, challengerIndex, focusedIndex } = resolveCullSelection(activeSelection, visibleDocuments);
+    const from = comparison ? challengerIndex : focusedIndex;
+    const marks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    // Next unflagged starts over after the last photo, so it also finds the ones passed by earlier.
+    const order = Array.from({ length: total }, (_, step) =>
+      to === 'first' ? step : to === 'last' ? total - 1 - step : (from + 1 + step) % total);
+    const target = order.find((index) => {
+      const photo = visibleDocuments[index]!;
+      return photo.id !== comparison?.referenceId && (to !== 'next-unflagged' || effectiveFlag(photo, marks) === null);
+    });
+    if (target === undefined) {
+      setLiveStatus(CULL_NONE_UNFLAGGED_STATUS);
+      setLiveStatusGeneration((generation) => generation + 1);
+      return;
+    }
+    if (completedRef.current !== null) reenterFinalPhoto();
+    if (target === from) return;
+    commitSelection(comparison
+      ? { ...activeSelection, comparison: { ...comparison, challengerId: visibleDocuments[target]!.id } }
+      : { index: target, comparison: null });
   }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
 
   const selectIndex = useCallback((nextIndex: number) => {
@@ -1177,6 +1210,9 @@ export function CullMode() {
       case 'navigate':
         navigate(action.delta);
         break;
+      case 'jump':
+        jump(action.to);
+        break;
       case 'rate':
         applyRating(action.rating, advance);
         break;
@@ -1190,7 +1226,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [activeZoom, applyFlag, applyRating, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
+  }, [activeZoom, applyFlag, applyRating, jump, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
   useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
@@ -1237,6 +1273,7 @@ export function CullMode() {
       event.preventDefault();
       event.stopPropagation();
 
+      setResumed(false);
       if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
 
       if (action.type === 'close') {
@@ -1255,8 +1292,8 @@ export function CullMode() {
       }
 
       if (completedRef.current !== null) {
-        // At End-of-Cull, allow ← (return to photo) and Cmd+Z (undo last slip); ignore other marking keys.
-        if (action.type === 'undo' || (action.type === 'navigate' && action.delta < 0)) {
+        // At End-of-Cull, allow the ways back to a photo (←, Home, End, Shift+→) and Cmd+Z (undo last slip); ignore marking keys.
+        if (action.type === 'undo' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
           executeKeyboardAction(action);
         }
         return;
@@ -1339,6 +1376,12 @@ export function CullMode() {
   // Done is the next step once every photo is sorted, so it takes focus.
   useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
 
+  // Setting a flag moves on exactly as P and X do; a click that clears one stays, to re-judge.
+  const clickFlag = (value: 'pick' | 'reject') => {
+    if (flag === value) applyFlag(null, false);
+    else applyFlag(value, cullActionAdvances({ type: 'flag', flag: value }, comparison !== null));
+  };
+
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     trapModalTabKey(event, rootRef.current);
@@ -1414,6 +1457,7 @@ export function CullMode() {
         current={photo}
         focused={focused}
         heading={heading}
+        note={resumed ? cullResumedNote(safeIndex + 1) : undefined}
         onFocusedControlRemoved={onFocusedPreviewRemoved}
         onZoom={() => { if (!selectionBlocked()) zoom.toggle(); }}
         preview={isReference ? referencePreview : challengerPreview}
@@ -1492,8 +1536,8 @@ export function CullMode() {
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
-                  // clicking a different star sets it. Clicks never auto-advance —
-                  // only the keyboard cull keys do — so the user can keep adjusting.
+                  // clicking a different star sets it. A star click never moves on,
+                  // unlike the 1–5 keys and Pick/Reject, so the user can keep adjusting.
                   onClick={() => { if (!headerControlsBlocked) applyRating(rating === star ? null : star, false); }}
                   type="button"
                 >
@@ -1520,7 +1564,7 @@ export function CullMode() {
               }
               data-cull-flag-pick="true"
               data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'pick' ? null : 'pick', false); }}
+              onClick={() => { if (!headerControlsBlocked) clickFlag('pick'); }}
               type="button"
             >
               <Check aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'text-accent' : '')} />
@@ -1540,7 +1584,7 @@ export function CullMode() {
               }
               data-cull-flag-reject="true"
               data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'reject' ? null : 'reject', false); }}
+              onClick={() => { if (!headerControlsBlocked) clickFlag('reject'); }}
               type="button"
             >
               <X aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'text-danger' : '')} />

@@ -680,9 +680,10 @@ the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
-document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
-**Reject** buttons, previous/next arrows, a **Close** button, and — on wider windows — the
-key legend: *"← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close"*.
+document's title, the picks and rejects so far, five click-to-set rating stars, **Pick** and
+**Reject** buttons, **Compare** and **Keep 100%** on wider windows, the full key list (**?**) and a
+**Close** button. The main keys also stand in one line under the photo. When Cull reopens where you
+left it, that line says which photo it picked up at until you press a key.
 
 **Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
 documents load their stored composite, and the next two are warmed in the background so
@@ -710,6 +711,8 @@ Keys:
 |---|---|
 | **←** / **→** | Previous / next document |
 | **Space** | Next document |
+| **Home** / **End** | First / last document |
+| **Shift+→** | Next unflagged document, starting over after the last |
 | **1**–**5** | Set that star rating, then advance |
 | **0** | Clear the rating (stay here) |
 | **P** | Flag as pick, then advance |
@@ -726,9 +729,9 @@ reaching for the mouse; clearing deliberately stays put so you can re-judge. Aft
 rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
 photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
 to the last photo and change it.
-Clicking the
-stars or flag buttons with the mouse never advances, so you can keep adjusting the same
-photo. The digits **6**–**9** are deliberately swallowed while culling so the global
+Clicking **Pick**
+or **Reject** advances in the same way, except in Compare; clicking a flag again clears it and
+stays, and clicking a star never advances, so you can keep adjusting the same photo. The digits **6**–**9** are deliberately swallowed while culling so the global
 opacity shortcuts cannot change a layer underneath you. Keys typed into a text field are
 never intercepted, and Esc yields to any dialog stacked above cull. Native Space/Enter activation
 on a focused control is preserved; the Cull keys remain available on its controls and filmstrip

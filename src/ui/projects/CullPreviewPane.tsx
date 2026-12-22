@@ -38,6 +38,7 @@ export function CullPreviewPane({
   side,
   focused,
   heading,
+  note,
   select,
   selectLabel,
 }: {
@@ -50,6 +51,8 @@ export function CullPreviewPane({
   side?: 'reference' | 'challenger';
   focused?: boolean;
   heading?: ReactNode;
+  /** Takes the place of the key line in single view, for as long as the caller gives it. */
+  note?: string;
   select?: () => void;
   selectLabel?: string;
 }) {
@@ -69,11 +72,13 @@ export function CullPreviewPane({
   const isPlaceholder = current.source.kind === 'placeholder';
   // A linked photo counts as waiting from its first frame, before its read has started.
   const waiting = preview.loading || (isHandle && !preview.pixels && !preview.error);
+  // The marking keys work on a photo that lives elsewhere too, so its row is not left empty.
+  const showHint = !waiting && (preview.pixels !== null || isPlaceholder || note !== undefined);
   const hint = side
     ? zoomed
       ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
       : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED
-    : zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS;
+    : note ?? (zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS);
 
   return (
     <section
@@ -126,7 +131,7 @@ export function CullPreviewPane({
       <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
         {/* One fixed row in every state: a caption that grew or shrank would resize the photo on each step. */}
         <div className="flex h-5 max-w-full items-center justify-center text-[11px] leading-4 text-on-canvas">
-          {preview.pixels && !waiting ? (
+          {showHint ? (
             // Not a live region: the same hint under every photo must not be re-announced on each arrow press.
             <span className="truncate" data-cull-preview-kind="true">{hint}</span>
           ) : null}
@@ -136,8 +141,8 @@ export function CullPreviewPane({
                 <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
                 {CULL_PREVIEW_LOADING}
               </span>
-            ) : preview.pixels ? null
-              : hasStoredThumbnail && !isPlaceholder ? CULL_PREVIEW_STORED_THUMBNAIL
+            ) : showHint ? null
+              : hasStoredThumbnail ? CULL_PREVIEW_STORED_THUMBNAIL
                 : isSnapshot && !preview.error ? CULL_PREVIEW_UNAVAILABLE
                   : null}
           </span>

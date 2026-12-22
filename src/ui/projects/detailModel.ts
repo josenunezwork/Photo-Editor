@@ -23,7 +23,6 @@ import {
   type DocumentCullFilter,
   isProjectPhoto,
 } from './browserModel';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
