@@ -50,6 +50,7 @@ import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+  guideAxisLength,
   guidePositionInBounds,
   snapPointToGuides,
   snapRectToGuides,
@@ -82,6 +83,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { snapToRulerTick } from '@/lib/shell/rulers';
 import { clampViewportPan } from '@/lib/shell/viewportZoom';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -6895,7 +6897,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     syncModifierKeys(event.shiftKey, event.altKey);
 
     if (event.button === 0 && !spacePressedRef.current) {
-      const rulerOrientation = showRulers && showGuides
+      // With Guides hidden a pull still works (the first move shows them), except where the press pans.
+      const rulerOrientation = showRulers && (showGuides || !shouldPan)
         ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
           ? 'horizontal'
           : point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT
@@ -7721,11 +7724,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (guideDrag && guideDrag.pointerId === event.pointerId) {
       const docPoint = screenToDocument(point);
+      const position = guideCoordinate(docPoint, guideDrag.orientation);
       const nextDraft = {
         ...guideDrag,
         point: docPoint,
-        position: guideCoordinate(docPoint, guideDrag.orientation),
+        position: event.shiftKey && document
+          ? snapToRulerTick(position, guideAxisLength(guideDrag.orientation, document), viewport.zoom)
+          : position,
       };
+      if (!useEditorStore.getState().showGuides) useEditorStore.getState().toggleGuides();
       guideDragRef.current = nextDraft;
       setGuideDraft(nextDraft);
       event.preventDefault();
@@ -8313,7 +8320,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!cancelled && currentDocument) {
         if (guideDrag.guideId === null) {
-          setSelectedGuideId(insideDocument ? addGuide(guideDrag.orientation, guideDrag.position) : null);
+          // Still hidden means the press never moved: a click on the ruler, not a pull.
+          setSelectedGuideId(insideDocument && useEditorStore.getState().showGuides ? addGuide(guideDrag.orientation, guideDrag.position) : null);
         } else if (!insideDocument) {
           deleteGuide(guideDrag.guideId);
           setSelectedGuideId(null);

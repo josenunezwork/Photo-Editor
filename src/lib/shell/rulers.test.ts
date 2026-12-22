@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRulerTicks, formatRulerValue, niceRulerStep } from './rulers';
+import { buildRulerTicks, formatRulerValue, niceRulerStep, snapToRulerTick } from './rulers';
 
 describe('niceRulerStep', () => {
   it('chooses 1/2/5 style major intervals', () => {
@@ -53,5 +53,21 @@ describe('buildRulerTicks', () => {
   it('returns no ticks for invalid or offscreen rulers', () => {
     expect(buildRulerTicks({ documentLength: 0, viewportLength: 400, viewportStart: 0, zoom: 1 })).toEqual([]);
     expect(buildRulerTicks({ documentLength: 100, viewportLength: 300, viewportStart: -400, zoom: 1 })).toEqual([]);
+  });
+});
+
+describe('snapToRulerTick', () => {
+  it('lands on a tick the ruler draws at that zoom, in whole pixels', () => {
+    expect(snapToRulerTick(412.3, 6000, 1)).toBe(400);
+    expect(snapToRulerTick(1240, 6000, 0.1)).toBe(1250);
+    expect(snapToRulerTick(41.4, 6000, 64)).toBe(41);
+    const ticks = buildRulerTicks({ documentLength: 6000, viewportLength: 800, viewportStart: 0, zoom: 0.1 });
+    expect(ticks.map(({ value }) => value)).toContain(1250);
+  });
+
+  it('never rounds a guide off the photo, or one past the edge back onto it', () => {
+    expect(snapToRulerTick(388, 390, 1)).toBe(390);
+    expect(snapToRulerTick(-3, 390, 1)).toBe(-3);
+    expect(snapToRulerTick(391, 390, 1)).toBe(391);
   });
 });

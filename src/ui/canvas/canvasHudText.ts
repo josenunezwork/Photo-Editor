@@ -4,6 +4,7 @@
  * position. CanvasView measures and paints them; this file only decides words.
  */
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
+import { guidePositionInBounds, type GuideBounds } from '@/lib/shell/guides';
 import type { GuideOrientation } from '@/model/Guide';
 
 export function pickedColorTargetText(target: PickedColorReadout['target']): string {
@@ -57,6 +58,18 @@ export function guidePositionText(orientation: GuideOrientation, position: numbe
   const rounded = Math.round(position);
 
   return axis + ' ' + (Object.is(rounded, -0) ? 0 : rounded).toString() + ' px';
+}
+
+/** The pill beside a dragged guide: its position, or what letting go off the photo will do. */
+export function guideDragHudText(
+  drag: { readonly guideId: string | null; readonly orientation: GuideOrientation; readonly position: number },
+  bounds: GuideBounds,
+): string {
+  if (guidePositionInBounds(drag.orientation, drag.position, bounds)) {
+    return guidePositionText(drag.orientation, drag.position);
+  }
+
+  return drag.guideId === null ? 'Release to cancel' : 'Release to delete guide';
 }
 
 /**

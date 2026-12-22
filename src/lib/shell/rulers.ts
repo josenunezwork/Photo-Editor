@@ -15,6 +15,8 @@ export interface RulerTickOptions {
 }
 
 const EPSILON = 1e-6;
+const DEFAULT_MIN_MAJOR_SPACING = 72;
+const DEFAULT_SUBDIVISIONS = 4;
 
 export function niceRulerStep(minDocumentUnits: number): number {
   if (!Number.isFinite(minDocumentUnits) || minDocumentUnits <= 0) {
@@ -30,6 +32,20 @@ export function niceRulerStep(minDocumentUnits: number): number {
   return magnitude * 10;
 }
 
+/**
+ * A guide position on the nearest visible ruler tick, in whole pixels. A pointer past the
+ * photo keeps its raw position and one inside never rounds past the far edge, so whether
+ * releasing deletes the guide is always decided by the pointer, not by the rounding.
+ */
+export function snapToRulerTick(position: number, documentLength: number, zoom: number): number {
+  if (!(zoom > 0) || !(position >= 0 && position <= documentLength)) {
+    return position;
+  }
+
+  const step = Math.max(1, niceRulerStep(DEFAULT_MIN_MAJOR_SPACING / zoom) / DEFAULT_SUBDIVISIONS);
+  return Math.min(documentLength, Math.round(Math.round(position / step) * step));
+}
+
 export function formatRulerValue(value: number): string {
   if (Math.abs(value) >= 100 || Math.abs(value - Math.round(value)) < EPSILON) {
     return Math.round(value).toString();
@@ -40,8 +56,8 @@ export function formatRulerValue(value: number): string {
 
 export function buildRulerTicks({
   documentLength,
-  minMajorSpacing = 72,
-  subdivisions = 4,
+  minMajorSpacing = DEFAULT_MIN_MAJOR_SPACING,
+  subdivisions = DEFAULT_SUBDIVISIONS,
   viewportLength,
   viewportStart,
   zoom,

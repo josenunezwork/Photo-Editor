@@ -458,3 +458,43 @@ describe('Crop and Marquee snap to guides', () => {
     expect(canvas.dataset.crop).toBe('100,60,102,86');
   });
 });
+
+describe('Pulling a guide from a ruler', () => {
+  const guides = () => useEditorStore.getState().document!.guides.map(({ orientation, position }) => ({ orientation, position }));
+  // Client y 10 is on the top ruler; client (5, 5) is the corner box.
+  const TOP_RULER = { x: 100, y: -180 };
+  const CORNER = { x: -190, y: -190 };
+  function openRulers(tool: Tool, existing: Guide[] = [], showGuides = false) {
+    const opened = openCanvas(tool, existing);
+    act(() => { useEditorStore.setState({ showRulers: true, showGuides }); });
+    return opened;
+  }
+
+  it('turns hidden Guides on and adds the guide', () => {
+    const { canvas } = openRulers('move');
+    drag(canvas, TOP_RULER, { x: 100, y: 80 });
+    expect(useEditorStore.getState().showGuides).toBe(true);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 80 }]);
+  });
+
+  it('leaves Guides hidden for the corner box, a plain ruler click and a Hand pan', () => {
+    const { canvas } = openRulers('move');
+    drag(canvas, CORNER, { x: 100, y: 80 });
+    // A zoomed-in photo runs under the ruler, so an unmoved press is over it.
+    act(() => { useEditorStore.getState().setViewport({ zoom: 0.5, panX: 0, panY: 0 }); });
+    pointer(canvas, 'pointerdown', TOP_RULER);
+    pointer(canvas, 'pointerup', TOP_RULER);
+    act(() => { useEditorStore.setState({ activeTool: 'hand' }); });
+    drag(canvas, TOP_RULER, { x: 100, y: 80 });
+    expect(useEditorStore.getState().viewport.panY).toBe(130);
+    expect(useEditorStore.getState().showGuides).toBe(false);
+    expect(guides()).toEqual([]);
+  });
+
+  it('Shift lands the guide on a ruler tick', () => {
+    const { canvas } = openRulers('move', [], true);
+    drag(canvas, TOP_RULER, { x: 100, y: 88 }, { shiftKey: true });
+    // Ticks are 50 px apart at 50 % zoom.
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 100 }]);
+  });
+});

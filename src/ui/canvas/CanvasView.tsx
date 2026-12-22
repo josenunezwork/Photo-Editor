@@ -159,7 +159,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
-import { anchorPositionText, guidePositionText, hudPanelWidth, lineMeasureText, pickedColorDetailText, rotationAngleText } from './canvasHudText';
+import { anchorPositionText, guideDragHudText, hudPanelWidth, lineMeasureText, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -5228,7 +5228,7 @@ export function CanvasView() {
       drawPickedColorHud();
 
       if (guideDraft && document) {
-        drawHudPill(guidePositionText(guideDraft.orientation, guideDraft.position), toScreen(guideDraft.point));
+        drawHudPill(guideDragHudText(guideDraft, document), toScreen(guideDraft.point));
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   anchorPositionText,
+  guideDragHudText,
   guidePositionText,
   hudPanelWidth,
   lineMeasureText,
@@ -49,6 +50,16 @@ describe('canvas HUD text', () => {
     expect(guidePositionText('horizontal', 119.6)).toBe('y 120 px');
     expect(guidePositionText('horizontal', -0.2)).toBe('y 0 px');
     expect(guidePositionText('vertical', -15)).toBe('x -15 px');
+  });
+
+  it('says what letting go of a guide off the photo does', () => {
+    const photo = { width: 400, height: 300 };
+    const existing = { guideId: 'v', orientation: 'vertical' as const };
+    expect(guideDragHudText({ ...existing, position: 399.6 }, photo)).toBe('x 400 px');
+    expect(guideDragHudText({ ...existing, position: -5 }, photo)).toBe('Release to delete guide');
+    expect(guideDragHudText({ ...existing, position: 410 }, photo)).toBe('Release to delete guide');
+    expect(guideDragHudText({ guideId: null, orientation: 'horizontal', position: 310 }, photo)).toBe('Release to cancel');
+    expect(guideDragHudText({ guideId: null, orientation: 'horizontal', position: 120 }, photo)).toBe('y 120 px');
   });
 
   it('sizes a HUD panel to its widest line, clamped to the canvas', () => {
