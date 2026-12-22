@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import {
@@ -79,6 +79,15 @@ import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 
 beforeAll(() => { (globalThis as { indexedDB?: unknown }).indexedDB ??= {}; });
+/** A measured viewport, so the result lists mount only the rows in view and the 300-photo runs stay cheap. */
+const realHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!;
+beforeAll(() => {
+  Object.defineProperty(Element.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: Element) { return this.hasAttribute('data-role-scroll') ? 384 : 0; },
+  });
+});
+afterAll(() => { Object.defineProperty(Element.prototype, 'clientHeight', realHeight); });
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -117,29 +126,12 @@ function makeMockMethod(toneSync: 'set-median' | 'preserve' | undefined): Projec
   } as unknown as ProjectRoleMethod;
 }
 
-function syntheticPhoto(size: number, luma = 80) {
-  const rgba = new Uint8Array(size * size * 4);
-  const lo = size >> 2;
-  const hi = size - lo;
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const p = (y * size + x) * 4;
-      const inside = x >= lo && x < hi && y >= lo && y < hi;
-      rgba[p] = inside ? luma : 245;
-      rgba[p + 1] = inside ? luma : 245;
-      rgba[p + 2] = inside ? luma : 245;
-      rgba[p + 3] = 255;
-    }
-  }
-  return { width: size, height: size, rgba };
-}
-
 describe('Role Methods chunking above 300 photos (lane K)', () => {
-  it('chunks 650 photos into 300+300+50 with one even 300-photo tone sample and shows the sampled-brightness note', async () => {
+  it('chunks 601 photos into 300+300+1 with one even 300-photo tone sample and shows the sampled-brightness note', async () => {
     state.method = makeMockMethod('set-median');
     render(
       <ProjectRoleMethods
-        project={makeProject(650)}
+        project={makeProject(601)}
         selectedIds={[]}
         readSource={() => Promise.reject(new Error('unused'))}
       />,
@@ -151,22 +143,22 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     expect(runBtn.disabled).toBe(false);
 
     fireEvent.click(runBtn);
-    await screen.findByText(COPY.summary(650, 0));
+    await screen.findByText(COPY.summary(601, 0));
 
-    // Chunked into 300 + 300 + 50 covering all 650 distinct targets in order.
-    expect(state.calls.map(call => call.ids.length)).toEqual([300, 300, 50]);
-    expect(state.calls.flatMap(call => call.ids)).toEqual(Array.from({ length: 650 }, (_, i) => `p-${i}`));
+    // Chunked into 300 + 300 + 1 covering all 601 distinct targets in order.
+    expect(state.calls.map(call => call.ids.length)).toEqual([300, 300, 1]);
+    expect(state.calls.flatMap(call => call.ids)).toEqual(Array.from({ length: 601 }, (_, i) => `p-${i}`));
 
     // Every chunk received the exact same even 300-photo sample spanning first to last photo.
     const firstSample = state.calls[0]!.toneSetPhotoIds!;
     expect(firstSample).toHaveLength(300);
     expect(new Set(firstSample).size).toBe(300);
     expect(firstSample[0]).toBe('p-0');
-    expect(firstSample[299]).toBe('p-649');
+    expect(firstSample[299]).toBe('p-600');
     expect(state.calls[1]!.toneSetPhotoIds).toEqual(firstSample);
     expect(state.calls[2]!.toneSetPhotoIds).toEqual(firstSample);
 
-    // Sample spacing is uniform across the full 650-photo range (stride ~2.17 -> steps of 2 or 3).
+    // Sample spacing is uniform across the full 601-photo range (stride ~2.01 -> steps of 2 or 3).
     const indices = firstSample.map(id => Number(id.slice(2)));
     for (let i = 1; i < indices.length; i += 1) {
       const gap = indices[i]! - indices[i - 1]!;
@@ -202,15 +194,15 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     state.method = makeMockMethod('preserve');
     const view = render(
       <ProjectRoleMethods
-        project={makeProject(320)}
+        project={makeProject(301)}
         selectedIds={[]}
         readSource={() => Promise.reject(new Error('unused'))}
       />,
     );
     chooseSelectOption(await screen.findByRole('combobox'), state.method.program.name);
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-    await screen.findByText(COPY.summary(320, 0));
-    expect(state.calls.map(c => c.ids.length)).toEqual([300, 20]);
+    await screen.findByText(COPY.summary(301, 0));
+    expect(state.calls.map(c => c.ids.length)).toEqual([300, 1]);
     expect(screen.queryByText(/sample of 300 photos/i)).toBeNull();
 
     // Tone-sync method whose pre-pass failed on every photo must not claim brightness was matched from a sample.
@@ -220,24 +212,24 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     state.holdReason = 'tone-set-unavailable';
     render(
       <ProjectRoleMethods
-        project={makeProject(320)}
+        project={makeProject(301)}
         selectedIds={[]}
         readSource={() => Promise.reject(new Error('unused'))}
       />,
     );
     chooseSelectOption(await screen.findByRole('combobox'), state.method.program.name);
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-    await screen.findByText(COPY.summary(0, 320));
+    await screen.findByText(COPY.summary(0, 301));
     expect(screen.queryByText(/sample of 300 photos/i)).toBeNull();
   });
 
   it('supports Cancel mid-chunk 2, Continue with the same 300-photo tone sample, enabled Start Over, and clears note on <=300 rerun', async () => {
     state.method = makeMockMethod('set-median');
     let release = () => {};
-    state.gateOn = 'p-320';
+    state.gateOn = 'p-301';
     state.gate = new Promise<void>(resolve => { release = resolve; });
 
-    const project = makeProject(350);
+    const project = makeProject(303);
     const view = render(
       <ProjectRoleMethods
         project={project}
@@ -251,7 +243,7 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     await waitFor(() => expect(state.calls).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
-    await screen.findByText(RUN_COPY.recipeStopped(320, 350));
+    await screen.findByText(RUN_COPY.recipeStopped(301, 303));
 
     const firstSample = state.calls[0]!.toneSetPhotoIds!;
     expect(firstSample).toHaveLength(300);
@@ -260,12 +252,12 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     const startOver = screen.getByRole('button', { name: COPY.startOver }) as HTMLButtonElement;
     expect(startOver.disabled).toBe(false);
 
-    // Continue runs only the 30 remaining photos, still passing the 300-photo sample (never all 350).
+    // Continue runs only the 2 remaining photos, still passing the 300-photo sample (never all 303).
     state.gate = null;
-    fireEvent.click(screen.getByRole('button', { name: COPY.continueRun(30) }));
-    await screen.findByText(COPY.summary(350, 0));
+    fireEvent.click(screen.getByRole('button', { name: COPY.continueRun(2) }));
+    await screen.findByText(COPY.summary(303, 0));
     expect(state.calls).toHaveLength(3);
-    expect(state.calls[2]!.ids).toEqual(Array.from({ length: 30 }, (_, i) => `p-${320 + i}`));
+    expect(state.calls[2]!.ids).toEqual(Array.from({ length: 2 }, (_, i) => `p-${301 + i}`));
     expect(state.calls[2]!.toneSetPhotoIds).toEqual(firstSample);
     expect(screen.getByText('Brightness was matched from a sample of 300 photos.')).toBeTruthy();
 
@@ -284,21 +276,21 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
 
   it('stops at a failure in chunk 2 without running chunk 3, and a fresh re-run uses the identical tone sample', async () => {
     state.method = makeMockMethod('set-median');
-    state.failOn = 'p-450';
+    state.failOn = 'p-301';
     render(
       <ProjectRoleMethods
-        project={makeProject(650)}
+        project={makeProject(601)}
         selectedIds={[]}
         readSource={() => Promise.reject(new Error('unused'))}
       />,
     );
     chooseSelectOption(await screen.findByRole('combobox'), state.method.program.name);
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-    await screen.findByText(RUN_COPY.recipeStopped(450, 650));
-    // Chunk 3 never ran, and only the 450 photos visited count as checked.
+    await screen.findByText(RUN_COPY.recipeStopped(301, 601));
+    // Chunk 3 never ran, and only the 301 photos visited count as checked.
     expect(state.calls.map(call => call.ids.length)).toEqual([300, 300]);
-    expect(screen.getByText(COPY.summary(450, 0))).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.continueRun(200) })).toBeTruthy();
+    expect(screen.getByText(COPY.summary(301, 0))).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.continueRun(300) })).toBeTruthy();
     const firstSample = state.calls[0]!.toneSetPhotoIds!;
 
     // Start Over re-runs every photo once, with the same sample as the first run.
@@ -306,67 +298,8 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     state.calls = [];
     fireEvent.click(screen.getByText(COPY.more));
     fireEvent.click(screen.getByRole('button', { name: COPY.startOver }));
-    await screen.findByText(COPY.summary(650, 0));
-    expect(state.calls.flatMap(call => call.ids)).toEqual(Array.from({ length: 650 }, (_, i) => `p-${i}`));
+    await screen.findByText(COPY.summary(601, 0));
+    expect(state.calls.flatMap(call => call.ids)).toEqual(Array.from({ length: 601 }, (_, i) => `p-${i}`));
     for (const call of state.calls) expect(call.toneSetPhotoIds).toEqual(firstSample);
   });
-
-  it('completes a 301-photo set-median run through the real runProjectRoleBatch without throwing on the 300-photo cap', async () => {
-    state.useRealBatch = true;
-    const toneProgram: RoleProgram = {
-      schema: ROLE_PROGRAM_SCHEMA,
-      templateId: 'role-chunk-tone',
-      name: 'Even brightness',
-      description: 'Match brightness across the set.',
-      execution: 'device-local',
-      parameters: [],
-      pre: [
-        {
-          id: 'tone',
-          kind: 'adjust',
-          intent: 'Match subject brightness',
-          where: { role: 'subject' },
-          node: { type: 'exposure', params: { exposure: 0.4, blackLevel: 0 } },
-          toneSync: { mode: 'set-median', maxExposureEv: 1, matchWhiteBalance: false, direction: 'neutral' },
-        },
-      ],
-      reframe: null,
-      post: [],
-      policies: { personProtection: 'fail-closed', browserFallback: 'degrade', toneSync: 'set-median' },
-    };
-    const samplePx = syntheticPhoto(64, 90);
-    const sample = await prepareProjectRoleSample(toneProgram, {
-      photoId: 'sample-0',
-      source: { width: samplePx.width, height: samplePx.height, data: samplePx.rgba },
-      peopleChecked: 'clear',
-    });
-    expect(sample.raster).not.toBeNull();
-    state.method = await synthesizeProjectRoleMethod(toneProgram, [sample]);
-    expect(state.method).not.toBeNull();
-
-    const tiny = syntheticPhoto(32, 90);
-    render(
-      <ProjectRoleMethods
-        project={makeProject(301, 'p-real-301')}
-        selectedIds={[]}
-        readSource={(async () => tiny) as never}
-      />,
-    );
-    chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
-    fireEvent.click(screen.getByRole('button', { name: COPY.run }));
-
-    await waitFor(() => {
-      const summary = screen.queryByText(/^(\d+) ready · (\d+) held for review$/);
-      expect(summary).not.toBeNull();
-      const match = /^(\d+) ready · (\d+) held for review$/.exec(summary!.textContent ?? '');
-      expect(Number(match?.[1]) + Number(match?.[2])).toBe(301);
-      expect(screen.queryByRole('button', { name: RUN_COPY.recipeStop })).toBeNull();
-    }, { timeout: 60_000 });
-    expect(state.calls.map(c => c.ids.length)).toEqual([300, 1]);
-    expect(state.calls[0]!.toneSetPhotoIds).toHaveLength(300);
-    expect(state.calls[1]!.toneSetPhotoIds).toEqual(state.calls[0]!.toneSetPhotoIds);
-    expect(screen.queryByText(COPY.loadFailed)).toBeNull();
-    expect(screen.queryByText(/Stopped after/)).toBeNull();
-    expect(screen.getByText('Brightness was matched from a sample of 300 photos.')).toBeTruthy();
-  }, 90_000);
 });

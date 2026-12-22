@@ -71,6 +71,9 @@ jobs:
       - name: Full unit corpus + coverage
         run: npm run test:coverage:ci
 
+      - name: Full-size (heavy) tests
+        run: npm run test:heavy
+
       - name: Upload unit gate evidence
         if: always()
         uses: actions/upload-artifact@v4

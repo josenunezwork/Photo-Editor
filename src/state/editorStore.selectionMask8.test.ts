@@ -13,9 +13,9 @@ import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from '@
 import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from './editorStore';
 import { createHistoryState } from './history';
 
-// 8-bit selection history at 24 MP (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
-const WIDTH = 6000;
-const HEIGHT = 4000;
+// 8-bit selection history; the 24 MP memory claim is in editorStore.selection8.heavy.test.ts (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
+const WIDTH = 600;
+const HEIGHT = 400;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
 /** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
 function croppedBytes(bounds: { w: number; h: number } | null): number {
@@ -55,12 +55,7 @@ function openDocument(): void {
 }
 
 function ellipse(): Selection {
-  return rasterizeEllipse({ x: 600, y: 400, w: 4800, h: 3200 }, { width: WIDTH, height: HEIGHT, antialias: true });
-}
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+  return rasterizeEllipse({ x: 60, y: 40, w: 480, h: 320 }, { width: WIDTH, height: HEIGHT, antialias: true });
 }
 
 beforeEach(async () => {
@@ -69,61 +64,34 @@ beforeEach(async () => {
 });
 
 describe('selection history keeps older masks as 8-bit snapshots', () => {
-  it('releases the replaced Float32 mask and retains at least 60 MB less than a Float32 history', async () => {
+  it('releases the replaced Float32 mask and bills the live mask plus one snapshot', async () => {
     openDocument();
-    // Float32 control in the same state: before this change history kept the replaced mask itself instead of a
-    // snapshot, so pin it from outside and count the mask in place of the snapshot.
     useEditorStore.getState().setSelectionDirect(ellipse(), 'Ellipse select');
-    let pinned = useEditorStore.getState().document!.selection as Selection | null;
-    const first = new WeakRef(pinned!.data);
+    const first = new WeakRef(useEditorStore.getState().document!.selection!.data);
+    const snapshotBytes = croppedBytes(useEditorStore.getState().document!.selection!.bounds);
     useEditorStore.getState().invertSelection();
     await collect();
     const history = useEditorStore.getState().history;
-    const snapshotBytes = croppedBytes(pinned!.bounds);
-    const controlRetained = process.memoryUsage().arrayBuffers - snapshotBytes;
-    expect(pinned!.data.byteLength).toBe(MASK_BYTES);
-    pinned = null;
-    await collect();
-    const retained = process.memoryUsage().arrayBuffers;
-
-    // Compare a boolean: printing a 24 MP Float32Array in a failure message runs the worker out of memory.
     expect(first.deref() === undefined, 'the replaced Float32 mask must be unreachable from history').toBe(true);
     expect(history.undoStack.map((command) => command.label)).toEqual(['Ellipse select', 'Invert selection']);
-    // Billed: the live mask once, plus the snapshot of the replaced one.
     expect(history.estimatedMemoryBytes).toBe(MASK_BYTES + snapshotBytes);
-    const dropMB = (controlRetained - retained) / MB;
-    console.info(`[selectionMask8] select + invert at 24 MP: history retains ${(history.estimatedMemoryBytes / MB).toFixed(1)} MB`
-      + ` (Float32 history ${((2 * MASK_BYTES) / MB).toFixed(1)} MB); measured heap drop vs Float32 control ${dropMB.toFixed(1)} MB`);
-    expect(dropMB).toBeGreaterThanOrEqual(60);
   });
 
-  it('round-trips Undo/Redo within tolerance, byte-stable over 10 cycles, without new entries or dirty drift', async () => {
+  it('round-trips Undo/Redo within tolerance, byte-stable over 3 cycles, without new entries or dirty drift', async () => {
     openDocument();
-    const encodeMs: number[] = [];
-    const selectMs: number[] = [];
-    let t0 = performance.now();
     useEditorStore.getState().setSelectionDirect(ellipse(), 'Ellipse select');
-    selectMs.push(performance.now() - t0);
     const original = encodeSelectionMask8(useEditorStore.getState().document!.selection!);
     const originalId = useEditorStore.getState().document!.selection!.id;
-    const encodeStart = performance.now();
-    encodeSelectionMask8(useEditorStore.getState().document!.selection!);
-    encodeMs.push(performance.now() - encodeStart);
-    t0 = performance.now();
     useEditorStore.getState().invertSelection();
-    selectMs.push(performance.now() - t0);
     const invertedBytes = encodeSelectionMask8(useEditorStore.getState().document!.selection!).bytes;
     const historyLengths = () => [useEditorStore.getState().history.undoStack.length, useEditorStore.getState().history.redoStack.length];
     expect(historyLengths()).toEqual([2, 0]);
     expect(useEditorStore.getState().dirty).toBe(true);
 
-    const undoMs: number[] = [];
     let firstDecoded: Uint8Array | null = null;
-    for (let cycle = 0; cycle < 10; cycle += 1) {
+    for (let cycle = 0; cycle < 3; cycle += 1) {
       await collect();
-      t0 = performance.now();
       useEditorStore.getState().undo();
-      undoMs.push(performance.now() - t0);
       const restored = useEditorStore.getState().document!.selection!;
       // The original object is gone, so this is a decoded copy with a new id.
       expect(restored.id).not.toBe(originalId);
@@ -138,8 +106,6 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
       expect(historyLengths()).toEqual([2, 0]);
       expect(Buffer.from(encodeSelectionMask8(useEditorStore.getState().document!.selection!).bytes).equals(Buffer.from(invertedBytes))).toBe(true);
     }
-    console.info(`[selectionMask8] 24 MP: select (incl. encode of the replaced mask) ${selectMs.map((ms) => ms.toFixed(0)).join(' / ')} ms,`
-      + ` encode ${median(encodeMs).toFixed(1)} ms, undo with decode ${median(undoMs).toFixed(1)} ms median of ${undoMs.length}`);
   });
 
   it('decodes once while the decoded document is still alive and keeps identity when the original is held', () => {
@@ -165,14 +131,14 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
     useEditorStore.getState().applySelection(ellipse(), 'replace', 'Ellipse select');
     const first = new WeakRef(useEditorStore.getState().document!.selection!.data);
     useEditorStore.getState().applySelection(
-      rasterizeEllipse({ x: 0, y: 0, w: 1200, h: 800 }, { width: WIDTH, height: HEIGHT, antialias: true }), 'add', 'Ellipse select');
+      rasterizeEllipse({ x: 0, y: 0, w: 120, h: 80 }, { width: WIDTH, height: HEIGHT, antialias: true }), 'add', 'Ellipse select');
     await collect();
     expect(first.deref() === undefined).toBe(true);
     expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + croppedBytes(ellipse().bounds));
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
-    expect(useEditorStore.getState().document!.selection!.data[2000 * WIDTH + 3000]).toBe(1);
-    expect(useEditorStore.getState().document!.selection!.data[10 * WIDTH + 10]).toBe(0);
+    expect(useEditorStore.getState().document!.selection!.data[200 * WIDTH + 300]).toBe(1);
+    expect(useEditorStore.getState().document!.selection!.data[1 * WIDTH + 1]).toBe(0);
   });
 
   it('keeps document-identity side tables on the decoded copy after the original is collected', async () => {

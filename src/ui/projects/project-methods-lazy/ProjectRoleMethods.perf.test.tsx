@@ -20,7 +20,8 @@ import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-
 import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
-/** Synthetic pixels only. Guards the run-time cost of a 300-photo Check Other Photos / recorded run. */
+/** Synthetic pixels only. Guards how a long Check Other Photos / recorded run updates the page: 60 photos, twice
+ * the 30-commit cap, so an update per photo fails. */
 const batchHook = vi.hoisted(() => ({ rows: [] as RecordedProjectRunRowV1[], delayMs: 0, useReal: false }));
 const state = vi.hoisted(() => ({
   method: null as ProjectRoleMethod | null,
@@ -28,7 +29,7 @@ const state = vi.hoisted(() => ({
   peopleMode: 'detected' as 'detected' | 'clear' | 'error',
   peopleSequence: [] as Array<'detected' | 'clear' | 'error'>,
 }));
-const roleHook = vi.hoisted(() => ({ rows: [] as ProjectRoleBatchRow[] }));
+const roleHook = vi.hoisted(() => ({ rows: [] as ProjectRoleBatchRow[], delayMs: 0 }));
 vi.mock('@/lib/automation/recorded/recordedProjectRun', async (orig) => {
   const real = await orig<typeof import('@/lib/automation/recorded/recordedProjectRun')>();
   return {
@@ -50,7 +51,7 @@ vi.mock('@/lib/automation/generalImage/projectRoleBatch', async (orig) => {
   const real = await orig<typeof import('@/lib/automation/generalImage/projectRoleBatch')>();
   return {
     ...real,
-    // Only the 300-row commit test supplies rows; every other test runs the real batch.
+    // Only the commit and windowing tests supply rows; every other test runs the real batch.
     runProjectRoleBatch: (...args: Parameters<typeof real.runProjectRoleBatch>) => {
       if (!roleHook.rows.length) return real.runProjectRoleBatch(...args);
       const visit = args[3];
@@ -58,7 +59,7 @@ vi.mock('@/lib/automation/generalImage/projectRoleBatch', async (orig) => {
         for (const row of roleHook.rows) {
           await Promise.resolve();
           await visit(row, null, null);
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => setTimeout(resolve, roleHook.delayMs));
         }
       })();
     },
@@ -96,6 +97,7 @@ afterEach(() => {
   batchHook.delayMs = 0;
   batchHook.useReal = false;
   roleHook.rows = [];
+  roleHook.delayMs = 0;
   state.method = null;
   state.peopleCalls = 0;
   state.peopleMode = 'detected';
@@ -167,8 +169,8 @@ const program: RoleProgram = {
 
 
 describe('recorded run commits', () => {
-  it('batches row updates instead of committing 300 full re-renders with linear title() scans', async () => {
-    const N = 300;
+  it('batches row updates instead of committing once per photo', async () => {
+    const N = 60;
     const caption: RecordedStepV1 = {
       id: 't1',
       say: 'Add caption',
@@ -180,7 +182,7 @@ describe('recorded run commits', () => {
     };
     const auto: RecordedAutomationV1 = {
       schema: 'recorded-automation-v1',
-      id: 'cap-300',
+      id: 'cap-60',
       name: 'Batch caption',
       createdAt: '2026-12-12T00:00:00.000Z',
       steer: null,
@@ -201,6 +203,7 @@ describe('recorded run commits', () => {
       documents,
     } as unknown as LibraryProject;
 
+    batchHook.delayMs = 5;
     batchHook.rows = documents.map((d, i): RecordedProjectRunRowV1 =>
       i % 3 === 0
         ? { photoId: d.id, holds: [{ stepId: 't1', reason: 'text-does-not-fit' }], output: null }
@@ -227,7 +230,7 @@ describe('recorded run commits', () => {
           project={project}
           selectedIds={selectedIds}
           repeatGoal="Batch caption"
-          recipeAutomationId="cap-300"
+          recipeAutomationId="cap-60"
           readSource={() => Promise.reject(new Error('unused'))}
           onOpenInEditor={() => undefined}
         />
@@ -239,14 +242,12 @@ describe('recorded run commits', () => {
     useSimulatedClock();
     fireEvent.click(runBtn);
 
-    const simulatedMs = await pumpUntil(() => screen.queryByText(/200 ready · 100 held/i) !== null);
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/40 ready · 20 held/i) !== null);
 
     console.log(
       `[perf] N=${N} recorded batch (0ms image work): runCommits=${runCommits} (totalCommits=${commitCount}), reactActualDuration=${runActualMs.toFixed(1)}ms, simulatedMs=${simulatedMs}`,
     );
 
-    // Updating UI once per photo causes 300+ full commits and >1s of pure React/DOM churn (O(N^3) photos.find + O(N^2) selectedIds.includes).
-    // Progress updates during a 300-photo run should be throttled/batched (e.g. <= 30 commits).
     // On the simulated clock the run takes ~simulatedMs, so the throttle allows ~simulatedMs / 150 flushes; 30 stays the cap.
     expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
     expect(runCommits).toBeLessThanOrEqual(30);
@@ -340,45 +341,46 @@ describe('progress is flushed in batches and at the end', () => {
     literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } }, binding: { kind: 'literal' }, status: 'decided',
   };
   const auto: RecordedAutomationV1 = {
-    schema: 'recorded-automation-v1', id: 'cap-300', name: 'Batch caption', createdAt: '2026-12-12T00:00:00.000Z',
+    schema: 'recorded-automation-v1', id: 'cap-60', name: 'Batch caption', createdAt: '2026-12-12T00:00:00.000Z',
     steer: null, constraints: [], steps: [caption],
   };
-  const photos300 = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `photo-${i}`, title: `product-${i}.png`, source: { kind: 'file' } }));
+  const photoList = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `photo-${i}`, title: `product-${i}.png`, source: { kind: 'file' } }));
 
   it('recorded run: Cancel keeps every finished row and says how many were done', async () => {
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([auto]));
-    const documents = photos300(300);
+    const documents = photoList(60);
     const project = { id: 'proj-cancel', createdAt: '2026-12-01T00:00:00.000Z', documents } as unknown as LibraryProject;
     batchHook.delayMs = 15;
     batchHook.rows = documents.map((d): RecordedProjectRunRowV1 => ({ photoId: d.id, holds: [{ stepId: 't1', reason: 'text-does-not-fit' }], output: null }));
-    render(<ProjectRoleMethods project={project} selectedIds={[]} recipeAutomationId="cap-300" readSource={() => Promise.reject(new Error('unused'))} onOpenInEditor={() => undefined} />);
+    render(<ProjectRoleMethods project={project} selectedIds={[]} recipeAutomationId="cap-60" readSource={() => Promise.reject(new Error('unused'))} onOpenInEditor={() => undefined} />);
     const runButton = await screen.findByRole('button', { name: RUN_COPY.recipeRun });
     useSimulatedClock();
     fireEvent.click(runButton);
-    await pumpUntil(() => screen.queryByText(/^Checked [1-9]\d* of 300/) !== null);
-    await pumpFor(500);
+    await pumpUntil(() => screen.queryByText(/^Checked [1-9]\d* of 60/) !== null);
+    await pumpFor(200);
     fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
-    await pumpUntil(() => screen.queryByText(/^Stopped after \d+ of 300 photos\./) !== null);
-    const stopped = screen.getByText(/^Stopped after \d+ of 300 photos\./);
+    await pumpUntil(() => screen.queryByText(/^Stopped after \d+ of 60 photos\./) !== null);
+    const stopped = screen.getByText(/^Stopped after \d+ of 60 photos\./);
     const done = Number(/after (\d+) of/.exec(stopped.textContent ?? '')?.[1]);
     expect(done).toBeGreaterThan(0);
-    expect(done).toBeLessThan(300);
+    expect(done).toBeLessThan(60);
     // The held rows on screen are exactly the ones counted: nothing finished was left in a pending flush.
     await pumpUntil(() => screen.queryByText(new RegExp(`^0 ready · ${done} held for review`)) !== null, 1000);
     await pumpFor(400);
-    expect(screen.getByText(/^Stopped after \d+ of 300 photos\./).textContent).toBe(stopped.textContent);
+    expect(screen.getByText(/^Stopped after \d+ of 60 photos\./).textContent).toBe(stopped.textContent);
   }, 30_000);
 
-  it('role method run: a 300-photo run commits at most 30 times and ends on the full summary', async () => {
+  it('role method run: a 60-photo run commits at most 30 times and ends on the full summary', async () => {
     (globalThis as { indexedDB?: unknown }).indexedDB = {};
     const samplePx = syntheticPhoto(128);
     const sample = await prepareProjectRoleSample(program, { photoId: 'sample-0', source: { width: 128, height: 128, data: samplePx.rgba }, peopleChecked: 'clear' });
     state.method = await synthesizeProjectRoleMethod(program, [sample]);
-    const documents = photos300(300);
+    const documents = photoList(60);
     const project = { id: 'p-role-300', createdAt: '2026-12-01T00:00:00.000Z', documents } as unknown as LibraryProject;
     roleHook.rows = documents.map((d): ProjectRoleBatchRow => ({
       photoId: d.id, output: null, confidence: { tier: 'hold', reasons: ['person-detected'] } as unknown as ProjectRoleBatchRow['confidence'],
     }));
+    roleHook.delayMs = 5;
     let commits = 0;
     let counting = false;
     render(<Profiler id="role-300" onRender={() => { if (counting) commits += 1; }}>
@@ -389,15 +391,15 @@ describe('progress is flushed in batches and at the end', () => {
     counting = true;
     useSimulatedClock();
     fireEvent.click(run);
-    const simulatedMs = await pumpUntil(() => screen.queryByText(/^0 ready · 300 held for review/) !== null);
-    console.log(`[perf] role run N=300 commits=${commits} simulatedMs=${simulatedMs}`);
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/^0 ready · 60 held for review/) !== null);
+    console.log(`[perf] role run N=60 commits=${commits} simulatedMs=${simulatedMs}`);
     // ~simulatedMs / 150 progress flushes plus the start and end commits; 30 stays the cap.
     expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
     expect(commits).toBeLessThanOrEqual(30);
   }, 30_000);
 });
 
-describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-row windowing', () => {
+describe('Card 5: off-main people checks, WebP object-URL thumbnails, and windowing', () => {
   it('delegates recorded people-checks to subjectCutoutWorkerClient with detected/clear/unavailable parity', async () => {
     batchHook.useReal = true;
     state.peopleSequence = ['detected', 'clear', 'error'];
@@ -538,8 +540,8 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
     }
   }, 20_000);
 
-  it('windows 300-row Ready, Held, and sample lists when scroll containers have measured viewport height', async () => {
-    const N = 300;
+  it('windows 60-row Ready, Held, and sample lists when scroll containers have measured viewport height', async () => {
+    const N = 60;
     const caption: RecordedStepV1 = {
       id: 't1', say: 'Add caption', from: { historyIndex: 1, producer: 'operator-add-text' }, kind: 'document',
       literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } }, binding: { kind: 'literal' }, status: 'decided',
@@ -581,26 +583,26 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
         />,
       );
       fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
-      await waitFor(() => expect(screen.getByText(/300 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(screen.getByText(/60 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
 
       const scrollHost = document.querySelector<HTMLDivElement>('[data-role-scroll="recipe-ready"]')!;
       expect(scrollHost).toBeTruthy();
       const initialItems = scrollHost.querySelectorAll('li');
-      console.log(`[perf] windowed 300-row Ready: mounted=${initialItems.length} of ${N}`);
-      // Viewport 384px / 128px stride = 3 rows + overscan, 3 cols: about 18 mounted items (vs 300 unwindowed).
+      console.log(`[perf] windowed 60-row Ready: mounted=${initialItems.length} of ${N}`);
+      // Viewport 384px / 128px stride = 3 rows + overscan, 3 cols: about 18 mounted items (vs 60 unwindowed).
       expect(initialItems.length).toBeGreaterThan(0);
-      expect(initialItems.length).toBeLessThan(60);
+      expect(initialItems.length).toBeLessThan(40);
       expect(scrollHost.textContent).toContain('product-0.png');
-      expect(scrollHost.textContent).not.toContain('product-299.png');
+      expect(scrollHost.textContent).not.toContain('product-59.png');
 
       // Scrolling down to the bottom renders the tail rows instead of the head rows.
-      Object.defineProperty(scrollHost, 'scrollTop', { configurable: true, writable: true, value: 12_400 });
+      Object.defineProperty(scrollHost, 'scrollTop', { configurable: true, writable: true, value: 2_176 });
       fireEvent.scroll(scrollHost);
-      await waitFor(() => expect(scrollHost.textContent).toContain('product-299.png'));
+      await waitFor(() => expect(scrollHost.textContent).toContain('product-59.png'));
       expect(scrollHost.textContent).not.toContain('product-0.png');
-      expect(scrollHost.querySelectorAll('li').length).toBeLessThan(60);
+      expect(scrollHost.querySelectorAll('li').length).toBeLessThan(40);
 
-      // Role method 300-row Held list is also windowed.
+      // Role method 60-row Held list is also windowed.
       cleanup();
       (globalThis as { indexedDB?: unknown }).indexedDB = {};
       const samplePx = syntheticPhoto(128);
@@ -614,10 +616,10 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
       render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={(async () => syntheticPhoto(8)) as never} />);
       chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
       fireEvent.click(await screen.findByRole('button', { name: COPY.run }));
-      await waitFor(() => expect(screen.getByText(/0 ready · 300 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(screen.getByText(/0 ready · 60 held/i)).toBeTruthy(), { timeout: 10_000 });
       const heldHost = document.querySelector<HTMLDivElement>('[data-role-scroll="held"]')!;
       const mountedHeld = heldHost.querySelectorAll('li').length;
-      console.log(`[perf] windowed 300-row Held: mounted=${mountedHeld} of ${N}`);
+      console.log(`[perf] windowed 60-row Held: mounted=${mountedHeld} of ${N}`);
       expect(mountedHeld).toBeGreaterThan(0);
       expect(mountedHeld).toBeLessThan(30);
     } finally {
