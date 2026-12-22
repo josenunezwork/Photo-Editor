@@ -164,6 +164,40 @@ describe('anchored lasso completion', () => {
     expectOneSelectionAndUndo(canvas, before, label);
   });
 
+  it.each([
+    ['lasso', 'Polygon lasso select'],
+    ['magneticLasso', 'Magnetic lasso select'],
+  ] as const)('takes %s points back and puts them back with Undo and Redo, leaving History alone', (tool, label) => {
+    const { canvas } = openEditor(tool);
+    act(() => useEditorStore.getState().setLayerName(useEditorStore.getState().activeLayerId!, 'Renamed'));
+    const before = useEditorStore.getState();
+    const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+    corners.forEach((point) => click(canvas, point));
+
+    expect(chord()).toBe(false);
+    chord();
+    expect(canvas.dataset.vertices).toBe('2');
+    chord(true);
+    expect(canvas.dataset.vertices).toBe('3');
+    fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+    expect(canvas.dataset.vertices).toBe('2');
+    chord(true);
+    chord(true);
+    chord(true);
+    expect(canvas.dataset.vertices).toBe('4');
+    const trace = liveInteractionRef.current;
+    if (trace?.type === 'magneticLasso') expect(trace.segments).toHaveLength(3);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expectOneSelectionAndUndo(canvas, before, label);
+
+    click(canvas, corners[0]);
+    expect(chord()).toBe(false);
+    expect(canvas.dataset.vertices).toBe('0');
+    expect(chord()).toBe(true);
+  });
+
   it('uses the final double-click as one polygon vertex, even when the pointer shifts', () => {
     const { canvas } = openEditor();
     const priorSelection = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 60, y: 90 }], { width: 100, height: 100 });
