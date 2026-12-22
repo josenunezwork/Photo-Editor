@@ -236,7 +236,7 @@ it('opens the exact look results, includes Look runs in project activity, and cl
     .toEqual([look.id, recipe.id]);
 });
 
-it('shows a running look’s progress and three actions before its details', async () => {
+it('shows a running look’s progress, Review Results and Pause, then More holding Stop first', async () => {
   const recipe = await seed();
   const project = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
   const claim = await database.claim(recipe.id, 'activity-layout-test', 1000);
@@ -254,8 +254,16 @@ it('shows a running look’s progress and three actions before its details', asy
   expect(entry.getByText(progress.getAttribute('aria-label')!, { exact: true })).toBeTruthy();
   expect(progress.getAttribute('aria-valuenow')).toBe('4');
   expect(entry.getAllByRole('button').filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([
-    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pauseLook, 'Stop',
+    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pause,
   ]);
+  const pause = entry.getByRole('button', { name: ACTIVITY_COPY.pauseLook });
+  expect(pause.getAttribute('title')).toBe(ACTIVITY_COPY.pauseLook);
+  const actions = entry.getByRole('group', { name: 'Activity actions' });
+  const more = row().querySelector<HTMLElement>('[data-automation-job-more]')!;
+  expect(actions.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const firstInMore = more.querySelector('summary ~ *');
+  expect(firstInMore?.tagName).toBe('BUTTON');
+  expect(firstInMore?.textContent).toBe('Stop');
   expect(screen.queryByRole('region', { name: 'Activity summary' })).toBeNull();
   const privacy = screen.getByRole('region', { name: 'Local automation privacy' });
   expect(within(privacy).getByText(ACTIVITY_COPY.savedOnDevice)).toBeTruthy();

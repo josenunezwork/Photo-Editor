@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
 } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
@@ -1192,6 +1193,26 @@ function JobRow({
     copyModelActivity,
   };
   const compactSummary = activityLookRunSummary(job.status, statCounts);
+  // The compact row's More: after the actions on a running Look, before them otherwise.
+  const moreDetails = (
+    <CompactJobRowMore moreDetailsProps={moreDetailsProps}>
+      {/* A running Look keeps Stop out of the row's line; it is the first thing More holds, with the same confirm. */}
+      {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
+        <button
+          className="focus-ring mb-2 inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
+          disabled={
+            rowPending !== null || copyPending !== null ||
+            job.control.kind === 'cancel'
+          }
+          onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
+          type="button"
+        >
+          <Square className="h-3.5 w-3.5" />
+          {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
+        </button>
+      ) : null}
+    </CompactJobRowMore>
+  );
 
   return !compactLook ? (
     <article
@@ -1398,19 +1419,7 @@ function JobRow({
         <p className="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary tabular-nums">
           {isRunningLook ? progressLabel : compactSummary}
         </p>
-        <details
-          className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
-          data-automation-job-more
-        >
-          <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
-            />
-            {ACTIVITY_COPY.more}
-          </summary>
-          <JobRowMoreDetails {...moreDetailsProps} />
-        </details>
+        {isRunningLook ? null : moreDetails}
         <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity actions" role="group">
           {project?.available && onOpenProject ? (
             <button
@@ -1428,30 +1437,19 @@ function JobRow({
           {isRunningLook && interactiveRun.showGenericRunnerControls ? (
             <button
               aria-busy={controlPending === 'pause'}
+              aria-label={job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pauseLook}
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
               disabled={pending !== null || job.control.kind !== 'none'}
               onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
+              title={ACTIVITY_COPY.pauseLook}
               type="button"
             >
-              <Pause className="h-3.5 w-3.5" />
-              {job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pauseLook}
-            </button>
-          ) : null}
-          {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
-            <button
-              className="focus-ring inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
-              disabled={
-                rowPending !== null || copyPending !== null ||
-                job.control.kind === 'cancel'
-              }
-              onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
-              type="button"
-            >
-              <Square className="h-3.5 w-3.5" />
-              {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
+              <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+              {job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pause}
             </button>
           ) : null}
         </div>
+        {isRunningLook ? moreDetails : null}
       </div>
       {isRunningLook ? (
         <div
@@ -1534,6 +1532,28 @@ interface JobRowMoreDetailsProps {
   selectedTargetCount: ReturnType<typeof automationJobSelectedTargetCount>;
   modelActivity: ReturnType<typeof automationJobModelActivity>;
   copyModelActivity: () => Promise<void>;
+}
+
+function CompactJobRowMore({ children, moreDetailsProps }: {
+  children: ReactNode;
+  moreDetailsProps: JobRowMoreDetailsProps;
+}) {
+  return (
+    <details
+      className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
+      data-automation-job-more
+    >
+      <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
+        />
+        {ACTIVITY_COPY.more}
+      </summary>
+      {children}
+      <JobRowMoreDetails {...moreDetailsProps} />
+    </details>
+  );
 }
 
 function JobRowMoreDetails({
