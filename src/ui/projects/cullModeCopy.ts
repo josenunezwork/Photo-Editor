@@ -106,11 +106,12 @@ export const CULL_LOCK_ZOOM = 'Keep 100%';
 export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% when you move to another photo (L)';
 export const CULL_COMPARE = 'Compare';
 export const CULL_COMPARE_HINT = 'Compare two photos (C)';
-export const CULL_COMPARE_REFERENCE = 'Reference';
-export const CULL_COMPARE_CHALLENGER = 'Comparison';
-export const CULL_COMPARE_PIN = 'Pin as reference';
-export const CULL_COMPARE_PREVIOUS = 'Previous photo';
-export const CULL_COMPARE_NEXT = 'Next photo';
+/** The left photo stays put; the arrows change the one on the right. */
+export const CULL_COMPARE_REFERENCE = 'Pinned';
+export const CULL_COMPARE_CHALLENGER = 'Comparing';
+export const CULL_COMPARE_PIN = 'Pin This One';
+export const CULL_COMPARE_PREVIOUS = 'Previous photo on the right';
+export const CULL_COMPARE_NEXT = 'Next photo on the right';
 export const CULL_RATE_GROUP = 'Rate this photo';
 export const CULL_FLAG_GROUP = 'Flag this photo';
 export const CULL_NAVIGATE_GROUP = 'Navigate photos';
@@ -118,8 +119,8 @@ export const CULL_PREVIOUS_PHOTO = 'Previous photo';
 export const CULL_NEXT_PHOTO = 'Next photo';
 export const CULL_CLOSE_BLOCKED = 'Retry the save or choose Continue Without Saving first';
 
-export function cullFocusPhoto(sideLabel: string, title: string): string {
-  return `Focus ${sideLabel.toLowerCase()} “${title}”`;
+export function cullFocusPhoto(side: 'reference' | 'challenger', title: string): string {
+  return `Choose the ${side === 'reference' ? 'pinned photo' : 'photo on the right'}, “${title}”`;
 }
 
 /**

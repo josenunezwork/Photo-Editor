@@ -311,7 +311,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | --- | --- |
 | Open Ask | Cmd/Ctrl+/ |
 | Preferences | Cmd/Ctrl+, |
-| Show these keys | ? |
+| Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
 
 In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.

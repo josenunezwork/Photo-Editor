@@ -1377,10 +1377,10 @@ export function CullMode() {
     const isReference = side === 'reference';
     const sideLabel = isReference ? CULL_COMPARE_REFERENCE : CULL_COMPARE_CHALLENGER;
     const focused = comparison === null || comparison.side === side;
-    const focusLabel = cullFocusPhoto(sideLabel, photo.title);
+    const focusLabel = cullFocusPhoto(side, photo.title);
     const zoom = isReference ? referenceZoom : challengerZoom;
     const heading = comparison ? (
-      <div className="flex min-w-0 items-center gap-1.5 rounded bg-elevated px-1 py-0.5">
+      <div className={`flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 ${focused ? 'bg-accent-surface' : 'bg-elevated'}`}>
         <button
           aria-disabled={headerControlsBlocked}
           aria-label={focusLabel}

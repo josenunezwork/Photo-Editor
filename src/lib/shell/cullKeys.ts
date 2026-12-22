@@ -145,12 +145,12 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
 ];
 
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
-  '← →': 'Browse comparison photos',
-  Space: 'Next comparison photo',
-  '1–5': 'Rate focused photo',
-  P: 'Pick focused photo',
-  X: 'Reject focused photo',
-  C: 'Exit compare',
+  '← →': 'Change the photo on the right',
+  Space: 'Next photo on the right',
+  '1–5': 'Rate the outlined photo',
+  P: 'Pick the outlined photo',
+  X: 'Reject the outlined photo',
+  C: 'Stop comparing',
 };
 
 const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);

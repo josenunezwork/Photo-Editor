@@ -851,10 +851,10 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-pane="challenger"]')).not.toBeNull();
     fireEvent.click(trigger);
     const compareLegend = document.querySelector('[data-cull-key-legend="true"]');
-    expect(compareLegend?.textContent).toContain('Browse comparison photos');
-    expect(compareLegend?.textContent).toContain('Next comparison photo');
+    expect(compareLegend?.textContent).toContain('Change the photo on the right');
+    expect(compareLegend?.textContent).toContain('Next photo on the right');
     expect(compareLegend?.textContent).toContain('Space');
-    expect(compareLegend?.textContent).toContain('Exit compare');
+    expect(compareLegend?.textContent).toContain('Stop comparing');
     expect(compareLegend?.textContent).not.toContain('Cmd+Z');
     expect(compareLegend?.textContent).not.toMatch(/candidate/i);
 

@@ -140,11 +140,11 @@ describe('CULL_SHORTCUT_HINTS and cullShortcutRows', () => {
 
     const compareRows = cullShortcutRows(true);
     expect(compareRows.map((row) => row.shortcut)).toEqual(shortcuts);
-    expect(compareRows.find((row) => row.shortcut === '← →')?.action).toBe('Browse comparison photos');
-    expect(compareRows.find((row) => row.shortcut === 'Space')?.action).toBe('Next comparison photo');
-    expect(compareRows.find((row) => row.shortcut === '1–5')?.action).toBe('Rate focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'P')?.action).toBe('Pick focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'X')?.action).toBe('Reject focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'C')?.action).toBe('Exit compare');
+    expect(compareRows.find((row) => row.shortcut === '← →')?.action).toBe('Change the photo on the right');
+    expect(compareRows.find((row) => row.shortcut === 'Space')?.action).toBe('Next photo on the right');
+    expect(compareRows.find((row) => row.shortcut === '1–5')?.action).toBe('Rate the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'P')?.action).toBe('Pick the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'X')?.action).toBe('Reject the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'C')?.action).toBe('Stop comparing');
   });
 });
