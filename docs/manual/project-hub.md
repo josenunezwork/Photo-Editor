@@ -645,7 +645,8 @@ the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
-document's title, the picks and rejects so far, five click-to-set rating stars, **Pick** and
+document's title, the picks and rejects so far, the photos to go through (**All Photos**, **Unflagged**,
+**Picks**, **Rejects** or **Unrated**, taken as they stand when you choose), five click-to-set rating stars, **Pick** and
 **Reject** buttons, **Compare** and **Keep 100%** on wider windows, the full key list (**?**) and a
 **Close** button. The main keys also stand in one line under the photo. When Cull reopens where you
 left it, that line says which photo it picked up at until you press a key.
@@ -689,6 +690,7 @@ Keys:
 | **↑** / **↓** | In Compare, choose the other photo |
 | **S** | In Compare, swap the two photos, which pins the one on the right |
 | **L** | Keep 100% between photos |
+| **F** | Choose which photos to go through: all, unflagged, picks, rejects or unrated |
 | **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without

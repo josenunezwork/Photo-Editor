@@ -13,6 +13,7 @@ import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/
 import { inProjectTurn } from '@/state/projectChangeOrder';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { Select } from '@/ui/primitives/Select';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -48,6 +49,9 @@ import {
   CULL_GO_TO_UNFLAGGED_LABEL,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
+  CULL_SHOW_HINT,
+  CULL_SHOW_LABEL,
+  CULL_SHOW_OPTIONS,
   CULL_SHOW_PICKS_LABEL,
   CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
@@ -55,6 +59,7 @@ import {
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
+  cullShows,
   cullFocusPhoto,
   cullResumedNote,
   cullTally,
@@ -62,6 +67,7 @@ import {
   cullTallySummary,
   cullUndoFailed,
   cullUndoStatus,
+  type CullShow,
 } from './cullModeCopy';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
@@ -359,10 +365,19 @@ export function CullMode() {
   // "Added" sort is newest-first) and stepped through tiles the filter hid.
   const requestedIds = cullRequest?.source === 'library' ? cullRequest.documentIds : EMPTY_DOCUMENT_IDS;
   const projectDocuments = project?.documents ?? EMPTY_DOCUMENTS;
-  const documents = useMemo(
+  /** Every photo Cull was opened on. Writes answer to this set, so narrowing the view never drops a mark. */
+  const requestedDocuments = useMemo(
     () => orderCullDocuments(projectDocuments, requestedIds),
     [projectDocuments, requestedIds],
   );
+  // The ids are taken when the choice is made: a photo flagged under Unflagged stays, so Back and Undo still find it.
+  const [shown, setShown] = useState<{ readonly show: CullShow; readonly ids: ReadonlySet<string> } | null>(null);
+  const documents = useMemo(() => {
+    const narrowed = shown ? requestedDocuments.filter(({ id }) => shown.ids.has(id)) : requestedDocuments;
+    return narrowed.length > 0 ? narrowed : requestedDocuments;
+  }, [requestedDocuments, shown]);
+  const requestedDocumentsRef = useRef(requestedDocuments);
+  requestedDocumentsRef.current = requestedDocuments;
   const documentsRef = useRef(documents);
   const prevDocumentsRef = useRef(documents);
   documentsRef.current = documents;
@@ -443,11 +458,11 @@ export function CullMode() {
   const referenceZoom = useCullPaneZoom(reference?.id ?? null);
   const challengerZoom = useCullPaneZoom(challenger?.id ?? null);
   const activeZoom = comparison?.side === 'challenger' ? challengerZoom : referenceZoom;
-  /** In Compare both photos zoom together, so the same detail can be judged side by side. */
   const comparing = comparison !== null;
   const { toggle: toggleActiveZoom, zoomed: activeZoomed } = activeZoom;
   const { setZoomed: setReferenceZoomed } = referenceZoom;
   const { setZoomed: setChallengerZoomed } = challengerZoom;
+  /** In Compare both photos zoom together, so the same detail can be judged side by side. */
   const toggleZoom = useCallback(() => {
     if (!comparing) { toggleActiveZoom(); return; }
     setReferenceZoomed(!activeZoomed);
@@ -692,6 +707,7 @@ export function CullMode() {
     pendingExitActionRef.current = null;
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
+    setShown(null);
   }, [clearSlowTimer, closeAfterSaves, cullRequest, handOffWaitingWrites, syncOptimisticMarks]);
 
   const commitSelection = useCallback((next: CullSelection) => {
@@ -748,6 +764,11 @@ export function CullMode() {
     referencePreview.showingDisplayFallback, referenceZoom, retireChallenger, retireReference]);
 
   const focusPhotoById = useCallback((photoId: string) => {
+    if (!documentsRef.current.some(({ id }) => id === photoId)) {
+      // Undo and a failed save go to their own photo, even one the current choice leaves out.
+      documentsRef.current = requestedDocumentsRef.current;
+      setShown(null);
+    }
     const visibleDocuments = documentsRef.current;
     const targetIndex = visibleDocuments.findIndex(({ id }) => id === photoId);
     if (targetIndex < 0) return;
@@ -768,7 +789,7 @@ export function CullMode() {
 
   // Drop queued marks for photos that left the project while earlier marks were saving.
   useEffect(() => {
-    const present = new Set(documents.map(({ id }) => id));
+    const present = new Set(requestedDocuments.map(({ id }) => id));
     const reachable = writeQueueRef.current.filter((entry) =>
       entry.request !== cullRequest || entry.kind === 'undo' || present.has(entry.documentId));
     if (reachable.length < writeQueueRef.current.length) {
@@ -787,7 +808,7 @@ export function CullMode() {
     if (selectionRef.current.comparison && (!desktop || !comparison)) {
       commitSelection({ index: safeIndex, comparison: null });
     }
-  }, [commitSelection, comparison, cullRequest, desktop, documents, dropWaiting, safeIndex, syncOptimisticMarks, syncSavingUi]);
+  }, [commitSelection, comparison, cullRequest, desktop, requestedDocuments, dropWaiting, safeIndex, syncOptimisticMarks, syncSavingUi]);
 
   // --- Serialized background write drain ---
   const drainWriteQueue = useCallback(async () => {
@@ -803,7 +824,7 @@ export function CullMode() {
         const owned = mountedRef.current
           && entry.request === cullRequestRef.current
           && useLibraryStore.getState().cullRequest === entry.request;
-        if (owned && entry.kind === 'mark' && !documentsRef.current.some(({ id }) => id === entry.documentId)) {
+        if (owned && entry.kind === 'mark' && !requestedDocumentsRef.current.some(({ id }) => id === entry.documentId)) {
           sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => mark !== entry.sessionMark);
           actionsRef.current?.showToast(cullPersistenceWaitingLost(1), 'error');
           continue;
@@ -869,7 +890,10 @@ export function CullMode() {
               actionsRef.current?.showToast(cullPersistenceFailure(entry.action, entry.documentTitle), 'error');
               continue;
             }
-            returnSelectionAfterFailureRef.current = selectionRef.current;
+            // Going to a photo the current choice leaves out shows every photo again, so the way back counts in that set.
+            returnSelectionAfterFailureRef.current = documentsRef.current.some(({ id }) => id === entry.documentId)
+              ? selectionRef.current
+              : { ...selectionRef.current, index: requestedDocumentsRef.current.findIndex(({ id }) => id === currentIdRef.current) };
             returnCompletedAfterFailureRef.current = completedRef.current;
             completedRef.current = null;
             setCompletedDocumentId(null);
@@ -1029,6 +1053,24 @@ export function CullMode() {
       : { ...resolved.comparison, challengerId: next.id, side: 'challenger' };
     commitSelection({ ...activeSelection, comparison: pair });
   }, [commitSelection, selectionBlocked]);
+
+  const [showOpen, setShowOpen] = useState(false);
+  const refocusAfterShowRef = useRef(false);
+  /** Goes on from the photo on screen when the choice holds it, else from the next one that does. */
+  const chooseShow = (show: CullShow) => {
+    if (selectionBlocked()) return;
+    const all = requestedDocumentsRef.current;
+    const marks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    const next = all.filter((photo) => cullShows(show, { flag: effectiveFlag(photo, marks), rating: effectiveRating(photo, marks) }));
+    if (next.length === 0) return;
+    const kept = new Set(next.map(({ id }) => id));
+    const from = Math.max(0, all.findIndex(({ id }) => id === currentIdRef.current));
+    const target = all.slice(from).find(({ id }) => kept.has(id)) ?? next[0]!;
+    refocusAfterShowRef.current = true;
+    documentsRef.current = next;
+    setShown(show === 'all' ? null : { show, ids: kept });
+    commitSelection({ index: next.indexOf(target), comparison: null });
+  };
 
   const selectSide = useCallback((side: CullSide) => {
     if (selectionBlocked()) return;
@@ -1265,6 +1307,9 @@ export function CullMode() {
       case 'lock-zoom':
         toggleZoomLock();
         break;
+      case 'filter':
+        if (desktop && !selectionBlocked() && requestedDocumentsRef.current.length > 1) setShowOpen(true);
+        break;
       case 'switch-side': {
         const side = resolveCullSelection(selectionRef.current, documentsRef.current).comparison?.side;
         if (side) selectSide(side === 'reference' ? 'challenger' : 'reference');
@@ -1292,7 +1337,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [applyFlag, applyRating, jump, navigate, pinChallenger, selectSide, selectionBlocked, toggleCompare, toggleZoom, toggleZoomLock, undoLastSessionMark]);
+  }, [applyFlag, applyRating, desktop, jump, navigate, pinChallenger, selectSide, selectionBlocked, toggleCompare, toggleZoom, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
   useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
@@ -1344,7 +1389,7 @@ export function CullMode() {
       event.stopPropagation();
 
       setNote(null);
-      if (event.repeat && (action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'lock-zoom')) return;
+      if (event.repeat && (action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'filter' || action.type === 'lock-zoom')) return;
 
       if (action.type === 'close') {
         if (shortcutsOpen) {
@@ -1363,7 +1408,7 @@ export function CullMode() {
 
       if (completedRef.current !== null && endMarkedRef.current) {
         // At End-of-Cull, allow the ways back to a photo (←, Home, End, Shift+→) and Cmd+Z (undo last slip); ignore marking keys.
-        if (action.type === 'undo' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
+        if (action.type === 'undo' || action.type === 'jump' || action.type === 'filter' || (action.type === 'navigate' && action.delta < 0)) {
           executeKeyboardAction(action);
         }
         return;
@@ -1432,6 +1477,13 @@ export function CullMode() {
       return next;
     });
   }, [documents, optimisticMarks]);
+
+  const showOptions = useMemo(() => CULL_SHOW_OPTIONS.map((option) => ({
+    ...option,
+    disabled: !requestedDocuments.some((photo) => cullShows(option.value, {
+      flag: effectiveFlag(photo, optimisticMarks), rating: effectiveRating(photo, optimisticMarks),
+    })),
+  })), [optimisticMarks, requestedDocuments]);
 
   const rating = current ? effectiveRating(current, optimisticMarks) : null;
   const flag = current ? effectiveFlag(current, optimisticMarks) : null;
@@ -1601,6 +1653,25 @@ export function CullMode() {
               {savingMark ? cullPersistenceSaving(savingMark.action, savingMark.documentTitle) : CULL_SAVING_INLINE_LABEL}
             </span>
           </div>
+        ) : null}
+
+        {desktop && requestedDocuments.length > 1 ? (
+          <Select
+            className="w-[112px] shrink-0"
+            disabled={filmstripBlocked}
+            label={CULL_SHOW_LABEL}
+            onChange={(value) => chooseShow(value as CullShow)}
+            onClosed={() => {
+              // After a choice the photo keys come next, and Space on the list's own button would open it again.
+              if (refocusAfterShowRef.current) queueMicrotask(() => rootRef.current?.focus());
+              refocusAfterShowRef.current = false;
+            }}
+            onOpenChange={setShowOpen}
+            open={showOpen}
+            options={showOptions}
+            tooltip={CULL_SHOW_HINT}
+            value={shown?.show ?? 'all'}
+          />
         ) : null}
 
         <div className="flex shrink-0 items-center gap-0.5 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">

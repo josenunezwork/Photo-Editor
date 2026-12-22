@@ -24,6 +24,7 @@ import { SHORTCUTS } from './shortcutLabels';
  * - `Z` toggles between fit and 100% inspection;
  * - `L` keeps the 100% view while browsing;
  * - `C` opens or closes a side-by-side comparison;
+ * - `F` opens the list that narrows Cull to unflagged photos, picks, rejects or unrated photos;
  * - `ArrowUp` / `ArrowDown` outline the other photo and `S` swaps the two, in
  *   Compare only; in single view the overlay lets both through;
  * - `Escape` closes the overlay.
@@ -46,6 +47,7 @@ export type CullAction =
   | { type: 'zoom' }
   | { type: 'lock-zoom' }
   | { type: 'compare' }
+  | { type: 'filter' }
   | { type: 'switch-side' }
   | { type: 'swap' }
   | { type: 'consume' }
@@ -106,6 +108,8 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
       return { type: 'lock-zoom' };
     case 'c':
       return { type: 'compare' };
+    case 'f':
+      return { type: 'filter' };
     case 'ArrowUp':
     case 'ArrowDown':
       return { type: 'switch-side' };
@@ -161,6 +165,7 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Compare two photos', shortcut: 'C' },
   { action: 'Choose the other photo in Compare', shortcut: '↑ / ↓' },
   { action: 'Swap the two photos in Compare', shortcut: 'S' },
+  { action: 'Choose which photos to go through', shortcut: 'F' },
   { action: 'Show these keys', shortcut: '?' },
   { action: 'Close Cull', shortcut: 'Esc' },
 ];
@@ -181,7 +186,7 @@ const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
 
 const COMPARE_ONLY_SHORTCUTS = new Set(['↑ / ↓', 'S']);
 
-const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
+const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'F', 'L']);
 
 /**
  * Shortcut legend rows for Cull's in-overlay `?` popover, derived from

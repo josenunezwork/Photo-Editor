@@ -121,6 +121,13 @@ it('maps the up and down arrows and S to Compare, and lists them only there', ()
   expect(single).not.toContain('↑ / ↓');
 });
 
+it('maps F to the photo filter without advancing, on wide windows only', () => {
+  expect(cullKeyAction('f')).toEqual({ type: 'filter' });
+  expect(cullActionAdvances({ type: 'filter' })).toBe(false);
+  expect(cullShortcutRows(false, true).map((row) => row.shortcut)).toContain('F');
+  expect(cullShortcutRows(false, false).map((row) => row.shortcut)).not.toContain('F');
+});
+
 it('documents the next-photo step for every advancing rating and flag shortcut', () => {
   for (const shortcut of ['1–5', 'P', 'X']) {
     expect(CULL_SHORTCUT_HINTS.find(hint => hint.shortcut === shortcut)?.action).toContain('next');

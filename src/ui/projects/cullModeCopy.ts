@@ -146,3 +146,22 @@ export function cullCounterLabel(position: number, count: number, projectCount: 
   if (marked) parts.push(marked);
   return parts.join(' · ');
 }
+
+export type CullShow = 'all' | 'unflagged' | 'pick' | 'reject' | 'unrated';
+
+export const CULL_SHOW_LABEL = 'Photos to go through';
+export const CULL_SHOW_HINT = 'Choose which photos to go through (F)';
+/** The same words as the grid's own flag and rating filters. */
+export const CULL_SHOW_OPTIONS: ReadonlyArray<{ readonly value: CullShow; readonly label: string }> = [
+  { value: 'all', label: 'All Photos' },
+  { value: 'unflagged', label: 'Unflagged' },
+  { value: 'pick', label: 'Picks' },
+  { value: 'reject', label: 'Rejects' },
+  { value: 'unrated', label: 'Unrated' },
+];
+
+export function cullShows(show: CullShow, { flag, rating }: CullIdentity): boolean {
+  if (show === 'all') return true;
+  if (show === 'unrated') return rating === null;
+  return show === 'unflagged' ? flag === null : flag === show;
+}

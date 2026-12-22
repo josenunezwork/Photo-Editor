@@ -740,6 +740,13 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
 
 describe('CullMode with the mouse, and jumping through a long set', () => {
   const flagButton = (flag: 'pick' | 'reject') => document.querySelector<HTMLButtonElement>(`[data-cull-flag-${flag}]`)!;
+  const choose = async (name: string) => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    fireEvent.keyDown(window, { key: 'f' });
+    const option = [...document.querySelectorAll<HTMLElement>('[role="listbox"]:not([data-cull-film]) [role="option"]')].find((node) => node.textContent === name)!;
+    option.focus();
+    await act(async () => { fireEvent.keyDown(option, { key: 'Enter' }); });
+  };
   const openSet = async (id: string, docs: LibraryDocumentRef[], rememberPosition = false) => {
     const proj = await saveProject(makeProject(id, docs));
     useLibraryStore.setState({
@@ -838,6 +845,44 @@ describe('CullMode with the mouse, and jumping through a long set', () => {
     expect(currentId()).toBe('c');
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Every photo is flagged.');
     expect(document.querySelector('[data-cull-preview-kind]')?.textContent).toBe('Every photo is flagged.');
+  });
+
+  it('narrows Cull to unflagged photos with F, keeps marked ones in the set, saves every mark, and undoes one outside it', async () => {
+    await openSet('proj-show', [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta', { flag: 'pick' }), makeDoc('c', 'Gamma'), makeDoc('d', 'Delta')]);
+    const counter = () => document.querySelector('[data-cull-counter]')?.textContent;
+    fireEvent.keyDown(window, { key: 'x' });
+    expect(currentId()).toBe('b');
+    await choose('Unflagged');
+    // Beta is a pick, so the next unflagged photo comes up.
+    expect(currentId()).toBe('c');
+    expect(counter()).toBe('1 of 2 · 4 in project');
+    await waitFor(() => expect(document.querySelector('[role="listbox"]:not([data-cull-film])')).toBeNull());
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(currentId()).toBe('d');
+    expect(counter()).toBe('2 of 2 · 4 in project · 1 pick');
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-show'))!.documents.map((doc) => doc.flag ?? null)).toEqual(['reject', 'pick', 'pick', null]);
+    });
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(currentId()).toBe('c');
+    // Alpha was rejected before the choice: Undo shows every photo again and goes to it.
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(currentId()).toBe('a');
+    expect(counter()).toBe('1 of 4 · 1 pick');
+  });
+
+  it('returns to the photo on screen after a failed save took it to one the choice left out', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    await openSet('proj-show-fail', [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta', { flag: 'pick' }), makeDoc('c', 'Gamma'), makeDoc('d', 'Delta')]);
+    act(() => useLibraryStore.setState({ setDocumentFlag: () => new Promise((_resolve, reject) => { fail = reject; }) }));
+    fireEvent.keyDown(window, { key: 'x' });
+    await choose('Unflagged');
+    expect(currentId()).toBe('c');
+    await act(async () => fail(new Error('offline')));
+    expect(currentId()).toBe('a');
+    await act(async () => { fireEvent.click(document.querySelector('[data-cull-persistence-continue]')!); });
+    expect(currentId()).toBe('c');
   });
 
   it('says under the photo what Undo took back, until the next key', async () => {
