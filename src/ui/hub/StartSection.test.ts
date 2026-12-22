@@ -101,7 +101,7 @@ function projectFolderButton(): HTMLElement {
 describe('folderImportMeta', () => {
   it('offers real folder import only when directory picking is available', () => {
     expect(folderImportMeta(true)).toEqual({
-      actionLabel: START_SECTION_COPY.openFolderInTabs,
+      actionLabel: `${START_SECTION_COPY.openFolderInTabs}…`,
       ariaLabel: START_SECTION_COPY.openFolderInTabsAria,
       tooltip: importFolderTooltip(),
     });
@@ -110,7 +110,7 @@ describe('folderImportMeta', () => {
   it('describes the multi-file-picker fallback without promising folder traversal', () => {
     const fallback = folderImportMeta(false);
 
-    expect(fallback.actionLabel).toBe('Select Multiple Images');
+    expect(fallback.actionLabel).toBe('Select Multiple Images…');
     expect(fallback.ariaLabel).toBe('Select multiple images');
     expect(fallback.tooltip).toContain('multi-file picker');
     expect(fallback.tooltip.toLowerCase()).not.toContain('folder');
@@ -202,7 +202,7 @@ describe('StartSection', () => {
 
     await user.click(disclosure());
     const more = moreOptions(container);
-    expect(visibleLabel(within(more).getByRole('button', { name: 'Select multiple images' }))).toBe('Select Multiple Images');
+    expect(visibleLabel(within(more).getByRole('button', { name: 'Select multiple images' }))).toBe('Select Multiple Images…');
   });
 
   it('keeps Open Folder in Tabs on the old callback', async () => {
@@ -211,7 +211,7 @@ describe('StartSection', () => {
     const user = userEvent.setup();
     await user.click(disclosure());
     const button = within(moreOptions(container)).getByRole('button', { name: START_SECTION_COPY.openFolderInTabsAria });
-    expect(visibleLabel(button)).toBe(START_SECTION_COPY.openFolderInTabs);
+    expect(visibleLabel(button)).toBe('Open Folder in Tabs…');
     await user.click(button);
     expect(input.onImportFolder).toHaveBeenCalledOnce();
     expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
@@ -326,7 +326,7 @@ describe('StartSection', () => {
       'Paste an image from the clipboard',
       START_SECTION_COPY.openFolderInTabsAria,
     ]);
-    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas', 'Paste Image', START_SECTION_COPY.openFolderInTabs]);
+    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas…', 'Paste Image', 'Open Folder in Tabs…']);
     const cards = [...groups[1]!.querySelectorAll('div.grid > button')];
     expect(cards.map((card) => [...card.querySelectorAll('span')].map((span) => span.textContent))).toEqual([
       ['Quick Canvas', '1600 × 1000'],

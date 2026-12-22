@@ -22,6 +22,8 @@ describe('Hub whole-window drop overlay', () => {
     drag('dragenter');
     expect(screen.getByText(FIRST_RUN_COPY.dropTitle)).toBeTruthy();
     expect(screen.getByText(FIRST_RUN_COPY.dropDetail)).toBeTruthy();
+    // One photo opens in the editor, so the title must not promise a project.
+    expect(FIRST_RUN_COPY.dropTitle).toBe('Drop photos anywhere');
     drag('dragleave');
     expect(screen.queryByText(FIRST_RUN_COPY.dropTitle)).toBeNull();
   });

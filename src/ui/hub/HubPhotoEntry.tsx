@@ -6,7 +6,7 @@ import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/empt
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
-import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST, BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
@@ -45,14 +45,14 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-export const HUB_QUIET_BUTTON = `${BUTTON_GHOST} gap-2`;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
 function MoreGroup({ title, children, after }: { title: string; children: ReactNode; after?: ReactNode }) {
   return (
     <section aria-label={title}>
       <h3 className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>{title}</h3>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+      {/* Pulled left by the ghost padding, so icons sit under the heading and level with the size cards. */}
+      <div className="-ml-3 flex flex-wrap items-center gap-1">{children}</div>
       {after}
     </section>
   );
@@ -159,28 +159,31 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     <div className="py-8 [@media(max-height:760px)]:py-5" data-hub-photo-entry="welcome">
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
-      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border-2 border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
-        <h2 className="text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
+        <Images aria-hidden="true" className="h-6 w-6 text-muted" />
+        <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
+        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
-            <button className={prominent ? BUTTON_PRIMARY : BUTTON_SECONDARY} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={prominent ? BUTTON_PRIMARY_LARGE : BUTTON_SECONDARY_LARGE} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>
           {onImportFolderAsProject ? (
-            <button className={HUB_QUIET_BUTTON} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
-            </button>
+            <Tooltip content={START_SECTION_COPY.importFolderHint} side="bottom">
+              <button className={BUTTON_GHOST_LARGE} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
+                <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
+              </button>
+            </Tooltip>
           ) : null}
         </div>
-        <p className="mt-3 text-[12px] leading-5 text-muted">{FIRST_RUN_COPY.dropDetail}</p>
       </div>
 
       <section aria-label={FIRST_RUN_COPY.sampleRow} className="mx-auto mt-6 max-w-[480px]" data-start-sample-row="true">
         <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
         <div className="grid grid-cols-2 gap-5">
           <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
-            kind="photo" label={FIRST_RUN_COPY.samplePhoto}
+            hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto}
             button={{
               onClick: (event) => void openSamplePhoto(event.currentTarget),
               onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),
@@ -200,21 +203,21 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <span>{FIRST_RUN_COPY.more}</span>
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${more ? 'rotate-180' : ''}`} />
       </button></div>
-      <div className={more ? 'mx-auto mt-1 max-w-[480px]' : 'hidden'} id={HUB_ENTRY_MORE_ID} ref={drawerRef}>
+      <div className={more ? 'mx-auto mt-3 max-w-[480px] motion-safe:animate-fade-in' : 'hidden'} id={HUB_ENTRY_MORE_ID} ref={drawerRef}>
         <div className="mb-3 space-y-5" data-start-more-actions="true">
           {hasProjectsGroup ? (
             <MoreGroup title={FIRST_RUN_COPY.groupProjects}>
               {more ? <>
                 {onNewProject ? (
                   <Tooltip content={START_SECTION_COPY.projectsDescription} side="bottom">
-                    <button className={HUB_QUIET_BUTTON} data-start-new-project="true" onClick={onNewProject} type="button">
+                    <button className={BUTTON_GHOST} data-start-new-project="true" onClick={onNewProject} type="button">
                       <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.newProject}</span>
                     </button>
                   </Tooltip>
                 ) : null}
                 {canImportFromPhotos() ? (
                   <Tooltip content={PHOTOS_IMPORT_COPY.tooltip} side="bottom">
-                    <button className={HUB_QUIET_BUTTON} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
+                    <button className={BUTTON_GHOST} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
                       <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{PHOTOS_IMPORT_COPY.label}</span>
                     </button>
                   </Tooltip>
@@ -226,15 +229,17 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           <MoreGroup title={FIRST_RUN_COPY.groupBlankCanvas} after={moreGroups?.presets}>
             {more ? <>
               <Tooltip content={blank.tooltip} side="bottom">
-                <button aria-label={blank.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onOpenNewDocumentSetup} type="button" {...WARM}>
+                <button aria-label={blank.ariaLabel} className={BUTTON_GHOST} onClick={onOpenNewDocumentSetup} type="button" {...WARM}>
                   <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" /><span>{blank.label}</span>
                 </button>
               </Tooltip>
             </> : null}
             {more ? (
-              <button aria-label={paste.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onPasteImage} type="button" {...WARM}>
-                <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
-              </button>
+              <Tooltip content={paste.tooltip} side="bottom">
+                <button aria-label={paste.ariaLabel} className={BUTTON_GHOST} onClick={onPasteImage} type="button" {...WARM}>
+                  <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
+                </button>
+              </Tooltip>
             ) : null}
             {moreGroups?.blank}
           </MoreGroup>
@@ -242,9 +247,11 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           {onCreateSample || moreGroups?.samples ? (
             <MoreGroup title={FIRST_RUN_COPY.groupSamples} after={moreGroups?.samples}>
               {more && onCreateSample ? (
-                <button aria-label={sampleDocument.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onCreateSample} type="button" {...WARM}>
-                  <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
-                </button>
+                <Tooltip content={sampleDocument.tooltip} side="bottom">
+                  <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
+                    <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+                  </button>
+                </Tooltip>
               ) : null}
             </MoreGroup>
           ) : null}
