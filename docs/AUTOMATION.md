@@ -1862,7 +1862,8 @@ pixels. A color picture is refused as a mask. Nothing is enlarged unless you ask
 `--size 800` or `--size 1200x1500` sets the output size, `--no-upscale` makes that size a maximum, and `--upscale`
 enlarges to the profile's own size. The checks judge each photo at the size it was made. With `--mask-dir`, every photo
 in `report.json` has a `verdict` (`pass`, `look` or `held`) and a short `reason`, and `--json` prints the counts. A
-photo without a mask is cut out by the tool itself and is never better than `look`. `--keep-tone` records that light and
+photo without a mask is cut out by the tool itself and is never better than `look`. A mask name that fits two photos,
+such as `cup.png` for `cup.jpg` and `cup.png`, holds both: name that mask by SHA-256. `--keep-tone` records that light and
 color must not change; this command never changes them.
 
 The supplied `--mask-dir` matte or source alpha takes precedence. For opaque photographs, a near-uniform

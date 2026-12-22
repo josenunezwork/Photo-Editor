@@ -28,7 +28,7 @@ export function sizedProfile(profile: MarketplaceProfile, args: Pick<BatchArgs, 
 
 /** Whole-pixel placement at scale 1, so every product pixel is copied rather than resampled. */
 export function nativeTransform(transform: LayoutTransform): LayoutTransform {
-  if (transform.scale === 1 || transform.scale < 1 - 4 / Math.max(transform.canvas.width, transform.canvas.height)) return transform;
+  if (transform.scale < 1 - 4 / Math.max(transform.canvas.width, transform.canvas.height)) return transform;
   const { canvas, placedBox, scale } = transform;
   const box = { x: (placedBox.left - transform.translateX) / scale, y: (placedBox.top - transform.translateY) / scale,
     width: (placedBox.right - placedBox.left) / scale, height: (placedBox.bottom - placedBox.top) / scale };

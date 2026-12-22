@@ -21,9 +21,8 @@ export function photoAnswer(image: Pick<MarketplaceReportImage, 'error' | 'outpu
   const rules = image.outputs.flatMap(output => output.verdict.rules);
   const say = (level: 'fail' | 'warn') => [...new Set(rules.filter(entry => entry.verdict === level)
     .map(entry => entry.rule === 'segmentation' && image.segmentation?.reason ? image.segmentation.reason : PLAIN[entry.rule] ?? entry.rule))];
-  const failed = say('fail');
+  const failed = say('fail'), warned = say('warn');
+  if (maskExpected && image.segmentation?.route !== 'mask-dir') (failed.length ? failed : warned).unshift('No mask was found for this photo, so the tool made its own cut-out');
   if (failed.length) return { verdict: 'held', reason: failed.join('; ') };
-  const warned = say('warn');
-  if (maskExpected && image.segmentation?.route !== 'mask-dir') warned.unshift('No mask was found for this photo, so the tool made its own cut-out');
   return warned.length ? { verdict: 'look', reason: warned.join('; ') } : { verdict: 'pass', reason: null };
 }

@@ -28,7 +28,7 @@ import { assertEncodedFaithfully, nativeTransform, sizedProfile, upscaleAllowed 
 import { photoAnswer, type PhotoAnswer, type PhotoVerdict } from './photoVerdict';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
-import { suppliedCutout } from './suppliedMask';
+import { chooseMasks, suppliedCutout, type MaskChoice } from './suppliedMask';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
@@ -166,13 +166,14 @@ async function listInputs(inDir: string, limit: number | null, includeWebp: bool
 
 /** Stems are unique within a run: a second file with the same stem gets its extension appended. */
 function uniqueStems(files: readonly string[]): Map<string, string> {
+  // Compared without case: `Pot` and `pot` are one file on most Mac and Windows disks, so one output would replace the other.
   const seen = new Set<string>(); const out = new Map<string, string>();
   for (const file of files) {
     let stem = basename(file, extname(file)).replace(/[^A-Za-z0-9._-]+/g, '_') || 'image';
-    if (seen.has(stem)) stem = stem + '-' + extname(file).slice(1).toLowerCase();
+    if (seen.has(stem.toLowerCase())) stem = stem + '-' + extname(file).slice(1).toLowerCase();
     let n = 2; const base = stem;
-    while (seen.has(stem)) stem = base + '-' + (n++).toString();
-    seen.add(stem); out.set(file, stem);
+    while (seen.has(stem.toLowerCase())) stem = base + '-' + (n++).toString();
+    seen.add(stem.toLowerCase()); out.set(file, stem);
   }
   return out;
 }
@@ -248,6 +249,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const promptMap = await loadPromptMap(args.promptMap);
   const { files, skippedWebp } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
   const stems = uniqueStems(files);
+  const masks = args.maskDir ? chooseMasks(stems, await readdir(args.maskDir)) : null;
   await directory(join(outDir, 'images'));
   for (const profile of profiles) await directory(join(outDir, 'images', profile.id));
   if (journal) await directory(join(outDir, '.cells'));
@@ -300,7 +302,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const sourcePath = join(args.inDir, file);
       const bytes = await batchRead(sourcePath).catch(() => null);
       const digest = bytes && sha256Hex(bytes);
-      const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python };
+      const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python, ...(masks ? { maskChoice: masks.get(file)! } : {}) };
       const isolated = workers[workerIndex];
       const publish = (path: string, bytes: Uint8Array) => batchWrite(outDir, path, bytes);
       const run = async () => {
@@ -310,14 +312,14 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
         return image;
       };
       if (journal) {
-        const maskPaths = args.maskDir ? [digest + '.png', stem + '.png'].map(name => join(args.maskDir!, name)) : [];
+        const maskPaths = args.maskDir ? [digest + '.png', masks!.get(file)!.name ?? ''].filter(Boolean).map(name => join(args.maskDir!, name)) : [];
         const mask = await Promise.all(maskPaths.map(path => batchRead(path).then(sha256Hex, error => {
           if (!missing(error)) throw error;
           return null;
         })));
         const configuration = batchDigest({ toolRevisions, profiles, presetHash, stem, mask, sam: args.sam, sam31: args.sam31, textPrompt: args.textPrompt,
           extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy,
-          ...(args.maskDir ? { suppliedMask: 'as-given-v1', maskFeather: args.maskFeather ?? 0 } : {}) });
+          ...(args.maskDir ? { suppliedMask: 'as-given-v1', maskChoice: masks!.get(file), maskFeather: args.maskFeather ?? 0 } : {}) });
         let imageWork: ImageWork | undefined;
         const receipt = await journal.run(file, digest, configuration, 'marketplace', async () => {
           imageWork = await run();
@@ -411,6 +413,7 @@ export interface MarketplaceWork {
   readonly profiles: readonly MarketplaceProfile[]; readonly preset: ShadowPreset; readonly presetHash: string; readonly layoutMode: LayoutMode;
   readonly bytes: Uint8Array | null;
   readonly prompts: readonly string[];
+  readonly maskChoice?: MaskChoice;
   readonly python?: string;
 }
 
@@ -549,7 +552,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     const raster = { width: source.width, height: source.height, rgba };
     const pixels = source.width * source.height;
     const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.prompts, ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
-    let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir }));
+    let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir, maskChoice: input.maskChoice }));
     const cutoutRequest = async (mask: CoarseMask): Promise<ChildResponse> => {
       if (mask.local) {
         const foreground = new Uint8Array(pixels * 3);

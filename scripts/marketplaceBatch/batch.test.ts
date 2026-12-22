@@ -19,6 +19,7 @@ import { CSV_COLUMNS } from './csv';
 import { clutteredProductRgba, writeFixtureFolder } from './fixtures';
 import { runMarketplaceBatch, type BatchResult } from './pipeline';
 import { encodeMaskPng } from './segmentation';
+import { chooseMasks } from './suppliedMask';
 
 /** The fixture product's rounded box, one pixel inside its edge. */
 function productMask(width: number, height: number): Uint8Array {
@@ -293,6 +294,14 @@ child.on('close', (code) => process.exit(code ?? 1));
 `;
 
 describe('marketplace batch with supplied masks', () => {
+  it('never gives a photo the mask of a photo with a similar name', () => {
+    const photos = new Map([['Pot.jpg', 'Pot'], ['pot.png', 'pot-png'], ['a b.jpg', 'a_b'], ['a_b.jpg', 'a_b-jpg'], ['cup.jpg', 'cup'], ['cup.png', 'cup-png'], ['Mug.jpg', 'Mug']]);
+    const chosen = Object.fromEntries(chooseMasks(photos, ['pot.png', 'a_b.png', 'cup.png', 'mug.png']));
+    expect(chosen).toMatchObject({ 'Pot.jpg': { name: null }, 'pot.png': { name: 'pot.png' }, 'a b.jpg': { name: null }, 'a_b.jpg': { name: 'a_b.png' }, 'Mug.jpg': { name: 'mug.png' } });
+    expect(chosen['cup.jpg']!.conflict).toBeTruthy();
+    expect(chosen['cup.png']!.conflict).toBeTruthy();
+  });
+
   it('copies the masked product without enlarging it and never answers pass where no mask was used', async () => {
     const { report, verdicts } = await supplied;
     const images = report.images as (typeof report.images[number] & { verdict?: string; reason?: string })[];
