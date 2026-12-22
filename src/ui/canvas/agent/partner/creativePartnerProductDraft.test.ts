@@ -309,13 +309,13 @@ it.each([
   };
   const common = { sourceDocument, compiledDocument, renderer, context, signal };
   const draft = kind === 'subject'
-    ? await prepareSubjectFrameOrShadowPreviewDocumentV1({ ...common, frameSubject: subject, floorShadow: null, backdropRgb: null })
+    ? await prepareSubjectFrameOrShadowPreviewDocumentV1({ ...common, frameSubject: subject, floorShadow: null, backdropRgb: null, transparentBackdrop: false })
     : await prepareCreativePartnerProductPreviewV1({ ...common, edits: { frame: sized } });
   // Keep never sees the draft's smaller noise copy.
   const kept = kind === 'subject'
     ? await commitFullSizeSubjectFrameOrShadowKeepV1({
       beforeDocument: sourceDocument, afterModelDocument: sourceDocument, graph, guard, renderer, bridge: t.bridge,
-      frameSubject: subject, floorShadow: null, backdropRgb: null, context, hasModelAdjustments: true, signal,
+      frameSubject: subject, floorShadow: null, backdropRgb: null, transparentBackdrop: false, context, hasModelAdjustments: true, signal,
     })
     : await commitCreativePartnerProductDraftV1({ ...common, compiledDocument: sourceDocument, edits: { frame: sized }, graph, guard });
   expect(kept.code).toBe('committed');

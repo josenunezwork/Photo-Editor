@@ -255,6 +255,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
+  transparentBackdrop: boolean;
   context: SubjectFrameRenderContextV1;
   hasModelAdjustments: boolean;
   signal: AbortSignal;
@@ -265,7 +266,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
 > {
   const {
     beforeDocument, afterModelDocument, graph, guard, renderer, bridge,
-    frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
+    frameSubject, floorShadow, backdropRgb, transparentBackdrop, context, hasModelAdjustments, signal,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   const baseLayer = beforeDocument.layers[0];
@@ -318,7 +319,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     sourcePixels.width,
     sourcePixels.height,
     sourceAlphaCutout,
-    backdropRgb,
+    backdropRgb ?? (transparentBackdrop ? [0, 0, 0] : null),
     sweep,
   );
   if (!background) return { code: 'refused', reason: 'publication-refused' };
@@ -335,6 +336,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     background,
     sourceAlphaCutout,
     replaceBackdrop: backdropRgb !== null,
+    transparentBackdrop,
     frameSubject,
     floorShadow,
     targetWidth,
@@ -601,6 +603,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
         frameSubject: split.frameSubject,
         floorShadow: split.floorShadow,
         backdropRgb: split.backdropRgb,
+        transparentBackdrop: split.transparentBackdrop,
         context: input.subjectFrameContext,
         hasModelAdjustments,
         signal: input.signal,

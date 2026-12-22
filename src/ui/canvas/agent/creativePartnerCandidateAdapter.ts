@@ -758,6 +758,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         } else {
           const framed = await prepareSubjectFrameOrShadowPreviewDocumentV1({
             ...common, frameSubject: c.split.frameSubject, floorShadow: c.split.floorShadow, backdropRgb: c.split.backdropRgb,
+            transparentBackdrop: c.split.transparentBackdrop,
           });
           if (!framed) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
           preparedLayerIds.push(framed.previewLayerId);

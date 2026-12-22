@@ -1355,6 +1355,33 @@ it('keeps Undo beside the receipt after keeping a mixed result', async () => {
   expect(onUndo).toHaveBeenCalledOnce();
 });
 
+it('lists every part left out beside a draft when one of them is unclear, and names only the draft beside Keep', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const [made] = checked.brief!.clauses;
+  const clause = (clauseId: string, wording: string, support: 'guided' | 'needs-clarification', operation: typeof made.operation) =>
+    ({ ...made!, clauseId, wording, support, operation, assessment: 'unserved' as const });
+  const centre = clause('centre', 'center the product', 'guided', { kind: 'frame-subject', marginPermille: 75, square: 0 });
+  const brighter = clause('brighter', 'make it 20% brighter', 'needs-clarification', null);
+  const blurred = { ...made!, wording: 'blur the background' };
+  const change = 'Blurred the background.', left = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, false);
+  const view: CreativeAssignmentViewV1 = { ...checked, brief: { ...checked.brief!, clauses: [centre, brighter, blurred] },
+    decision: { kind: 'partial', decisionId: 'review', attempt: creativeAssignmentAttemptFixtureV1(),
+      branchIds: [checked.currentDraft!.branchId], clauseIds: ['centre', 'brighter'], delegatedResolutionAllowed: false },
+    reply: { kind: 'draft', text: `${change} One part wasn’t applied here. ${left}`, change, parts: [], skipped: [centre.wording, brighter.wording] } };
+  const text = `${centre.wording} and ${brighter.wording} and ${blurred.wording}`, onReply = vi.fn();
+  const input = props({ view, messages: [{ id: 'one', role: 'user', text }], onReply });
+  const mounted = render(<AskExperience {...input} />);
+  const [reply, replyDrafted] = onReply.mock.lastCall!;
+  mounted.rerender(<AskExperience {...input} messages={[{ id: 'one', role: 'user', text, reply, replyDrafted }]} />);
+  const open = within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone }));
+  expect(open.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    expect.stringContaining(centre.wording), expect.stringContaining(brighter.wording)]);
+  expect(open.queryByText(ASK_SUPPORT_COPY.guided)).toBeNull();
+  expect(reply).toContain(brighter.wording);
+  expect(reply).not.toContain(blurred.wording);
+  expect(document.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('Blurred the background');
+});
+
 it('does not retain the old reply while a successor is queued or still rendering', async () => {
   const base = await creativeAssignmentCheckedViewFixtureV1();
   const onReply = vi.fn();

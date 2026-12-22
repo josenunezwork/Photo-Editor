@@ -4,7 +4,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import {
   isSizedProductFrameV1, PRODUCT_FRAME_MAX_ENLARGEMENT_V1, type SizedProductFrameV1,
 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
-import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1, isContactShadowV1, type ContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -35,7 +35,7 @@ type ProductSource = Readonly<{
   sweep: ReturnType<typeof estimateStudioSweepField>;
 }>;
 type Frame = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' }>;
-type ProductEdits = Readonly<{ frame?: Frame; shadow?: ContactShadowV1; backdrop?: readonly [number, number, number] }>;
+type ProductEdits = Readonly<{ frame?: Frame; shadow?: ContactShadowV1; backdrop?: readonly [number, number, number]; transparent?: boolean }>;
 type ProductResource = Readonly<{ layer: Layer; pixels: Uint8Array }>;
 export type ProductDraftRefusal = 'noSubject' | 'enlargement' | 'noFloor' | 'layered';
 
@@ -43,9 +43,9 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   const frame = graph.operations.find(op => op.kind === 'frame-subject');
   const shadow = graph.operations.find(op => op.kind === 'floor-shadow');
   if (!isSizedProductFrameV1(frame) && !isContactShadowV1(shadow)) return null;
-  const fill = findSolidSubjectBackdropV1(graph);
-  const backdrop = fill ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
-  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop };
+  const fill = findSubjectBackdropV1(graph), transparent = fill?.transparentPermille === 1000;
+  const backdrop = fill && !transparent ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
+  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop, transparent };
 }
 
 function productRaster(document: Document): Layer | null {
@@ -272,7 +272,7 @@ function buildProductDraft(
   if (!base || !bounds) return null;
   const { frame, shadow } = edits;
   const resources: ProductResource[] = [];
-  if (!frame && !edits.backdrop) {
+  if (!frame && !edits.backdrop && !edits.transparent) {
     if (!shadow || !hasRoomBelow(bounds, pixels.height)) return null;
     const resource = shadowResource(pixels, bounds, shadow, document.width / pixels.width, 0, 0);
     if (!resource) return null;
@@ -292,11 +292,15 @@ function buildProductDraft(
     background: source.backdrop, sweep: source.sweep, sourceAlphaCutout: source.sourceAlphaCutout,
   });
   for (let i = 0; i < cutout.alpha.length; i++) cutout.foreground[i * 4 + 3] = Math.round(cutout.alpha[i]! * 255);
-  const plate = createRasterLayer({
-    name: backdrop.every(channel => channel === 255) ? PRODUCT_DRAFT_COPY.whiteLayer : PRODUCT_DRAFT_COPY.backgroundLayer,
-    width: canvas.width, height: canvas.height, sourceSize: { w: 1, h: 1 },
-  });
-  resources.push({ layer: plate, pixels: new Uint8Array([...backdrop, 255]) });
+  // A cut-out that is only moved stays one. A sized listing frame or an extension to a square fills in behind it.
+  const seeThrough = edits.transparent || source.sourceAlphaCutout && !edits.backdrop && !sizedFrame && frame?.square !== 1;
+  if (!seeThrough) {
+    const plate = createRasterLayer({
+      name: backdrop.every(channel => channel === 255) ? PRODUCT_DRAFT_COPY.whiteLayer : PRODUCT_DRAFT_COPY.backgroundLayer,
+      width: canvas.width, height: canvas.height, sourceSize: { w: 1, h: 1 },
+    });
+    resources.push({ layer: plate, pixels: new Uint8Array([...backdrop, 255]) });
+  }
   if (shadow) {
     const resource = shadowResource(pixels, bounds, shadow, layout.scale, layout.translateX, layout.translateY);
     if (!resource) return null;
@@ -376,7 +380,7 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
   if (!guard.current()) return refused('stale-source');
   if (!base || !source) return refused('publication-refused');
 
-  const separate = Boolean(edits.frame || edits.backdrop);
+  const separate = Boolean(edits.frame || edits.backdrop || edits.transparent);
   const alphaFromMatte = source.sourceAlphaCutout ? null : await context.getFullAlpha(signal);
   if (signal.aborted) return refused('cancelled');
   if (!guard.current()) return refused('stale-source');

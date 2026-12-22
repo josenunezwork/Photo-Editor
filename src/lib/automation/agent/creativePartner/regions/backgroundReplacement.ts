@@ -21,15 +21,21 @@ export interface FloorShadowIntentV1 {
   readonly strengthPermille: number;
 }
 
-type SolidBackdropOperationV1 = Extract<CreativeAssignmentOperationV1, { kind: 'color-fill' }>
+type SubjectBackdropOperationV1 = Extract<CreativeAssignmentOperationV1, { kind: 'color-fill' }>
   & Readonly<{ scope: { kind: 'region'; regionId: string } }>;
 
-export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SolidBackdropOperationV1 | null {
+/** The one fill that replaces the background whole: a solid colour (`transparentPermille` 0) or see-through (1000). */
+export function findSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SubjectBackdropOperationV1 | null {
   const fills = graph.operations.filter(op => op.kind === 'color-fill');
   const fill = fills.length === 1 ? fills[0] : null;
   return fill?.kind === 'color-fill' && fill.scope.kind === 'region'
-    && fill.opacityPermille === 1000 && fill.transparentPermille === 0
+    && fill.opacityPermille === 1000 && (fill.transparentPermille === 0 || fill.transparentPermille === 1000)
     ? { ...fill, scope: fill.scope } : null;
+}
+
+export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SubjectBackdropOperationV1 | null {
+  const backdrop = findSubjectBackdropV1(graph);
+  return backdrop?.transparentPermille === 0 ? backdrop : null;
 }
 
 const PRODUCT_NOUN = '(?:(?:the )?(?:product|subject|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|locker|mailbox)|it)';

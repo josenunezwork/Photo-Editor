@@ -17,11 +17,12 @@ import {
   type DenoiseOperationValueV1,
   type StraightenOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { srgbToLinear } from '@/lib/color/color';
+import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
@@ -58,6 +59,8 @@ export interface SplitCreativeAssignmentGraphV1 {
   /** “Lift this” / “duplicate this”: the marked region's pixels onto a new layer at Keep; the draft changes nothing. */
   readonly layerFromArea: Readonly<{ cut: boolean; regionId: string }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
+  /** The background is removed in the same draft: the product is moved or shaded with nothing behind it. */
+  readonly transparentBackdrop: boolean;
   readonly changesDocumentPixelsOrGeometry: boolean;
 }
 
@@ -72,7 +75,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
   let layerFromArea: SplitCreativeAssignmentGraphV1['layerFromArea'] = null;
   const backdrop = operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
-    ? findSolidSubjectBackdropV1(graph) : null;
+    ? findSubjectBackdropV1(graph) : null;
   const mappedOperations = operations.filter(op => {
     if (op.kind === 'crop') {
       if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || (op.outputSquarePixels ?? 0) > 0) {
@@ -139,7 +142,8 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     floorShadow,
     markRemoval,
     layerFromArea,
-    backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
+    backdropRgb: backdrop?.transparentPermille === 0 ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
+    transparentBackdrop: backdrop?.transparentPermille === 1000,
     changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null || layerFromArea !== null,
   };
 }
@@ -471,6 +475,25 @@ export function resolveBackdropRgbForSubjectFrame(
   return null;
 }
 
+/** The product at its own coverage with nothing behind it, over a floor shadow drawn as black that is see-through too. */
+function seeThroughProductPixels(width: number, height: number, alpha: Float32Array, shadowStrength: number | null,
+  linearColour: (pixel: number, channel: number) => number): Uint8Array {
+  const shadow = shadowStrength === null ? null : buildRebuiltShadowField(alpha, width, height, shadowStrength, true);
+  const out = new Uint8Array(width * height * 4);
+  for (let pixel = 0; pixel < alpha.length; pixel += 1) {
+    const covered = alpha[pixel]!, total = covered + (1 - covered) * (shadow?.[pixel] ?? 0);
+    const at = pixel * 4;
+    out[at + 3] = Math.round(total * 255);
+    if (covered === 0 || out[at + 3] === 0) continue;
+    for (let channel = 0; channel < 3; channel += 1) {
+      out[at + channel] = encodeLinearFrameFast(Math.min(1, covered * linearColour(pixel, channel) / total));
+    }
+  }
+  return out;
+}
+
+const SRGB8_LINEAR = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinear(byte / 255));
+
 export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   width: number;
   height: number;
@@ -479,6 +502,8 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   background: readonly [number, number, number];
   sourceAlphaCutout: boolean;
   replaceBackdrop: boolean;
+  /** The background is removed in this draft. A photo that is already a cut-out stays one without it. */
+  transparentBackdrop: boolean;
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   targetWidth: number;
@@ -488,9 +513,21 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, replaceBackdrop, frameSubject, floorShadow, targetWidth, targetHeight } = input;
   const sweep = input.sweep !== undefined ? input.sweep : (sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba }));
   const shadowStrength = floorShadow ? floorShadow.strengthPermille / 500 : 1;
+  // Only an extension to a square fills in behind a cut-out: its new room is the request.
+  const seeThrough = input.transparentBackdrop || sourceAlphaCutout && !replaceBackdrop && frameSubject?.square !== 1;
+  const frameSeeThrough = (targetFill: number) => {
+    const framed = frameSubjectOnBackground({
+      width, height, rgba, subjectAlpha, background: [0, 0, 0], sourceHasStraightAlpha: sourceAlphaCutout,
+      targetSize: { width: targetWidth, height: targetHeight }, targetFill, shadow: 'none', sweep,
+    });
+    // Over black, each channel is the product's own light times its coverage.
+    return { width: framed.width, height: framed.height, rgba: seeThroughProductPixels(framed.width, framed.height, framed.alpha,
+      floorShadow ? shadowStrength : null, (pixel, channel) => SRGB8_LINEAR[framed.rgba[pixel * 4 + channel]!]! / framed.alpha[pixel]!) };
+  };
   try {
     if (frameSubject) {
       const targetFill = Math.max(0.3, Math.min(0.96, 1 - 2 * (frameSubject.marginPermille / 1000)));
+      if (seeThrough) return frameSeeThrough(targetFill);
       const framed = frameSubjectOnBackground({
         width,
         height,
@@ -508,13 +545,14 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
       return { width: framed.width, height: framed.height, rgba: framed.rgba };
     }
     if (floorShadow) {
-      if (!sourceAlphaCutout && !replaceBackdrop) {
+      if (!sourceAlphaCutout && !replaceBackdrop && !seeThrough) {
         return { width, height, rgba: addSubjectContactShadow(width, height, rgba, subjectAlpha, shadowStrength) };
       }
       const bbox = wholeProductBounds(subjectAlpha, { width, height });
       const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
       // Tightly cropped cutouts touching the bottom edge need a subtle floor margin so the rebuilt shadow is visible.
       if (bbox && sourceAlphaCutout && bbox.y + bbox.height - 1 >= height - borderBand) {
+        if (seeThrough) return frameSeeThrough(0.88);
         const framed = frameSubjectOnBackground({
           width,
           height,
@@ -530,6 +568,12 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
           sweep: null,
         });
         return { width: framed.width, height: framed.height, rgba: framed.rgba };
+      }
+      if (seeThrough) {
+        const cutout = sourceAlphaCutout ? { foreground: rgba, alpha: Float32Array.from(subjectAlpha, value => value / 255) }
+          : replaceSubjectBackground({ width, height, rgba, subjectAlpha, background: [0, 0, 0], shadow: 'none', sweep });
+        return { width, height, rgba: seeThroughProductPixels(width, height, cutout.alpha, shadowStrength,
+          (pixel, channel) => SRGB8_LINEAR[cutout.foreground[pixel * 4 + channel]!]!) };
       }
       const shadowed = replaceSubjectBackground({
         width,
@@ -558,10 +602,11 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
+  transparentBackdrop: boolean;
   context: SubjectFrameRenderContextV1;
   signal: AbortSignal;
 }>): Promise<Readonly<{ document: Document; previewLayerId: string }> | null> {
-  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, backdropRgb, context, signal } = input;
+  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, backdropRgb, transparentBackdrop, context, signal } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
   const working = await context.getWorking(signal);
@@ -584,7 +629,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     sample.width,
     sample.height,
     sourceAlphaCutout,
-    backdropRgb,
+    backdropRgb ?? (transparentBackdrop ? [0, 0, 0] : null),
     sweep,
   );
   if (!background) return null;
@@ -608,6 +653,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     background,
     sourceAlphaCutout,
     replaceBackdrop: backdropRgb !== null,
+    transparentBackdrop,
     frameSubject,
     floorShadow,
     targetWidth: previewW,

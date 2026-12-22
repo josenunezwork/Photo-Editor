@@ -14,7 +14,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
@@ -749,7 +749,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     }
     const clauses = interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable'
       && clause.operation && isProductEdit(clause.operation) ? { ...clause, support: 'guided' as const, assessment: 'unserved' as const } : clause);
-    const graph = parseCreativeAssignmentGraphV1({ ...interpreted.graph, operations });
+    // With one edit left there is no order to keep. Left in, the next look would count as said with the crop and lie on the backdrop too.
+    const { operationOrder, ...rest } = interpreted.graph;
+    const graph = parseCreativeAssignmentGraphV1({ ...rest, operations,
+      ...(operationOrder && (operations.length > 1 || request.graph.operationOrder) ? { operationOrder } : {}) });
     const brief = parseCreativeAssignmentBriefV1({ ...interpreted.brief, clauses });
     return graph && brief ? { ...interpreted, graph, brief }
       : refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ operations, clauses })));
@@ -1306,7 +1309,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             refusalCause = preparation.missingProductCause();
             return refused('unsupported');
           }
-          if (!working.sourceAlphaCutout && !findSolidSubjectBackdropV1(request.graph)) {
+          if (!working.sourceAlphaCutout && !findSubjectBackdropV1(request.graph)) {
             const sample = await readSample();
             if (signal.aborted) return refused('cancelled');
             const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
@@ -2145,7 +2148,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // native strategy follows the capability registry rather than a second constant.
     nativeStrategy: creativePartnerNativeStrategyV1(),
     resolveSubjectFrameContext: graph => {
-      const backdrop = findSolidSubjectBackdropV1(graph);
+      const backdrop = findSubjectBackdropV1(graph);
       if (backdrop) {
         const binding = graph.regions.find(region => region.regionId === backdrop.scope.regionId);
         if (!binding || !inferredBackdropAcceptanceIds.has(binding.acceptanceId)) return null;
