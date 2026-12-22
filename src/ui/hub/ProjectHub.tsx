@@ -918,6 +918,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {projectsCountLabel ? (
           <span
             className={clsx('numeric shrink-0 whitespace-nowrap text-[11px] text-secondary', mobileSearchOpen && 'max-sm:hidden')}
+            aria-label={PROJECTS_SECTION_COPY.projectCountSpoken(projectsCountLabel)}
             data-project-count
           >
             {projectsCountLabel}

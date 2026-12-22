@@ -234,12 +234,11 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. It carries the project count (*"1 project"* /
-*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **Brand Kits**, **New Project…**,
-**Import Folder…** (the one filled button) and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
-Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
-This Device** button appears just before **New Project…** when this browser has not agreed to keep your
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort projects** control, **New Project…**,
+**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+Once a colour filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
+This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
 **Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated

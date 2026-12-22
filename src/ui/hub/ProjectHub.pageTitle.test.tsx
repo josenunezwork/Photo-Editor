@@ -115,6 +115,8 @@ describe('Project Hub header title', () => {
     const count = header.querySelector('[data-project-count]')!;
     expect(count).not.toBeNull();
     expect(count.textContent).toBe(PROJECTS_SECTION_COPY.projectCountLabel(44, 44, 0));
+    expect(count.textContent).toBe('44');
+    expect(count.getAttribute('aria-label')).toBe('44 projects');
     expect(count.className).toContain('text-secondary');
     expect(h1.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

@@ -103,15 +103,20 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    * colour chips that narrow the grid beneath it — "12 projects" over two cards,
    * or over "No projects match the red color tag." — and it excluded the cloud
    * cards the pane renders, so a signed-in user on a new device read "0 projects"
-   * above five of them. The shipped "N projects" wording is returned verbatim
-   * when nothing narrows the grid and no cloud cards render, so the default
-   * offline experience reads exactly as it did.
+   * above five of them. The bar sits beside the rail's own "Projects" item and
+   * the page title, so it carries the numbers alone ("30", "12 of 30").
    */
   projectCountLabel: (shown: number, total: number, cloud: number): string => {
-    const base = shown === total
-      ? countNoun(total, 'project')
-      : `${shown.toString()} of ${countNoun(total, 'project')}`;
+    const base = shown === total ? total.toString() : `${shown.toString()} of ${total.toString()}`;
     return cloud > 0 ? `${base} · ${cloud.toString()} in cloud` : base;
+  },
+  /** The top bar shows `projectCountLabel`'s bare numbers; a screen reader still hears the words ("30 projects", "12 of 30 projects", "30 projects · 5 in cloud"). */
+  projectCountSpoken: (label: string): string => {
+    const match = /^(\d+)(?: of (\d+))?((?: · .*)?)$/.exec(label);
+    if (!match) return label;
+    const total = Number(match[2] ?? match[1]);
+    const head = match[2] === undefined ? countNoun(total, 'project') : `${match[1]!} of ${countNoun(total, 'project')}`;
+    return `${head}${match[3]!}`;
   },
 });
 
