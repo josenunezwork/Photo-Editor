@@ -1330,12 +1330,9 @@ export function CullMode() {
   const headerControlsBlocked = persistenceFailure !== null || closing || isComplete;
   const filmstripBlocked = persistenceFailure !== null || closing;
 
-  // The band's tally reads optimistic + durable flags so the last mark is counted immediately.
-  const completeCounts = useMemo(
-    () => (isComplete ? cullTally(displayDocuments.map(documentFlag)) : null),
-    [displayDocuments, isComplete],
-  );
-  const completeTally = completeCounts ? cullTallySummary(completeCounts) : '';
+  // Reads optimistic + durable flags, so the header and the end band count a mark as soon as it is made.
+  const tally = useMemo(() => cullTally(displayDocuments.map(documentFlag)), [displayDocuments]);
+  const completeTally = cullTallySummary(tally);
 
   // Done is the next step once every photo is sorted, so it takes focus.
   useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
@@ -1352,11 +1349,11 @@ export function CullMode() {
     trapModalTabKey(event, rootRef.current);
   };
 
-  // The counter starts with the "N of M" text (a wave-1 e2e contract) and only adds the project size after it;
+  // The counter starts with the "N of M" text (a wave-1 e2e contract) and only adds the project size and marks after it;
   // the project + document title and the rating/flag state read out beside it.
   const counterLabel = useMemo(
-    () => cullCounterLabel(safeIndex + 1, count, projectDocuments.length),
-    [safeIndex, count, projectDocuments.length],
+    () => cullCounterLabel(safeIndex + 1, count, projectDocuments.length, tally),
+    [safeIndex, count, projectDocuments.length, tally],
   );
   const ratingFlagReadout = useMemo(() => {
     const parts: string[] = [];
@@ -1768,12 +1765,12 @@ export function CullMode() {
         {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
-      {isComplete && completeCounts ? (
+      {isComplete ? (
         <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
           <div className="flex min-w-0 items-center gap-3">
             <DialogIconTile icon={Check} tone="success" />
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
+              <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, tally)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
             </div>
           </div>
@@ -1781,7 +1778,7 @@ export function CullMode() {
             <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
               {CULL_REENTER_LABEL}
             </button>
-            {completeCounts.rejects > 0 && projectId ? (
+            {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
                 data-cull-show-rejects="true"
@@ -1791,7 +1788,7 @@ export function CullMode() {
                 {CULL_SHOW_REJECTS_LABEL}
               </button>
             ) : null}
-            {completeCounts.picks > 0 && projectId ? (
+            {tally.picks > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
                 data-cull-show-picks="true"

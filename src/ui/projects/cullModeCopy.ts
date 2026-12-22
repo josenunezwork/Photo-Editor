@@ -121,9 +121,15 @@ export function cullFocusPhoto(sideLabel: string, title: string): string {
   return `Focus ${sideLabel.toLowerCase()} “${title}”`;
 }
 
-/** The header counter: "3 of 12", plus the project's size when Cull was opened on a smaller set (a filter was on). */
-export function cullCounterLabel(position: number, count: number, projectCount: number): string {
+/**
+ * The header counter: "3 of 12 · 2 picks · 1 reject", with the project's size after the position when Cull was opened
+ * on a smaller set (a filter was on). The marks are the running result; unflagged photos are counted at the end only.
+ */
+export function cullCounterLabel(position: number, count: number, projectCount: number, tally?: CullTally): string {
   if (count === 0) return '';
-  const base = `${position.toString()} of ${count.toString()}`;
-  return count < projectCount ? `${base} · ${projectCount.toString()} in project` : base;
+  const parts = [`${position.toString()} of ${count.toString()}`];
+  if (count < projectCount) parts.push(`${projectCount.toString()} in project`);
+  const marked = tally ? cullTallySummary({ ...tally, unflagged: 0 }) : '';
+  if (marked) parts.push(marked);
+  return parts.join(' · ');
 }

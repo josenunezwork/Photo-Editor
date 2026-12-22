@@ -86,6 +86,8 @@ describe('CullMode end band', () => {
     expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
+    // The header carried the same marks all along.
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('5 of 5 · 2 picks · 2 rejects');
     // The sentence is the one summary: visible secondary text under the heading, no stat block beside it.
     expect(band?.querySelector('[data-cull-complete-tally]')?.className).not.toContain('sr-only');
     expect(band?.querySelector('[data-cull-complete-tally]')?.className).toContain('text-[12px]');
