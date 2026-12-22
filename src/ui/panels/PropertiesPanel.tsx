@@ -1491,7 +1491,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <SearchInput
               className="h-7 min-w-0 flex-1"
               clearLabel="Clear look preset search"
-              countLabel={visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString()}
+              countLabel={lookPresetSearch.trim() ? visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString() : undefined}
               countTooltip={
                 visibleLookPresetCount.toString() +
                 ' of ' +

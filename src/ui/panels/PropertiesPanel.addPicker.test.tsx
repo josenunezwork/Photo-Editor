@@ -112,6 +112,17 @@ describe('Inspector Add pickers', () => {
     await waitFor(() => expect(globalThis.document.activeElement).toBe(add));
   });
 
+  it('counts the looks once: on the row at rest, in the field while searching', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, looks: true });
+    renderInspector();
+    const looks = globalThis.document.querySelector<HTMLElement>('[data-inspector-section="looks"]')!;
+    expect(within(looks).getByText(/^\d+ looks$/u)).toBeTruthy();
+    expect(within(looks).queryByText(/^\d+\/\d+$/u)).toBeNull();
+    fireEvent.change(within(looks).getByRole('searchbox', { name: 'Search look presets' }), { target: { value: 'Vivid' } });
+    expect(within(looks).getByText(/^\d+\/\d+$/u)).toBeTruthy();
+  });
+
   it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     renderInspector();
