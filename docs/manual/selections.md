@@ -222,12 +222,10 @@ as `feather N px`, and what a stored selection carries when you save it.
 | **Select ▸ None** | **Cmd/Ctrl+D** | Clears the selection entirely (back to unrestricted). History: `Select none` |
 | **Select ▸ Invert** | **Shift+Cmd/Ctrl+I** | Replaces each value with `1 − value`. History: `Invert selection` |
 
-All three are disabled without an open document. The shortcuts are ignored while a text field has
-focus.
+All three are disabled without an open document, and **Invert** is off while nothing is selected. The
+shortcuts are ignored while a text field has focus.
 
-Invert is a literal per-pixel inversion, with no special case for the empty state. Inverting when
-nothing is selected produces an *empty* selection, not a full one; inverting a full **Select All**
-produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
+Inverting a full **Select All** produces an *empty* selection. A plain click with Marquee or Lasso lets it go. See [What can go wrong](#what-can-go-wrong).
 
 ### Feather…, Grow…, Shrink…, Border…
 
@@ -608,11 +606,9 @@ sample."). A colour that matches nothing gives an empty selection.
 
 ## What can go wrong
 
-**"I inverted and now nothing paints."** Invert is a literal `1 − value` with no empty-state special
-case. Inverting when nothing is selected, or inverting a full **Select All**, leaves an *empty*
-selection: every pixel at 0. The status bar reads "No selection" because the bounds are empty, but
-paint strokes are still being multiplied by zero, so nothing appears. Press **Cmd/Ctrl+D**
-(**Select ▸ None**) to clear the mask completely and restore unrestricted editing.
+**"I inverted and now nothing paints."** Inverting a full **Select All** leaves an *empty* selection:
+every pixel at 0, so edits change nothing. The note at the bottom of the canvas says so. Click the photo
+with Marquee or Lasso, or press **Cmd/Ctrl+D** (**Select ▸ None**), to clear it.
 
 **The Magic Wand does nothing when I click.** The wand needs an active, unlocked **raster** layer,
 even in **Merged** mode. If the active layer is a group, an adjustment layer, or locked, the click is

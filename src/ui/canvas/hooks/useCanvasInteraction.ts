@@ -5588,7 +5588,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         combineMode,
         'Polygon lasso select',
       );
-    } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+    } else if (combineMode === 'replace' && currentDocument.selection) {
       useEditorStore.getState().selectNone();
     }
   }, [applySelection, finishLassoTrace, toolOptions.featherRadius, toolOptions.selectionMode]);
@@ -5622,7 +5622,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Magnetic lasso select',
           );
-        } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+        } else if (combineMode === 'replace' && currentDocument.selection) {
           useEditorStore.getState().selectNone();
         }
       }
@@ -8632,10 +8632,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Marquee select',
           );
-        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+        } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
-      } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+      } else if (!cancelled && combineMode === 'replace' && document.selection) {
         // A plain click that drew nothing lets go of the selection.
         useEditorStore.getState().selectNone();
       }
@@ -8667,7 +8667,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       lassoGestureRef.current = null;
       if (lassoPressIsClick(interaction.points, viewport.zoom)) {
         // A plain click lets go of the selection; a combining click changes nothing.
-        if (!cancelled && combineMode === 'replace' && document.selection?.bounds) useEditorStore.getState().selectNone();
+        if (!cancelled && combineMode === 'replace' && document.selection) useEditorStore.getState().selectNone();
       } else if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         if (selection.bounds) {
@@ -8676,7 +8676,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Lasso select',
           );
-        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+        } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
       }
