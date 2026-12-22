@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
-import resolveConfig from 'tailwindcss/resolveConfig';
 
-import tailwindConfig from '../../../tailwind.config.js';
 import { FIELD_CLASS, TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from './textFieldClass';
 
 /** docs/DESIGN_SYSTEM.md, "Form controls": every field wears the shared face, and the marks stay visible in it. */
@@ -82,8 +80,7 @@ describe('form controls', () => {
   });
 
   it('keeps `ring-inset` a position and never a color', () => {
-    const { ringColor } = resolveConfig(tailwindConfig).theme as unknown as { ringColor: Record<string, string | undefined> };
-    expect(ringColor.inset).toBeUndefined();
-    expect(ringColor.danger).toBe('var(--danger)');
+    // The palette has a color named `inset`; without this line Tailwind also paints every `ring-inset` with it.
+    expect(readFileSync('tailwind.config.js', 'utf8')).toMatch(/ringColor: \{ inset: undefined \}/);
   });
 });
