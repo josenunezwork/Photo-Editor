@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -234,7 +235,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   };
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
     <div className="min-w-0 flex-1 space-y-1.5"><p className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${Math.min(100, (doneCount / Math.max(1, items.length)) * 100)}%` }} /></div>}</div>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={(doneCount / Math.max(1, items.length)) * 100} /></div>}</div>
     {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <>
       <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
       {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}

@@ -1,6 +1,7 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { BEFORE_COPY, BeforePill } from '@/ui/primitives/beforeCompare';
@@ -2011,11 +2012,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </AskTip>
         </div>
         {progressShare !== null ? (
-          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-input" aria-hidden="true">
-            <div
-              className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
-              style={{ width: `${Math.round(Math.min(1, progressShare) * 100)}%` }}
-            />
+          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-input" aria-hidden="true">
+            <ProgressFill percent={progressShare * 100} tone="bg-ask" />
           </div>
         ) : null}
       </header>

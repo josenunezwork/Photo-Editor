@@ -94,7 +94,7 @@ export function AiTreatmentRunOverlay({ onVisibilityChange }: AiTreatmentRunOver
       data-ai-treatment-run={detail.runId}
     >
       <div className="flex items-start gap-2">
-        {failed ? <CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : detail.stage === 'completed' ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> : <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>}
+        {failed ? <CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : detail.stage === 'completed' ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-done text-accent" /> : <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>}
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-semibold">{statusTitle(detail.stage)}</p>
           <p className="mt-0.5 truncate text-[11px] text-secondary">{detail.targetName} · {aiTreatmentProgressLabel(detail)}</p>

@@ -52,7 +52,7 @@ const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}, ${DRAFT_ROW_SEATS}, 
 /** `RulerOverlay`'s `w-7` vertical strip, present whenever the horizontal ruler is. */
 const VERTICAL_RULER_WIDTH_PX = 28;
 /** The fit inset eases over this long when the draft bar starts or stops needing room. */
-const DRAFT_EASE_MS = 200;
+const DRAFT_EASE_MS = MOTION_MS.move;
 const ZERO_INSETS: CanvasFitInsets = { top: 0, bottom: 0 };
 
 function containsFitSeat(node: Node): boolean {

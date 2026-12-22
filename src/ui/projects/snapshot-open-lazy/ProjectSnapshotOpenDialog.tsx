@@ -14,6 +14,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DialogChoiceCards,
@@ -283,10 +284,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
             className="h-1.5 w-full overflow-hidden rounded-full bg-control-fill"
             role="progressbar"
           >
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-              style={{ width: `${Math.round(progressRatio * 100).toString()}%` }}
-            />
+            <ProgressFill percent={progressRatio * 100} />
           </div>
         </div>
       ) : null}

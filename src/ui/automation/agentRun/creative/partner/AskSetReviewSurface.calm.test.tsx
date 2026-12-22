@@ -86,7 +86,7 @@ it('dims only the picture of a skipped photo', () => {
 
 it('shows how far Keep has got on the header rule', () => {
   renderStrict(<AskSetReviewSurface {...props(view([tile(1), tile(2)], { keepingAll: true, keepProgress: { done: 1, total: 2 } }))} />);
-  expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > div')!.style.width).toBe('50%');
+  expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > span')!.style.transform).toBe('translateX(-50%)');
 });
 
 it('says skipped when every photo is skipped, and speaks but does not repeat the kept count', () => {

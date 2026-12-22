@@ -27,7 +27,7 @@ const messageLabels: Record<TextFormatField, string> = {
 
 const SCRUB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 const GLYPH_TILE = 'pointer-events-none relative grid h-8 w-10 shrink-0 place-items-center overflow-hidden rounded bg-elevated text-primary shadow-[inset_0_0_0_1px_var(--hairline)]';
-const GLYPH_EASE = 'transition-[font-size,font-weight,transform] duration-150 ease-pro motion-reduce:transition-none';
+const GLYPH_EASE = 'transition-transform duration-150 ease-pro motion-reduce:transition-none';
 
 const snapScrub = (value: number, min: number, max: number, step: number): number => {
   const next = min + Math.round((value - min) / step) * step;
@@ -107,10 +107,10 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
       onPointerMove={event => { if (dragging.current === event.pointerId) onChange(at(event)); }}
       onPointerUp={event => { if (dragging.current === event.pointerId) { dragging.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId); } }}
       role="slider" tabIndex={disabled ? -1 : 0}>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25 transition-[left,width] duration-150 ease-pro motion-reduce:transition-none"
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25"
         data-scrub-fill={field} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
       {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-strong opacity-60" style={{ left: `${origin * 100}%` }} /> : null}
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent transition-[left] duration-150 ease-pro motion-reduce:transition-none"
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent"
         style={{ left: `${fraction * 100}%` }} />
     </div>
   </div>;

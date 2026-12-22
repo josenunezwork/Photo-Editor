@@ -4,6 +4,7 @@ import { PackSession, createPackWorker, createZipWorker, type PackState } from '
 import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
 import { Check, Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
@@ -56,7 +57,7 @@ function Receipt({ receipt }: { receipt: DeliveryReceipt }) {
   const saved = receipt.files.filter(file => file.state === 'saved').length;
   const settled = requested || (!receipt.error && saved === receipt.files.length);
   return <div role="status" data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
-    <p className="flex items-center gap-2 font-medium">{receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null}
+    <p className="flex items-center gap-2 font-medium">{receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-done text-success" /> : null}
       {requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
     <p className="break-all text-secondary">{receipt.directory}</p>
     {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
@@ -334,7 +335,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </div>
         {state.running ? <>
           <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track">
-            <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${(done / Math.max(1, state.outcomes.length)) * 100}%` }} />
+            <ProgressFill percent={(done / Math.max(1, state.outcomes.length)) * 100} />
           </div>
           <p className="text-[11px] text-muted">{COPY.setupLocked}</p>
         </> : null}

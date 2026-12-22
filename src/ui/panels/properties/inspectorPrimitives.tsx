@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import type { InspectorDisclosureId } from '@/lib/shell/panelDock';
 import { Tooltip } from '@/ui/primitives';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
 export interface InspectorDisclosureProps {
   children: ReactNode;
@@ -16,10 +17,12 @@ export interface InspectorDisclosureProps {
 
 export function InspectorInlineDisclosure({ children, id, onOpenChange, open, summary, title }: InspectorDisclosureProps) {
   const contentId = 'inspector-inline-disclosure-' + id;
+  const wrapper = useRef<HTMLDivElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
-    <div className="border-t border-border" data-inspector-section={id}>
+    <div className="border-t border-border" data-inspector-section={id} ref={wrapper}>
+      <FoldMotion of={wrapper} open={open} />
       <button
         aria-controls={open ? contentId : undefined}
         aria-expanded={open}

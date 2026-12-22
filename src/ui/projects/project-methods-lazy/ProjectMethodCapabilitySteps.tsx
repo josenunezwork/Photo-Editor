@@ -109,7 +109,7 @@ function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
   };
   const knob: CSSProperties = {
     transform: `translateX(${enabled ? 12 : 0}px)`,
-    transition: still ? 'none' : 'transform var(--motion-base) var(--ease-switch)',
+    transition: still ? 'none' : 'transform var(--motion-base) var(--ease-out)',
   };
   return (
     <span

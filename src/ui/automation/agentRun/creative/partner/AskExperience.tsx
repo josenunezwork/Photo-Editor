@@ -1688,7 +1688,7 @@ export function AskExperience(props: AskExperienceProps) {
       band, so opening it cannot move the composer. Both data attributes name this one element: it is what the
       header's options and Advanced Details became. Closed, everything in it stays mounted, so an open review keeps
       its state. */}
-  <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
+  <details ref={optionsRef} data-fold="none" data-ask-advanced="true" data-ask-header-options="true"
     onKeyDown={optionsDismissal.onKeyDown} onKeyDownCapture={optionsDismissal.onKeyDownCapture} onPointerDownCapture={optionsDismissal.onPointerDownCapture}
     onToggle={event => { setOptionsOpen(event.currentTarget.open); playAskOptionsEntry(event.currentTarget); }}>
     <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>

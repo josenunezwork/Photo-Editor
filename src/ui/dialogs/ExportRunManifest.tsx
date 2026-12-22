@@ -15,7 +15,7 @@ import { EXPORT_REMAINING_REVISION_COPY as REVISION_COPY, exportRemainingRevisio
 
 type ManifestStatusTone = 'done' | 'busy' | 'warn' | 'waiting' | 'skipped';
 const STATUS_ICON: Record<Exclude<ManifestStatusTone, 'busy'>, { Icon: LucideIcon; className: string }> = {
-  done: { Icon: CircleCheck, className: 'text-success' },
+  done: { Icon: CircleCheck, className: 'animate-done text-success' },
   warn: { Icon: TriangleAlert, className: 'text-warn' },
   waiting: { Icon: Clock, className: 'text-muted' },
   skipped: { Icon: CircleMinus, className: 'text-muted' },
