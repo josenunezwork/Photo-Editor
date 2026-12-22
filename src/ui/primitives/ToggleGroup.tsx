@@ -153,7 +153,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         const tooltip = item.disabledReason ?? item.tooltip ?? (item.iconOnly && item.icon ? item.label : undefined);
 
         return tooltip ? (
-          <Tooltip content={tooltip} key={item.value} side="bottom">
+          <Tooltip content={tooltip} key={item.value} letterKeys={item.disabledReason === undefined} side="bottom">
             {control}
           </Tooltip>
         ) : (

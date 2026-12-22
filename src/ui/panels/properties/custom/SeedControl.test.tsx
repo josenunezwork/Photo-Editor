@@ -79,7 +79,9 @@ describe('SeedControl', () => {
     const { log, field } = setup({ locked: true, onLockedChange });
     const dice = screen.getByRole('button', { name: 'Roll a new seed' });
     expect(dice.getAttribute('aria-disabled')).toBe('true');
-    expect(dice.getAttribute('title')).toBe('Seed locked');
+    fireEvent.focus(dice);
+    expect(screen.getByRole('tooltip').textContent).toBe('Seed locked');
+    fireEvent.blur(dice);
     fireEvent.click(dice);
     expect(log.created).toBe(0);
     expect(field().closest('span.min-w-0')!.className).toContain('bg-accent-surface');

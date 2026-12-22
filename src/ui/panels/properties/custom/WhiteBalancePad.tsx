@@ -321,7 +321,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
     {photoPicker ? (() => {
       const unavailableLabel = `${WHITE_BALANCE_PICK_COPY.button} · ${WHITE_BALANCE_PICK_COPY.buttonUnavailable}`;
       return (
-        <Tooltip content={photoPicker.available ? WHITE_BALANCE_PICK_COPY.button : unavailableLabel} side="top">
+        <Tooltip content={photoPicker.available ? null : unavailableLabel} side="top">
           {/* aria-disabled, not disabled, so keyboard users can focus it and hear why it is unavailable. */}
           <button
             ref={photoPicker.buttonRef}

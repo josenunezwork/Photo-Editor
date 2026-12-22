@@ -741,7 +741,7 @@ export function Toolbar() {
           drops to 2px. The coarse column keeps its 4px gap between two 44px squares.
         */}
         <div className="flex items-center gap-0.5 [@media(pointer:coarse)]:flex-col [@media(pointer:coarse)]:gap-1">
-          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} side="right">
+          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} letterKeys side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
@@ -752,7 +752,7 @@ export function Toolbar() {
               <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
-          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} side="right">
+          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} letterKeys side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}

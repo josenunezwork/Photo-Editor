@@ -4,6 +4,7 @@ import { MessageSquare, Trash2, X } from 'lucide-react';
 
 import type { Annotation } from '@/model/Annotation';
 import type { Viewport } from '@/model/EditorValueTypes';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export interface AnnotationScreenPoint {
   x: number;
@@ -124,14 +125,16 @@ function AnnotationEditor({
     >
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-primary">Annotation</span>
-        <button
-          aria-label="Close annotation editor"
-          className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={onClose}
-          type="button"
-        >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip content="Close" side="top">
+          <button
+            aria-label="Close annotation editor"
+            className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={onClose}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       </div>
       <textarea
         aria-label="Annotation text"

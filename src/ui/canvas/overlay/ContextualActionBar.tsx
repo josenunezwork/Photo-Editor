@@ -183,7 +183,7 @@ export function ContextualActionBar({
         ref={sectionRef}
       >
         {shownMetas.map((action, index) => (
-          <Tooltip content={action.tooltip} key={'contextual-action-slot-' + index.toString()} side="top">
+          <Tooltip content={action.tooltip} letterKeys key={'contextual-action-slot-' + index.toString()} side="top">
             <button
               aria-label={action.ariaLabel}
               className={clsx(

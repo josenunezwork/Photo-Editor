@@ -2,11 +2,18 @@ import { createContext, useContext, useLayoutEffect, useState, type ComponentPro
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
+import { splitTooltipShortcut } from './tooltipShortcut';
+
 interface TooltipProps {
   children: ReactNode;
+  /** With nothing to say (null, undefined, '') no tooltip opens, so a caller can pass only its refusal. */
   content: ReactNode;
-  /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). */
+  /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). Text ending in "(Esc)" or "(Cmd+Z)" gets the same chip. */
   shortcut?: string;
+  /** The text may end in a one-letter key, "Keep (K)". Never set it on text ending in a name a person typed. */
+  letterKeys?: boolean;
   side?: 'top' | 'right' | 'bottom' | 'left';
   /** Controlled state, for a caller that must veto an open (see Dialog's close button). */
   open?: boolean;
@@ -14,6 +21,9 @@ interface TooltipProps {
 }
 
 const ProviderPresent = createContext(false);
+
+/** Long enough that a pointer crossing a toolbar opens nothing; one that rests gets its answer. */
+export const TOOLTIP_DELAY_MS = 350;
 
 /** After one tooltip has shown, its neighbours open with no delay for this long (delay grouping). */
 export const TOOLTIP_GROUP_WINDOW_MS = 600;
@@ -34,7 +44,11 @@ export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
 
-function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+  const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
+  const silent = content === null || content === undefined || content === '' || content === false;
+  const words = written?.text ?? content;
+  const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
@@ -56,33 +70,37 @@ function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = '
 
   return (
     <TooltipPrimitive.Root
-      delayDuration={250}
+      delayDuration={TOOLTIP_DELAY_MS}
+      // The bubble lets the pointer through, so Radix's grace area for reaching it would only hold back the next tooltip.
+      disableHoverableContent
       onOpenChange={(next) => {
-        const allowed = next && !hasExpandedMenu(trigger);
+        const allowed = next && !silent && !hasExpandedMenu(trigger);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
         // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
         setInternalOpen(allowed && open !== false);
         onOpenChange?.(allowed);
       }}
-      open={!menuExpanded && (open ?? internalOpen)}
+      open={!silent && !menuExpanded && (open ?? internalOpen)}
     >
       <TooltipPrimitive.Trigger asChild ref={setTrigger}>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          // The spoken description keeps the sentence as written, not the words and chip run together.
+          aria-label={written ? content as string : undefined}
           side={side}
-          sideOffset={8}
+          collisionPadding={8}
+          sideOffset={6}
           // Radix gives content an inline pointer-events value inside a modal menu.
           style={{ pointerEvents: 'none' }}
         >
-          {shortcut ? (
+          {keys ? (
             <span className="flex items-center gap-2">
-              <span>{content}</span>
-              <kbd className="rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{shortcut}</kbd>
+              <span className="min-w-0">{words}</span>{' '}
+              <kbd className="shrink-0 whitespace-nowrap rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
             </span>
           ) : content}
-          <TooltipPrimitive.Arrow className="fill-panel-raised" />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

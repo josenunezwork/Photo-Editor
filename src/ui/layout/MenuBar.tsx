@@ -4832,15 +4832,17 @@ export function MenuBar() {
           </div>
         </button>
         {menuRowOverflow.present ? (
-          <button
-            aria-label={MENU_BAR_COPY.earlierMenus}
-            className="btn btn-ghost focus-ring mo-press ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            disabled={menuRowOverflow.atStart}
-            onClick={() => scrollMenuRow('previous')}
-            type="button"
-          >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          </button>
+          <Tooltip content={MENU_BAR_COPY.earlierMenus} side="bottom">
+            <button
+              aria-label={MENU_BAR_COPY.earlierMenus}
+              className="btn btn-ghost focus-ring mo-press ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              disabled={menuRowOverflow.atStart}
+              onClick={() => scrollMenuRow('previous')}
+              type="button"
+            >
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ) : null}
         <nav
           aria-label="Application menus"
@@ -4870,15 +4872,17 @@ export function MenuBar() {
           </div>
         </nav>
         {menuRowOverflow.present ? (
-          <button
-            aria-label={MENU_BAR_COPY.laterMenus}
-            className="btn btn-ghost focus-ring mo-press mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            disabled={menuRowOverflow.atEnd}
-            onClick={() => scrollMenuRow('next')}
-            type="button"
-          >
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </button>
+          <Tooltip content={MENU_BAR_COPY.laterMenus} side="bottom">
+            <button
+              aria-label={MENU_BAR_COPY.laterMenus}
+              className="btn btn-ghost focus-ring mo-press mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              disabled={menuRowOverflow.atEnd}
+              onClick={() => scrollMenuRow('next')}
+              type="button"
+            >
+              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center">
           {LocalAgentRunShortcut && !hubOpen ? (

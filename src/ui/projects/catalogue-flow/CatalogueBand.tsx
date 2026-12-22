@@ -711,10 +711,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         title={paceLine}>{paceLine}</span> : null}
       <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
       <span className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
-        {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
+        {isNewPhotos && waitingDestination.kind === 'new-photos' ? <Tooltip content={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry} side="top"><button type="button"
           aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
           className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
-          onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button> : null}
+          onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}
         {quick ? <>
           <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
             title={quick.summary}>{quick.summary}</span>

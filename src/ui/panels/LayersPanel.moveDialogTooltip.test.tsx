@@ -108,9 +108,9 @@ describe('LayersPanel Move Layer launcher tooltip', () => {
     expect(document.activeElement).toBe(button);
     expect(launcherTooltipShown()).toBe(false);
 
-    // Moving the pointer over the launcher wakes hover tooltips again (Tooltip uses 250ms delayDuration).
+    // Moving the pointer over the launcher wakes hover tooltips again after TOOLTIP_DELAY_MS.
     fireEvent.pointerMove(button);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     expect(launcherTooltipShown()).toBe(true);
 
     // Second open/close cycle suppresses again while open and on focus return.

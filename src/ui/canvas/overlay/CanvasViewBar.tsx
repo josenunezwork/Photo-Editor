@@ -89,7 +89,7 @@ const ViewBarButton = memo(function ViewBarButton({
   tooltip: ReactNode;
 }) {
   return (
-    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip}>
+    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} letterKeys onClick={onClick} side="bottom" size="sm" tooltip={tooltip}>
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
     </TooltipIconButton>
   );

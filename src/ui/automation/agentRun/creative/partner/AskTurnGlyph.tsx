@@ -5,6 +5,7 @@ import { readAskKeepStanding, type AskKeepSightings, type AskKeepStanding, type 
 import { askKeepReceipt, askKeepReceiptsVersion, subscribeAskKeepReceipts } from './host/askDocumentConversations';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export type AskTurnGlyphKind = AskTurnFate;
 
@@ -130,12 +131,11 @@ export function showHistoryPanel(): void {
  */
 export function AskTurnMark({ fate }: Readonly<{ fate: AskTurnFate }>) {
   if (fate === 'kept') {
-    return <button type="button" data-ask-turn-history="true" aria-label={ASK_TURN_MARKS_COPY.showInHistory} aria-description={ASK_TURN_MARKS_COPY.kept}
-      title={ASK_TURN_MARKS_COPY.showInHistory} onClick={showHistoryPanel}
+    return <Tooltip content={ASK_TURN_MARKS_COPY.showInHistory} side="top"><button type="button" data-ask-turn-history="true" aria-label={ASK_TURN_MARKS_COPY.showInHistory} aria-description={ASK_TURN_MARKS_COPY.kept} onClick={showHistoryPanel}
       // The 16 px mark answers a 24 px press area.
       className="focus-ring group relative mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded before:absolute before:-inset-1 before:content-['']">
       <AskTurnGlyph kind="kept" size={12} className="group-hover:text-primary" />
-    </button>;
+    </button></Tooltip>;
   }
   return <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center">
     <AskTurnGlyph kind={fate} size={12} label={fate === 'draft' ? ASK_TURN_MARKS_COPY.draft : fate === 'undone' ? ASK_TURN_MARKS_COPY.undone : undefined} />

@@ -11,6 +11,7 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Switch } from '@/ui/primitives/Switch';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
@@ -224,7 +225,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
                   {errors[index]![field] ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[errors[index]![field]!]}</span> : null}
                 </label>)}
               </div>
-              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+              {targets.length > 1 ? <Tooltip content={COPY.removeSize(index)} side="left"><button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip> : null}
             </fieldset>)}
             <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
           </div>

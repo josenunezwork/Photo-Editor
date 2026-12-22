@@ -18,7 +18,9 @@ describe('DocumentTabRecovery', () => {
     const icon = container.querySelector('[data-document-tab-recovery-icon]');
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
     const button = screen.getByRole('button', { name: 'Dismiss' });
-    expect(button.getAttribute('title')).toBe('Dismiss');
+    fireEvent.focus(button);
+    expect(screen.getByRole('tooltip').textContent).toBe('Dismiss');
+    fireEvent.blur(button);
     expect(button.textContent).toBe('');
     expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(button);

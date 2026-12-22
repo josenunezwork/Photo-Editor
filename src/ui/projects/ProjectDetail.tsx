@@ -3330,7 +3330,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <div className="flex min-w-0 flex-col gap-1">
               <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
               {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
                 <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
                   className="btn btn-quiet focus-ring mo-press mb-1 rounded bg-button-fill px-2 py-1 hover:bg-button-fill-hover text-[12px] font-medium text-primary"
                   onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
@@ -3452,7 +3452,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </button>
               </Tooltip>
             ) : null}
-            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
               <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
                 onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}

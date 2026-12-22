@@ -72,7 +72,9 @@ describe('History while another tab records', () => {
     expect(screen.getByText('Recording in Beach walk').getAttribute('title')).toBe('Recording in Beach walk');
     const show = screen.getByRole('button', { name: 'Show Beach walk' });
     // Icon-only: the name and tooltip carry the words, one hidden glyph is all that shows, the hit target stays 28 px.
-    expect(show.getAttribute('title')).toBe('Show Beach walk');
+    fireEvent.focus(show);
+    expect(screen.getByRole('tooltip').textContent).toBe('Show Beach walk');
+    fireEvent.blur(show);
     expect(show.textContent).toBe('');
     expect(show.querySelectorAll('svg')).toHaveLength(1);
     expect(show.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');

@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import {
   HISTORY_TIMELINE_RETURN_DISMISS,
   HISTORY_TIMELINE_RETURN_REVEAL_FAILED,
@@ -46,14 +47,16 @@ export function HistoryTimelineReturnNotice({ outcome, clearsFilters, onShow, on
           >
             {clearsFilters ? HISTORY_TIMELINE_RETURN_SHOW_FILTERED : HISTORY_TIMELINE_RETURN_SHOW}
           </button>
-          <button
-            aria-label={HISTORY_TIMELINE_RETURN_DISMISS}
-            className="btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-            onClick={(event) => onDismiss(outcome, event.currentTarget)}
-            type="button"
-          >
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip content="Dismiss" side="bottom">
+            <button
+              aria-label={HISTORY_TIMELINE_RETURN_DISMISS}
+              className="btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+              onClick={(event) => onDismiss(outcome, event.currentTarget)}
+              type="button"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>
       ) : null}
     </div>

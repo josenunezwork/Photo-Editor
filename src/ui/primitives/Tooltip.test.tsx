@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
+import { TOOLTIP_DELAY_MS, TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
+import { splitTooltipShortcut } from './tooltipShortcut';
 
 afterEach(cleanup);
 const CONTENT = 'Tooltip detail';
@@ -20,6 +21,9 @@ describe('Tooltip hit testing and menu ownership', () => {
     const content = screen.getByRole('tooltip').closest<HTMLElement>('[data-side]');
     expect(content?.style.pointerEvents).toBe('none');
     expect(content?.classList.contains('pointer-events-none')).toBe(true);
+    // A long sentence wraps, and no opaque arrow hangs off the translucent bubble.
+    expect(content?.classList.contains('max-w-[280px]')).toBe(true);
+    expect(content?.querySelector('svg')).toBeNull();
     const trigger = screen.getByRole('button');
     expect(trigger.style.pointerEvents).not.toBe('none');
     fireEvent.click(trigger);
@@ -81,13 +85,17 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
       const [one, two] = screen.getAllByRole('button');
       fireEvent.pointerMove(one, { pointerType: 'mouse' });
       expect(screen.queryByRole('tooltip')).toBeNull();
-      act(() => { vi.advanceTimersByTime(260); });
+      act(() => { vi.advanceTimersByTime(TOOLTIP_DELAY_MS - 10); });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      act(() => { vi.advanceTimersByTime(20); });
       expect(screen.getByRole('tooltip').textContent).toBe('First tip');
       fireEvent.keyDown(document.body, { key: 'Escape' });
       act(() => { vi.advanceTimersByTime(400); });
       fireEvent.pointerMove(two, { pointerType: 'mouse' });
       // No delay timer elapsed: the neighbour is already open.
       expect(screen.getAllByText('Second tip').length).toBeGreaterThan(0);
+      // It takes over in place: only the first tooltip of a group grows in.
+      expect(document.querySelector('[data-gimpshop-tooltip][data-state="instant-open"]')?.className).not.toContain('instant-open');
       fireEvent.keyDown(document.body, { key: 'Escape' });
       act(() => { vi.advanceTimersByTime(TOOLTIP_GROUP_WINDOW_MS + 100); });
       fireEvent.pointerMove(one, { pointerType: 'mouse' });
@@ -116,5 +124,30 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     cleanup();
     render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
     expect(document.querySelector('kbd')).toBeNull();
+  });
+
+  it('turns a key written at the end of the text into the same chip and still says the whole sentence', () => {
+    render(<TooltipProvider><Tooltip content="Apply crop (Enter)" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    const bubble = document.querySelector('[data-gimpshop-tooltip]');
+    expect(bubble?.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe('Enter');
+    expect(bubble?.querySelector('span')?.firstElementChild?.textContent).toBe('Apply crop');
+    expect(screen.getByRole('tooltip').textContent).toBe('Apply crop (Enter)');
+  });
+
+  it('reads a one-letter key only where the caller says so, never out of a layer name', () => {
+    expect(splitTooltipShortcut('Delete layer Shirt (M)')).toBeNull();
+    expect(splitTooltipShortcut('Keep (K)', true)).toEqual({ text: 'Keep', shortcut: 'K' });
+    expect(splitTooltipShortcut('Keep (K or Enter)', true)).toEqual({ text: 'Keep', shortcut: 'K or Enter' });
+    expect(splitTooltipShortcut('Ideas (3)', true)).toBeNull();
+    expect(splitTooltipShortcut('Zoom in (Cmd++)')).toEqual({ text: 'Zoom in', shortcut: 'Cmd++' });
+    expect(splitTooltipShortcut('Next (⇧⌘])')).toEqual({ text: 'Next', shortcut: '⇧⌘]' });
+    expect(splitTooltipShortcut('Hide layer (Option-click: show only this layer)')).toBeNull();
+  });
+
+  it('opens nothing when there is nothing to say', () => {
+    render(<TooltipProvider><Tooltip content={null}><button type="button">Rename</button></Tooltip></TooltipProvider>);
+    act(() => { screen.getByRole('button').focus(); });
+    expect(document.querySelector('[data-gimpshop-tooltip]')).toBeNull();
+    expect(screen.getByRole('button').hasAttribute('aria-describedby')).toBe(false);
   });
 });

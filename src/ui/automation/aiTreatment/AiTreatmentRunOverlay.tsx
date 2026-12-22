@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/project/aiTreatmentEvents';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 const SPIN_WORKING = energyView('working');
 
@@ -98,8 +99,8 @@ export function AiTreatmentRunOverlay({ onVisibilityChange }: AiTreatmentRunOver
           <p className="text-[12px] font-semibold">{statusTitle(detail.stage)}</p>
           <p className="mt-0.5 truncate text-[11px] text-secondary">{detail.targetName} · {aiTreatmentProgressLabel(detail)}</p>
         </div>
-        {canaryReady ? <button aria-expanded={expanded} aria-label={expanded ? 'Collapse canary comparison' : 'Expand canary comparison'} className={AI_TREATMENT_OVERLAY_CONTROL_CLASS} onClick={() => setComparisonExpanded((open) => !open)} type="button">{expanded ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronUp aria-hidden="true" className="h-4 w-4" />}</button> : null}
-        {dismissable ? <button aria-label="Dismiss AI treatment run" className={AI_TREATMENT_OVERLAY_CONTROL_CLASS} onClick={() => setDetail(null)} type="button"><X aria-hidden="true" className="h-4 w-4" /></button> : null}
+        {canaryReady ? <Tooltip content={expanded ? 'Hide comparison' : 'Show comparison'} side="top"><button aria-expanded={expanded} aria-label={expanded ? 'Collapse canary comparison' : 'Expand canary comparison'} className={AI_TREATMENT_OVERLAY_CONTROL_CLASS} onClick={() => setComparisonExpanded((open) => !open)} type="button">{expanded ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronUp aria-hidden="true" className="h-4 w-4" />}</button></Tooltip> : null}
+        {dismissable ? <Tooltip content="Dismiss" side="top"><button aria-label="Dismiss AI treatment run" className={AI_TREATMENT_OVERLAY_CONTROL_CLASS} onClick={() => setDetail(null)} type="button"><X aria-hidden="true" className="h-4 w-4" /></button></Tooltip> : null}
       </div>
       <p className="mt-2 text-[12px] leading-5 text-secondary">{detail.message}</p>
       {expanded ? <>
