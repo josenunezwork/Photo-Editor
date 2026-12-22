@@ -331,15 +331,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
-      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
-      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
     ],
   },
   'unsharp-mask': {
     label: 'Unsharp Mask',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 3 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, suffix: ' px', defaultValue: 3 },
       { name: 'scale', label: 'Amount', kind: 'slider', min: 0, max: 10, step: 0.05, defaultValue: 0.5 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -348,7 +348,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Sharpen',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, defaultValue: 0.75 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, suffix: ' px', defaultValue: 0.75 },
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -393,10 +393,10 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Pixelize',
     category: 'Pixel',
     params: [
-      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
-      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
-      { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
-      { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
+      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
+      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
+      { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, suffix: ' px', defaultValue: 0 },
+      { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, suffix: ' px', defaultValue: 0 },
       { name: 'ratioX', label: 'Ratio X', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
       { name: 'ratioY', label: 'Ratio Y', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
     ],
@@ -456,8 +456,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Box Blur',
     category: 'Blur',
     params: [
-      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
-      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
+      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'motion-blur': {
@@ -497,8 +497,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
-      { name: 'centerX', label: 'Centre X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'centerY', label: 'Centre Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'radiusX', label: 'Horizontal radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
       { name: 'radiusY', label: 'Vertical radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
     ],
@@ -523,7 +523,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Glow',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 8 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, suffix: ' px', defaultValue: 8 },
       { name: 'strength', label: 'Strength', kind: 'slider', min: 0, max: 2, step: 0.01, defaultValue: 0.7 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
@@ -735,14 +735,14 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Oil Paint',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, defaultValue: 4 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'tilt-shift': {
     label: 'Tilt-Shift',
     category: 'Blur',
     params: [
-      { name: 'blur', label: 'Blur', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 14 },
+      { name: 'blur', label: 'Blur', kind: 'slider', min: 0, max: 40, step: 0.5, suffix: ' px', defaultValue: 14 },
       { name: 'center', label: 'Focus center', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'width', label: 'Focus width', kind: 'slider', min: 0.02, max: 1, step: 0.01, defaultValue: 0.22 },
       {
@@ -771,7 +771,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'High Pass',
     category: 'Sharpen',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 10 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, suffix: ' px', defaultValue: 10 },
     ],
   },
   'comic': {
@@ -834,8 +834,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     category: 'Stylize',
     params: [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, defaultValue: 24 },
-      { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 8 },
+      { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, suffix: ' px', defaultValue: 24 },
+      { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, suffix: ' px', defaultValue: 8 },
     ],
     versionedParams: { [SMOOTH_RGB_SHIFT_PARAM]: 1 },
   },
