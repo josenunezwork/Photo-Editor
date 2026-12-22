@@ -888,6 +888,8 @@ export interface LayerProgramFlowInput {
 
 /** Synthetic part id under which a removal target's measured cast shadow joins its matte (never serialized). */
 const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
+/** Names a picked target (`{ pick }`) where a part name is expected; no part name holds a NUL. */
+const PICKED_SHADOW_KEY = 'pick\u0000';
 /** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
 const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
 /** Journal line when a re-ask on the target alone contradicts a reviewer's "still there" finding the measurements also contradict. */
@@ -919,11 +921,14 @@ export function removalDraftMeasuresFlat(witness: RemovalDraftDefectWitness): bo
 }
 
 /**
- * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
+ * Puts a target's shadow beside each positive `{ part }` or `{ pick }` leaf that has one: a bare part, the members of a union,
  * and the left side of a `minus`. Negated, intersected, ringed and subtracted branches are left as they are.
  */
 function unionAttachedShadowLeaves(expr: MatteExpr, has: (part: string) => boolean): MatteExpr {
-  if ('part' in expr) return has(expr.part) ? { union: [expr, { part: `${ATTACHED_SHADOW_PART}${expr.part}` }] } : expr;
+  if ('part' in expr || 'pick' in expr) {
+    const key = 'part' in expr ? expr.part : `${PICKED_SHADOW_KEY}${expr.pick}`;
+    return has(key) ? { union: [expr, { part: `${ATTACHED_SHADOW_PART}${key}` }] } : expr;
+  }
   if ('union' in expr) {
     const members = expr.union.map(child => unionAttachedShadowLeaves(child, has));
     return members.every((child, index) => child === expr.union[index]) ? expr : { union: members };
@@ -949,7 +954,12 @@ export function attachedShadowUnion(
   program: LayerProgram,
   shadowOf: (part: string) => Uint8Array | null,
   workingSize: Size,
-): Readonly<{ resolve: (resolve: ResolveMatteFn) => ResolveMatteFn; atlas: (atlas: PartAtlas) => PartAtlas }> | null {
+): Readonly<{
+  resolve: (resolve: ResolveMatteFn) => ResolveMatteFn;
+  atlas: (atlas: PartAtlas) => PartAtlas;
+  /** The atlas with each such shadow counted as part of its target's mark core, for the damage repair after a render. */
+  cores: (atlas: PartAtlas) => PartAtlas;
+}> | null {
   const count = workingSize.width * workingSize.height;
   const shadows = new Map<string, Uint8Array>();
   const has = (part: string) => {
@@ -991,6 +1001,17 @@ export function attachedShadowUnion(
       return rewritten && sameGrid(atlas)
         ? resolve(rewritten, protect, withShadowParts(atlas), grid, confirmation)
         : resolve(where, protect, atlas, grid, confirmation);
+    },
+    cores: atlas => !sameGrid(atlas) || !atlas.getMarkCore ? atlas : {
+      ...atlas,
+      getMarkCore: (ref, grid, roi) => {
+        const core = atlas.getMarkCore!(ref, grid, roi);
+        const mask = core && shadows.get('part' in ref ? ref.part : `${PICKED_SHADOW_KEY}${ref.pick}`);
+        if (!mask) return core;
+        const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+        const shadow = projectWriteScope(mask, workingSize, size, roi ?? { x: 0, y: 0, ...size });
+        return core.map((value, i) => Math.max(value, shadow[i]!));
+      },
     },
     atlas: atlas => {
       if (!sameGrid(atlas)) return atlas;
@@ -2991,10 +3012,30 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     return confident ? shadow : null;
   };
+  // What a local matte takes beyond that (`getLocalRemovalExtra`) is read only when this run can send no paid image
+  // call: a local draft's matte also shapes the area and picture a paid repair sends, and those must not grow.
+  const paidImagePossible = imageServicesAllowed && scene.generativeEditAvailable === true;
+  const localShadows = new Map<string, Readonly<{ extra: Uint8Array; kept: Uint8Array | null; mask: Uint8Array }>>();
+  const localShadowOf = (key: string): Uint8Array | null => {
+    const picked = key.startsWith(PICKED_SHADOW_KEY);
+    const kept = picked ? null : confidentShadowOf(key);
+    if (paidImagePossible) return kept;
+    const extra = input.sceneModel?.getLocalRemovalExtra?.(picked ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key });
+    if (!extra) return kept;
+    const earlier = localShadows.get(key);
+    if (earlier?.extra === extra && earlier.kept === kept) return earlier.mask;
+    const mask = kept?.length === extra.length ? extra.map((value, i) => value || kept[i]!) : extra;
+    localShadows.set(key, { extra, kept, mask });
+    return mask;
+  };
   // The post-paid touch-up pass keeps its own fenced matte: no shadow joins it.
-  const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, confidentShadowOf, atlas.workingSize);
+  const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, localShadowOf, atlas.workingSize);
   const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
   const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
+  // The damage repair copies back photographed detail a draft erased outside its target. Without the shadow in the
+  // target it took the removed shadow for such detail and painted it back. A run that can send a paid call keeps the
+  // plain atlas: that repair also shapes a scoped paid request.
+  const repairAtlas = (active: LayerProgram): PartAtlas => paidImagePossible ? atlas : shadowUnionFor(active)?.cores(atlas) ?? atlas;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
@@ -6076,7 +6117,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         surgery = null;
         // The touch-up pass renders against the paid draft as reviewed, which ran no surgery: none here either.
         if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
-          surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
+          surgery = await repairLayerProgramDraft(activeProgram, execution, repairAtlas(activeProgram),
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
             () => input.resolvePersonMask?.() ?? personMask);
           if (surgery) execution = surgery.execution;
@@ -6865,7 +6906,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               execution = rankedExecution;
               surgery = null;
               if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
-                surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
+                surgery = await repairLayerProgramDraft(activeProgram, execution, repairAtlas(activeProgram),
                   [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
                   () => input.resolvePersonMask?.() ?? personMask);
                 if (surgery) execution = surgery.execution;
@@ -7840,7 +7881,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           attemptId,
           fallbackSource,
           doubt: repairDoubt,
-          atlas,
+          atlas: repairAtlas(program),
           permission: [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
           readPersonMask: () => input.resolvePersonMask?.() ?? personMask,
           runSource,

@@ -397,6 +397,13 @@ export interface SceneModel {
    * It is not part of the target's matte; a removal zone may include it as `castShadow`.
    */
   getAttachedShadow?(name: ScenePartName): Uint8Array | null;
+  /**
+   * What an on-device removal of this target takes beside its matte (working grid, 0/255): its sure cast shadow and
+   * mirror image, not cut at a search box, and for a candidate the person chose its rim too. Null when there is none or
+   * the part is no removal target. Never for a paid call: it can be larger than `getAttachedShadow`, and the area and
+   * picture sent are built from that one.
+   */
+  getLocalRemovalExtra?(ref: PartRef): Uint8Array | null;
   getPartByPick(pick: number): ScenePart | null;
   getPickForPart(name: ScenePartName): number | null;
   getPartsByKind(kind: ScenePartKind): readonly ScenePart[];
