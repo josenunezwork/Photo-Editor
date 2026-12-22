@@ -200,7 +200,7 @@ the RAW itself was decoded.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
-informational toast: *"N files skipped — document tab limit."*
+informational toast: *"N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest."*
 
 **Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
 under Start's **More starting options**, and the hub header's **Import** button all open
@@ -208,7 +208,7 @@ images as tabs. On Chromium, the picker scans up to 200 supported files across t
 and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.
 On Safari and Firefox, which lack a directory picker, these actions open the multi-file picker
 so you can select the images yourself. If a chosen folder holds nothing openable you get
-*"No supported images found in that folder."*
+*"There is nothing in that folder the editor can open."*
 
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.
@@ -1043,7 +1043,7 @@ you can close a tab first), and the 512-document ceiling on portable archives.
 
 **"Document tab limit reached — close a tab before opening another."** Twenty-four documents
 can be live at once. Close a tab and try again. A bulk open reports the remainder separately:
-*"N files skipped — document tab limit."*
+*"N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest."*
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh
 read-permission grant from the browser each session. Approve the prompt, or use **Load full

@@ -121,9 +121,9 @@ image/png, image/jpeg, image/webp, image/*
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
 `.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
 match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
-import and opens no tab. If nothing matches you get `No supported images found in that folder.`;
-if the tab limit is reached partway through, the remainder are skipped with
-`N files skipped — document tab limit`.
+import and opens no tab. If nothing matches you get `There is nothing in that folder the editor can open.`;
+if the tab limit is reached partway through, the rest stay unopened with
+`N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest.`
 
 ### Open Recent
 
@@ -868,7 +868,7 @@ the load; they are never patched over.
 stored PNG disagree. The load stops rather than uploading mismatched pixels.
 
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
-"N files skipped — document tab limit"** — The tab cap. Close something.
+"N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
 
 **"This document retains about X, above the Y per-tab safety limit…" / "Open document tabs would
 retain about X, above the Y live-session safety limit…"** — The memory budget, measured before

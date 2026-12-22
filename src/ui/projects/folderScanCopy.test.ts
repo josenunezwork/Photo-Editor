@@ -54,7 +54,7 @@ describe('folderScanLimitNotice', () => {
     expect(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(
       'The folder scan reached the limit of 5000 photos.',
     );
-    expect(folderScanLimitNotice('tabs')).toBe('Opened the first 200 images from that folder.');
+    expect(folderScanLimitNotice('tabs')).toBe('Read the first 200 images in that folder.');
   });
 
   it('states the bound it was actually given', () => {
