@@ -273,7 +273,9 @@ export function PanelDock({
   // An open History below an open Layers keeps three whole rows and its counters line at the default
   // split and under a placed divider alike: the divider moves Layers' rows, never History's.
   const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) : null;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight) + PRO_PANEL_DOCK_STACK_GAPS_PX;
+  // Folded Layers hands its minimum to Color, so the group keeps its height and the swatches come into view.
+  const colorRoom = colorHeight + (collapsedPanels.layers ? 216 - 37 : 0);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorRoom) + PRO_PANEL_DOCK_STACK_GAPS_PX;
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
   // own minimum and the lower group scrolls.
   const userStackMinimum = proPanelDockUserStackMinimum({
@@ -932,7 +934,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('color')}
           onToggle={togglePanelHeader('color')}
           title="Color"
-          workingHeight={customProSplit ? undefined : colorHeight}
+          workingHeight={customProSplit ? undefined : colorRoom}
         >
           <ColorPanel />
         </Panel>

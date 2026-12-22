@@ -112,7 +112,7 @@ const EXCEPTIONS: readonly Exception[] = [
       'hub/BrandKitsDialog.tsx': ['#808080', '#f4f3ef', '#ffffff'],
       'layout/MenuBar.tsx': ['#f2f2f4'],
       'layout/ToolOptionsBar.tsx': ['#000000', 'bg-black', 'bg-white'],
-      'panels/ColorPanel.tsx': ['#000', '#000000', '#0000ff', '#00ff00', '#00ffff', '#14b8a6', '#17171a', '#22c55e', '#3a3a44', '#3b82f6', '#404040', '#6366f1', '#808080', '#a855f7', '#ec4899', '#ef4444', '#f2f2f4', '#f97316', '#facc15', '#ff0000', '#ff00ff', '#fff', '#ffff00', '#ffffff', 'border-white', 'rgba(0,0,0,0.85)', 'rgba(255,255,255,0)'],
+      'panels/ColorPanel.tsx': ['#000', '#000000', '#0000ff', '#00ff00', '#00ffff', '#14b8a6', '#1e3a8a', '#22c55e', '#3b82f6', '#404040', '#6366f1', '#808080', '#92400e', '#a855f7', '#bfbfbf', '#ec4899', '#ef4444', '#f97316', '#facc15', '#ff0000', '#ff00ff', '#fff', '#ffff00', '#ffffff', 'border-white', 'rgba(0,0,0,0.85)', 'rgba(255,255,255,0)'],
       'panels/LayersPanel.tsx': ['#22c55e', '#3b82f6', '#8b8b96', '#a855f7', '#eab308', '#ef4444', '#f97316'],
       'panels/PropertiesPanel.tsx': ['#000000'],
       'panels/effect-color-review-lazy/EffectColorReview.tsx': ['rgba(128,128,128,0.35)'],

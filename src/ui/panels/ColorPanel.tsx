@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, Clipboard, ClipboardPaste, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, ClipboardPaste, Copy, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
 import { Contrast } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pipette } from '@/ui/icons/toolIcons';
@@ -109,6 +109,7 @@ const COLOR_SWATCHES = [
   '#000000',
   '#404040',
   '#808080',
+  '#bfbfbf',
   '#ffffff',
   '#ef4444',
   '#f97316',
@@ -119,9 +120,8 @@ const COLOR_SWATCHES = [
   '#6366f1',
   '#a855f7',
   '#ec4899',
-  '#f2f2f4',
-  '#17171a',
-  '#3a3a44',
+  '#92400e',
+  '#1e3a8a',
 ];
 
 // ── 2. Color Panel Closure ────────────────────────────────────────────────────
@@ -468,8 +468,10 @@ function ColorPanelBody() {
   // Pro shows every section in reading order. Essentials keeps the field, targets, HEX, and
   // swatches in view and puts the rest behind one remembered disclosure; the status lines that
   // report a refused entry or a palette outcome stay outside it.
+  // The entry rows sit in line with what is inside the cards around them.
+  const entryRowsClass = essentials ? 'space-y-3' : 'space-y-1 px-2';
   const channelFields = (
-    <>
+    <div className={entryRowsClass}>
       <div className="grid grid-cols-3 gap-2">
         {(['r', 'g', 'b'] as const).map(channel => <ColorChannelField
           {...colorChannelInputMeta(activeColorTarget, channel)}
@@ -492,7 +494,7 @@ function ColorPanelBody() {
           value={colorEntryValue(activeColor, hsv, channel)}
         />)}
       </div>
-    </>
+    </div>
   );
   const entryStatus = (
     <>
@@ -579,6 +581,17 @@ function ColorPanelBody() {
         undoAvailable={savedPaletteUndo !== null}
       />
 
+      <RecentColorGrid
+        activeColor={activeColor}
+        colors={recentColors}
+        onClear={() => clearRecentPalette()}
+        onCopy={() => void copyRecentPalette()}
+        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
+        onSaveAll={saveRecentPalette}
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+
       <ColorHarmonyGrid
         activeColor={activeColor}
         onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
@@ -596,17 +609,6 @@ function ColorPanelBody() {
         onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
         onSelect={setActiveColor}
         swatches={toneSwatches}
-        target={activeColorTarget}
-      />
-
-      <RecentColorGrid
-        activeColor={activeColor}
-        colors={recentColors}
-        onClear={() => clearRecentPalette()}
-        onCopy={() => void copyRecentPalette()}
-        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveAll={saveRecentPalette}
-        onSelect={setActiveColor}
         target={activeColorTarget}
       />
     </>
@@ -672,6 +674,7 @@ function ColorPanelBody() {
       </div>
 
       <div className="text-[11px] text-secondary" hidden={!essentials}>{activeColorName}</div>
+      <div className={entryRowsClass}>
       <div
         className={clsx(
           'grid items-center gap-2 text-[11px] text-secondary',
@@ -698,7 +701,7 @@ function ColorPanelBody() {
             aria-label={hexInputMeta.ariaLabel}
             // The invalid state rides the edge (3:1 floor), never the typed value, whose red would miss the 4.5:1 text
             // floor. `aria-invalid` and the error line below carry it without colour.
-            className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
+            className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' uppercase'}
             id="color-panel-active-hex"
             onBlur={() => commitHexDraft('revert')}
             onChange={(event) => updateHexDraft(event.currentTarget.value)}
@@ -750,7 +753,7 @@ function ColorPanelBody() {
         </Tooltip>
         <Tooltip content={copyHexLabel} onOpenChange={actionTipHandler('copy')} side="bottom">
           <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
-            <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
         <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
@@ -759,6 +762,7 @@ function ColorPanelBody() {
             {hexInputMeta.error}
           </div>
         ) : null}
+      </div>
       </div>
       {essentials ? (
         <>
@@ -775,10 +779,10 @@ function ColorPanelBody() {
         <>
           {channelFields}
           {entryStatus}
-          {capturedColorSections}
           {swatchGrid}
           {paletteOutcome}
           {paletteSections}
+          {capturedColorSections}
         </>
       )}
 
@@ -1311,7 +1315,7 @@ function ColorSpectrumControl({
           aria-valuemin={0}
           aria-valuenow={saturationPercent}
           aria-valuetext={`Saturation ${saturationPercent}%, brightness ${valuePercent}%`}
-          className="focus-ring relative h-[clamp(24px,calc(17.78vh-104px),56px)] w-full [[data-experience-mode=essentials]_&]:h-28 cursor-crosshair overflow-hidden rounded border border-strong touch-none"
+          className="focus-ring relative h-[clamp(40px,calc(26.67vh-152px),88px)] w-full [[data-experience-mode=essentials]_&]:h-28 cursor-crosshair rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
           onBlur={finishKeyRun}
