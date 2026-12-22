@@ -833,7 +833,8 @@ existing photographic code; if it cannot load, nothing changes.
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**, and the change is one history step.
 - **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
-  menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
+  menu (each with its colour, and a ✓ on the current one; with several rows selected the submenu reads
+  **Label 3 Selected Layers**). The eight values are
   None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to
   every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
   part of the current selection, only that layer is labelled.

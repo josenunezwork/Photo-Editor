@@ -255,6 +255,8 @@ interface LayerContextMenuItem {
   disabledReason?: string;
   label: string;
   shortcut?: string;
+  /** A color label's row draws its color; null is the dashed "None" chip. */
+  swatch?: string | null;
 }
 
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string; color: string | null }> = [
@@ -795,13 +797,14 @@ function contextMenuItems(
     },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
-      // Every neighbouring family in this menu already names the selection.
+      // The submenu's own name says how many layers a label reaches, so each row is just its color.
       // The tick is suppressed under a multi-selection on purpose: this
       // component is handed `selectedLayerCount` but not `selectedLayerIds`, so
       // "every selected layer already carries this label" cannot be computed
       // truthfully here, and a tick derived from the right-clicked row alone
       // would claim a state for five layers on the evidence of one.
-      label: (batchSelection ? 'Label ' + selectedLayerCountLabel + ': ' : 'Label: ') + option.label,
+      label: option.label,
+      swatch: option.color,
       // A checkable item, not a text tick; absent under a multi-selection (see above).
       ...(batchSelection ? {} : { checked: layer.colorLabel === option.value }),
       action: layerColorAction(option.value),
@@ -986,7 +989,7 @@ function contextMenuItems(
     ...submenu('Vector', vectorItems, true),
     ...submenu('Copy as Code', handoff),
     ...submenu('Groups', groups),
-    ...submenu('Labels', takePrefix('label:')),
+    ...submenu(batchSelection ? 'Label ' + selectedLayerCountLabel : 'Labels', takePrefix('label:')),
     ...submenu('Masks', maskItems),
     // Only pixel and text layers draw styles; the store refuses the rest with a reason.
     ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
@@ -3210,6 +3213,21 @@ function LayerContextMenuBody({ layer }: { layer: Layer }) {
   );
 }
 
+function LayerContextMenuLabel({ item }: { item: LayerContextMenuItem }) {
+  if (item.swatch === undefined) return <span className="min-w-0 truncate">{item.label}</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        aria-hidden="true"
+        className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
+        data-layer-label-swatch="true"
+        style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
+      />
+      <span className="min-w-0 truncate">{item.label}</span>
+    </span>
+  );
+}
+
 function LayerContextMenuEntries({
   items,
   layer,
@@ -3262,7 +3280,7 @@ function LayerContextMenuEntries({
           key={item.label + '-' + index.toString()}
           onSelect={() => item.action && !item.checked && onContextAction(layer, item.action)}
         >
-          <span className="min-w-0 truncate">{item.label}</span>
+          <LayerContextMenuLabel item={item} />
           <ContextMenu.ItemIndicator>
             <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.ItemIndicator>
@@ -3286,7 +3304,7 @@ function LayerContextMenuEntries({
         key={item.label + '-' + index.toString()}
         onSelect={() => item.action && onContextAction(layer, item.action)}
       >
-        <span className="min-w-0 truncate">{item.label}</span>
+        <LayerContextMenuLabel item={item} />
         {disabledMeta.reasonLabel || item.shortcut ? (
           <span className="flex min-w-0 shrink items-center gap-2">
             {disabledMeta.reasonLabel ? (

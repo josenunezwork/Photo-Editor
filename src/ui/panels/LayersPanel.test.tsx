@@ -789,15 +789,15 @@ describe('LayersPanel document and row presentation', () => {
     expect(dialog.textContent).toContain('This can be undone from History.');
   });
 
-  it('names the whole selection in the Labels items', async () => {
+  it('names the whole selection once, on the label submenu, and draws each color', async () => {
     const fixture = installStandardDocument();
     renderPanel();
 
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Blue' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();
@@ -807,14 +807,13 @@ describe('LayersPanel document and row presentation', () => {
     });
 
     await openContextMenu('Hero Glow');
-    await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Red' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Blue' })).toBeTruthy();
+    await openContextSubmenu('Label 3 Selected Layers');
+    const red = screen.getByRole('menuitem', { name: 'Red' });
+    expect(red.querySelector<HTMLElement>('[data-layer-label-swatch]')?.style.backgroundColor).toBe('rgb(239, 68, 68)');
+    expect(screen.getByRole('menuitem', { name: 'Blue' })).toBeTruthy();
 
     // The tick would claim a state for three layers on the evidence of one.
-    for (const item of screen.getAllByRole('menuitem')) {
-      expect(item.textContent?.startsWith('✓ Label:')).toBe(false);
-    }
+    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
