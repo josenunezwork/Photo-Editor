@@ -20,3 +20,11 @@ other tasks work. Stop on the task with the unproved container still answers wit
 Status says `sandbox-recovering` until a check has failed, then `sandbox-down`, whose words ask for Docker.
 A SAM child that cannot be proved gone still closes the engine.
 
+## Memory for a program on a large frame
+
+A planner program always ran at 512 MiB. Measured on synthetic frames with the current toolkit image: harmonise plus
+contact shadow peaks at 481 MiB at 2.1 MP and is killed at 2.7 MP; at 4.2 MP a float64 blur and the edge clean-up are
+killed too. A program with an asset of 2 MP or more now gets 1 GiB when the Docker machine has room: always where the
+older rule already allowed 1 GiB, otherwise one such program at a time, while every container's limit plus 1 GiB leaves
+512 MiB of the machine free. When there is no room it runs at 512 MiB as before; it never waits. All other confinement
+stays the same and is still verified. Layer-source containers keep their existing rule.

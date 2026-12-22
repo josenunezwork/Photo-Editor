@@ -14,7 +14,7 @@ const candidate = JSON.stringify({ kind: 'candidate', pixels: { width: 1, height
 function daemon() {
   const calls: string[][] = [];
   const containers = new Map<string, { name: string; memory: number }>();
-  const state = { stallCreates: 0, removalWorks: true, down: false, holdStart: false, landLate: [] as Array<() => void>, held: [] as Array<() => void> };
+  const state = { stallCreates: 0, removalWorks: true, down: false, memTotal: 0, holdStart: false, landLate: [] as Array<() => void>, held: [] as Array<() => void> };
   let made = 0;
   const spawn: GeneralImageSpawn = (_command, args) => {
     const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
@@ -25,7 +25,7 @@ function daemon() {
     const finish = (output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
     queueMicrotask(() => {
       if (state.down) { finish('', 1); return; }
-      if (verb === 'info') finish(JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true }));
+      if (verb === 'info') finish(JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true, MemTotal: state.memTotal }));
       else if (verb === 'image') finish(image);
       else if (verb === 'create') {
         const created = (++made).toString(16).padStart(64, '0');
@@ -49,8 +49,8 @@ function daemon() {
 }
 const run = (runner: GeneralImageDockerRunner, taskId = 'task') => runner.experiment(input(taskId), new AbortController().signal);
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-async function stallOneCreate(fake: ReturnType<typeof daemon>, runner: GeneralImageDockerRunner) {
-  fake.state.stallCreates = 1;
+async function stallOneCreate(fake: ReturnType<typeof daemon>, runner: GeneralImageDockerRunner, creates = 1) {
+  fake.state.stallCreates = creates;
   const slow = run(runner);
   await pass(10_001);
   await expect(slow).resolves.toMatchObject({ kind: 'refused', diagnostic: { code: 'runtime-unavailable' } });
@@ -139,7 +139,7 @@ describe('sandbox recovery after an uncertain cleanup', () => {
   it('waits for a job that is still running and never removes its container from under it', async () => {
     const fake = daemon(); fake.state.holdStart = true;
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
-    // The live job starts at 45 s of recovery's 60 s cool-down through a session begun before it.
+    // A job that began before the slow create and is still running when the refusal starts.
     const live = run(runner, 'live');
     await pass(1);
     fake.state.stallCreates = 1;
@@ -156,10 +156,21 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await expect(runner.available()).resolves.toBe(true);
   });
 
+  it('recovers when only the background standby was slow, with no request in progress', async () => {
+    const fake = daemon(); fake.state.stallCreates = 1;
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    await expect(runner.available()).resolves.toBe(true);
+    await pass(10_001);
+    await expect(runner.available()).resolves.toBe(false);
+    await pass(75_000);
+    await expect(run(runner)).resolves.toMatchObject({ kind: 'candidate' });
+  });
+
   it('shutdown ends the wait at once, still reports the uncertainty and starts no container', async () => {
     const fake = daemon();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
-    await stallOneCreate(fake, runner);
+    // The background standby's create stalls beside the request's.
+    await stallOneCreate(fake, runner, 2);
     await pass(62_000);
     const creates = fake.count('create');
     const drained = expect(runner.drain()).rejects.toThrow('reconciliation');
@@ -167,5 +178,53 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await drained;
     expect(fake.count('create')).toBe(creates);
     await expect(runner.available()).resolves.toBe(false);
+  });
+});
+
+describe('memory for a program on a large frame', () => {
+  const GiB = 1024 ** 3;
+  const large = (taskId: string) => ({ ...input(taskId), assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 2000, height: 1000, rgbaBase64: Buffer.alloc(8_000_000).toString('base64') }] });
+  const start = (fake: ReturnType<typeof daemon>, memTotal: number, maxConcurrentJobs = 20) => {
+    fake.state.memTotal = memTotal;
+    return new GeneralImageDockerRunner({ spawn: fake.spawn, maxConcurrentJobs });
+  };
+  const experiment = (runner: GeneralImageDockerRunner, request: ReturnType<typeof input>) => runner.experiment(request, new AbortController().signal);
+  const limits = (fake: ReturnType<typeof daemon>) => [...fake.containers.values()].map(entry => entry.memory / GiB);
+
+  it('gives one large program at a time 1 GiB on a 4 GiB machine, and the standard limit to everything else', async () => {
+    const fake = daemon(); fake.state.holdStart = true;
+    const runner = start(fake, 4_095_197_184);
+    const jobs = [experiment(runner, large('a'))];
+    await vi.waitFor(() => expect(fake.state.held).toHaveLength(1));
+    jobs.push(experiment(runner, large('b')), experiment(runner, input('c')));
+    await vi.waitFor(() => expect(fake.state.held).toHaveLength(3));
+    expect(limits(fake).sort()).toEqual([0.5, 0.5, 1]);
+    for (const finish of fake.state.held.splice(0)) finish();
+    await Promise.all(jobs);
+    const next = experiment(runner, large('d'));
+    await vi.waitFor(() => expect(fake.state.held).toHaveLength(1));
+    expect(limits(fake)).toEqual([1]);
+    fake.state.held[0]!();
+    await expect(next).resolves.toMatchObject({ kind: 'candidate' });
+  });
+
+  it('keeps the standard limit when the other containers leave no room, or the machine is small or unknown', async () => {
+    const fake = daemon(); fake.state.holdStart = true;
+    const runner = start(fake, 4_095_197_184);
+    const jobs = Array.from({ length: 5 }, (_, index) => experiment(runner, input(`small-${index}`)));
+    await vi.waitFor(() => expect(fake.state.held).toHaveLength(5));
+    jobs.push(experiment(runner, large('big')));
+    await vi.waitFor(() => expect(fake.state.held).toHaveLength(6));
+    expect(limits(fake)).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+    for (const finish of fake.state.held.splice(0)) finish();
+    await Promise.all(jobs);
+    for (const memTotal of [GiB, 0]) {
+      const small = daemon(); small.state.holdStart = true;
+      const only = experiment(start(small, memTotal), large('only'));
+      await vi.waitFor(() => expect(small.state.held).toHaveLength(1));
+      expect(limits(small)).toEqual([0.5]);
+      small.state.held[0]!();
+      await only;
+    }
   });
 });

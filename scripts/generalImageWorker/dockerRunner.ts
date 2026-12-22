@@ -17,6 +17,11 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralI
 export const GENERAL_IMAGE_DOCKER_IMAGE = 'gimpshop/general-image-worker:1' as const;
 export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
 export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 512 * 1024 * 1024, outputBytes: 24 * 1024 * 1024, pids: 32, scratchBytes: 64 * 1024 * 1024 });
+/** A program's frame from this size can need more than the standard limit (measured: 481 MiB at 2.1 MP, killed at 2.7 MP). */
+export const LARGE_PROGRAM_PIXELS = 2_000_000;
+const HEAVY_MEMORY_BYTES = 1024 * 1024 * 1024;
+/** Memory of the Docker machine left to its own system when one large program is admitted. */
+const DAEMON_RESERVE_BYTES = 512 * 1024 * 1024;
 const LABEL_KEY = 'gimpshop.general-image-worker';
 const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
@@ -250,6 +255,8 @@ export class GeneralImageDockerRunner {
   private recoveryFailed = false;
   private legacyImage = false;
   private heavyMemoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+  private daemonMemoryBytes = 0;
+  private largeProgramRunning = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
   private readonly maxIdleContainers: number;
@@ -410,10 +417,8 @@ export class GeneralImageDockerRunner {
     this.onReconciled?.();
     this.resolvedImage = image;
     this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
-    const heavyBytes = 1024 * 1024 * 1024;
-    if (typeof daemon.MemTotal === 'number' && daemon.MemTotal >= (this.maxConcurrentJobs + 1) * heavyBytes) {
-      this.heavyMemoryBytes = heavyBytes;
-    }
+    this.daemonMemoryBytes = typeof daemon.MemTotal === 'number' ? daemon.MemTotal : 0;
+    if (this.daemonMemoryBytes >= (this.maxConcurrentJobs + 1) * HEAVY_MEMORY_BYTES) this.heavyMemoryBytes = HEAVY_MEMORY_BYTES;
     // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
     this.replenishStandby(since);
   }
@@ -844,6 +849,19 @@ export class GeneralImageDockerRunner {
     this.jobs.set(job.name, job);
     return job;
   }
+  /**
+   * The heavy limit for a large frame's program. A Docker machine too small to give every job that much admits one such
+   * program at a time, and only while all containers' limits still fit; otherwise the program gets the standard limit.
+   */
+  private programMemory(request: GeneralImageExperimentRequest): number {
+    const standard = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+    if (!request.assets.some(asset => asset.width * asset.height >= LARGE_PROGRAM_PIXELS)) return standard;
+    if (this.heavyMemoryBytes === HEAVY_MEMORY_BYTES) return HEAVY_MEMORY_BYTES;
+    // This job is already listed, so it is taken out of the count of the others.
+    const others = this.jobs.size - 1 + this.idle.size + this.recycling.size + Number(this.standby !== null || this.standbyStart !== null);
+    const fits = others * standard + HEAVY_MEMORY_BYTES <= this.daemonMemoryBytes - DAEMON_RESERVE_BYTES;
+    return fits && !this.largeProgramRunning ? HEAVY_MEMORY_BYTES : standard;
+  }
   async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
     const request = parseGeneralImageExperimentRequest(value);
     if (!request || !await validMethodExecution(request) || this.jobs.size >= this.maxConcurrentJobs || signal.aborted) throw new GeneralImageRuntimeUnavailableError();
@@ -859,6 +877,7 @@ export class GeneralImageDockerRunner {
     let peakMemoryBytes: number | null = null;
     let stderrBytes = 0;
     let dockerProcesses = 0;
+    let largeProgram = false;
     const deadline = setTimeout(() => { timedOut = true; revoke(); }, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
     const active = (): GeneralImageExperimentOutcome | null => {
       if (!job.cancelled) return null;
@@ -872,11 +891,14 @@ export class GeneralImageDockerRunner {
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       const image = this.resolvedImage!;
+      const memoryBytes = this.programMemory(request);
+      largeProgram = memoryBytes > GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+      if (largeProgram) this.largeProgramRunning = true;
       job.created = true;
       let created: CommandResult;
       try {
         dockerProcesses++;
-        created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(job.name, image)));
+        created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(job.name, image, memoryBytes)));
       } catch (error) {
         // An explicit CLI error can recover once the name is confirmed absent. An interrupted
         // create could still execute at the daemon after that check, so it retains quarantine.
@@ -887,7 +909,7 @@ export class GeneralImageDockerRunner {
       if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantine(job.taskId); throw new Error('Docker did not return a valid container identity.'); }
       const createdCancelled = active(); if (createdCancelled) return createdCancelled;
       dockerProcesses++;
-      await this.verifyContainer(job.containerId, image);
+      await this.verifyContainer(job.containerId, image, memoryBytes);
       const verifiedCancelled = active(); if (verifiedCancelled) return verifiedCancelled;
       let result: CommandResult;
       try {
@@ -943,6 +965,7 @@ export class GeneralImageDockerRunner {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);
       try { await timeImageWorkerPhase('docker-cleanup', () => this.cleanup(job)); }
       finally {
+        if (largeProgram) this.largeProgramRunning = false;
         recordWorkerSandbox({ cause: job.cleanupError ? 'cleanup-uncertain' : cause, exitCode, peakMemoryBytes, stderrBytes,
           dockerProcesses: dockerProcesses + job.cleanupProcesses });
         // While quarantined a job that may have a container stays listed for recovery; one that never made any does not.
