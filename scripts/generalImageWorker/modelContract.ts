@@ -76,7 +76,7 @@ const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits 
 
 const GROUNDING_PANE_PROTECTION = ' Protect visible contents behind glass during the exterior lighting match. If the cabinet is glazed, admit a union of the verified pane interiors, combine it with the person masks in protect_mask, and preserve that union in every approach and repair. Keep the frames available for the exterior lighting match.';
 // The repair and diff query kinds beyond the plan menu, each named only when the turn's schema offers it. Every idiom
-// here validates against the generated schema (modelContract.repairQueries.test.ts).
+// here must validate against the generated schema.
 const REPAIR_QUERY_HINTS: readonly (readonly ['sam-points' | 'scattered-defects' | 'attached-shadow' | 'color-region', string])[] = [
   ['sam-points', 'sam-points (foreground and background [x,y] clicks, at most 8 each, optional box) for a part find missed or overran'],
   ['scattered-defects', 'scattered-defects (specks or dust on a surface; one speck inside near is enough)'],
