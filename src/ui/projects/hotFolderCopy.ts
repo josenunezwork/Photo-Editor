@@ -42,6 +42,9 @@ export const HOT_FOLDER_COPY = {
   counts: (queued: number, done: number, failed: number) => [
     `${queued} in queue`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
+  /** Changed files the folder leaves alone until the project page's question about them is answered. */
+  asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
+    : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {
       case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;

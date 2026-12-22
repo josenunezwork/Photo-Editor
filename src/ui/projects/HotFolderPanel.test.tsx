@@ -297,6 +297,12 @@ describe('HotFolderPanel', () => {
     expect(screen.queryByText(UNATTENDED_COPY.folderOn('Old', 'Clean White'))).toBeNull();
   });
 
+  it('says when changed files wait for an answer', async () => {
+    runAs({ kind: 'watching', ...counts, waiting: 0, asking: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByText('2 changed files need your answer on the project page.')).toBeTruthy();
+  });
+
   it('says photos wait for the person when the folder is not ticked', async () => {
     runAs({ kind: 'watching', ...counts, waiting: 3 });
     await openRunningPanel(COPY.launchWatching);

@@ -249,7 +249,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -537,6 +537,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ) : tick.on === false && status.kind === 'watching' ? (
                       <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
+                    {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}
